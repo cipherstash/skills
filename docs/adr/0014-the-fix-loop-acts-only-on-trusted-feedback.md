@@ -1,6 +1,6 @@
 # The fix loop acts only on trusted feedback, for at most three rounds
 
-Status: proposed, 2026-11-30
+Status: accepted, 2026-11-30. Spec #194.
 
 Pull requests in CipherStash repositories are reviewed automatically, by the Claude review routine and by bots, and CI runs the check suite (ADR 0002). implement-tickets already fixes that feedback on the pull requests it opens, for up to two rounds. Other pull requests get no such help. Research from November 2026 found that loops which run until clean do not converge: Anthropic's own reviewer had one pull request go past fifty rounds, and full re-reviews keep finding new minor issues.
 

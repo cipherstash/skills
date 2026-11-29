@@ -201,7 +201,7 @@ Content checks are the CI checks over this repository's text and manifests (see 
 
 - **Links and anchors**: every relative link and `#anchor` in every tracked Markdown file resolves.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys.
-- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. Until `main` requires a branch to be up to date, merge `main` into such a pull request, and let CI pass, just before merging.
+- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. `main` requires a branch to be up to date before it merges, so the check always sees the latest version. Until that ruleset change is made, merge `main` into such a pull request, and let CI pass, just before merging.
 - **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`.
 - **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total.
 - **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`.

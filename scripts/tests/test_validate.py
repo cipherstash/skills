@@ -360,6 +360,20 @@ class FrontmatterTests(RepositoryTreeTestCase):
                 self.write_frontmatter(frontmatter)
                 self.check_result(1, f"{self.SKILL}: {diagnostic}")
 
+    def test_yaml_error_gives_the_line_number_in_skill_md(self):
+        # The description is on line 3 of SKILL.md: line 1 is the opening ---.
+        self.write_frontmatter("name: plain-language\ndescription: Writes prose: plainly.\n")
+        self.check_result(1, "line 3, column 26")
+
+    def test_merge_key_fails_with_its_own_message(self):
+        for frontmatter in (
+            "base: &b {name: plain-language}\n<<: *b\ndescription: Writes prose.\n",
+            "name: plain-language\ndescription: Writes prose.\nmetadata:\n  <<: {author: example}\n",
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                self.write_frontmatter(frontmatter)
+                self.check_result(1, f"{self.SKILL}: frontmatter must not use YAML merge keys (<<)")
+
     def test_duplicate_key_fails(self):
         self.write_frontmatter("name: plain-language\ndescription: Writes prose.\ndescription: Writes other prose.\n")
         self.check_result(1, f"{self.SKILL}: frontmatter key 'description' is duplicated")

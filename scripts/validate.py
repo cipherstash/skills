@@ -94,13 +94,21 @@ class DuplicateKeyError(yaml.YAMLError):
         self.key = key
 
 
+class MergeKeyError(yaml.YAMLError):
+    pass
+
+
 class FrontmatterLoader(yaml.SafeLoader):
     """PyYAML's safe loader, except that a repeated key in any mapping is an
-    error: PyYAML keeps the last value, and a host may keep another."""
+    error: PyYAML keeps the last value, and a host may keep another. A merge
+    key (<<) is an error too: PyYAML merges it as YAML 1.1 does, but a YAML 1.2
+    host reads it as a key named <<, so the two would see different keys."""
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
         seen = set()
         for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                raise MergeKeyError()
             key = self.construct_object(key_node, deep=deep)
             try:
                 duplicate = key in seen
@@ -126,9 +134,14 @@ def parse_frontmatter(path: Path, text: str) -> dict | None:
     if not "\n".join(lines[end + 1 :]).strip():
         fail(path, "instruction body must not be empty")
     try:
-        fields = yaml.load("\n".join(lines[1:end]), Loader=FrontmatterLoader)
+        # The blank first line stands in for the opening ---, so the line
+        # numbers in a YAML error are SKILL.md's own.
+        fields = yaml.load("\n".join([""] + lines[1:end]), Loader=FrontmatterLoader)
     except DuplicateKeyError as exc:
         fail(path, f"frontmatter key {exc.key!r} is duplicated")
+        return None
+    except MergeKeyError:
+        fail(path, "frontmatter must not use YAML merge keys (<<)")
         return None
     except yaml.YAMLError as exc:
         fail(path, f"frontmatter is not valid YAML: {' '.join(str(exc).split())}")

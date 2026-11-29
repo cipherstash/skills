@@ -6,7 +6,7 @@ Company skills run in unattended runs, started by a schedule, a routine or a wor
 
 So invoking a skill, by a person or an agent, is the request for the outcome its name states. No company skill holds an approval gate.
 
-- A skill's outcome is never ambiguous: review-post posts a review, filing-github-issues files an issue. A skill stops at a draft only when the request explicitly asks for one. A pull request opens ready for review, and as a draft only when the request explicitly asks.
+- A skill's outcome is never ambiguous: review-post posts a review, filing-github-issues files an issue. A skill stops at a draft only when the request explicitly asks for one. A pull request still opens as a draft. Ready is an override: the request says so explicitly, such as "open it ready".
 - An approval a team really wants goes in the request, or in the host's permission settings, such as Claude Code's `permissions.ask` and `permissions.deny`. It never goes in a skill's text.
 - A required input that is missing is a stop that names it. An input that is given but unclear takes the conservative reading, and the report says which reading it took.
 - Something unexpected that the skill cannot settle without losing work, such as commits someone else pushed or a dirty worktree, is a stop. Where an action loses nothing, the skill takes it and reports it.

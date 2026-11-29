@@ -184,9 +184,10 @@ A name that never shipped in a release needs no alias.
 
 ## Validation
 
-Run the repository validator before opening a pull request:
+Run the repository validator before opening a pull request. It needs PyYAML, at the version CI installs:
 
 ```sh
+python3 -m pip install pyyaml==6.0.2
 python3 scripts/validate.py
 python3 -m unittest discover -s scripts/tests
 ```

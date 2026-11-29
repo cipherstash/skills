@@ -413,6 +413,13 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertIn("company-skills:linking-github-issues", upper)
         self.assertNotIn("retargeted", upper)
 
+    def test_names_the_kind_of_link_when_linking_a_pr_to_its_ticket(self):
+        # linking-github-issues stops when a request does not name the kind of link (#191).
+        r = run([ticket(2), ticket(3, [2])])
+        upper = " ".join(prompt(r, "pr #3").split())
+        self.assertIn("as the pull request that closes ticket #3", upper)
+        self.assertIn("`addCloseIssueReferences`", upper)
+
     def test_run_report_gets_every_ledger_entry(self):
         r = run([ticket(2), ticket(3, labels=[])])
         self.assertIn("Skipped #3", prompt(r, "run report"))

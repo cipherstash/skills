@@ -221,7 +221,10 @@ Convention skills, such as the Rust skills (`rust-*`), `golang-practices`, and `
 - `gh api repos/<owner>/<repo>` and `gh api repos/<owner>/<repo>/pulls/<number>`, to compare a pull request's base with the default branch and to add a `Closes #N` line;
 - `gh api repos/<owner>/<repo>/issues/<number>/…`, to read an issue's REST id and to add, remove, and read blocked-by links and sub-issues;
 - `gh api -X GET search/issues`, to read back a pull request's closing link;
+- `gh api repos/<owner>/<repo>/branches/<name>`, to check whether a branch exists before a linked branch is created, and after a link to one is deleted;
 - `gh api graphql`, only for a link that has no other route, and to list GitHub's mutations.
+
+It never waits for an answer. It stops and names what is missing when a request names no kind of link, or gives a bare issue number with no current repository. Without a branch name, it derives one from the issue's number and title, and reports it.
 
 The Vanta skills also need the Linear connector, read-only Vanta API credentials (`vanta-api.all:read`) with network access to `api.vanta.com` for `vanta-triage`, either as an environment network secret of type OAuth 2.0 client credentials for `api.vanta.com` or as `VANTA_CLIENT_ID` and `VANTA_CLIENT_SECRET`, and each target ecosystem's toolchain (`cargo`, `pnpm`/`npm`/`yarn`/`bun`, `go`, `poetry`/`uv`) for `vanta-remediate`. `vanta-remediate` also needs the GitHub MCP server for pull requests and `git` push access to the target repos; it does not use the `gh` CLI. Both run unattended, so they suit Claude Code routines.
 

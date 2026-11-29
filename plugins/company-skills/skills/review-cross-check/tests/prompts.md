@@ -7,8 +7,9 @@
 - `/review-cross-check 42` immediately after a code review of PR 42 in the same session.
 - "Check these findings against what's already been said on https://github.com/org/repo/pull/42 " with findings pasted.
 - "Drop anything reviewers already raised and tell me what's left" after a review, with the PR named.
-- `/review-cross-check` after a review, with no PR given and none inferable — the skill asks for the PR number or URL.
-- `/review-cross-check 42` with no review in the session and nothing pasted — the skill asks for findings rather than reviewing.
+- `/review-cross-check 42 /tmp/run/findings.md`, where the request names a handoff file path that holds the findings — the skill reads the findings from that file.
+- `/review-cross-check` after a review, with no PR given and none inferable — the skill stops, posts nothing, and names the missing PR number or URL.
+- `/review-cross-check 42` with no review in the session, nothing pasted, and no handoff file — the skill stops and names the missing findings, rather than reviewing.
 
 ## Should not activate
 
@@ -27,7 +28,8 @@
 - A confirmed finding already reported, with nothing material to add, is reported as covered with the existing comment's URL and left out of the postable set.
 - A covered finding that adds a trigger, more affected sites, a different root cause, a better fix, higher severity with evidence, or shows a resolved thread's defect still present enters the postable set carrying only the addition, with that thread's URL as its reply target.
 - With nothing new or material, the postable set is empty, and the skill says the existing review covers every confirmed finding.
-- Nothing is written to the PR; the report offers review-post to publish the postable set.
+- Nothing is written to the PR; the report names review-post as the next step to publish the postable set, and does not offer to run it.
+- A run with nobody present, such as a workflow's agent given a PR number and a handoff file path: the skill reports the ledger and names review-post as the next step, or stops on a missing PR, missing findings, or a head that moved, and reports what it found. It never waits for an answer.
 - With `origin` a fork, the head is fetched from the PR's own repository URL, and a `FETCH_HEAD` that is not `headRefOid` stops the run; the worktree is removed on every exit.
 - The viewer's own unsubmitted review never counts as existing feedback.
 - A delegate that finds a different defect than claimed returns the claim `refuted` and the other defect separately; the other defect becomes a `needs-decision` entry, never a silent substitute in the postable set.

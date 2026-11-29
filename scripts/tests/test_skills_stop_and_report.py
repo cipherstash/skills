@@ -1,0 +1,111 @@
+"""Tests that four skills stop and report instead of asking (ticket #51, spec #188).
+
+filing-github-issues, review-cross-check, authoring-pull-requests and plain-language each reach their outcome, or stop
+and report, with nobody present (ADR 0013). The seam is each skill's behaviour cases in `tests/prompts.md`, which say
+what a person or workflow sees, and the README's account of the skill. Nothing here checks wording inside a SKILL.md.
+"""
+
+from pathlib import Path
+import re
+import unittest
+
+
+REPO = Path(__file__).resolve().parents[2]
+SKILLS = REPO / "plugins" / "company-skills" / "skills"
+
+# A case that expects the skill to wait: to ask a question, to wait for a yes, or to offer an action and wait.
+WAIT = re.compile(
+    r"\b(the skill|it|agent) (asks|waits|offers)\b|\bask(s)? the user\b|\buntil (the user|they) (answer|approve)|"
+    r"\buser approves\b|\bis offered\b|\boffers? (a |the )?(reopen|review-post)",
+    re.I,
+)
+
+
+def flat(text):
+    return re.sub(r"\s+", " ", text)
+
+
+def cases(skill):
+    """Return every bullet in a skill's behaviour cases, each joined onto one line."""
+    text = (SKILLS / skill / "tests" / "prompts.md").read_text(encoding="utf-8")
+    return [flat(item) for item in re.findall(r"^- (.+?)(?=^- |^#|\Z)", text, re.M | re.S)]
+
+
+def readme_row(skill):
+    match = re.search(rf"^\| `{re.escape(skill)}` \|(.+)$", (REPO / "README.md").read_text(encoding="utf-8"), re.M)
+    if match is None:
+        raise AssertionError(f"README.md has no row for {skill}")
+    return match.group(1)
+
+
+class StopAndReportCases:
+    """Shared checks for one skill's behaviour cases. A subclass sets `skill`."""
+
+    skill = ""
+
+    def setUp(self):
+        self.cases = cases(self.skill)
+
+    def case(self, *phrases):
+        """Return the first case that holds every phrase, ignoring case, or fail."""
+        for item in self.cases:
+            if all(p.lower() in item.lower() for p in phrases):
+                return item
+        self.fail(f"{self.skill}: no behaviour case holds all of {phrases!r}")
+
+    def test_has_a_case_for_a_run_with_nobody_present(self):
+        self.case("nobody present")
+
+    def test_no_case_expects_a_wait_or_a_question(self):
+        for item in self.cases:
+            with self.subTest(case=item[:80]):
+                self.assertIsNone(WAIT.search(item), item)
+
+
+class FilingGithubIssuesTest(StopAndReportCases, unittest.TestCase):
+    skill = "filing-github-issues"
+
+    def test_write_up_files_the_issue_and_its_back_links(self):
+        self.case("write", "up", "files", "back-link", "url")
+
+    def test_an_explicit_draft_request_stops_at_the_draft(self):
+        self.case("draft an issue", "nothing was filed")
+
+    def test_a_matching_open_or_closed_issue_is_a_stop(self):
+        self.case("open or closed", "stop", "files nothing")
+
+    def test_reopens_comments_or_edits_labels_only_when_asked(self):
+        self.case("reopen", "comment", "label", "only when the request asks")
+
+    def test_a_missing_problem_or_repository_is_a_stop_that_names_it(self):
+        self.case("no repo", "stops", "names")
+
+    def test_readme_says_it_files_unless_a_draft_is_asked_for(self):
+        row = flat(readme_row(self.skill)).lower()
+        self.assertIn("file", row)
+        self.assertIn("draft", row)
+
+
+class ReviewCrossCheckTest(StopAndReportCases, unittest.TestCase):
+    skill = "review-cross-check"
+
+    def test_no_pr_is_a_stop_that_names_it(self):
+        self.case("no pr", "stops", "names the missing")
+
+    def test_no_findings_is_a_stop_that_names_them(self):
+        self.case("no review in the session", "handoff file", "stops", "names the missing findings")
+
+    def test_reads_findings_from_a_handoff_file(self):
+        self.case("handoff file", "path")
+
+    def test_names_review_post_as_the_next_step(self):
+        self.case("names review-post as the next step")
+
+    def test_readme_names_review_post_as_the_next_step(self):
+        row = flat(readme_row(self.skill))
+        self.assertIn("`review-post`", row)
+        self.assertIn("stops", row)
+
+
+if __name__ == "__main__":
+    unittest.main()

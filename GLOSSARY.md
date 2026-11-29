@@ -94,6 +94,24 @@ A claim in a run's output that the run's own deviation log contradicts.
 **Run date**:
 The calendar date a run started, in the timezone its prompt names, or labelled as UTC when the prompt names none.
 
+## Skill behaviour
+
+**Request**:
+What invokes a skill: the prompt a person types, or a workflow's prompt to one of its agents. Invoking a skill is the request for the outcome its name states, so the request is where the skill takes its permission from (ADR 0013).
+_Avoid_: Command, instruction, approval
+
+**Approval gate**:
+A step that has a skill wait for a person's yes before it takes an action. No company skill holds one. An approval a team really wants goes in the request or in the host's permission settings, such as Claude Code's `permissions.ask`, never in a skill's text.
+_Avoid_: Confirmation step, go-ahead, check-in
+
+**Stop**:
+The way a skill ends early instead of asking. It takes no further action and reports what it found, what it had already done, and what would let it go on. A skill stops on a required input that is missing, and on something unexpected that it cannot settle without losing work, such as commits someone else pushed. Where an action loses nothing, such as merging those commits in, the skill takes it and reports it instead.
+_Avoid_: Pause, ask, wait
+
+**Handoff file**:
+A file that carries one step's output, such as review findings, to the next skill when the two run in separate agents. The request names its path. An input counts as given when it is in the request, in the conversation from an earlier skill, or in a handoff file. Arguments carry only short values: ids, numbers and paths.
+_Avoid_: Pasted findings, asset
+
 ## Language skills
 
 **Language skills**:

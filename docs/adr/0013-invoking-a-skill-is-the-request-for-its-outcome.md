@@ -23,4 +23,8 @@ So invoking a skill, by a person or an agent, is the request for the outcome its
 
 ## Consequences
 
+No skill checks whether a person is present. The Vanta skills always take the path they take today in an unattended run, and report a filter or request they could not resolve. run-report treats every instruction to ask, from any skill, as a stop, whoever is present; once company skills hold no gates, that catches only third-party skills.
+
+Each skill's outcome is the one its name states, so review-audit only reads and reports, and a separate review-resolve skill resolves the threads an audit found addressed. review-post posts comment reviews only: a request to approve or request changes still posts a comment review, and the report leaves the verdict to a person in GitHub.
+
 Each skill's behaviour cases include a run with nobody present, and no case expects a wait. A person who wants a draft first says so in the request, or sets a permission rule.

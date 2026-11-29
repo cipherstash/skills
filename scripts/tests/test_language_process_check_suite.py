@@ -2,26 +2,13 @@
 
 The process skill lives in .claude/skills/ and is not published, so the validator does not read it. These tests pin
 the decisions of ticket #128: design drafts the check suite and the execution surface, the review-tools gotcha says
-what ADR 0002 says, and the ticket breakdown matches CONTRIBUTING.md's Language skills section.
+what ADR 0002 says, and the ticket breakdown matches CONTRIBUTING.md's Language skills section. Its links and anchors
+are the links and anchors content check's to check (ADR 0012).
 """
 
-import importlib.util
 from pathlib import Path
 import re
 import unittest
-
-
-def _load_link_helpers():
-    """Load the link helpers from test_contributing_links.py by path, so the test runs however it is started."""
-    spec = importlib.util.spec_from_file_location(
-        "contributing_links", Path(__file__).with_name("test_contributing_links.py")
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.anchors, module.relative_links
-
-
-anchors, relative_links = _load_link_helpers()
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -201,18 +188,6 @@ class OptionTwoTest(unittest.TestCase):
         for phrase in ("Ticket 3 fetches no tools", "limit", "Ticket 4 has no Repository standards step"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
-
-
-class LinksTest(unittest.TestCase):
-    def test_relative_links_resolve(self):
-        for path in (SKILL_DIR / "SKILL.md", SKILL_DIR / "references/gotchas.md", SKILL_DIR / "references/tickets.md"):
-            for target in relative_links(path.read_text(encoding="utf-8")):
-                with self.subTest(file=path.name, target=target):
-                    file, _, anchor = target.partition("#")
-                    resolved = (path.parent / file) if file else path
-                    self.assertTrue(resolved.exists(), f"{file} does not exist")
-                    if anchor and resolved.suffix == ".md":
-                        self.assertIn(anchor, anchors(resolved))
 
 
 if __name__ == "__main__":

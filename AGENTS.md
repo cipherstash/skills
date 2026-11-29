@@ -2,7 +2,7 @@
 
 Every published skill lives once, in `plugins/company-skills/skills/`; Codex and Claude Code both publish from that directory. Skills for working on this repository live in `.claude/skills/` and are not published.
 
-When adding, changing, renaming, or releasing a published skill, follow [CONTRIBUTING.md](CONTRIBUTING.md). The change is done when it meets every authoring rule and behavior case, the README's installation and invocation instructions are current for both hosts, and `python3 scripts/validate.py` passes. Skills in `.claude/skills/` are exempt from these rules and checks. A language's ticket PRs into its integration branch leave the README to its release ticket PR, as CONTRIBUTING.md's pull request rules say.
+When adding, changing, renaming, or releasing a published skill, follow [CONTRIBUTING.md](CONTRIBUTING.md). The change is done when it meets every authoring rule and behavior case, the README's installation and invocation instructions are current for both hosts, and `python3 scripts/validate.py` passes. Skills in `.claude/skills/` are exempt from the authoring rules and from `scripts/validate.py`, but not from the content checks in CONTRIBUTING.md, so their links and anchors are checked too. A language's ticket PRs into its integration branch leave the README to its release ticket PR, as CONTRIBUTING.md's pull request rules say.
 
 To build a language's skills (`<lang>-practices`, `<lang>-review`, and its check suite), read and follow `.claude/skills/building-language-skills/SKILL.md`.
 

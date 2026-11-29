@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "description": "Pinned tools for this repository's content checks (docs/adr/0012-content-checks-gate-every-pull-request.md).",
+  "devDependencies": {
+    "remark-cli": "12.0.1",
+    "remark-frontmatter": "5.0.0",
+    "remark-gfm": "4.0.1",
+    "remark-validate-links": "13.1.0"
+  }
+}

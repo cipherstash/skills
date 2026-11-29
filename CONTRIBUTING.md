@@ -2,7 +2,7 @@
 
 Add skills under `plugins/company-skills/skills/<skill-name>/`. The directory is the single source published to Codex and Claude Code.
 
-A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. AGENTS.md points to it, so Codex can follow it too.
+A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. The content checks still apply to it. AGENTS.md points to it, so Codex can follow it too.
 
 A multi-agent workflow script runs in Claude Code only, through the Workflow tool. To publish one, ship it inside the skill that starts it, as `<skill>/workflows/<name>.js`, and have the skill pass the Workflow tool `scriptPath: ${CLAUDE_SKILL_DIR}/workflows/<name>.js`. Claude Code fills in `${CLAUDE_SKILL_DIR}` with the installed skill's directory, so the script is found in any project. Never resolve it from the working directory or its git checkout, which is the user's project. A workflow that only works on this repository may stay unpublished in `.claude/workflows/`.
 
@@ -205,3 +205,12 @@ Content checks are the CI checks over this repository's text and manifests (see 
 - **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`.
 - **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total.
 - **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`.
+
+The link and anchor check runs remark-validate-links at the versions in `package-lock.json`. It makes no network calls, and it skips links inside code. To run it as CI does, with Node installed:
+
+```sh
+npm ci
+git ls-files -z -- '*.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use remark-validate-links
+```
+
+Each problem is one line under the file's name, giving the line and column of the link, then the message. `Cannot find file` means the link's file does not exist. `Cannot find heading for` means no heading in that file makes the anchor. Anchors follow GitHub's rules: lowercase, punctuation dropped, spaces turned into hyphens, and `-1`, `-2` added to repeated headings. The tool calls each problem a `warning`, but `--frail` makes any warning fail the check. Fix the link. Do not rename a heading to suit the tool.

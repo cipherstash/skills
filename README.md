@@ -184,7 +184,7 @@ Each skill is authored once under `plugins/company-skills/skills/`. The portable
 | Skill | Purpose | Invocation |
 | --- | --- | --- |
 | `review-audit` | Audit existing PR feedback against the PR head | Explicit or automatic |
-| `review-cross-check` | Verify new findings and report which are new against existing PR feedback; reports only, so run `review-post` to publish them | Explicit or automatic |
+| `review-cross-check` | Verify new findings and report which are new against existing PR feedback; reports only and names `review-post` as the next step, and stops when the PR or the findings are missing. Takes findings from the conversation, the request, or a handoff file | Explicit or automatic |
 | `review-post` | Post review findings to a PR as a comment review, with source-tagged inline comments and a review attestation, without waiting for approval | Explicit or automatic |
 | `review-fix` | Verify findings and fix confirmed defects | Explicit or automatic |
 | `run-report` | Log every problem an unattended run hits and publish a run report as a Claude artifact | Explicit or automatic |
@@ -196,7 +196,7 @@ Each skill is authored once under `plugins/company-skills/skills/`. The portable
 | `golang-practices` | Conventions for writing Go: errors, concurrency, naming, interfaces, generics, testing, project structure, security, performance, dependencies and embedding wazero, with examples that compile and pass the race detector | Automatic while writing Go |
 | `golang-review` | Review a Go change against a ten-area checklist, from error handling and concurrency to security, dependencies and breaking changes, with `go vet`, race-enabled tests with coverage, `gofmt`, `go mod tidy -diff` and an exported-API comparison as evidence, ending in a verdict | Explicit or automatic |
 | `aws-service-architecture` | Conventions for AWS services: ECS or Lambda, public by default, permission-based feature access, idempotent provisioning | Automatic while designing, building, or reviewing services |
-| `filing-github-issues` | Draft and file well-structured GitHub issues on CipherStash repos | Explicit or automatic |
+| `filing-github-issues` | File well-structured GitHub issues on CipherStash repos; stops at a draft only when you ask for one, and stops on a matching open or closed issue instead of filing a duplicate | Explicit or automatic |
 | `authoring-pull-requests` | Branch, commit, and open draft pull requests with a consistent structure | Explicit or automatic |
 | `stacking-pull-requests` | Build, update, and merge a GitHub stack of pull requests that each need the one below, with GitHub's gh-stack extension | Explicit or automatic |
 | `linking-github-issues` | Make the links GitHub stores between issues, pull requests, and branches (closing pull requests, blocked by, sub-issues, relates to, duplicates, and linked branches) with a `Closes` line, then the GitHub MCP tools or REST, and GraphQL last, and read each one back | Explicit or automatic |

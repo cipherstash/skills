@@ -6,6 +6,7 @@ Company skills run in unattended runs, started by a schedule, a routine or a wor
 
 So invoking a skill, by a person or an agent, is the request for the outcome its name states. No company skill holds an approval gate.
 
+- A skill's outcome is never ambiguous: review-post posts a review, filing-github-issues files an issue. A skill stops at a draft only when the request explicitly asks for one. A pull request opens ready for review, and as a draft only when the request explicitly asks.
 - An approval a team really wants goes in the request, or in the host's permission settings, such as Claude Code's `permissions.ask` and `permissions.deny`. It never goes in a skill's text.
 - A required input that is missing is a stop that names it. An input that is given but unclear takes the conservative reading, and the report says which reading it took.
 - Something unexpected that the skill cannot settle without losing work, such as commits someone else pushed or a dirty worktree, is a stop. Where an action loses nothing, the skill takes it and reports it.
@@ -17,6 +18,7 @@ So invoking a skill, by a person or an agent, is the request for the outcome its
 - **Keep the gates for people, and skip them when a skill detects an unattended run.** Rejected: detection is a guess, and a skill that behaves differently when watched is hard to test.
 - **Ask about missing inputs when a person is present.** Rejected: it needs the same detection. In a chat, a stop that names the missing input reads like a question anyway.
 - **Always take the most conservative action on something unexpected, and carry on.** Rejected: for foreign commits or a dirty worktree, no action is both safe and useful.
+- **Default to a draft for anything others see, unless the request says to publish.** Rejected: a workflow would have to remember to say "post", which is an approval gate in disguise.
 - **Pass inputs between skills only through handoff files.** Rejected: chaining skills in one chat would need an extra step. **Only through the conversation or pasted prompts.** Rejected: long pasted findings caused the truncation that PR #179 fixes.
 
 ## Consequences

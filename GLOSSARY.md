@@ -100,6 +100,10 @@ The calendar date a run started, in the timezone its prompt names, or labelled a
 What invokes a skill: the prompt a person types, or a workflow's prompt to one of its agents. Invoking a skill is the request for the outcome its name states, so the request is where the skill takes its permission from (ADR 0013).
 _Avoid_: Command, instruction, approval
 
+**Outcome**:
+The result a skill's name states, such as a posted review for review-post or a filed issue for filing-github-issues. Invoking the skill produces it. A draft instead is produced only when the request explicitly asks for one.
+_Avoid_: Mode, default action
+
 **Approval gate**:
 A step that has a skill wait for a person's yes before it takes an action. No company skill holds one. An approval a team really wants goes in the request or in the host's permission settings, such as Claude Code's `permissions.ask`, never in a skill's text.
 _Avoid_: Confirmation step, go-ahead, check-in

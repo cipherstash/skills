@@ -132,5 +132,20 @@ class AuthoringPullRequestsTest(StopAndReportCases, unittest.TestCase):
         self.assertIn("stops", row)
 
 
+class PlainLanguageTest(StopAndReportCases, unittest.TestCase):
+    skill = "plain-language"
+
+    def test_no_text_is_a_stop_that_names_the_missing_input(self):
+        self.case("no text attached", "stops", "names the missing text")
+
+    def test_an_unclear_reader_takes_the_conservative_reader_and_states_it(self):
+        self.case("reader", "conservative reader", "states the reader it chose")
+
+    def test_readme_names_the_stop_and_the_conservative_reader(self):
+        row = flat(readme_row(self.skill))
+        self.assertIn("stops", row)
+        self.assertIn("conservative reader", row)
+
+
 if __name__ == "__main__":
     unittest.main()

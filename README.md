@@ -200,7 +200,7 @@ Each skill is authored once under `plugins/company-skills/skills/`. The portable
 | `authoring-pull-requests` | Branch, commit, and open draft pull requests with a consistent structure; opens ready only when you ask, and stops, pushing nothing, when signing fails or a range to re-sign holds someone else's commits | Explicit or automatic |
 | `stacking-pull-requests` | Build, update, and merge a GitHub stack of pull requests that each need the one below, with GitHub's gh-stack extension | Explicit or automatic |
 | `linking-github-issues` | Make the links GitHub stores between issues, pull requests, and branches (closing pull requests, blocked by, sub-issues, relates to, duplicates, and linked branches) with a `Closes` line, then the GitHub MCP tools or REST, and GraphQL last, and read each one back | Explicit or automatic |
-| `plain-language` | Write, rewrite, and review prose in plain language (ISO 24495 and GOV.UK), with a bundled checker | Explicit or automatic |
+| `plain-language` | Write, rewrite, and review prose in plain language (ISO 24495 and GOV.UK), with a bundled checker; stops when the text is missing, and takes the conservative reader when the reader is unclear | Explicit or automatic |
 | `implement-tickets` | Build a spec's `ready-for-agent` tickets into a chain of draft PRs, review and fix each one, and write a run report | Claude Code only: a person types `/company-skills:implement-tickets <spec number>` |
 
 Code review skills (`review-*`) work with the findings of a code review: auditing a PR's existing feedback, cross-checking new findings against it, posting them, and fixing them. None of them performs the review itself. `golang-review` performs one for a Go change and reports findings in the severities they take.

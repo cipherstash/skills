@@ -42,14 +42,14 @@ A test on 25 November 2026 ran this sequence on a stack of three branches, with 
 Every commit ended up signed.
 Each branch still started from the top commit of the branch below it.
 The changes in each branch stayed the same.
-After you run it, check every commit's signature and each pull request's diff, and report the result to the user.
+After you run it, check every commit's signature and each pull request's diff, and report the result.
 
 ## Reorder, rename, or remove a branch
 
 `gh stack` has no command that reorders a stack without a full-screen view.
-`gh stack unstack` removes the stack on GitHub, so ask the user before step 1.
-`gh stack submit` force-pushes the rewritten branches in step 4.
-So record the commits as step 2 of SKILL.md says before step 1.
+A request to reorder, rename, or remove a branch is the request to unstack and rebuild. Do not ask first.
+`gh stack unstack` removes the stack on GitHub, and `gh stack submit` force-pushes the rewritten branches in step 4.
+So record the commits as step 2 of SKILL.md says before step 1, and report both steps.
 
 1. Run `gh stack unstack`. The command removes the stack on GitHub and the local record. The branches and pull requests stay.
 2. Change the branches with git. Put the commits in the new order first.

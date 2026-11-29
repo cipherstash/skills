@@ -12,11 +12,23 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
+      # Full history, so the version bump check can find where the pull request branched from its base.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - run: python3 -m pip install pyyaml==6.0.2
+      # ADR 0012: a pull request into main that changes the plugin must raise the version above main's.
+      # scripts/tests/test_version_bump_workflow.py checks this step is in place.
+      - name: Version bump
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          python3 scripts/check_version_bump.py "$BASE"
       # The golang-practices and golang-review script tests run Go.
       - uses: actions/setup-go@v5
         with:

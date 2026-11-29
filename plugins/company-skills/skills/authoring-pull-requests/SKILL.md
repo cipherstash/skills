@@ -16,7 +16,7 @@ Turn finished work into a branch, signed commits, and a draft pull request a rev
 
 If there is nothing to commit and no unpushed commits, stop and say so.
 
-Invoking this skill is the request to commit, push, and open or update the pull request. It never waits for a person. Where it cannot go on without losing work or pushing unsigned commits, it stops: it takes no further action, and reports what it found, what it had already done, and what would let it go on.
+Invoking this skill is the request to commit, push, and open or update the pull request. The skill never waits for a person. Some steps would lose work or push unsigned commits. Instead of those, the skill stops: it takes no further action, and reports what it found, what it did, and what would let it go on.
 
 ## Tools
 
@@ -57,7 +57,7 @@ git log --format='%h %G? %s' origin/<base>..HEAD   # confirm no N remains
 git push --force-with-lease
 ```
 
-Always `--force-with-lease`, never bare `--force`. If signing itself fails (no key configured, agent locked), stop and report the error; never push unsigned commits or disable signing.
+Always `--force-with-lease`, never bare `--force`. If signing itself fails (no key configured, agent locked), stop and report the error. Never push unsigned commits or disable signing.
 
 ## 3. Before opening the PR
 

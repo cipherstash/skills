@@ -12,8 +12,8 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 ## Inputs
 
 - **The problem**: what breaks, where, and how it was found, from the request or the conversation. Without one, stop and say the problem is missing.
-- **The repository**: `owner/repo`. Default to the current repository's GitHub remote when the problem lives there. When no repository is given and none can be inferred, stop and say the repository is missing. When the cause may sit in another repository, step 3 picks it and the report says why.
-- **Mode**: file. "File an issue", "open an issue", and "write up an issue" all file it. Stop at a draft only when the request explicitly asks for one, such as "draft an issue" or "show me the issue before you file it".
+- **The repository**: `owner/repo`. Default to the current repository's GitHub remote when the problem lives there. With no repository given and none to infer, stop and say the repository is missing. When the cause may sit in another repository, step 3 picks it and the report says why.
+- **Mode**: file. "File an issue", "open an issue", and "write up an issue" all file it. Stop at a draft only when the request explicitly asks for one, such as "draft an issue".
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
@@ -21,13 +21,13 @@ Needs the GitHub MCP server's tools: `search_issues`, `issue_read`, `get_label`,
 
 ## Steps
 
-1. **Search for existing coverage.** Search open *and* closed issues in the target repo *and* each sibling repo the problem might belong to (an upstream library, a consumer of it, a shared SDK). Call `search_issues` with `owner`, `repo`, the symptom in plain words, and `fields: ["number", "title", "state", "state_reason", "html_url", "labels"]`; try two or three wordings. A closed issue that covers the problem is a finding, not a dead end: read it with `issue_read` and check *why* it closed (a linked PR, a shipped release, a silent close). An open or closed issue that covers the problem is a stop: file nothing, and report the issue, its state, why it closed, and that a request to reopen it, comment on it, or file a new issue anyway would let the skill go on. Reopen an issue, comment on one, or edit its labels only when the request asks for that. Completion: each searched repo and query is listed, with any matches and their state.
+1. **Search for existing coverage.** Search open *and* closed issues in the target repo *and* each sibling repo the problem might belong to (an upstream library, a consumer of it, a shared SDK). Call `search_issues` with `owner`, `repo`, the symptom in plain words, and `fields: ["number", "title", "state", "state_reason", "html_url", "labels"]`; try two or three wordings. A closed issue that covers the problem is a finding, not a dead end: read it with `issue_read` and check *why* it closed (a linked PR, a shipped release, a silent close). An open or closed issue that covers the problem is a stop: file nothing, and report the issue, its state, and why it closed. Say that a request to reopen it, comment on it, or file anyway would let the skill go on. Reopen an issue, comment on one, or edit its labels only when the request asks for that. Completion: each searched repo and query is listed, with any matches and their state.
 
 2. **Verify every mechanical claim** against the code or the installed package before asserting it, and cite `file:line` (or the command and its output). Sort claims into **verified** (you read or ran it) and **plausible** (inferred, not checked). Never present a plausible claim as verified. Completion: every claim in the draft is one or the other.
 
 3. **Pick the right repo.** A problem caused upstream gets its issue upstream. The consumer repo gets its own consumer-impact issue only when it needs its own mitigation. Cross-reference with the full `owner/repo#N` form so links work from both sides. Example: a bug in the SQL that `cipherstash/encrypt-query-language` ships is filed there; a `cipherstash/stack` issue is added only if stack must work around it.
 
-4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Pick labels from those already in use: read them off the issues found in step 1, and confirm each with `get_label`. Never invent a label. When the request asked for a draft, stop here: report the target repo, title, labels, body, the planned back-link comments, and the step 1 findings, and say that nothing was filed.
+4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Pick labels from those already in use: read them off the issues found in step 1, and confirm each with `get_label`. Never invent a label. When the request asked for a draft, stop here, and say that nothing was filed. Report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
 
 5. **File.** Call `issue_write` with `method: "create"`, `owner`, `repo`, `title`, `body`, and `labels`. Report the new issue's URL.
 

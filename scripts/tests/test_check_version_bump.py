@@ -1,0 +1,210 @@
+"""Tests for scripts/check_version_bump.py, the version bump content check (ADR 0012).
+
+Each test builds a temporary git repository with a `main` branch and a pull request branch, runs the command in
+that repository as CI does, and asserts its exit status and what it prints.
+"""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+REPO = Path(__file__).resolve().parents[2]
+COMMAND = REPO / "scripts/check_version_bump.py"
+PLUGIN = "plugins/company-skills"
+MANIFESTS = (
+    f"{PLUGIN}/plugin.json",
+    f"{PLUGIN}/.codex-plugin/plugin.json",
+    f"{PLUGIN}/.claude-plugin/plugin.json",
+)
+# An isolated git: no global or system config, so no signing, hooks or default branch from the machine.
+GIT_ENV = {
+    **os.environ,
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "Test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_NAME": "Test",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+}
+
+
+class Fixture:
+    """A repository whose `main` holds the plugin at a version, with a branch `pr` checked out from it."""
+
+    def __init__(self, root, version):
+        self.root = root
+        self.git("init", "-q", "-b", "main")
+        self.write("README.md", "# Skills\n")
+        self.write(f"{PLUGIN}/skills/example/SKILL.md", "---\nname: example\n---\n")
+        self.set_versions(version)
+        self.commit("main at " + version)
+        self.git("checkout", "-q", "-b", "pr")
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", *args], cwd=self.root, env=GIT_ENV, check=True, capture_output=True, text=True
+        ).stdout
+
+    def write(self, path, text):
+        target = Path(self.root, path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def set_versions(self, *versions):
+        """Set each manifest's version, in MANIFESTS order. One version sets all three."""
+        if len(versions) == 1:
+            versions = versions * len(MANIFESTS)
+        for path, version in zip(MANIFESTS, versions):
+            self.write(path, json.dumps({"name": "company-skills", "version": version}, indent=2) + "\n")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+
+    def check(self, base="main"):
+        return subprocess.run(
+            [sys.executable, str(COMMAND), base], cwd=self.root, env=GIT_ENV, capture_output=True, text=True
+        )
+
+
+class VersionBumpTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.repo = Fixture(scratch.name, "0.21.0")
+
+    def assertPasses(self, result):
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
+    def assertFails(self, result, *expected):
+        self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
+        for text in expected:
+            self.assertIn(text, result.stdout + result.stderr)
+
+    def change_skill(self):
+        self.repo.write(f"{PLUGIN}/skills/example/SKILL.md", "---\nname: example\n---\n\nNew text.\n")
+
+    def test_passes_when_the_plugin_is_unchanged(self):
+        self.repo.write("README.md", "# Skills\n\nMore.\n")
+        self.repo.commit("docs: change the README")
+        self.assertPasses(self.repo.check())
+
+    def test_fails_when_the_plugin_changes_without_a_bump(self):
+        self.change_skill()
+        self.repo.commit("docs(example): add text")
+        self.assertFails(self.repo.check(), "main's version is 0.21.0", f"{MANIFESTS[0]} is at 0.21.0")
+
+    def test_passes_when_the_plugin_changes_with_a_bump_in_all_three_manifests(self):
+        self.change_skill()
+        self.repo.set_versions("0.21.1")
+        self.repo.commit("docs(example): add text")
+        self.assertPasses(self.repo.check())
+
+    def test_fails_when_only_one_manifest_is_bumped(self):
+        self.change_skill()
+        self.repo.set_versions("0.22.0", "0.21.0", "0.21.0")
+        self.repo.commit("docs(example): add text")
+        result = self.repo.check()
+        self.assertFails(result, f"{MANIFESTS[1]} is at 0.21.0", f"{MANIFESTS[2]} is at 0.21.0")
+        self.assertNotIn(f"{MANIFESTS[0]} is at", result.stdout)
+
+    def test_fails_when_the_version_is_lowered(self):
+        self.change_skill()
+        self.repo.set_versions("0.20.9")
+        self.repo.commit("docs(example): add text")
+        self.assertFails(self.repo.check(), "main's version is 0.21.0", f"{MANIFESTS[0]} is at 0.20.9")
+
+    def test_counts_a_change_to_tests_inside_the_plugin(self):
+        self.repo.write(f"{PLUGIN}/skills/example/tests/prompts.md", "# Cases\n")
+        self.repo.commit("test(example): add cases")
+        self.assertFails(self.repo.check(), "main's version is 0.21.0")
+
+    def test_passes_without_checking_for_a_base_other_than_main(self):
+        self.repo.git("branch", "python-skills", "main")
+        self.change_skill()
+        self.repo.commit("docs(example): add text")
+        result = self.repo.check(base="python-skills")
+        self.assertPasses(result)
+        self.assertIn("not checked", result.stdout)
+
+    def test_compares_versions_as_numbers_so_0_10_0_is_above_0_9_0(self):
+        repo = self.repo
+        repo.git("checkout", "-q", "main")
+        repo.set_versions("0.9.0")
+        repo.commit("chore: release 0.9.0")
+        repo.git("checkout", "-q", "-B", "pr")
+        self.change_skill()
+        repo.set_versions("0.10.0")
+        repo.commit("docs(example): add text")
+        self.assertPasses(repo.check())
+
+    def test_orders_pre_releases_as_semver_does(self):
+        self.change_skill()
+        self.repo.set_versions("0.22.0-rc.1")
+        self.repo.commit("docs(example): add text")
+        self.assertPasses(self.repo.check())
+        # A pre-release of main's own version comes before it.
+        self.repo.set_versions("0.21.0-rc.1")
+        self.repo.commit("chore: try a pre-release of 0.21.0")
+        self.assertFails(self.repo.check(), f"{MANIFESTS[0]} is at 0.21.0-rc.1, not above 0.21.0")
+
+    def test_compares_numeric_pre_release_identifiers_as_numbers(self):
+        self.repo.git("checkout", "-q", "main")
+        self.repo.set_versions("0.22.0-rc.2")
+        self.repo.commit("chore: release 0.22.0-rc.2")
+        self.repo.git("checkout", "-q", "-B", "pr")
+        self.change_skill()
+        self.repo.set_versions("0.22.0-rc.10")
+        self.repo.commit("docs(example): add text")
+        self.assertPasses(self.repo.check())
+
+    def test_compares_against_the_latest_main(self):
+        # Two pull requests claim 0.22.0; the first merges, so the second must bump again.
+        self.change_skill()
+        self.repo.set_versions("0.22.0")
+        self.repo.commit("docs(example): add text")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write(f"{PLUGIN}/skills/other/SKILL.md", "---\nname: other\n---\n")
+        self.repo.set_versions("0.22.0")
+        self.repo.commit("feat(other): add a skill")
+        self.repo.git("checkout", "-q", "pr")
+        self.assertFails(self.repo.check(), "main's version is 0.22.0", f"{MANIFESTS[0]} is at 0.22.0")
+
+    def test_ignores_plugin_changes_made_on_main_after_the_branch_started(self):
+        self.repo.git("checkout", "-q", "main")
+        self.change_skill()
+        self.repo.set_versions("0.21.1")
+        self.repo.commit("docs(example): add text")
+        self.repo.git("checkout", "-q", "pr")
+        self.repo.write("README.md", "# Skills\n\nMore.\n")
+        self.repo.commit("docs: change the README")
+        self.assertPasses(self.repo.check())
+
+    def test_reads_the_base_from_origin_when_it_was_fetched(self):
+        # In CI the base is fetched as origin/main, and no local main branch is up to date.
+        self.change_skill()
+        self.repo.set_versions("0.21.1")
+        self.repo.commit("docs(example): add text")
+        self.repo.git("update-ref", "refs/remotes/origin/main", "main")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.set_versions("0.21.1")
+        self.repo.commit("chore: release 0.21.1")
+        self.repo.git("update-ref", "refs/remotes/origin/main", "main")
+        self.repo.git("checkout", "-q", "pr")
+        self.repo.git("branch", "-f", "main", "main~1")
+        self.assertFails(self.repo.check(), "main's version is 0.21.1")
+
+    def test_fails_on_a_version_that_is_not_semantic(self):
+        self.change_skill()
+        self.repo.set_versions("0.22")
+        self.repo.commit("docs(example): add text")
+        self.assertFails(self.repo.check(), f"{MANIFESTS[0]} is at 0.22, which is not a semantic version")
+
+
+if __name__ == "__main__":
+    unittest.main()

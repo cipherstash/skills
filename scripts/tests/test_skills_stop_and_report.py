@@ -107,5 +107,30 @@ class ReviewCrossCheckTest(StopAndReportCases, unittest.TestCase):
         self.assertIn("stops", row)
 
 
+class AuthoringPullRequestsTest(StopAndReportCases, unittest.TestCase):
+    skill = "authoring-pull-requests"
+
+    def test_opens_a_draft_and_ready_only_when_the_request_says_so(self):
+        self.case("draft: true", "only when the request explicitly")
+
+    def test_someone_elses_commits_in_the_range_to_re_sign_is_a_stop(self):
+        self.case("someone else's commits", "stops", "reports")
+
+    def test_signing_that_fails_is_a_stop_and_nothing_unsigned_is_pushed(self):
+        self.case("signing fails", "stops", "never pushes unsigned")
+
+    def test_an_issue_mentioned_but_not_named_is_not_a_question(self):
+        self.case("without naming it", "proceeds without", "says so")
+
+    def test_never_merges_closes_or_marks_ready_unless_the_request_asks(self):
+        self.case("never merges, closes, or marks", "unless the request asks")
+
+    def test_readme_says_draft_is_the_default_and_names_the_stops(self):
+        row = flat(readme_row(self.skill))
+        self.assertIn("draft", row)
+        self.assertIn("ready only when", row)
+        self.assertIn("stops", row)
+
+
 if __name__ == "__main__":
     unittest.main()

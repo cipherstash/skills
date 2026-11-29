@@ -29,7 +29,9 @@ validate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validate)
 
 
-class PackagingTests(unittest.TestCase):
+class RepositoryTreeTestCase(unittest.TestCase):
+    """Runs the validator's main entry point over a temporary copy of the repository."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -41,18 +43,20 @@ class PackagingTests(unittest.TestCase):
         paths.start()
         self.addCleanup(paths.stop)
 
-    def change_json(self, relative, change):
-        path = self.root / relative
-        value = json.loads((REPO / relative).read_text())
-        change(value)
-        path.write_text(json.dumps(value))
-
     def check_result(self, expected, diagnostic=""):
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             result = validate.main()
         self.assertEqual(result, expected, output.getvalue())
         self.assertIn(diagnostic, output.getvalue())
+
+
+class PackagingTests(RepositoryTreeTestCase):
+    def change_json(self, relative, change):
+        path = self.root / relative
+        value = json.loads((REPO / relative).read_text())
+        change(value)
+        path.write_text(json.dumps(value))
 
     def test_repository_passes(self):
         self.check_result(0, "Validation passed")
@@ -325,6 +329,89 @@ class PackagingTests(unittest.TestCase):
                 self.change_json("plugins/company-skills/plugin.json", lambda data: data.update(author=author))
                 self.check_result(1, "author.name is required")
 
+
+class FrontmatterTests(RepositoryTreeTestCase):
+    """SKILL.md frontmatter is read as YAML, the way the hosts read it (ADR 0012)."""
+
+    SKILL = "plugins/company-skills/skills/plain-language/SKILL.md"
+
+    def write_frontmatter(self, frontmatter):
+        """Replace plain-language's frontmatter, keeping its instruction body."""
+        path = self.root / self.SKILL
+        body = path.read_text(encoding="utf-8").split("\n---\n", 1)[1]
+        path.write_text(f"---\n{frontmatter}---\n{body}", encoding="utf-8")
+
+    def test_block_description_is_measured_at_its_real_length(self):
+        for indicator in (">-", ">", "|", "|-"):
+            with self.subTest(indicator=indicator):
+                lines = "\n".join("  " + "word " * 20 for _ in range(11))
+                self.write_frontmatter(f"name: plain-language\ndescription: {indicator}\n{lines}\n")
+                self.check_result(1, f"{self.SKILL}: description must be 1-1024 characters")
+
+    def test_malformed_frontmatter_fails(self):
+        for frontmatter, diagnostic in (
+            ("name: plain-language\ndescription: Writes prose: plainly.\n", "frontmatter is not valid YAML"),
+            ("name: [plain-language\ndescription: Writes prose.\n", "frontmatter is not valid YAML"),
+            ("? [name]\n: plain-language\ndescription: Writes prose.\n", "frontmatter is not valid YAML"),
+            ("- plain-language\n", "frontmatter must be a YAML mapping"),
+            ("", "frontmatter must be a YAML mapping"),
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                self.write_frontmatter(frontmatter)
+                self.check_result(1, f"{self.SKILL}: {diagnostic}")
+
+    def test_duplicate_key_fails(self):
+        self.write_frontmatter("name: plain-language\ndescription: Writes prose.\ndescription: Writes other prose.\n")
+        self.check_result(1, f"{self.SKILL}: frontmatter key 'description' is duplicated")
+
+    def test_name_and_description_must_be_strings(self):
+        for frontmatter, key in (
+            ("name: 2026\ndescription: Writes prose.\n", "name"),
+            ("name: [plain-language]\ndescription: Writes prose.\n", "name"),
+            ("name: plain-language\ndescription: true\n", "description"),
+            ("name: plain-language\ndescription:\n  short: Writes prose.\n", "description"),
+            ("name: plain-language\n", "description"),
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                self.write_frontmatter(frontmatter)
+                self.check_result(1, f"{self.SKILL}: frontmatter {key} must be a string")
+
+    def test_key_outside_the_allowed_list_fails(self):
+        for key in ("desciption", "model", "version"):
+            with self.subTest(key=key):
+                self.write_frontmatter(f"name: plain-language\ndescription: Writes prose.\n{key}: x\n")
+                self.check_result(1, f"{self.SKILL}: frontmatter key '{key}' is not allowed")
+
+    def test_skill_using_all_nine_allowed_keys_passes(self):
+        self.write_frontmatter(
+            "name: plain-language\n"
+            "description: >-\n"
+            "  Writes, rewrites, and reviews prose in plain language.\n"
+            "  Use when writing a document for people to read.\n"
+            "license: Apache-2.0\n"
+            "compatibility: Needs Python 3.\n"
+            "metadata:\n"
+            "  author: example\n"
+            "allowed-tools: Read Grep\n"
+            'argument-hint: "[file]"\n'
+            "user-invocable: true\n"
+            "disable-model-invocation: false\n"
+        )
+        self.check_result(0, "Validation passed")
+
+    def test_name_and_description_rules_run_on_parsed_values(self):
+        for frontmatter, diagnostic in (
+            ('name: "plain-language-claude"\ndescription: Writes prose.\n', "name must not contain reserved words"),
+            ("name: 'Plain_Language'\ndescription: Writes prose.\n", "name must be 1-64 lowercase letters"),
+            ('name: "other-skill"\ndescription: Writes prose.\n', "frontmatter name must match the directory"),
+            ("name: plain-language\ndescription: >-\n  Writes <b>prose</b>.\n", "name and description must not contain XML tags"),
+            ('name: plain-language\ndescription: ""\n', "description must be 1-1024 characters"),
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                self.write_frontmatter(frontmatter)
+                self.check_result(1, f"{self.SKILL}: {diagnostic}")
+        self.write_frontmatter('name: "plain-language"\ndescription: "Writes prose: plainly."\n')
+        self.check_result(0, "Validation passed")
 
 class LicenseDeclarationTests(unittest.TestCase):
     # plain-language ships Apache-2.0 code and OGL-UK-3.0 content

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Validate repository manifests and Agent Skills without third-party packages."""
+"""Validate repository manifests and Agent Skills.
+
+Needs PyYAML, which CI installs, to read SKILL.md frontmatter as the hosts do.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,8 @@ import json
 import re
 import sys
 from pathlib import Path
+
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +26,24 @@ REQUIRED_CASES = ("Should activate", "Should not activate", "Expected behavior")
 RESERVED_WORDS = ("anthropic", "claude")
 XML_TAG_RE = re.compile(r"<[^>]+>")
 errors: list[str] = []
+
+# The only keys a published SKILL.md's frontmatter may use, as ADR 0012
+# decides (docs/adr/0012-content-checks-gate-every-pull-request.md): the
+# portable Agent Skills keys, then the Claude Code keys company-skills uses.
+# Adding a key here is a reviewed change.
+ALLOWED_FRONTMATTER_KEYS = frozenset(
+    {
+        "name",
+        "description",
+        "license",
+        "compatibility",
+        "metadata",
+        "allowed-tools",
+        "argument-hint",
+        "user-invocable",
+        "disable-model-invocation",
+    }
+)
 
 # Plugins each catalog lists beside company-skills, for users to install by
 # name. company-skills must not declare them as dependencies: Claude Code
@@ -65,33 +88,54 @@ def load_json(path: Path) -> dict:
     return value
 
 
-def scalar(value: str) -> str:
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-        return value[1:-1]
-    return value
+class DuplicateKeyError(yaml.YAMLError):
+    def __init__(self, key: object) -> None:
+        super().__init__(key)
+        self.key = key
 
 
-def parse_frontmatter(path: Path, text: str) -> dict[str, str]:
+class FrontmatterLoader(yaml.SafeLoader):
+    """PyYAML's safe loader, except that a repeated key in any mapping is an
+    error: PyYAML keeps the last value, and a host may keep another."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            try:
+                duplicate = key in seen
+            except TypeError:
+                continue  # unhashable: the base constructor reports it
+            if duplicate:
+                raise DuplicateKeyError(key)
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def parse_frontmatter(path: Path, text: str) -> dict | None:
+    """Return the SKILL.md frontmatter as parsed YAML, or None after reporting why it cannot be read."""
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         fail(path, "must start with YAML frontmatter")
-        return {}
+        return None
     try:
         end = next(index for index, line in enumerate(lines[1:], 1) if line.strip() == "---")
     except StopIteration:
         fail(path, "frontmatter has no closing ---")
-        return {}
-
-    fields: dict[str, str] = {}
-    for line in lines[1:end]:
-        if not line.strip() or line.startswith((" ", "\t")):
-            continue
-        match = re.match(r"^([A-Za-z0-9_-]+):\s*(.+)$", line)
-        if match:
-            fields[match.group(1)] = scalar(match.group(2))
+        return None
     if not "\n".join(lines[end + 1 :]).strip():
         fail(path, "instruction body must not be empty")
+    try:
+        fields = yaml.load("\n".join(lines[1:end]), Loader=FrontmatterLoader)
+    except DuplicateKeyError as exc:
+        fail(path, f"frontmatter key {exc.key!r} is duplicated")
+        return None
+    except yaml.YAMLError as exc:
+        fail(path, f"frontmatter is not valid YAML: {' '.join(str(exc).split())}")
+        return None
+    if not isinstance(fields, dict):
+        fail(path, "frontmatter must be a YAML mapping")
+        return None
     return fields
 
 
@@ -266,6 +310,28 @@ def validate_cases(skill: Path) -> None:
             fail(path, f"'## {heading}' needs at least one case")
 
 
+def validate_frontmatter(path: Path, fields: dict, directory: str) -> None:
+    for key in sorted((key for key in fields if key not in ALLOWED_FRONTMATTER_KEYS), key=str):
+        fail(path, f"frontmatter key {key!r} is not allowed; validate.py lists the allowed keys (ADR 0012)")
+    name = fields.get("name")
+    description = fields.get("description")
+    if not isinstance(name, str):
+        fail(path, "frontmatter name must be a string")
+    else:
+        if name != directory:
+            fail(path, "frontmatter name must match the directory")
+        if not 1 <= len(name) <= 64 or not NAME_RE.fullmatch(name):
+            fail(path, "name must be 1-64 lowercase letters, digits, and single hyphens")
+        if any(word in name for word in RESERVED_WORDS):
+            fail(path, "name must not contain reserved words: " + ", ".join(RESERVED_WORDS))
+    if not isinstance(description, str):
+        fail(path, "frontmatter description must be a string")
+    elif not 1 <= len(description) <= 1024:
+        fail(path, "description must be 1-1024 characters")
+    if any(isinstance(value, str) and XML_TAG_RE.search(value) for value in (name, description)):
+        fail(path, "name and description must not contain XML tags")
+
+
 def validate_skill(skill: Path) -> None:
     path = skill / "SKILL.md"
     if not path.is_file():
@@ -273,18 +339,8 @@ def validate_skill(skill: Path) -> None:
         return
     text = path.read_text(encoding="utf-8")
     fields = parse_frontmatter(path, text)
-    name = fields.get("name", "")
-    description = fields.get("description", "")
-    if name != skill.name:
-        fail(path, "frontmatter name must match the directory")
-    if not 1 <= len(name) <= 64 or not NAME_RE.fullmatch(name):
-        fail(path, "name must be 1-64 lowercase letters, digits, and single hyphens")
-    if any(word in name for word in RESERVED_WORDS):
-        fail(path, "name must not contain reserved words: " + ", ".join(RESERVED_WORDS))
-    if not 1 <= len(description) <= 1024:
-        fail(path, "description must be 1-1024 characters")
-    if XML_TAG_RE.search(name) or XML_TAG_RE.search(description):
-        fail(path, "name and description must not contain XML tags")
+    if fields is not None:
+        validate_frontmatter(path, fields, skill.name)
     if len(text.splitlines()) > 500:
         fail(path, "SKILL.md must stay at or below 500 lines")
     if "[TODO:" in text:

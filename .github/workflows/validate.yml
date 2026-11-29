@@ -22,7 +22,14 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - run: python3 scripts/validate.py
+      # validate.py runs the agent instructions and descriptions content checks
+      # (ADR 0012), and prints the total size of all skill descriptions, which
+      # goes to the job summary. scripts/tests/test_validate_workflow.py checks
+      # that this step stays in place.
+      - name: Validate manifests, skills and agent instructions
+        run: |
+          set -o pipefail
+          python3 scripts/validate.py | tee -a "$GITHUB_STEP_SUMMARY"
       - run: python3 -m unittest discover -s scripts/tests
       - name: Run skill script tests
         run: |

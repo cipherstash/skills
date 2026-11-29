@@ -49,6 +49,12 @@ FALLBACK_RE = re.compile(r"cannot be loaded|is not installed|is not available|is
 FALLBACK_LINES = 3
 REFERENCE_SUFFIXES = (".md", ".js", ".yaml", ".yml", ".py", ".json", ".sh", ".toml")
 
+# The agent-instruction rules from ADR 0012 (docs/adr/0012-content-checks-gate-every-pull-request.md).
+# 200 lines is the size Claude Code's guidance gives for an instruction file.
+AGENTS_MAX_LINES = 200
+# CLAUDE.md holds only this import, so every Claude Code version reads AGENTS.md.
+CLAUDE_IMPORT = "@AGENTS.md"
+
 def fail(path: Path, message: str) -> None:
     errors.append(f"{path.relative_to(ROOT)}: {message}")
 
@@ -249,6 +255,30 @@ def validate_manifests() -> None:
             fail(claude_market_path, f"{name}: git-subdir pin must match in both marketplace catalogs")
 
 
+def validate_agent_instructions() -> None:
+    """AGENTS.md stays small enough for agents to follow, and CLAUDE.md only imports it."""
+    claude = ROOT / "CLAUDE.md"
+    # A symlink breaks on Windows checkouts, and Claude's Edit and Write tools refuse to write through one.
+    if claude.is_symlink():
+        fail(claude, "must be a regular file, not a symlink")
+    elif not claude.exists():
+        fail(claude, f"is required, holding only the {CLAUDE_IMPORT} import")
+    # The one line, with at most one line ending (LF, or CRLF on a Windows checkout).
+    elif not claude.is_file() or claude.read_bytes().decode("utf-8", "replace") not in (
+        CLAUDE_IMPORT,
+        CLAUDE_IMPORT + "\n",
+        CLAUDE_IMPORT + "\r\n",
+    ):
+        fail(claude, f"must hold only the {CLAUDE_IMPORT} import, so that AGENTS.md stays the one source of guidance")
+    agents = ROOT / "AGENTS.md"
+    if not agents.is_file():
+        fail(agents, "is required")
+        return
+    lines = len(agents.read_text(encoding="utf-8").splitlines())
+    if lines > AGENTS_MAX_LINES:
+        fail(agents, f"must stay at or below {AGENTS_MAX_LINES} lines (has {lines})")
+
+
 def validate_cases(skill: Path) -> None:
     path = skill / "tests" / "prompts.md"
     if not path.is_file():
@@ -266,11 +296,12 @@ def validate_cases(skill: Path) -> None:
             fail(path, f"'## {heading}' needs at least one case")
 
 
-def validate_skill(skill: Path) -> None:
+def validate_skill(skill: Path) -> str:
+    """Validate one skill and return its description, or "" when it has none."""
     path = skill / "SKILL.md"
     if not path.is_file():
         fail(path, "is required")
-        return
+        return ""
     text = path.read_text(encoding="utf-8")
     fields = parse_frontmatter(path, text)
     name = fields.get("name", "")
@@ -303,6 +334,7 @@ def validate_skill(skill: Path) -> None:
         if not resolved.exists():
             fail(path, f"reference does not exist: {target}")
     validate_cases(skill)
+    return description
 
 
 def is_plugin_namespace(name: str) -> bool:
@@ -364,21 +396,24 @@ def validate_skill_references(skills: list[Path]) -> None:
 def main() -> int:
     errors.clear()
     validate_manifests()
+    validate_agent_instructions()
     skills = (
         sorted(path for path in SKILLS.iterdir() if path.is_dir() and not path.name.startswith("."))
         if SKILLS.is_dir() else []
     )
     if SKILLS.is_dir() and not skills:
         fail(SKILLS, "must contain at least one skill")
-    for skill in skills:
-        validate_skill(skill)
+    # Every description loads at the start of every session. ADR 0012 reports the
+    # total, which CI writes to the job summary, with no threshold.
+    total = sum(len(validate_skill(skill)) for skill in skills)
     validate_skill_references(skills)
+    count = len(skills)
+    print(f"Description total: {total} characters across {count} skill{'s' if count != 1 else ''}.")
     if errors:
         print("Validation failed:", file=sys.stderr)
         for error in errors:
             print(f"- {error}", file=sys.stderr)
         return 1
-    count = len(skills)
     print(f"Validation passed ({count} skill{'s' if count != 1 else ''}).")
     return 0
 

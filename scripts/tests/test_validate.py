@@ -36,6 +36,9 @@ class PackagingTests(unittest.TestCase):
         self.root = Path(temp.name)
         for directory in ("plugins", ".agents", ".claude-plugin"):
             shutil.copytree(REPO / directory, self.root / directory)
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            if (REPO / name).is_file():
+                shutil.copy2(REPO / name, self.root / name)
         plugin = self.root / "plugins/company-skills"
         paths = patch.multiple(validate, ROOT=self.root, PLUGIN=plugin, SKILLS=plugin / "skills")
         paths.start()
@@ -56,6 +59,71 @@ class PackagingTests(unittest.TestCase):
 
     def test_repository_passes(self):
         self.check_result(0, "Validation passed")
+
+    def write_agents(self, lines):
+        (self.root / "AGENTS.md").write_text("".join(f"line {number}\n" for number in range(lines)), encoding="utf-8")
+
+    def test_agents_md_may_have_200_lines(self):
+        self.write_agents(200)
+        self.check_result(0, "Validation passed")
+
+    def test_agents_md_over_200_lines_fails(self):
+        self.write_agents(201)
+        self.check_result(1, "AGENTS.md: must stay at or below 200 lines (has 201)")
+
+    def test_claude_md_is_required(self):
+        (self.root / "CLAUDE.md").unlink(missing_ok=True)
+        self.check_result(1, "CLAUDE.md: is required, holding only the @AGENTS.md import")
+
+    def test_claude_md_must_not_be_a_symlink(self):
+        claude = self.root / "CLAUDE.md"
+        claude.unlink()
+        claude.symlink_to("AGENTS.md")
+        self.check_result(1, "CLAUDE.md: must be a regular file, not a symlink")
+
+    def test_claude_md_must_not_be_a_dangling_symlink(self):
+        claude = self.root / "CLAUDE.md"
+        claude.unlink()
+        claude.symlink_to("missing.md")
+        self.check_result(1, "CLAUDE.md: must be a regular file, not a symlink")
+
+    def test_claude_md_holding_only_the_import_passes(self):
+        for text in ("@AGENTS.md", "@AGENTS.md\n", "@AGENTS.md\r\n"):
+            with self.subTest(text=text):
+                (self.root / "CLAUDE.md").write_bytes(text.encode())
+                self.check_result(0, "Validation passed")
+
+    def test_claude_md_must_hold_only_the_import(self):
+        for text in ("", "\n", "# Guidance\n\n@AGENTS.md\n", "@AGENTS.md\nAlso run the tests.\n", "@README.md\n", "@./AGENTS.md\n", "@AGENTS.md\n\n"):
+            with self.subTest(text=text):
+                (self.root / "CLAUDE.md").write_text(text, encoding="utf-8")
+                self.check_result(1, "CLAUDE.md: must hold only the @AGENTS.md import")
+
+    def test_claude_md_must_be_a_file(self):
+        claude = self.root / "CLAUDE.md"
+        claude.unlink()
+        claude.mkdir()
+        self.check_result(1, "CLAUDE.md: must hold only the @AGENTS.md import")
+
+    def replace_skills(self, descriptions):
+        """Replace the published skills with minimal ones holding these descriptions."""
+        shutil.rmtree(validate.SKILLS)
+        cases = "".join(f"## {heading}\n\n- A case.\n\n" for heading in validate.REQUIRED_CASES)
+        for name, description in descriptions.items():
+            skill = validate.SKILLS / name
+            (skill / "tests").mkdir(parents=True)
+            (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n\nDo the thing.\n")
+            (skill / "tests/prompts.md").write_text(cases)
+
+    def test_reports_the_description_total(self):
+        # 10 + 25 characters.
+        self.replace_skills({"first-skill": "Ten chars.", "second-skill": "Exactly twenty-five here."})
+        self.check_result(0, "Description total: 35 characters across 2 skills.")
+
+    def test_reports_the_description_total_when_validation_fails(self):
+        self.replace_skills({"first-skill": "x" * 1025, "second-skill": "Ten chars."})
+        self.check_result(1, "Description total: 1035 characters across 2 skills.")
+        self.check_result(1, "first-skill/SKILL.md: description must be 1-1024 characters")
 
     def test_codex_skill_path_is_required(self):
         for value in (None, "./.codex-plugin/skills/", "../skills/"):

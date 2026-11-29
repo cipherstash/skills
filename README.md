@@ -183,7 +183,7 @@ Each skill is authored once under `plugins/company-skills/skills/`. The portable
 | --- | --- | --- |
 | `review-audit` | Audit existing PR feedback against the PR head | Explicit or automatic |
 | `review-cross-check` | Verify new findings and report which are new against existing PR feedback; reports only, so run `review-post` to publish them | Explicit or automatic |
-| `review-post` | Post review findings to a PR with source-tagged inline comments and a review attestation | Explicit or automatic |
+| `review-post` | Post review findings to a PR as a comment review, with source-tagged inline comments and a review attestation, without waiting for approval | Explicit or automatic |
 | `review-fix` | Verify findings and fix confirmed defects | Explicit or automatic |
 | `run-report` | Log every problem an unattended run hits and publish a run report as a Claude artifact | Explicit or automatic |
 | `vanta-triage` | Reconcile open Vanta vulnerability findings with Linear issues: file, retarget, refresh, realign, reopen, and close | Explicit or automatic |
@@ -204,6 +204,8 @@ Each skill is authored once under `plugins/company-skills/skills/`. The portable
 Code review skills (`review-*`) work with the findings of a code review: auditing a PR's existing feedback, cross-checking new findings against it, posting them, and fixing them. None of them performs the review itself. `golang-review` performs one for a Go change and reports findings in the severities they take.
 
 Convention skills, such as the Rust skills (`rust-*`), `golang-practices`, and `aws-service-architecture`, carry rules rather than a workflow. Claude Code applies them automatically and hides them from the `/` menu. Codex selects them implicitly.
+
+`review-post` posts when invoked: it shows the target pull request, the reviewed commit, the head, and the full draft, then posts without waiting for approval. To see the draft without posting, ask for a draft, such as "draft the review for PR 42". It always posts a comment review. A request to approve or to request changes still posts the findings as a comment review, and the verdict is left to a person in GitHub. It stops, and posts nothing more, when the head moved since the review, another review appears while it posts, you have a pending review of your own on the pull request, or the pull request, the findings, or the reviewed commit is missing. After a moved head, re-verify the findings with `review-cross-check`. To have Claude Code ask before every review it posts, add a `permissions.ask` rule, as [CONTRIBUTING.md](CONTRIBUTING.md#where-a-wanted-approval-goes) shows.
 
 `review-audit` and `review-cross-check` require Python 3, Git, and `gh` authenticated for the target repository; `review-post` requires `gh` and `python3` or `jq`. `golang-review` requires Git and the Go toolchain to run its checks, and the GitHub MCP server or `gh` to review a pull request; without them it reviews by reading and reports the checks it could not run. When `golangci-lint` or `govulncheck` is not installed, it fetches it from the Go module proxy at the version `golang-practices` pins. These are local CLI dependencies; the plugin does not bundle an MCP server.
 

@@ -52,21 +52,33 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 
 An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
 
-In Claude Code, add a `permissions.ask` rule to the project's `.claude/settings.json` to have Claude Code ask before every pull request it opens. A `permissions.deny` rule blocks the command instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh pr create` only on a host without that server. The stacking-pull-requests skill can open pull requests with `gh stack submit`.
+
+The MCP tool's name contains the name your settings give the GitHub server, `github` in the example below. A route the rules do not name, such as a `POST` to the pulls endpoint with `gh api`, still opens a pull request with no question. A `permissions.deny` rule blocks the command or tool instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
 
 ```json
 {
   "permissions": {
-    "ask": ["Bash(gh pr create *)"]
+    "ask": [
+      "Bash(gh pr create *)",
+      "Bash(gh stack submit *)",
+      "mcp__github__create_pull_request"
+    ]
   }
 }
 ```
 
-In Codex, add a `prompt` rule to a `.rules` file, such as `~/.codex/rules/default.rules`, or `.codex/rules/` in a trusted project. Use `decision = "forbidden"` to block the command instead.
+In Codex, add `prompt` rules to a `.rules` file, such as `~/.codex/rules/default.rules`, or `.codex/rules/` in a trusted project. Use `decision = "forbidden"` to block the command instead. A `.rules` file covers shell commands only, so these rules do not stop a pull request that an MCP tool opens.
 
 ```python
 prefix_rule(
     pattern = ["gh", "pr", "create"],
+    decision = "prompt",
+    justification = "A person approves each pull request before it opens.",
+)
+
+prefix_rule(
+    pattern = ["gh", "stack", "submit"],
     decision = "prompt",
     justification = "A person approves each pull request before it opens.",
 )

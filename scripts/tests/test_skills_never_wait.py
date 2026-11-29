@@ -50,6 +50,11 @@ class DecisionRecordsTest(unittest.TestCase):
         self.assertIn("A review never asks for it (ADR 0013)", text)
         self.assertIn("The only trigger is the execution surface", text)
 
+    def test_adr_0002_no_longer_waits_for_or_asks_the_user(self):
+        text = flat(read(ADR_0002))
+        self.assertNotIn("until the user says yes", text)
+        self.assertNotIn("asks the user", text)
+
 
 class GlossaryTest(unittest.TestCase):
     def test_defines_the_skill_behaviour_terms(self):
@@ -98,11 +103,25 @@ class WantedApprovalTest(unittest.TestCase):
 
     def test_gives_a_claude_code_permissions_ask_example(self):
         self.assertIn("`permissions.ask`", self.text)
-        self.assertIn('```json { "permissions": { "ask": ["Bash(', self.text)
+        self.assertRegex(self.text, r'```json \{ "permissions": \{ "ask": \[ ?"Bash\(')
 
     def test_gives_a_codex_rules_example(self):
         self.assertIn("In Codex", self.text)
         self.assertIn('prefix_rule( pattern = ["gh", "pr", "create"], decision = "prompt",', self.text)
+
+    def test_the_claude_code_example_covers_every_route_the_skills_open_a_pull_request_by(self):
+        # authoring-pull-requests opens a pull request with the GitHub MCP server's create_pull_request tool, and falls
+        # back to gh pr create; stacking-pull-requests' gh stack submit --auto can open them too.
+        example = self.text.split("```json", 1)[1].split("```", 1)[0]
+        for rule in ('"Bash(gh pr create *)"', '"Bash(gh stack submit *)"', '"mcp__github__create_pull_request"'):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, example)
+        self.assertNotIn("before every pull request it opens", self.text)
+        self.assertIn("A rule matches only the commands and tools it names", self.text)
+
+    def test_the_codex_example_says_it_covers_shell_commands_only(self):
+        self.assertIn('prefix_rule( pattern = ["gh", "stack", "submit"], decision = "prompt",', self.text)
+        self.assertIn("covers shell commands only", self.text)
 
 
 class BehaviorCasesTest(unittest.TestCase):

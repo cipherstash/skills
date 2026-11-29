@@ -6,7 +6,7 @@ CI runs the check suite, and CI is the hard gate on every pull request. An agent
 
 An agent may run a tool when the tool gives useful insight or analysis. A language's review skill may fetch only its check suite's own tools, at the versions pinned in the practices skill, into `.<lang>-review-tools/`, with install scripts turned off. It never installs the change's dependencies. A tool that needs them, such as TypeScript's type-aware lint or Python's mypy, is reported as a limit of the review.
 
-Each language's skills list their execution surface (see GLOSSARY). The review reads tool configuration from the base commit. The change may touch anything on that list. Then the agent runs no tool that would run the change's code, such as its tests or build scripts, until the user says yes. A tool that only reads the code may still run.
+Each language's skills list their execution surface (see GLOSSARY). The review reads tool configuration from the base commit. The change may touch anything on that list. Then the agent runs no tool that would run the change's code, such as its tests or build scripts, without a yes. A tool that only reads the code may still run.
 
 The yes comes from the request, such as "review it and run its tests", or from the repository's `AGENTS.md` or `CLAUDE.md` as it stands at the base commit. A review never reads it from the change, which could otherwise grant itself the yes. A review never asks for it (ADR 0013). Without it, the review records each held-back tool as not run, gives the exact command, and finishes the rest. The only trigger is the execution surface: who wrote the change does not matter. A language ADR that holds back more, such as building a dependency change, takes its yes the same way.
 
@@ -28,4 +28,4 @@ This replaces the "No installs during a review" gotcha in `building-language-ski
 
 ## Consequences
 
-Rust's review asks the user more often than Go's, because even `cargo check` runs the change's build scripts.
+Rust's review holds back tools more often than Go's, because even `cargo check` runs the change's build scripts.

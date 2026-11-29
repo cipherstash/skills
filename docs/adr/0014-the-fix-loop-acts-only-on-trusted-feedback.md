@@ -49,7 +49,7 @@ A person starts it by typing its command, or implement-tickets calls it for its 
 
 ## Consequences
 
-The shared Claude review workflow must accept a review comment command from the agent account the loop runs as. Today it ignores those: every `@cipherstash-agent review` comment that account posted was decided "no fire". That change is made in the shared workflows repository and blocks the loop's build, as do review-fix never committing (#51) and review-resolve (#52).
+The shared Claude review workflow must accept a review comment command from the agent account the loop runs as. Today it ignores those: every `@cipherstash-agent review` comment that account posted was decided "no fire". That change is made in the shared workflows repository and blocks the loop's build, as do review-fix never committing (#189) and review-resolve (#52).
 
 implement-tickets needs a ticket to call the new skill for its Fix phase, and its default of two rounds becomes three. Each repository that wants colleagues' comments acted on adds one line naming its team to `AGENTS.md` or `CLAUDE.md`.
 

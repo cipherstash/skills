@@ -206,5 +206,75 @@ class VersionBumpTests(unittest.TestCase):
         self.assertFails(self.repo.check(), f"{MANIFESTS[0]} is at 0.22, which is not a semantic version")
 
 
+class VersionBumpErrorTests(unittest.TestCase):
+    """Exit status 2: the check stops before it can decide, and says why on stderr."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.repo = Fixture(scratch.name, "0.21.0")
+
+    def assertStops(self, result, *expected):
+        self.assertEqual(result.returncode, 2, msg=result.stdout + result.stderr)
+        for text in expected:
+            self.assertIn(text, result.stderr)
+
+    def change_skill(self):
+        self.repo.write(f"{PLUGIN}/skills/example/SKILL.md", "---\nname: example\n---\n\nNew text.\n")
+
+    def run_command(self, *args):
+        return subprocess.run(
+            [sys.executable, str(COMMAND), *args], cwd=self.repo.root, env=GIT_ENV, capture_output=True, text=True
+        )
+
+    def test_stops_without_a_base_argument(self):
+        self.assertStops(self.run_command(), "usage: check_version_bump.py <base branch>")
+
+    def test_stops_with_an_empty_base_argument(self):
+        self.assertStops(self.run_command(""), "usage: check_version_bump.py <base branch>")
+
+    def test_stops_when_a_manifest_is_deleted_on_the_branch(self):
+        self.change_skill()
+        self.repo.set_versions("0.21.1")
+        Path(self.repo.root, MANIFESTS[1]).unlink()
+        self.repo.commit("docs(example): add text")
+        self.assertStops(self.repo.check(), "Version bump: ", f"HEAD:{MANIFESTS[1]}", "does not exist")
+
+    def test_stops_when_a_manifest_has_no_version(self):
+        self.change_skill()
+        self.repo.set_versions("0.21.1")
+        self.repo.write(MANIFESTS[2], json.dumps({"name": "company-skills"}) + "\n")
+        self.repo.commit("docs(example): add text")
+        self.assertStops(self.repo.check(), f"cannot read the version in {MANIFESTS[2]} at HEAD")
+
+    def test_stops_when_mains_manifests_disagree(self):
+        self.repo.git("checkout", "-q", "main")
+        self.repo.set_versions("0.21.0", "0.21.1", "0.21.0")
+        self.repo.commit("chore: half a release")
+        self.repo.git("checkout", "-q", "-B", "pr")
+        self.change_skill()
+        self.repo.set_versions("0.22.0")
+        self.repo.commit("docs(example): add text")
+        self.assertStops(
+            self.repo.check(), "main's manifests do not hold one semantic version: ['0.21.0', '0.21.1']"
+        )
+
+    def test_stops_when_mains_version_is_not_semantic(self):
+        self.repo.git("checkout", "-q", "main")
+        self.repo.set_versions("0.21")
+        self.repo.commit("chore: a bad release")
+        self.repo.git("checkout", "-q", "-B", "pr")
+        self.change_skill()
+        self.repo.set_versions("0.22.0")
+        self.repo.commit("docs(example): add text")
+        self.assertStops(self.repo.check(), "main's manifests do not hold one semantic version: ['0.21']")
+
+    def test_stops_on_a_git_error_when_the_base_does_not_exist(self):
+        self.change_skill()
+        self.repo.commit("docs(example): add text")
+        self.repo.git("branch", "-D", "main")
+        self.assertStops(self.repo.check(), "Version bump: git diff")
+
+
 if __name__ == "__main__":
     unittest.main()

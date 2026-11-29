@@ -138,5 +138,5 @@ _Avoid_: Docs ticket
 ## Repository checks
 
 **Content check**:
-A CI check over the text this repository ships or follows: skills and their references, the root docs, GLOSSARY.md, the ADRs, and the plugin and marketplace manifests. Examples are the link and anchor check, the frontmatter check, and the version bump check. Content checks apply whatever the language, and gate every pull request the way a check suite does. They are not part of any language's check suite. ADR 0012 lists them.
+A CI check over the text this repository ships or follows: skills and their references, the root docs, GLOSSARY.md, the ADRs, and the plugin and marketplace manifests. Examples are the link and anchor check, the frontmatter check, and the version bump check. Content checks apply whatever the language, and gate pull requests the way a check suite does. The version bump check applies only to pull requests into `main`. They are not part of any language's check suite. ADR 0012 lists them.
 _Avoid_: Repository check suite, docs lint, skill checks

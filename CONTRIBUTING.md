@@ -167,7 +167,7 @@ Install and refresh the plugin using the [README's Codex instructions](README.md
 
 ## Releases
 
-Installed copies are cached by plugin version, so users receive a change only when the version changes. For every change meant to reach installed users, bump `version` in all three manifests together: `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ.
+Installed copies are cached by plugin version, so users receive a change only when the version changes. For every pull request into `main` that changes anything under `plugins/company-skills/`, tests included, bump `version` in all three manifests together (see [Content checks](#content-checks)): `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ.
 
 Keep all three manifests aligned on identity as well. The Codex compatibility manifest must publish `./skills/`. Both marketplace catalogs must point to `./plugins/company-skills` relative to the repository root. Keep Codex marketplace policies and its display name populated. Update the README's skill list when adding or removing a workflow.
 
@@ -197,11 +197,11 @@ The validator checks this repository's packaging contract, skill metadata, refer
 
 ## Content checks
 
-Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Each one is built by its own ticket, and until that ticket lands, its check does not run yet.
+Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The 1,024-character description limit already runs in `scripts/validate.py`.
 
 - **Links and anchors**: every relative link and `#anchor` in every tracked Markdown file resolves.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys.
-- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s.
+- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. Until `main` requires a branch to be up to date, merge `main` into such a pull request, and let CI pass, just before merging.
 - **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`.
 - **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total.
 - **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`.

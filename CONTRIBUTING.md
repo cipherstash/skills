@@ -191,7 +191,7 @@ python3 scripts/validate.py
 python3 -m unittest discover -s scripts/tests
 ```
 
-With Claude Code installed, also run `claude plugin validate . --strict` and `claude plugin validate plugins/company-skills --strict`. Keep `--strict` in both commands. If a command prints prose instead of a validation report, treat it as a failure. Claude Code has sometimes read these commands as a prompt and started a session. That session printed its own answer, not the validator's report.
+CI runs Claude Code's plugin validator on every pull request, so running it locally is optional. CI runs `claude plugin validate . --strict --json` and `claude plugin validate plugins/company-skills --strict --json` from a pinned Claude Code, and fails unless each exits 0 and prints the validator's JSON report. The validator needs no credentials. To run it locally, keep `--strict` in both commands. If a command prints prose instead of a validation report, treat it as a failure. Claude Code has sometimes read these commands as a prompt and started a session. That session printed its own answer, not the validator's report.
 
 The validator checks this repository's packaging contract, skill metadata, reference paths, size limits, and the behavior-case structure. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
 

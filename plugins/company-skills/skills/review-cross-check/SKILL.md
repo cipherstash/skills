@@ -11,7 +11,12 @@ Reduce a fresh set of review findings to what the existing review has not said. 
 ## Inputs
 
 - A PR number or URL, from the request or the conversation. Without one, stop and say the PR is missing.
-- The new findings, merged from every place they are given: a review run earlier in this conversation, findings pasted into the request, and a handoff file whose path the request names. A handoff file is a Markdown or JSON file that lists findings, each with a file:line, a claim, a failure scenario where there is one, a severity, and its source. With no findings in any of them, stop and say the findings are missing. Producing them is a review's job.
+- The new findings, merged from every place they are given:
+  - a review run earlier in this conversation;
+  - findings pasted into the request;
+  - a handoff file whose path the request names. It is a Markdown or JSON file that lists findings. Each finding has a file:line, a claim, a severity, its source, and a failure scenario where there is one.
+
+  With no findings in any of them, stop and say the findings are missing. Producing them is a review's job.
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on. This skill never waits for a person.
 

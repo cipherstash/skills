@@ -89,11 +89,11 @@ A workflow that takes the review feedback already on a pull request through audi
 _Avoid_: Review loop, autofix
 
 **Round**:
-One pass of a fix loop: audit the feedback on the pull request's head, fix what is confirmed, push the fixes, then wait for the automated review of the new commit and for CI. A fix loop runs at most three rounds unless the request names another number.
+One pass of a fix loop: audit the feedback on the pull request's head, fix what is confirmed, push the fixes, ask the repository's automated reviewer to review the new commit, then wait for that review and for CI. A fix loop runs at most three rounds unless the request names another number.
 _Avoid_: Iteration, pass, cycle
 
 **Trusted feedback**:
-Review feedback that a fix loop acts on: comments from members of the team the repository trusts to direct an agent, from the repository's automated reviewers, and failing CI. A fix loop lists all other feedback in its report and does not act on it.
+Review feedback that a fix loop acts on: comments from members of the team that `AGENTS.md` or `CLAUDE.md` at the base commit names as trusted to direct an agent, comments from the repository's automated reviewers, and failing CI. With no team named, only the automated reviewers and CI are trusted. A fix loop lists all other feedback in its report and does not act on it.
 _Avoid_: Authorised comments, valid feedback
 
 **Pre-existing finding**:

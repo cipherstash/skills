@@ -10,7 +10,7 @@
 - "Sync Vanta with Linear for stack only."
 - "Run the Vanta triage" when only one of `VANTA_CLIENT_ID` and `VANTA_CLIENT_SECRET` is set: the run stops at step 1 and reports which credential is missing, without asking.
 - "Run the Vanta triage" when neither is set and no network secret covers `api.vanta.com`: step 1 stops on the HTTP 401 and the error asks whether a network secret is configured.
-- "Sync Vanta with Linear, just the suite" when no repo or image is called that: asks which repo or image is meant before step 1. In an unattended run it runs unfiltered as a dry run and reports the unresolved filter.
+- "Sync Vanta with Linear, just the suite" when no repo or image is called that: runs unfiltered as a dry run, makes no Linear writes, and the report names the filter `the suite` as one it could not resolve. It never asks which repo or image is meant, whether a person is present or a schedule started the run.
 
 ## Should not activate
 
@@ -54,7 +54,8 @@
 - An issue retaining its key and digest but missing its advisory JSON block, carrying multiple blocks, or carrying a block whose identifying fields disagree with the key is refreshed rather than kept. A closed issue with an edited advisory range is repaired when reopened even if the stored digest still matches Vanta. Covered by `test_vanta.py`.
 - Unparsed `[Vanta]` issues (AWS configuration findings, legacy umbrellas) are listed and never edited or closed.
 - Dry-run mode performs no Linear writes and says so.
-- Once step 1 starts, the run never stops to ask a question.
+- The run never stops to ask a question, before step 1 or after it, and behaves the same whether a person is present or not. It never checks whether a schedule or a routine started it.
+- A run with nobody present, such as a scheduled routine: the run reaches its outcome (Linear matches Vanta, or the dry-run plan) or stops on a step 1 to 3 error, and the report says which, with the counts and any unresolved filter.
 - A track-upstream group whose package has a registry release above the upper bound of the affected range holding the installed version, and outside every other range, is retitled `[Vanta] Remediate <pkg> to <lowest such release> (<repo>)`. With an affected range of `>=1.0.0 <1.2.2`, an existing 0.1.0 never counts as the fix: it predates the vulnerability, and before 1.2.2 is published the group stays track-upstream. The override writes title only on a `keep`, title plus the action's `patch` on a `refresh`, never a hand-edited section. An issue already titled Remediate at that version or higher gets no override write. When the registry cannot be queried, the group stays track-upstream and the report lists it as unchecked.
 
 - A fetched generated section has lost its `Vanta key:` line after a human edit. Report the issue as damaged, preserve all human text, and withhold writes to matching groups; other groups continue. Apply this to open, Done, and cancelled issues.

@@ -1,6 +1,6 @@
 # Content checks gate every pull request
 
-Status: proposed, 2026-11-30
+Status: accepted, 2026-11-30
 
 Until now, CI checked this repository's text only through `scripts/validate.py`. That covered manifests, skill names and descriptions, the SKILL.md length, behaviour cases, and links inside SKILL.md to files that exist. Nothing checked links elsewhere, or any `#anchor`. Frontmatter was parsed by hand, so a folded `description: >-` passed as a 2-character description. Nothing made a skill change raise the version, though with a pinned `version` users stay on their cached copy until the string changes. Another repository's agent-documentation checks showed what was missing. We decided which **content checks** (see GLOSSARY) this repository runs. ADR 0002 already makes CI the gate, and ADR 0001 already requires pinned tools and no baseline. Both hold here.
 

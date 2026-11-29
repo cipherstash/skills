@@ -307,6 +307,25 @@ class PackagingTests(unittest.TestCase):
         self.add_reference("Invoke `mattpocock-skills:tdd`.\n", relative="tests/extra.md")
         self.check_result(0, "Validation passed")
 
+    def add_skill_link(self, target):
+        path = self.root / "plugins/company-skills/skills/plain-language/SKILL.md"
+        path.write_text(path.read_text() + f"\nSee [the link]({target}).\n")
+
+    def test_skill_link_to_a_missing_file_is_left_to_the_link_check(self):
+        # remark-validate-links decides whether a link target exists (ADR 0012).
+        self.add_skill_link("references/missing.md#nowhere")
+        self.check_result(0, "Validation passed")
+
+    def test_skill_link_that_escapes_the_skill_directory_fails(self):
+        for target in ("../golang-practices/SKILL.md", "../../../../README.md#license"):
+            with self.subTest(target=target):
+                shutil.copy(
+                    REPO / "plugins/company-skills/skills/plain-language/SKILL.md",
+                    self.root / "plugins/company-skills/skills/plain-language/SKILL.md",
+                )
+                self.add_skill_link(target)
+                self.check_result(1, f"plain-language/SKILL.md: reference escapes the skill directory: {target.split('#')[0]}")
+
     def test_unparsed_catalog_reports_no_missing_bundled_plugins(self):
         for relative in (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"):
             with self.subTest(catalog=relative):

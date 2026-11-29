@@ -443,7 +443,8 @@ Keep the line and make no other linking call: no GraphQL, and no \`company-skill
 In the body, say the PR links to the ticket on that retarget. Never say it is already linked or linked separately.
 `
   : `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, and this run's PRs end on \`${BASE}\`, so \`Closes #${t.number}\` never links it.
-After the PR is open, link it to ticket #${t.number} with the \`company-skills:linking-github-issues\` skill, and read the link back. If the skill cannot make the link, record a deviation and say so in the body. Never say it is linked unless the read-back shows it.
+After the PR is open, use the \`company-skills:linking-github-issues\` skill to link it as the pull request that closes ticket #${t.number}
+(\`addCloseIssueReferences\`), and read the link back. If the skill cannot make the link, record a deviation and say so in the body. Never say it is linked unless the read-back shows it.
 `}Keep it a draft. ${USE_ROUTINE ? `Then start the Claude review routine: ${ROUTINE}
 Record whether the request went through.` : 'This repository has no Claude review routine: request no review.'}`, {
       label: `pr #${t.number}`, phase: 'Build', model: SONNET, schema: PR_SCHEMA,

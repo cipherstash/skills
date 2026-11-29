@@ -28,18 +28,18 @@ gh-stack defines these codes in `cmd/utils.go`, checked at the version that SKIL
 
 | Code | Meaning | What to do |
 |---:|---|---|
-| 1 | The command failed, and has already printed the error. | Read the error, then stop and tell the user. |
+| 1 | The command failed, and has already printed the error. | Read the error, then stop and report it. |
 | 2 | The branch is not in a stack. | Run `gh stack init` or `gh stack checkout <target>`. |
 | 3 | A conflict. The meaning depends on the command. | See the next table. |
 | 4 | A GitHub API call failed. | Run `gh auth status`, then try again. |
-| 5 | The arguments are not valid. `gh stack merge` also returns 5 for a draft, a closed pull request, or one outside the stack. | Read the error. For a draft, ask the user. Do not mark it ready yourself. |
+| 5 | The arguments are not valid. `gh stack merge` also returns 5 for a draft, a closed pull request, or one outside the stack. | Read the error. For a draft, stop and report the drafts. Do not mark a pull request ready unless the request asks. |
 | 6 | gh-stack cannot choose between several stacks or remotes. | Check out a branch that only one stack contains, and pass `--remote origin`. |
 | 7 | A rebase is already in progress. | Run `gh stack rebase --continue` or `gh stack rebase --abort`. |
 | 8 | Another `gh stack` command has taken the lock. | Wait, then try again. Do not delete the lock file. |
-| 9 | GitHub refused the Stacks API. | Tell the user. Do not build a chain by hand. |
+| 9 | GitHub refused the Stacks API. | Stop and report it. Do not build a chain by hand. |
 | 10 | A `modify` session is paused. | Run `gh stack modify --abort`. |
 
-For any code that this table does not list, stop and tell the user.
+For any code that this table does not list, stop and report it.
 
 ### Exit code 3 by command
 
@@ -47,8 +47,8 @@ For any code that this table does not list, stop and tell the user.
 |---|---|---|
 | `rebase` | The rebase stopped on a conflict, and is still in progress. | Fix the files, run `git add`, then run `gh stack rebase --continue`. |
 | `sync` | The rebase hit a conflict. `sync` has already restored every branch, so no rebase is in progress. | Run `gh stack rebase --remote origin`, and resolve the conflict there. |
-| `merge` | GitHub found a conflict when it tried to merge. | Tell the user. |
-| `checkout` | The local stack and the stack on GitHub list different branches. | Tell the user. |
+| `merge` | GitHub found a conflict when it tried to merge. | Stop and report it. |
+| `checkout` | The local stack and the stack on GitHub list different branches. | Stop and report it. |
 
 Only after `rebase` does `gh stack rebase --continue` work. After the other commands, it fails with "no rebase in progress".
 

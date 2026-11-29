@@ -1,0 +1,34 @@
+# Behavior cases
+
+`test_resolve_threads.py` covers `scripts/resolve_threads.py` against a fake `gh`: `python3 -m unittest discover -s tests` from the skill directory.
+
+## Should activate
+
+- `/review-resolve 42` right after review-audit reported on PR 42 in the same session.
+- "Resolve the threads that are fixed on https://github.com/org/repo/pull/42."
+- "Clean up the review threads on PR 42 now that the fixes are pushed."
+- "Resolve PR 42's addressed threads from the audit in /tmp/run/audit-42.md" — the report comes from the handoff file.
+- "Resolve the fixed threads" with no PR given and none inferable: the skill stops and says it needs a PR number or URL. It asks no question and calls no gh command.
+
+## Should not activate
+
+- "What review feedback is still outstanding on PR 42?" — review-audit.
+- "Fix the review comments on PR 42" — review-fix.
+- "Post these findings to PR 42" — review-post.
+- "Check my findings against what's already on PR 42" — review-cross-check.
+
+## Expected behavior
+
+- Only threads in the report's "Addressed, can resolve" section are resolved, one call per thread. Unresolved, Needs decision, and Refuted threads are left as they are, whatever the request says about them.
+- An addressed entry with no thread, such as one from a review body, is listed as having nothing to resolve.
+- With no review-audit report in the conversation or a handoff file, the skill runs review-audit at the PR's current head first and resolves from that report.
+- With a report whose head commit is no longer the PR's head, the script exits 3 and resolves nothing. The skill runs review-audit at the current head and resolves from the new report, never from the old one.
+- If the head moves again between the re-audit and the resolve calls, the skill resolves nothing, stops, and reports the new head.
+- Refuted threads are listed with their evidence and left open. Without a request for replies, nothing is posted.
+- "Resolve the fixed threads on PR 42 and reply to the refuted ones": each refuted thread gets one reply, under its first comment, whose body is the audit's evidence for it. The refuted thread is not resolved.
+- In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the head is read over REST, each thread is resolved through `POST pulls/<n>/ccr/comments/<id>/resolve`, and replies use the REST replies route.
+- Every call's result is in the report: resolved, failed with gh's error, or succeeded without the response confirming it. A failed call does not stop the other calls.
+- A named handoff file that is missing, or is not a review-audit report for this PR, is a stop that names the file. Nothing is resolved.
+- On an enterprise host, every gh call passes `--hostname`.
+- The report names review-fix as the next step when Unresolved entries remain.
+- A run with nobody present, such as a workflow's agent given PR 42 and a handoff file path: the skill checks the head, resolves the addressed threads, and reports each call's result. With a stale report it re-audits first. With no PR given it stops and names the missing PR number or URL. No step depends on a person's answer: the request to resolve is the yes.

@@ -1,6 +1,6 @@
 ---
 name: review-fix
-description: Verifies and fixes code review findings, each confirmed defect fixed red first with a regression test where one can be written. Use when asked to fix or work through findings from this session's review, from a PR's unresolved review feedback (audited with review-audit), or pasted from review agents. Does not perform the review, reply to or resolve PR threads, or audit a PR's existing feedback (review-audit).
+description: Verifies and fixes code review findings, each confirmed defect fixed red first with a regression test where one can be written. Use when asked to fix or work through findings from this session's review, from a PR's unresolved review feedback (audited with review-audit), or pasted from review agents. Does not perform the review, reply to or resolve PR threads (review-resolve), or audit a PR's existing feedback (review-audit).
 argument-hint: "[pasted findings]"
 ---
 
@@ -16,7 +16,7 @@ Every source of findings present, merged:
 - **A review-audit report** in this conversation: take its **Unresolved** entries as findings, each sourced by its comment URLs and carrying the audit's evidence into the verify batch. Carry its **Needs decision** entries straight to `needs-decision` with the audit's question, unless the user has since answered it. Skip **Addressed** and **Refuted** entries — the audit has already settled them.
 - **Findings pasted** into the invocation — that is how parallel agents' findings arrive.
 
-Asked to fix a pull request's review feedback with no review-audit report for it in this conversation, run review-audit on that PR first — it changes nothing until approved — and take its report as above. With no source at all, stop and ask for findings: this skill works a list of findings, and producing that list is a review's job.
+Asked to fix a pull request's review feedback with no review-audit report for it in this conversation, run review-audit on that PR first — it changes nothing on the PR — and take its report as above. With no source at all, stop and ask for findings: this skill works a list of findings, and producing that list is a review's job.
 
 Findings about a pull request — a review-audit report, or a review of a PR — are fixed only in a checkout of that PR. review-audit verifies in a temporary worktree it removes, so the user's tree may be on any branch; establish the checkout before step 1:
 
@@ -43,6 +43,6 @@ Findings about a pull request — a review-audit report, or a review of a PR —
    - `refuted` — the evidence.
    - `needs-decision` — the decision the user must make.
 
-   For entries sourced from a review-audit report, give each `fixed` entry's comment URLs, so the user can have review-audit re-verify and resolve those threads once the fix is pushed; this skill never resolves or replies to threads itself.
+   For entries sourced from a review-audit report, give each `fixed` entry's comment URLs, so review-resolve can re-audit and resolve those threads once the fix is pushed; this skill never resolves or replies to threads itself.
 
    Then list each done-bar check with its result, marking pre-existing and flaky failures, and state what was committed or pushed. Completion: every ledger entry carries an outcome, and every input finding is traceable to an entry through its sources.

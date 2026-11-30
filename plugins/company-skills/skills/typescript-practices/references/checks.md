@@ -46,7 +46,7 @@ Some files run their own code when the suite's tools build, lint, or test a chan
 
 - Vitest and Vite configuration files (`vitest.config.*`, `vite.config.*`, `vitest.workspace.*`), and the setup and global setup files they name.
 - oxlint JavaScript plugins named in oxlint's configuration.
-- Build configuration and `package.json` scripts, such as `tsup.config.*`, esbuild scripts, `prepare`, `prepack`, and `postpack`. publint and attw pack the package, so they wait for the yes when a build is needed.
+- Build configuration and `package.json` scripts, such as `tsup.config.*`, esbuild scripts, `prepare`, `prepack`, and `postpack`. publint and attw pack the package, and packing can run the `prepare`, `prepack`, and `postpack` scripts: attw's `--pack` runs `npm pack`, and publint packs with the package manager it detects in the repository. So they wait for the yes when a build is needed or the package has any of those scripts.
 
 `tsc --noEmit`, Biome, osv-scanner, and semgrep only read code.
 

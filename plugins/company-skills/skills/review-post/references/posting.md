@@ -1,6 +1,6 @@
 # Posting the review
 
-Read this at the Post step, after the draft is shown. `<host>`, `<owner>`, `<repo>`, `<number>`, and the head come from the Resolve step. Add `--hostname <host>` to every `gh api` call when the host is not github.com. A non-zero exit not covered below stops the run with gh's error shown.
+Read this at the Post step, after the draft is shown. `<host>`, `<owner>`, `<repo>`, `<number>`, and the head come from the Resolve step. Add `--hostname <host>` to every `gh api` call when the host is not github.com, at the end of the call, after the endpoint, so a POST still starts `gh api --method POST` and a `permissions.ask` rule matches it. A non-zero exit not covered below stops the run with gh's error shown.
 
 ## 1. Re-check the head
 

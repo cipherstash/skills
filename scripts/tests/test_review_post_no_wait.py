@@ -56,5 +56,27 @@ class ReadmeApprovalRuleTest(unittest.TestCase):
         self.assertIn("Bash(gh api --method POST repos/*/pulls/*/comments/*/replies*)", paragraph)
 
 
+class OtherReviewStopTest(unittest.TestCase):
+    """The stop on another review that appears while posting sees every author, and runs after a first post too."""
+
+    def setUp(self):
+        self.posting = read(SKILL_DIR / "references/posting.md")
+
+    def test_snapshot_records_every_authors_reviews(self):
+        post = section(self.posting, "3. Post one review")
+        snapshot = next(line for line in post.splitlines() if "reviews-before.txt" in line and "gh api" in line)
+        self.assertNotIn("select(.user.login", snapshot)
+
+    def test_retry_check_lists_every_authors_reviews(self):
+        retry = section(self.posting, "4. Handle a rejection")
+        listing = next(line for line in retry.splitlines() if line.startswith("gh api --paginate"))
+        self.assertNotIn("select(.user.login", listing)
+
+    def test_checks_for_another_review_before_the_replies(self):
+        replies = flat(section(self.posting, "5. Post the replies"))
+        self.assertIn("list the reviews again", replies)
+        self.assertIn("any other review whose `id` is not in `reviews-before.txt`", replies)
+
+
 if __name__ == "__main__":
     unittest.main()

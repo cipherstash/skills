@@ -291,6 +291,14 @@ class ReadOnlyTest(unittest.TestCase):
             "git merge-base refs/remotes/origin/<base branch> <branch>", section("references/target.md", "Branch")
         )
 
+    def test_step_one_names_the_remote_tracking_ref_itself(self):
+        # A behaviour run of "Is this branch safe to merge?" took its base from
+        # the local main. Step 1 names the rule, not only target.md.
+        body = step(1)
+        self.assertIn("`refs/remotes/origin/<default branch>`", body)
+        self.assertIn("never the local branch of that name", body)
+        self.assertIn("record the ref", body)
+
     def test_posts_nothing(self):
         self.assertIn("does not post to a pull request", section("SKILL.md", "Read-only"))
 
@@ -362,6 +370,20 @@ def practices_weakening_cases():
     text = read(PRACTICES / "references" / "checks.md")
     cases = text.split("These Python changes also weaken a check, and do not count:\n", 1)[1].split("\n## ", 1)[0]
     return re.findall(r"`([^`]+)`", cases)
+
+
+class AreaChecksTest(unittest.TestCase):
+    """An area-only review runs only the checks its areas name in the checks table."""
+
+    def areas(self, check):
+        row = next(l for l in section("references/checks.md", "The checks").splitlines() if l.startswith(f"| {check} |"))
+        return row.split(" | ")[2]
+
+    def test_error_handling_does_not_run_mypy(self):
+        # Neither step-error-handling.md nor errors.md uses mypy as evidence, and
+        # the error-handling-only behaviour case records mypy as not run.
+        self.assertEqual(self.areas("Type check"), "Typing, correctness")
+        self.assertNotIn("mypy", read(SKILL / "references" / "step-error-handling.md"))
 
 
 class DependencyEvidenceTest(unittest.TestCase):

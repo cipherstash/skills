@@ -100,11 +100,14 @@ class ClaudeValidatorWorkflowTests(unittest.TestCase):
 
     def test_gives_the_validator_no_secret(self):
         # The validator needs no credentials, so pull requests from forks run it the same way.
+        # The steps also inherit the workflow's and the job's env, so those are checked with them.
         steps = [STEPS[index] for index, _ in install_steps()] + [validator_step(target)[1] for target in TARGETS]
-        for step in steps:
-            text = yaml.safe_dump(step)
-            self.assertNotIn("secrets.", text)
-            self.assertNotIn("ANTHROPIC", text)
+        inherited = {"workflow env": WORKFLOW.get("env"), "job env": WORKFLOW["jobs"][JOB].get("env")}
+        for name, part in [*((f"step {index}", step) for index, step in enumerate(steps)), *inherited.items()]:
+            with self.subTest(part=name):
+                text = yaml.safe_dump(part)
+                self.assertNotIn("secrets.", text)
+                self.assertNotIn("ANTHROPIC", text)
 
 
 if __name__ == "__main__":

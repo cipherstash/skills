@@ -4,4 +4,5 @@ import { fc } from "@fast-check/vitest";
 // only for its own change. Property tests import fc and test from here.
 fc.configureGlobal({ seed: 42, numRuns: 100 });
 
+/** fast-check and its Vitest `test`, with the fixed seed and run count set. */
 export { fc, test } from "@fast-check/vitest";

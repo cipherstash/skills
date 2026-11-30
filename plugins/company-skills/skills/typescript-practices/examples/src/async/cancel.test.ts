@@ -17,3 +17,28 @@ test("stops waiting when the signal aborts", async () => {
   controller.abort();
   await expect(polling).rejects.toMatchObject({ name: "AbortError" });
 });
+
+test("never calls the check once the signal has aborted", async () => {
+  let calls = 0;
+  const polling = poll(
+    () => Promise.resolve(++calls > 0),
+    1,
+    AbortSignal.abort(),
+  );
+  await expect(polling).rejects.toMatchObject({ name: "AbortError" });
+  expect(calls).toBe(0);
+});
+
+test("passes the signal to the check", async () => {
+  const signal = AbortSignal.timeout(1000);
+  let seen: AbortSignal | undefined;
+  await poll(
+    (s) => {
+      seen = s;
+      return Promise.resolve(true);
+    },
+    1,
+    signal,
+  );
+  expect(seen).toBe(signal);
+});

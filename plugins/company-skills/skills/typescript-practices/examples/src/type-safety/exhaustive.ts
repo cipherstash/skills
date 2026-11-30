@@ -1,9 +1,13 @@
 type LoadingState = { status: "loading" };
 type SuccessState = { status: "success"; data: string[] };
 type ErrorState = { status: "error"; error: Error };
+/** The state of a request, told apart by `status`. */
 export type RequestState = LoadingState | SuccessState | ErrorState;
 
-// Exhaustive switch with discriminated union
+/**
+ * Renders a request's state. The switch handles every `status`, so the
+ * compiler reports a new one that it misses.
+ */
 export function renderState(state: RequestState): string {
   switch (state.status) {
     case "loading":

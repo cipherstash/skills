@@ -22,12 +22,13 @@ posted on cipherstash/skills#65.
     lint suite, and its constructors have a comment saying
     why their casts hold, as the skill's rules require;
   - the exhaustive switch from SKILL.md is reformatted by Biome and
-    exported, its isSuccess guard is left out, and its error message passes
-    the never value through JSON.stringify, which oxlint's
-    restrict-template-expressions rule requires;
+    exported, its isSuccess guard is left out, and its error message no
+    longer repeats the value, which may hold a secret;
   - assertIsUser asserted a full User after checking only its type field;
     it checks every field (defect 15);
   - the satisfies example is new;
+  - the upstream comments on the branded type, the exhaustive switch, and
+    assertIsUser are replaced by documentation comments on every export;
   - the rule to use an "Annotated pattern" with type predicates, a Python
     concept, is dropped (defect 1);
   - the variance examples marked "OK" were type errors, because string is

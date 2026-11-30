@@ -1,7 +1,9 @@
+/** A value of type `T` in `data`, or an expected failure of type `E` in `failure`. */
 export type Result<T, E> =
   | { data: T; failure?: never }
   | { data?: never; failure: E };
 
+/** Why `parsePort` could not read a port. */
 export type PortFailure = {
   type: "NotANumber" | "OutOfRange";
   message: string;

@@ -42,7 +42,7 @@ A new package publishes ESM only. Its `exports` map names each entry point, with
 
 ## `tsconfig` files
 
-- Start from [assets/tsconfig.json](../assets/tsconfig.json). Its `tsconfig.json` type-checks everything with `noEmit`, tests included. A `tsconfig.build.json` that extends it sets `rootDir` and `outDir`, and leaves the tests out of the build. CI type-checks both, as [checks.md](checks.md) says.
+- Start from [assets/tsconfig.json](../assets/tsconfig.json). It type-checks everything with `noEmit`, tests included. A `tsconfig.build.json` that extends it sets `noEmit` to false, `rootDir`, and `outDir`, and leaves the tests out of the build. CI type-checks both, as [checks.md](checks.md) says.
 - Name the test runner's types only if you use its globals, which [testing.md](testing.md) says not to. Vitest needs no entry in `types`.
 - Set `allowImportingTsExtensions` only with `noEmit`, or with `rewriteRelativeImportExtensions` when the build emits.
 - TypeScript 7 removes `baseUrl`. Prefer the `imports` field of `package.json`, as in `"#lib/*": "./src/lib/*"`, to `paths`: Node resolves `imports` at run time, and `paths` changes only what the compiler sees. If you use `paths`, write each target relative, as `"./src/lib/*"`.

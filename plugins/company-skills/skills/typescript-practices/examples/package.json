@@ -1,7 +1,7 @@
 {
   "name": "@cipherstash/typescript-practices-examples",
   "version": "0.0.0",
-  "description": "The examples that typescript-practices' references quote. CI runs the TypeScript check suite over this package. It is never published.",
+  "description": "The examples that typescript-practices' references quote. CI runs the TypeScript check suite over this package. It is never published, but leaves `\"private\": true` off so that publint and attw check it as they would a published package.",
   "license": "MIT",
   "type": "module",
   "engines": {

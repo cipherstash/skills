@@ -1,6 +1,6 @@
 import { expect } from "vitest";
-import { parseKeyRequest } from "../security/schema.js";
-import { fc, test } from "./fast-check.js";
+import { fc, test } from "../testing/fast-check.js";
+import { parseKeyRequest } from "./schema.js";
 
 test("runs with a fixed seed and a set number of runs", () => {
   expect(fc.readConfigureGlobal()).toMatchObject({ seed: 42, numRuns: 100 });

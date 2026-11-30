@@ -34,7 +34,7 @@ test("types data as a number once failure is ruled out", () => {
 
 ## Property tests for untrusted input
 
-A function that parses or decodes untrusted input has a fast-check property test, written with `@fast-check/vitest`. Untrusted input is bytes from outside the process, such as a request body, a file, or a message. A property test calls the function with many generated inputs and checks a statement that holds for all of them. From [`src/testing/property.test.ts`](../examples/src/testing/property.test.ts):
+A function that parses or decodes untrusted input has a fast-check property test, written with `@fast-check/vitest`. Untrusted input is bytes from outside the process, such as a request body, a file, or a message. A property test calls the function with many generated inputs and checks a statement that holds for all of them. From [`src/security/schema.property.test.ts`](../examples/src/security/schema.property.test.ts):
 
 ```ts
 test.prop([fc.oneof(fc.string(), fc.json())])(
@@ -47,7 +47,7 @@ test.prop([fc.oneof(fc.string(), fc.json())])(
 ```
 
 - Check that the function never throws for any input, or throws only the errors it documents.
-- Check a round trip where one exists: whatever the parser accepts, it gives back unchanged, and whatever the encoder writes, the decoder reads. From [`src/testing/property.test.ts`](../examples/src/testing/property.test.ts):
+- Check a round trip where one exists: whatever the parser accepts, it gives back unchanged, and whatever the encoder writes, the decoder reads. From [`src/security/schema.property.test.ts`](../examples/src/security/schema.property.test.ts):
 
 ```ts
 test.prop([
@@ -59,7 +59,7 @@ test.prop([
 
 - Generate input close to the real format, such as `fc.json()` or a record of the expected fields, as well as arbitrary strings or bytes with `fc.string()` and `fc.uint8Array()`. Input that is only random rarely gets past the first check.
 
-In pull request CI, every property test runs with a fixed seed and a set number of runs, so a pull request fails only for its own change. Set both once, in a module that configures fast-check and re-exports `fc` and `test`. Every property test imports them from it, as `import { fc, test } from "./fast-check.js"`, so none can run unconfigured. From [`src/testing/fast-check.ts`](../examples/src/testing/fast-check.ts):
+In pull request CI, every property test runs with a fixed seed and a set number of runs, so a pull request fails only for its own change. Set both once, in a module that configures fast-check and re-exports `fc` and `test`. Every property test imports them from it, as `import { fc, test } from "../testing/fast-check.js"`, so none can run unconfigured. From [`src/testing/fast-check.ts`](../examples/src/testing/fast-check.ts):
 
 ```ts
 // Pull request CI: the same inputs on every run, so a pull request fails

@@ -39,7 +39,7 @@ blockExoticSubdeps: true
 ## osv-scanner
 
 - CI runs `osv-scanner scan source -r .` over every lockfile in the repository. It fails on any known vulnerability, as [checks.md](checks.md) says.
-- Fix a finding by moving to a fixed version: update the direct dependency, or add an override for a transitive one. #110 decides how to suppress an advisory that has no fixed version.
+- Fix a finding by moving to a fixed version: update the direct dependency, or add an override for a transitive one. If no fixed version exists, ask the repository's owners before you suppress the advisory.
 
 ## Adding a dependency
 

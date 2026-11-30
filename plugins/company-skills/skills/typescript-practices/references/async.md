@@ -17,20 +17,26 @@ A promise that nothing awaits is un-awaited. Its rejection is lost or crashes th
 A function that waits on the network, a timer, a file, or a child process takes an `AbortSignal` and passes it to every call it makes that accepts one: `fetch`, `node:timers/promises`, `node:fs/promises`, streams, and `child_process`. The caller decides when to stop. From [`src/async/cancel.ts`](../examples/src/async/cancel.ts):
 
 ```ts
+/**
+ * Calls `check` every `intervalMs` until it returns true. Rejects with an
+ * `AbortError` when `signal` aborts, and never calls `check` after that.
+ */
 export async function poll(
-  check: () => Promise<boolean>,
+  check: (signal: AbortSignal) => Promise<boolean>,
   intervalMs: number,
   signal: AbortSignal,
 ): Promise<void> {
-  while (!(await check())) {
+  signal.throwIfAborted();
+  while (!(await check(signal))) {
     await setTimeout(intervalMs, undefined, { signal });
+    signal.throwIfAborted();
   }
 }
 ```
 
 - The caller makes the signal: `AbortSignal.timeout(ms)` for a deadline, an `AbortController` to cancel by hand, and `AbortSignal.any([a, b])` for whichever comes first.
 - When the signal aborts, the waiting call rejects. Node's own APIs reject with an error named `AbortError` whose `cause` is the signal's `reason`. `fetch` rejects with the `reason` itself, which `AbortSignal.timeout` makes a `TimeoutError`. Let the rejection reach the caller. Catch it only to clean up, then rethrow it.
-- In a loop of steps that take no signal, call `signal.throwIfAborted()` before each step.
+- In a loop of steps that take no signal, call `signal.throwIfAborted()` before each step, as `poll` does before each check. Pass the signal on to callbacks too, so `check` can stop its own work.
 - Remove an `abort` event listener in a `finally` when the work finishes. Or register it with `{ signal }` from an `AbortController` made for the call, and abort that controller when the work finishes. Otherwise a long-lived signal that never aborts keeps every listener alive. `{ once: true }` does not prevent this: it removes the listener only after the event fires.
 - A public function may make the signal optional, as `fetch` does. Under `exactOptionalPropertyTypes`, declare it as `signal?: AbortSignal | undefined` in an options object if callers pass `undefined` through.
 
@@ -42,14 +48,27 @@ export async function poll(
 From [`src/async/all-settled.ts`](../examples/src/async/all-settled.ts):
 
 ```ts
+/**
+ * Revokes every key, `batchSize` at a time, and returns the IDs whose
+ * revocation failed. Each call gets `signal`, and no batch starts after it
+ * aborts.
+ */
 export async function revokeAll(
   keyIds: readonly string[],
-  revoke: (keyId: string) => Promise<void>,
+  revoke: (keyId: string, signal: AbortSignal) => Promise<void>,
+  batchSize: number,
+  signal: AbortSignal,
 ): Promise<string[]> {
-  const results = await Promise.allSettled(
-    keyIds.map((keyId) => revoke(keyId)),
-  );
-  return keyIds.filter((_, i) => results[i]?.status === "rejected");
+  const failed: string[] = [];
+  for (let start = 0; start < keyIds.length; start += batchSize) {
+    signal.throwIfAborted();
+    const batch = keyIds.slice(start, start + batchSize);
+    const results = await Promise.allSettled(
+      batch.map((keyId) => revoke(keyId, signal)),
+    );
+    failed.push(...batch.filter((_, i) => results[i]?.status === "rejected"));
+  }
+  return failed;
 }
 ```
 
@@ -58,6 +77,6 @@ export async function revokeAll(
 
 ## How much runs at once
 
-- Mapping a long list to promises starts every one at once. For network calls, keys, or files, limit how many run at a time: work through the list in fixed-size batches, or with a small pool of workers that each take the next item.
+- Mapping a long list to promises starts every one at once. For network calls, keys, or files, limit how many run at a time: work through the list in fixed-size batches, as `revokeAll` does, or with a small pool of workers that each take the next item. A pool keeps the limit busy when some calls are slow.
 - Prefer one call that handles many items, such as a bulk encrypt, to many calls that each handle one. [performance.md](performance.md) says why.
 - Keep shared state that several async functions change in one place, and change it only between `await`s. Code between two `await`s runs without interruption. Any `await` lets other code change the state.

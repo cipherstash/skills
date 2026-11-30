@@ -200,6 +200,19 @@ class FindingContractTest(unittest.TestCase):
         self.assertRegex(shape.group(1), r"\n## Verdict\n\n(APPROVE|REQUEST_CHANGES): [^\n]+$")
 
 
+    def test_merges_only_candidates_with_one_root_cause(self):
+        # The fixture run merged a format finding and a PERF401 finding on one line into one.
+        body = step(8)
+        self.assertIn("Merge candidates that share one root cause", body)
+        self.assertIn("Do not merge candidates only because they share a line, a function, an area, or a fix", body)
+
+    def test_a_deleted_line_gives_its_line_number_at_the_base(self):
+        # The fixture run located the deleted RATES line by a head line number.
+        location = section("SKILL.md", "Finding contract")
+        self.assertIn("A deleted line is located at the base, by its line number in the base commit", location)
+        self.assertIn("never by a line number at the head", location)
+
+
 class ReadingTest(unittest.TestCase):
     def test_review_step_makes_reading_the_references_mandatory_every_time(self):
         body = step(7)
@@ -369,7 +382,7 @@ class DependencyEvidenceTest(unittest.TestCase):
     def test_waits_for_a_yes_on_the_build_backend_or_dynamic_metadata(self):
         self.assertRegex(
             self.step,
-            r"`uv lock --check[^`]*` waits for the user's yes when the change touches the build backend or dynamic metadata",
+            r"`uv lock --check[^`]*` waits for the user's yes when the change touches the build backend, dynamic metadata, or a path or git source",
         )
         self.assertIn("Otherwise the review reads the `uv.lock` diff", self.step)
 
@@ -393,6 +406,18 @@ class DependencyEvidenceTest(unittest.TestCase):
         self.assertIn("When the change adds, edits, or deletes a `[tool.uv]` table or a `uv.toml`", checks)
         self.assertIn("`not run: the change edits uv's settings`", checks)
         self.assertIn("read the `uv.lock` diff", checks)
+
+
+    def test_uv_no_config_is_not_said_to_drop_tool_uv_sources(self):
+        settings = section("references/checks.md", "Settings for every command")
+        row = next(line for line in settings.splitlines() if line.startswith("| `UV_NO_CONFIG=1`"))
+        self.assertNotIn("no `[tool.uv]` table", row)
+        self.assertIn("`[tool.uv.sources]`", row)
+
+    def test_the_lockfile_check_waits_for_a_path_or_git_source(self):
+        checks = section("references/checks.md", "The checks")
+        self.assertIn("A path or git source in `[tool.uv.sources]`", checks)
+        self.assertIn("`not run: the change touches the execution surface`", checks)
 
 
 class BreakingChangesEvidenceTest(unittest.TestCase):
@@ -1259,6 +1284,46 @@ class ToolProbeTest(unittest.TestCase):
             env=env,
             check=False,
         )
+
+    def test_uv_lock_check_builds_a_path_source_even_with_uv_no_config(self):
+        # checks.md says a path source's build backend runs during the lockfile
+        # check. This shows it: UV_NO_CONFIG does not stop uv reading
+        # [tool.uv.sources], and a stale lock makes uv build the path dependency.
+        uv = self.tool("uv")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = root / "MARKER"
+            (root / "dep" / "backend").mkdir(parents=True)
+            (root / "pyproject.toml").write_text(
+                '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.10"\ndependencies = ["dep"]\n\n'
+                '[tool.uv.sources]\ndep = { path = "dep" }\n'
+            )
+            (root / "dep" / "pyproject.toml").write_text(
+                '[build-system]\nrequires = []\nbuild-backend = "probe"\nbackend-path = ["backend"]\n\n'
+                '[project]\nname = "dep"\ndynamic = ["version"]\n'
+            )
+            (root / "dep" / "backend" / "probe.py").write_text(
+                "import os, pathlib\n"
+                f"pathlib.Path({str(marker)!r}).write_text('ran')\n"
+                "def get_requires_for_build_wheel(config_settings=None):\n    return []\n"
+                "def prepare_metadata_for_build_wheel(directory, config_settings=None):\n"
+                "    info = os.path.join(directory, 'dep-1.0.dist-info')\n"
+                "    os.makedirs(info)\n"
+                "    with open(os.path.join(info, 'METADATA'), 'w') as f:\n"
+                "        f.write('Metadata-Version: 2.1\\nName: dep\\nVersion: 1.0\\n')\n"
+                "    return 'dep-1.0.dist-info'\n"
+            )
+            (root / "uv.lock").write_text("version = 1\nrequires-python = \">=3.10\"\n")
+            env = dict(os.environ, UV_NO_CONFIG="1", UV_OFFLINE="1", UV_PYTHON_DOWNLOADS="never", PYTHONSAFEPATH="1")
+            subprocess.run(
+                [uv, "lock", "--check", "--offline", "--no-cache"],
+                capture_output=True,
+                text=True,
+                cwd=tmp,
+                env=env,
+                check=False,
+            )
+            self.assertTrue(marker.exists(), "uv did not run the path source's build backend")
 
     def test_uv_lock_check_accepts_a_current_lock_that_needs_tool_uv(self):
         uv = self.tool("uv")

@@ -26,7 +26,7 @@ Run every tool by its absolute path, as `<tool dir>/bin/<tool>`, never as `pytho
 | `PYTHONSAFEPATH=1` | Python never puts the working directory or the script's directory first on `sys.path`. |
 | `PYTHONDONTWRITEBYTECODE=1` | No `__pycache__` is written into the worktree. |
 | `PIP_NO_INPUT=1` | pip never stops to ask a question. |
-| `UV_NO_CONFIG=1` | uv reads no `uv.toml` and no `[tool.uv]` table, so the change cannot pick its index, its Python, or its settings. Set for every uv command except the lockfile check, as [The checks](#the-checks) says. |
+| `UV_NO_CONFIG=1` | uv reads no `uv.toml` and none of the settings in `[tool.uv]`, so the change cannot pick its index, its Python, or its resolver settings. uv still reads `[tool.uv.sources]`, since sources are part of the project, so this setting does not stop a path source being built. Set for every uv command except the lockfile check, as [The checks](#the-checks) says. |
 | `UV_OFFLINE=1` | uv downloads nothing. A package missing from uv's cache fails the command, which is a limit. |
 | `UV_PYTHON_DOWNLOADS=never` | uv never downloads a Python to match `requires-python` or `.python-version`. |
 
@@ -61,7 +61,7 @@ Running the suite runs the project's own code through these files and settings, 
 - any Rust crate that a pyo3 or maturin package builds (`Cargo.toml`, `build.rs`, and the crate's source);
 - any test file.
 
-List each changed file and setting on the surface in step 1. When the change touches any of them, ask the user once, naming each one, before running any tool that runs the change's code. Those tools are `pytest`, mypy with plugins, and any command that builds or installs the project or resolves its metadata, such as `uv lock --check` when the change touches the build backend or dynamic metadata. Without a yes, record each as not run, `the change touches the execution surface`, name the files, and give the exact command.
+List each changed file and setting on the surface in step 1. When the change touches any of them, ask the user once, naming each one, before running any tool that runs the change's code. Those tools are `pytest`, mypy with plugins, and any command that builds or installs the project or resolves its metadata, such as `uv lock --check` when the change touches the build backend, dynamic metadata, or a path or git source. Without a yes, record each as not run, `the change touches the execution surface`, name the files, and give the exact command.
 
 These tools only read code, so they still run: ruff, semgrep, pip-audit on an exported lockfile, and griffe. mypy without plugins also only reads code: it parses and type-checks the files and imports none of them.
 
@@ -97,13 +97,15 @@ Pass them as the checks table does. With `-c <tmp>/pytest.ini --rootdir <module 
 | Lint | `ruff check --no-cache --no-fix --output-format=concise --config <config> <changed files>` | Error handling, correctness, concurrency and async, naming and style, security, performance | Rule violations at file and line, such as `B904`, `RUF006`, `S501`, and `PERF401` |
 | Type check | `mypy --strict --cache-dir=<tmp>/mypy --python-version <floor> --config-file <config> <scope>` | Typing, correctness, error handling | Type errors at file and line, such as `no-any-return` and `unused-ignore`. Errors that a missing dependency causes are a limit |
 | Tests with coverage | `COVERAGE_FILE=<tmp>/.coverage pytest -c <tmp>/pytest.ini --rootdir <module root> -p no:cacheprovider --cov --cov-branch --cov-report=term-missing --cov-config=<tmp>/coveragerc <testpaths>`, only as [Before running tests](#before-running-tests) allows | Testing and coverage, correctness, error handling | Failing tests, and coverage per file |
-| Lockfile | `uv lock --check --offline --directory <module root>` for a project; `uv lock --check --offline --script <file>` for a script with a PEP 723 header | Dependency management | A `uv.lock` or `<file>.lock` that does not match its metadata, or is missing. Waits for a yes when the change touches the build backend or dynamic metadata. Not run when the change edits uv's settings |
+| Lockfile | `uv lock --check --offline --directory <module root>` for a project; `uv lock --check --offline --script <file>` for a script with a PEP 723 header | Dependency management | A `uv.lock` or `<file>.lock` that does not match its metadata, or is missing. Waits for a yes when the change touches the build backend, dynamic metadata, or a path or git source. Not run when the change edits uv's settings |
 | Vulnerabilities | `pip-audit`, only as [Network](#network) allows | Dependency management, security | Known vulnerabilities in the locked dependencies |
 | SAST | `semgrep`, only as [Network](#network) allows | Security | Rule matches at file and line |
 
 The lockfile check runs without `UV_NO_CONFIG`. The lock depends on the resolver settings in `[tool.uv]` and `uv.toml`, such as `exclude-newer`, `prerelease`, indexes, overrides, and constraints, and CI's `uv sync --locked` reads them. Without them, `--check` reports a current lock as stale. `UV_OFFLINE=1` and `UV_PYTHON_DOWNLOADS=never` still hold, so it fetches nothing. It writes nothing. A package missing from uv's cache fails it, which is a limit. Run it only for a module whose metadata or lockfile the change touches, or a script whose header has dependencies.
 
 When the change adds, edits, or deletes a `[tool.uv]` table or a `uv.toml`, including a `[tool.uv]` table in a script's PEP 723 header, the change would pick the settings its own lock is checked with. Compare the tables at the base and the head, not the whole file, as [Configuration from the base commit](#configuration-from-the-base-commit) does. Do not run the check: record it as `not run: the change edits uv's settings`, which is a limit, and read the `uv.lock` diff instead, as `step-dependencies.md` describes. uv also reads the user's own `uv.toml`, which CI does not have. When the check fails and that file sets resolver options, the failure is a limit, not evidence.
+
+A path or git source in `[tool.uv.sources]` is a package uv builds to read its metadata, and building it runs its build backend. When the lock is stale, `uv lock --check` builds it, offline or not, so the source's build backend is on the execution surface. When the change adds or edits such a source, or touches the build backend, `setup.py`, or dynamic metadata of a package a path source points at, the check waits for a yes. Without one, record it as `not run: the change touches the execution surface`, name the source, and read the `uv.lock` diff instead. A git source cannot be fetched offline, so its failure is a limit.
 
 mypy and ruff each take the config from [Configuration from the base commit](#configuration-from-the-base-commit), or its replacement flags. Pass `--python-version` only when that config sets no `python_version`.
 
@@ -152,7 +154,7 @@ Some reads of the target's own repository are not checks:
 The review never runs these:
 
 - `pip install` of anything but a suite tool as above, `uv sync`, `uv run`, `uv pip install`, `uv lock` without `--check`, `uv build`, `python -m build`, `pip wheel`, or `python setup.py`.
-- `uv lock --check` when the change touches the build backend or dynamic metadata, until the user says yes.
+- `uv lock --check` when the change touches the build backend, dynamic metadata, or a path or git source, until the user says yes.
 - `mypy --install-types`, which installs packages, or `mypy` with plugins, until the user says yes.
 - `ruff format` without `--check`, `ruff check --fix`, `--unsafe-fixes`, or `--add-noqa`.
 - `pytest` with an option that rewrites files, such as `--snapshot-update`, or with `-p` from the repository.

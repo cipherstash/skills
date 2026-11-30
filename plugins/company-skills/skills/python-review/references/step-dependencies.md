@@ -44,7 +44,7 @@ The practices references hold the rules and commands. This file says what to loo
 
 `uv lock --check` resolves the project's own metadata. When that metadata is dynamic, or comes from a build backend, it runs the backend.
 
-So `uv lock --check` waits for the user's yes when the change touches the build backend or dynamic metadata, as `checks.md` lists them on the execution surface. Otherwise the review reads the `uv.lock` diff. Quote each package added, each version that went down, and each source that changed. Say whether `pyproject.toml` explains it.
+So `uv lock --check` waits for the user's yes when the change touches the build backend, dynamic metadata, or a path or git source, as `checks.md` lists them on the execution surface. Otherwise the review reads the `uv.lock` diff. Quote each package added, each version that went down, and each source that changed. Say whether `pyproject.toml` explains it.
 
 A failure because a package is not in uv's cache is a limit, not a finding. `Unable to find lockfile` for a script with dependencies is evidence that its lockfile is missing.
 

@@ -4,6 +4,7 @@ Each test builds a temporary git repository with a `main` branch and a pull requ
 that repository as CI does, and asserts its exit status and what it prints.
 """
 
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -15,15 +16,16 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[2]
 COMMAND = REPO / "scripts/check_version_bump.py"
-PLUGIN = "plugins/company-skills"
-MANIFESTS = (
-    f"{PLUGIN}/plugin.json",
-    f"{PLUGIN}/.codex-plugin/plugin.json",
-    f"{PLUGIN}/.claude-plugin/plugin.json",
-)
-# An isolated git: no global or system config, so no signing, hooks or default branch from the machine.
+spec = importlib.util.spec_from_file_location("validate", REPO / "scripts/validate.py")
+validate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(validate)
+PLUGIN = validate.PLUGIN_PATH
+MANIFESTS = validate.MANIFESTS
+# An isolated git: no global or system config, so no signing, hooks or default branch from the machine. No GIT_*
+# variable comes through from the caller either: GIT_DIR or GIT_WORK_TREE, set by a hook or a linked worktree, would
+# point every command at the caller's repository instead of the fixture's.
 GIT_ENV = {
-    **os.environ,
+    **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_AUTHOR_NAME": "Test",
@@ -66,18 +68,29 @@ class Fixture:
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
 
-    def check(self, base="main"):
+    def run(self, *args):
+        """Run the command in this repository with exactly these arguments."""
         return subprocess.run(
-            [sys.executable, str(COMMAND), base], cwd=self.root, env=GIT_ENV, capture_output=True, text=True
+            [sys.executable, str(COMMAND), *args], cwd=self.root, env=GIT_ENV, capture_output=True, text=True
         )
 
+    def check(self, base="main"):
+        return self.run(base)
 
-class VersionBumpTests(unittest.TestCase):
+
+class FixtureTestCase(unittest.TestCase):
+    """Each test starts from a fresh Fixture with main at 0.21.0."""
+
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.repo = Fixture(scratch.name, "0.21.0")
 
+    def change_skill(self):
+        self.repo.write(f"{PLUGIN}/skills/example/SKILL.md", "---\nname: example\n---\n\nNew text.\n")
+
+
+class VersionBumpTests(FixtureTestCase):
     def assertPasses(self, result):
         self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
 
@@ -85,9 +98,6 @@ class VersionBumpTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
         for text in expected:
             self.assertIn(text, result.stdout + result.stderr)
-
-    def change_skill(self):
-        self.repo.write(f"{PLUGIN}/skills/example/SKILL.md", "---\nname: example\n---\n\nNew text.\n")
 
     def test_passes_when_the_plugin_is_unchanged(self):
         self.repo.write("README.md", "# Skills\n\nMore.\n")
@@ -205,33 +215,28 @@ class VersionBumpTests(unittest.TestCase):
         self.repo.commit("docs(example): add text")
         self.assertFails(self.repo.check(), f"{MANIFESTS[0]} is at 0.22, which is not a semantic version")
 
+    def test_fails_on_a_version_with_digits_that_are_not_ascii(self):
+        self.change_skill()
+        for version in ("0.2\u0662.0", "0.22.0-\u0662"):
+            with self.subTest(version=version):
+                self.repo.set_versions(version)
+                self.repo.commit("docs(example): add text")
+                self.assertFails(self.repo.check(), f"{MANIFESTS[0]} is at {version}, which is not a semantic version")
 
-class VersionBumpErrorTests(unittest.TestCase):
+
+class VersionBumpErrorTests(FixtureTestCase):
     """Exit status 2: the check stops before it can decide, and says why on stderr."""
-
-    def setUp(self):
-        scratch = tempfile.TemporaryDirectory()
-        self.addCleanup(scratch.cleanup)
-        self.repo = Fixture(scratch.name, "0.21.0")
 
     def assertStops(self, result, *expected):
         self.assertEqual(result.returncode, 2, msg=result.stdout + result.stderr)
         for text in expected:
             self.assertIn(text, result.stderr)
 
-    def change_skill(self):
-        self.repo.write(f"{PLUGIN}/skills/example/SKILL.md", "---\nname: example\n---\n\nNew text.\n")
-
-    def run_command(self, *args):
-        return subprocess.run(
-            [sys.executable, str(COMMAND), *args], cwd=self.repo.root, env=GIT_ENV, capture_output=True, text=True
-        )
-
     def test_stops_without_a_base_argument(self):
-        self.assertStops(self.run_command(), "usage: check_version_bump.py <base branch>")
+        self.assertStops(self.repo.run(), "usage: check_version_bump.py <base branch>")
 
     def test_stops_with_an_empty_base_argument(self):
-        self.assertStops(self.run_command(""), "usage: check_version_bump.py <base branch>")
+        self.assertStops(self.repo.run(""), "usage: check_version_bump.py <base branch>")
 
     def test_stops_when_a_manifest_is_deleted_on_the_branch(self):
         self.change_skill()
@@ -274,6 +279,22 @@ class VersionBumpErrorTests(unittest.TestCase):
         self.repo.commit("docs(example): add text")
         self.repo.git("branch", "-D", "main")
         self.assertStops(self.repo.check(), "Version bump: git diff")
+
+
+class GitEnvironmentTests(unittest.TestCase):
+    def test_leaves_the_repository_in_git_dir_alone(self):
+        # A git hook, or a linked worktree, exports GIT_DIR; the fixture must still use its own repository.
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        outer = Fixture(scratch.name, "1.0.0")
+        refs = outer.git("for-each-ref")
+        env = {**GIT_ENV, "GIT_DIR": str(Path(scratch.name, ".git")), "GIT_WORK_TREE": scratch.name}
+        result = subprocess.run(
+            [sys.executable, "-m", "unittest", f"{Path(__file__).stem}.VersionBumpTests.test_compares_against_the_latest_main"],
+            cwd=Path(__file__).parent, env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assertEqual(outer.git("for-each-ref"), refs)
 
 
 if __name__ == "__main__":

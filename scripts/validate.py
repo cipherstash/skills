@@ -11,10 +11,26 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins" / "company-skills"
+# The plugin and its three manifests, as paths from the repository root. scripts/check_version_bump.py and the tests
+# import these, so adding or moving a manifest is one edit here.
+PLUGIN_PATH = "plugins/company-skills"
+MANIFESTS = (
+    f"{PLUGIN_PATH}/plugin.json",
+    f"{PLUGIN_PATH}/.codex-plugin/plugin.json",
+    f"{PLUGIN_PATH}/.claude-plugin/plugin.json",
+)
+PLUGIN = ROOT / PLUGIN_PATH
 SKILLS = PLUGIN / "skills"
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+# The grammar from semver.org's specification, version 2.0.0, shared with scripts/check_version_bump.py so a version
+# this validator accepts is one the version bump check can compare. [0-9], not \d, which matches any Unicode digit.
+SEMVER_NUMBER = r"(?:0|[1-9][0-9]*)"
+SEMVER_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
+SEMVER = re.compile(
+    rf"({SEMVER_NUMBER})\.({SEMVER_NUMBER})\.({SEMVER_NUMBER})"
+    rf"(?:-({SEMVER_IDENTIFIER}(?:\.{SEMVER_IDENTIFIER})*))?"
+    r"(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?"
+)
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 LINK_RE =re.compile(r"\[[^]]*]\(([^)]+)\)")
 REQUIRED_CASES = ("Should activate", "Should not activate", "Expected behavior")
@@ -121,14 +137,14 @@ def git_subdir_pins(entries: list) -> dict[str, tuple]:
 
 
 def validate_manifests() -> None:
-    portable_path = PLUGIN / "plugin.json"
+    portable_path = ROOT / MANIFESTS[0]
     portable = load_json(portable_path)
     expected_schema = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
     if portable.get("$schema") != expected_schema:
         fail(portable_path, f"$schema must be {expected_schema}")
     if portable.get("name") != PLUGIN.name:
         fail(portable_path, "name must match the plugin directory")
-    if not SEMVER_RE.fullmatch(str(portable.get("version", ""))):
+    if not SEMVER.fullmatch(str(portable.get("version", ""))):
         fail(portable_path, "version must be semantic versioning")
     expected_license = "MIT AND Apache-2.0 AND OGL-UK-3.0"
     if portable.get("license") != expected_license:
@@ -143,13 +159,13 @@ def validate_manifests() -> None:
     if not isinstance(portable.get("description"), str) or not portable["description"].strip():
         fail(portable_path, "description is required")
 
-    for relative in (".codex-plugin/plugin.json", ".claude-plugin/plugin.json"):
-        path = PLUGIN / relative
+    for relative in MANIFESTS[1:]:
+        path = ROOT / relative
         manifest = load_json(path)
         for field in ("name", "version", "description", "license", "author"):
             if manifest.get(field) != portable.get(field):
                 fail(path, f"{field} must match plugin.json")
-        if relative == ".codex-plugin/plugin.json" and manifest.get("skills") != "./skills/":
+        if relative == MANIFESTS[1] and manifest.get("skills") != "./skills/":
             fail(path, "skills must be ./skills/ (relative to the plugin root)")
 
     if not SKILLS.is_dir():
@@ -218,7 +234,7 @@ def validate_manifests() -> None:
     ):
         fail(claude_market_path, "must publish ./plugins/company-skills")
 
-    for manifest_path in (PLUGIN / "plugin.json", PLUGIN / ".codex-plugin" / "plugin.json", PLUGIN / ".claude-plugin" / "plugin.json"):
+    for manifest_path in (ROOT / path for path in MANIFESTS):
         if "dependencies" in load_json(manifest_path):
             fail(
                 manifest_path,

@@ -12,26 +12,13 @@ branch otherwise. Exit status: 0 when the check passes, 1 when it fails, 2 on a 
 """
 
 import json
-import re
 import subprocess
 import sys
 
+from validate import MANIFESTS, PLUGIN_PATH as PLUGIN, SEMVER
+
 
 CHECKED_BASE = "main"
-PLUGIN = "plugins/company-skills"
-MANIFESTS = (
-    f"{PLUGIN}/plugin.json",
-    f"{PLUGIN}/.codex-plugin/plugin.json",
-    f"{PLUGIN}/.claude-plugin/plugin.json",
-)
-# The grammar from semver.org's specification, version 2.0.0.
-NUMBER = r"(?:0|[1-9]\d*)"
-IDENTIFIER = r"(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)"
-SEMVER = re.compile(
-    rf"({NUMBER})\.({NUMBER})\.({NUMBER})"
-    rf"(?:-({IDENTIFIER}(?:\.{IDENTIFIER})*))?"
-    r"(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?"
-)
 
 
 class CheckError(Exception):

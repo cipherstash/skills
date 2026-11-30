@@ -9,8 +9,8 @@ So a new skill, `review-fix-loop`, runs a fix loop over the review feedback alre
 ## What a round does
 
 - It audits the feedback on the head, fixes what is confirmed, and pushes new signed commits to the pull request's own branch. It never force-pushes or rebases. Commits someone else pushed meanwhile are handled as ADR 0013 says.
-- The repository's automated reviewer reviews each new commit on its own. The loop never asks for a review and never runs one itself.
-- It waits up to 30 minutes for the review attestation that names the new commit. With none, it audits with CI alone and logs a deviation. CI is never the wait: on this repository it took 4 minutes at most.
+- The repository's automated reviewer reviews each new commit pushed to a ready pull request on its own. A push to a draft starts no review. The loop never asks for a review and never runs one itself.
+- On a ready pull request it waits up to 30 minutes for the review attestation that names the new commit. With none, it audits with CI alone and logs a deviation. On a draft it waits for CI only, and the report says the fixes were not reviewed. CI is never the wait: on this repository it took 4 minutes at most.
 - After the audit of the new commit, review-resolve resolves the threads it found addressed, with a reply naming the fixing commit.
 - Findings stay in the workflow script across rounds. Each round's audit writes a handoff file under the repository's git directory, never committed, whose path review-fix and review-resolve are given.
 - The strongest model audits, fixes and resolves. The smallest model waits.
@@ -50,7 +50,7 @@ A person starts it by typing its command, or implement-tickets calls it for its 
 
 ## Consequences
 
-The loop relies on the automated reviewer reviewing every new commit. The shared Claude review workflow is being changed to do that; until it does, a round finds no attestation and audits with CI alone. review-fix never committing (#189) and review-resolve (#52) block the loop's build.
+The loop relies on the automated reviewer reviewing every commit pushed to a ready pull request, and no commit pushed to a draft. The shared Claude review workflow is being changed to do that; until it does, a round on a ready pull request finds no attestation and audits with CI alone. Because the loop never changes draft state, its fixes on a draft, including every pull request implement-tickets opens, are checked by CI only until a person marks the pull request ready. review-fix never committing (#189) and review-resolve (#52) block the loop's build.
 
 implement-tickets needs a ticket to call the new skill for its Fix phase, and its default of two rounds becomes three. Each repository that wants colleagues' comments acted on adds one line naming its team to `AGENTS.md` or `CLAUDE.md`.
 

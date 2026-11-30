@@ -191,9 +191,11 @@ python3 scripts/validate.py
 python3 -m unittest discover -s scripts/tests
 ```
 
+With Node installed, also run the link and anchor check, as [Content checks](#content-checks) shows.
+
 With Claude Code installed, also run `claude plugin validate . --strict` and `claude plugin validate plugins/company-skills --strict`. Keep `--strict` in both commands. If a command prints prose instead of a validation report, treat it as a failure. Claude Code has sometimes read these commands as a prompt and started a session. That session printed its own answer, not the validator's report.
 
-The validator checks this repository's packaging contract, skill metadata, reference paths, size limits, and the behavior-case structure. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
+The validator checks this repository's packaging contract, skill metadata, size limits, and the behavior-case structure. It rejects a reference path in `SKILL.md` that leaves the skill directory. Whether a link's target exists is the link and anchor check's decision. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
 
 ## Content checks
 
@@ -206,11 +208,11 @@ Content checks are the CI checks over this repository's text and manifests (see 
 - **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total.
 - **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`.
 
-The link and anchor check runs remark-validate-links at the versions in `package-lock.json`. It makes no network calls, and it skips links inside code. To run it as CI does, with Node installed:
+The link and anchor check runs remark-validate-links at the versions in `package-lock.json`. It makes no network calls, and it skips links inside code. It checks relative links only: `repository:"none/none"` stops it reading the `origin` remote, so it leaves full `https://github.com/cipherstash/skills/...` links alone and runs in a clone with any remote names. To run it as CI does, with Node installed, from the repository root:
 
 ```sh
 npm ci
-git ls-files -z -- '*.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use remark-validate-links
+git ls-files -z -- '*.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
 
 Each problem is one line under the file's name, giving the line and column of the link, then the message. `Cannot find file` means the link's file does not exist. `Cannot find heading for` means no heading in that file makes the anchor. Anchors follow GitHub's rules: lowercase, punctuation dropped, spaces turned into hyphens, and `-1`, `-2` added to repeated headings. The tool calls each problem a `warning`, but `--frail` makes any warning fail the check. Fix the link. Do not rename a heading to suit the tool.

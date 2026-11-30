@@ -1,4 +1,5 @@
 {
+  "name": "skills",
   "private": true,
   "description": "Pinned tools for this repository's content checks (docs/adr/0012-content-checks-gate-every-pull-request.md).",
   "devDependencies": {

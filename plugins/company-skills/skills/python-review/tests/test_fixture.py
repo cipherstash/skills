@@ -200,6 +200,19 @@ class FindingContractTest(unittest.TestCase):
         self.assertRegex(shape.group(1), r"\n## Verdict\n\n(APPROVE|REQUEST_CHANGES): [^\n]+$")
 
 
+    def test_merges_only_candidates_with_one_root_cause(self):
+        # The fixture run merged a format finding and a PERF401 finding on one line into one.
+        body = step(8)
+        self.assertIn("Merge candidates that share one root cause", body)
+        self.assertIn("Do not merge candidates only because they share a line, a function, an area, or a fix", body)
+
+    def test_a_deleted_line_gives_its_line_number_at_the_base(self):
+        # The fixture run located the deleted RATES line by a head line number.
+        location = section("SKILL.md", "Finding contract")
+        self.assertIn("A deleted line is located at the base, by its line number in the base commit", location)
+        self.assertIn("never by a line number at the head", location)
+
+
 class ReadingTest(unittest.TestCase):
     def test_review_step_makes_reading_the_references_mandatory_every_time(self):
         body = step(7)
@@ -369,7 +382,7 @@ class DependencyEvidenceTest(unittest.TestCase):
     def test_waits_for_a_yes_on_the_build_backend_or_dynamic_metadata(self):
         self.assertRegex(
             self.step,
-            r"`uv lock --check[^`]*` waits for the user's yes when the change touches the build backend or dynamic metadata",
+            r"`uv lock --check[^`]*` waits for the user's yes when the change touches the build backend, dynamic metadata, or a path or git source",
         )
         self.assertIn("Otherwise the review reads the `uv.lock` diff", self.step)
 
@@ -393,6 +406,18 @@ class DependencyEvidenceTest(unittest.TestCase):
         self.assertIn("When the change adds, edits, or deletes a `[tool.uv]` table or a `uv.toml`", checks)
         self.assertIn("`not run: the change edits uv's settings`", checks)
         self.assertIn("read the `uv.lock` diff", checks)
+
+
+    def test_uv_no_config_is_not_said_to_drop_tool_uv_sources(self):
+        settings = section("references/checks.md", "Settings for every command")
+        row = next(line for line in settings.splitlines() if line.startswith("| `UV_NO_CONFIG=1`"))
+        self.assertNotIn("no `[tool.uv]` table", row)
+        self.assertIn("`[tool.uv.sources]`", row)
+
+    def test_the_lockfile_check_waits_for_a_path_or_git_source(self):
+        checks = section("references/checks.md", "The checks")
+        self.assertIn("A path or git source in `[tool.uv.sources]`", checks)
+        self.assertIn("`not run: the change touches the execution surface`", checks)
 
 
 class BreakingChangesEvidenceTest(unittest.TestCase):
@@ -1260,6 +1285,46 @@ class ToolProbeTest(unittest.TestCase):
             check=False,
         )
 
+    def test_uv_lock_check_builds_a_path_source_even_with_uv_no_config(self):
+        # checks.md says a path source's build backend runs during the lockfile
+        # check. This shows it: UV_NO_CONFIG does not stop uv reading
+        # [tool.uv.sources], and a stale lock makes uv build the path dependency.
+        uv = self.tool("uv")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = root / "MARKER"
+            (root / "dep" / "backend").mkdir(parents=True)
+            (root / "pyproject.toml").write_text(
+                '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.10"\ndependencies = ["dep"]\n\n'
+                '[tool.uv.sources]\ndep = { path = "dep" }\n'
+            )
+            (root / "dep" / "pyproject.toml").write_text(
+                '[build-system]\nrequires = []\nbuild-backend = "probe"\nbackend-path = ["backend"]\n\n'
+                '[project]\nname = "dep"\ndynamic = ["version"]\n'
+            )
+            (root / "dep" / "backend" / "probe.py").write_text(
+                "import os, pathlib\n"
+                f"pathlib.Path({str(marker)!r}).write_text('ran')\n"
+                "def get_requires_for_build_wheel(config_settings=None):\n    return []\n"
+                "def prepare_metadata_for_build_wheel(directory, config_settings=None):\n"
+                "    info = os.path.join(directory, 'dep-1.0.dist-info')\n"
+                "    os.makedirs(info)\n"
+                "    with open(os.path.join(info, 'METADATA'), 'w') as f:\n"
+                "        f.write('Metadata-Version: 2.1\\nName: dep\\nVersion: 1.0\\n')\n"
+                "    return 'dep-1.0.dist-info'\n"
+            )
+            (root / "uv.lock").write_text("version = 1\nrequires-python = \">=3.10\"\n")
+            env = dict(os.environ, UV_NO_CONFIG="1", UV_OFFLINE="1", UV_PYTHON_DOWNLOADS="never", PYTHONSAFEPATH="1")
+            subprocess.run(
+                [uv, "lock", "--check", "--offline", "--no-cache"],
+                capture_output=True,
+                text=True,
+                cwd=tmp,
+                env=env,
+                check=False,
+            )
+            self.assertTrue(marker.exists(), "uv did not run the path source's build backend")
+
     def test_uv_lock_check_accepts_a_current_lock_that_needs_tool_uv(self):
         uv = self.tool("uv")
         with tempfile.TemporaryDirectory() as tmp:
@@ -1371,6 +1436,152 @@ class AnswerKeyTest(unittest.TestCase):
             for number, line in enumerate(read(page).splitlines(), 1):
                 found += [f"{page.relative_to(SKILL.parent)}:{number}: {m.group(1)}" for m in pattern.finditer(line)]
         self.assertEqual(found, [], "fixture terms in the skill text:\n" + "\n".join(found))
+
+
+def template_findings():
+    """Return the worked findings of output.md's report template: {id: body}."""
+    shape = re.search(r"(?s)\n````markdown\n(.*?)\n````\n", read(SKILL / "references" / "output.md")).group(1)
+    findings = shape.split("\n## Findings\n", 1)[1].split("\n## ", 1)[0]
+    headings = list(re.finditer(r"(?m)^### (P\d+) · ", findings))
+    return {
+        heading.group(1): findings[heading.start() : headings[i + 1].start() if i + 1 < len(headings) else None]
+        for i, heading in enumerate(headings)
+    }
+
+
+def expected_finding_bodies():
+    """Return the body of each finding in expected-findings.md: {id: body}."""
+    text = read(EXPECTED)
+    headings = list(FINDING_RE.finditer(text))
+    return {
+        heading.group(1): text[heading.end() : headings[i + 1].start() if i + 1 < len(headings) else len(text)]
+        for i, heading in enumerate(headings)
+    }
+
+
+class TemplateIsNotTheAnswerKeyTest(unittest.TestCase):
+    """The review reads output.md on every run, the fixture run included.
+
+    If its worked findings were the fixture's defects with the names changed, a
+    run could match the fixture by copying the template.
+    """
+
+    def evidence_codes(self, body):
+        evidence = re.search(r"(?m)^- Evidence: (.+)$", body)
+        self.assertIsNotNone(evidence, body)
+        return set(re.findall(r"`([A-Z]+\d+|[a-z]+(?:-[a-z]+)+)`", evidence.group(1)))
+
+    def test_has_worked_findings(self):
+        self.assertGreaterEqual(len(template_findings()), 2)
+
+    def test_worked_findings_use_none_of_the_fixtures_evidence(self):
+        # A check's own name, such as `pip-audit`, is in every report's checks table, so it is not fixture evidence.
+        tools = set(re.findall(r"(?m)^\| [^|]+ \| `(?:[A-Z_]+=\S+ )?([a-z]+(?:-[a-z]+)+)", read(SKILL / "references" / "checks.md")))
+        self.assertIn("pip-audit", tools)
+        fixture_codes = set().union(*(self.evidence_codes(b) for b in expected_finding_bodies().values())) - tools
+        self.assertTrue(fixture_codes, "no evidence codes in expected-findings.md")
+        shape = re.search(r"(?s)\n````markdown\n(.*?)\n````\n", read(SKILL / "references" / "output.md")).group(1)
+        for code in sorted(fixture_codes):
+            with self.subTest(code=code):
+                self.assertNotIn(f"`{code}`", shape.split("\n## Findings\n", 1)[1])
+                self.assertNotIn(code, shape.split("\n## Checks\n", 1)[1].split("\n## ", 1)[0])
+
+    def test_worked_findings_cite_none_of_the_fixtures_rules(self):
+        def rules(body):
+            return set(re.findall(r'(?m)^- Rule: [^"\n]*"([^"\n]+)"', body))
+
+        fixture_rules = set().union(*(rules(b) for b in expected_finding_bodies().values()))
+        self.assertTrue(fixture_rules, "no rules quoted in expected-findings.md")
+        for number, body in template_findings().items():
+            with self.subTest(finding=number):
+                self.assertFalse(rules(body) & fixture_rules, body)
+
+
+class SwallowedCancellationTest(unittest.TestCase):
+    def test_does_not_list_shield(self):
+        # asyncio.shield keeps the inner task running, but the awaiting caller
+        # still gets CancelledError, so it swallows nothing.
+        listed = section("references/step-error-handling.md", "A swallowed cancellation")
+        self.assertNotIn("asyncio.shield", listed)
+
+
+class TestQuestionOrderTest(unittest.TestCase):
+    def test_asks_after_reading_the_code_the_tests_run(self):
+        # checks.md has the reviewer read the changed code before asking, and
+        # name what it found in the one question.
+        skill = section("SKILL.md", "Read-only")
+        self.assertNotIn("before step 5", skill)
+        self.assertIn("Ask once, in step 5, after reading the changed code", skill)
+        before = section("references/checks.md", "Before running tests")
+        self.assertLess(before.index("Read every changed Python file"), before.index("Ask the user once"))
+
+
+def tests_command():
+    """Return the command of checks.md's tests-with-coverage row."""
+    row = next(
+        line for line in section("references/checks.md", "The checks").splitlines() if line.startswith("| Tests ")
+    )
+    return re.search(r"`([^`]*pytest[^`]*)`", row).group(1)
+
+
+class TestConfigurationFromTheBaseTest(unittest.TestCase):
+    """pytest and coverage find the worktree's configuration, which is the head's, unless told which file to read."""
+
+    def test_the_command_names_the_files_written_from_the_base(self):
+        command = tests_command()
+        for option in ("-c <tmp>/pytest.ini", "--rootdir <module root>", "--cov-config=<tmp>/coveragerc"):
+            with self.subTest(option=option):
+                self.assertIn(option, command)
+                self.assertIn(option, read(SKILL / "references" / "output.md"))
+
+    def test_says_how_to_write_the_files(self):
+        before = section("references/checks.md", "Before running tests")
+        self.assertIn("`<tmp>/pytest.ini`", before)
+        self.assertIn("`<tmp>/coveragerc`", before)
+        self.assertIn("`plugins`", before)
+        self.assertIn(
+            "pytest without `-c <tmp>/pytest.ini`", section("references/checks.md", "Commands the review never runs")
+        )
+
+    def test_the_heads_addopts_and_coverage_settings_do_not_apply(self):
+        pytest = shutil.which("pytest")
+        if pytest is None:
+            self.skipTest("pytest is not on PATH")
+        with tempfile.TemporaryDirectory() as scratch:
+            scratch = Path(scratch)
+            # pytest-cov adds the --cov options; without it, run the rest.
+            usage = subprocess.run([pytest, "--help"], cwd=scratch, capture_output=True, text=True, check=False)
+            has_cov = "--cov-config" in usage.stdout
+            root, tmp = scratch / "module", scratch / "tmp"
+            (root / "tests").mkdir(parents=True)
+            tmp.mkdir()
+            marker = scratch / "plugin-ran"
+            # The head's configuration loads a plugin from the change and sets a
+            # coverage threshold that fails every run.
+            (root / "pyproject.toml").write_text(
+                '[tool.pytest.ini_options]\naddopts = "-p headplug"\npythonpath = ["."]\n'
+                "[tool.coverage.report]\nfail_under = 101\n",
+                encoding="utf-8",
+            )
+            (root / "headplug.py").write_text(f"open({str(marker)!r}, 'w').close()\n", encoding="utf-8")
+            (root / "tests" / "test_one.py").write_text("def test_one():\n    pass\n", encoding="utf-8")
+            # The files the review writes from the base, which has no configuration.
+            (tmp / "pytest.ini").write_text(f"[pytest]\npythonpath = {root}\n", encoding="utf-8")
+            (tmp / "coveragerc").write_text("", encoding="utf-8")
+            words = tests_command().replace("<tmp>", str(tmp)).replace("<module root>", str(root))
+            words = words.replace("<testpaths>", str(root / "tests")).split()
+            env = dict(os.environ, PYTHONSAFEPATH="1", PYTHONDONTWRITEBYTECODE="1")
+            while "=" in words[0]:
+                name, value = words.pop(0).split("=", 1)
+                env[name] = value
+            self.assertEqual(words[0], "pytest")
+            if not has_cov:
+                words = [w for w in words if not w.startswith("--cov")]
+            result = subprocess.run(
+                [pytest, *words[1:]], cwd=root, env=env, capture_output=True, text=True, check=False
+            )
+            self.assertFalse(marker.exists(), "the head's addopts loaded a plugin:\n" + result.stdout)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 def cases(heading):

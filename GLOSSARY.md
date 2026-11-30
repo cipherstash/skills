@@ -94,6 +94,28 @@ A claim in a run's output that the run's own deviation log contradicts.
 **Run date**:
 The calendar date a run started, in the timezone its prompt names, or labelled as UTC when the prompt names none.
 
+## Skill behaviour
+
+**Request**:
+What invokes a skill: the prompt a person types, or a workflow's prompt to one of its agents. Invoking a skill is the request for the outcome its name states, so the request is where the skill takes its permission from (ADR 0013).
+_Avoid_: Command, instruction, approval
+
+**Outcome**:
+The result a skill's name states, such as a posted review for review-post or a filed issue for filing-github-issues. Invoking the skill produces it. A draft instead is produced only when the request explicitly asks for one.
+_Avoid_: Mode, default action
+
+**Approval gate**:
+A step that has a skill wait for a person's yes before it takes an action. No company skill holds one. An approval a team really wants goes in the request or in the host's permission settings, such as Claude Code's `permissions.ask`, never in a skill's text.
+_Avoid_: Confirmation step, go-ahead, check-in
+
+**Stop**:
+The way a skill ends early instead of asking. It takes no further action and reports what it found, what it had already done, and what would let it go on. A skill stops on a required input that is missing, and on something unexpected that it cannot settle without losing work, such as commits someone else pushed. Where an action loses nothing, such as merging those commits in, the skill takes it and reports it instead.
+_Avoid_: Pause, ask, wait
+
+**Handoff file**:
+A file that carries one step's output, such as review findings, to the next skill when the two run in separate agents. The request names its path. An input counts as given when it is in the request, in the conversation from an earlier skill, or in a handoff file. Arguments carry only short values: ids, numbers and paths.
+_Avoid_: Pasted findings, asset
+
 ## Language skills
 
 **Language skills**:
@@ -113,7 +135,7 @@ A check is in place when it is a GitHub Actions step that runs on `pull_request`
 _Avoid_: Enabled, configured, present
 
 **Execution surface**:
-The files and flags through which a change runs its own code when a tool builds, lints, or tests it, such as Python's `conftest.py`, Rust's `build.rs`, or Go's `-toolexec`. Each language's skills list theirs. When a change touches its execution surface, an agent runs no tool that would run the change's code until the user says yes.
+The files and flags through which a change runs its own code when a tool builds, lints, or tests it, such as Python's `conftest.py`, Rust's `build.rs`, or Go's `-toolexec`. Each language's skills list theirs. When a change touches its execution surface, an agent runs no tool that would run the change's code without a yes from the request, or from `AGENTS.md` or `CLAUDE.md` at the base commit (ADR 0002).
 _Avoid_: Attack surface, hooks
 
 **Grill**:

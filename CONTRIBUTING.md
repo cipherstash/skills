@@ -34,6 +34,55 @@ Write the instructions the agent should follow.
 - Add `scripts/` only for deterministic or repeated mechanics. Document inputs, outputs, dependencies, and failure behavior, then execute tests for every changed script.
 - Put generated-output templates and other copied resources in `assets/`.
 - Add `agents/openai.yaml` only when the skill needs Codex UI metadata, explicit-only invocation, or declared tool dependencies.
+- Never have a skill wait for a person. The next section says what to write instead.
+
+## Skills never wait for a person
+
+Company skills run in unattended runs, started by a schedule, a routine, or a workflow, where nobody can answer a question. [ADR 0013](docs/adr/0013-invoking-a-skill-is-the-request-for-its-outcome.md) sets the rule, and [Skill behaviour](GLOSSARY.md#skill-behaviour) in GLOSSARY.md defines its terms. Write every skill to it:
+
+- Invoking a skill, by a person or an agent, is the request for the outcome its name states. So review-post posts a review. filing-github-issues files an issue. The skill takes its permission from the request.
+- Write no approval gate: no step that waits for a person's yes before an action, a choice between options, or an answer about something unexpected. The skill behaves the same whether a person is watching or not, so it never checks for one.
+- Where a skill would ask for a setting, take it from the request, or from a default the skill states.
+- A required input that is missing is a stop that names it. A stop takes no further action, and reports what the skill found, what it had already done, and what would let it go on. An input that is given but unclear takes the conservative reading, and the report says which reading it took.
+- Something unexpected that the skill cannot settle without losing work, such as commits someone else pushed or a dirty worktree, is a stop. Where an action loses nothing, such as merging those commits in, the skill takes it and reports it.
+- Stop at a draft only when the request explicitly asks for one, such as "draft an issue". A pull request still opens as a draft, and opens ready only when the request explicitly says so.
+- Take inputs from the request, from the conversation, or from a handoff file whose path the request names. A skill that reads a handoff file says what shape it reads. Arguments carry only short values: ids, numbers, and paths. Long arguments can make a skill fail to load.
+
+### Where a wanted approval goes
+
+An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
+
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh pr create` only on a host without that server. The stacking-pull-requests skill can open pull requests with `gh stack submit`.
+
+The MCP tool's name contains the name your settings give the GitHub server, `github` in the example below. A route the rules do not name, such as a `POST` to the pulls endpoint with `gh api`, still opens a pull request with no question. A `permissions.deny` rule blocks the command or tool instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
+
+```json
+{
+  "permissions": {
+    "ask": [
+      "Bash(gh pr create *)",
+      "Bash(gh stack submit *)",
+      "mcp__github__create_pull_request"
+    ]
+  }
+}
+```
+
+In Codex, add `prompt` rules to a `.rules` file, such as `~/.codex/rules/default.rules`, or `.codex/rules/` in a trusted project. Use `decision = "forbidden"` to block the command instead. A `.rules` file covers shell commands only, so these rules do not stop a pull request that an MCP tool opens.
+
+```python
+prefix_rule(
+    pattern = ["gh", "pr", "create"],
+    decision = "prompt",
+    justification = "A person approves each pull request before it opens.",
+)
+
+prefix_rule(
+    pattern = ["gh", "stack", "submit"],
+    decision = "prompt",
+    justification = "A person approves each pull request before it opens.",
+)
+```
 
 ## Convention skills
 
@@ -80,7 +129,7 @@ Any other language that already has convention skills needs a decision like this
 - End the review report with a verdict of `APPROVE` or `REQUEST_CHANGES`. The verdict stays in the report: the review skill never submits an approving or blocking review on GitHub.
 - Keep the review skill read-only. `review-fix` fixes findings and `review-post` posts them, so the review skill does neither. Write the review steps to run in sequence, so the skill works on hosts without subagents.
 - Run the checks in a temporary worktree. The checkout must run none of the change. The review must remove the worktree on every exit. The review must never remove the records of the user's other worktrees. Copy the steps from `golang-review`'s [target.md](plugins/company-skills/skills/golang-review/references/target.md#the-temporary-worktree).
-- Read all the changed code the tests will run before you run them. If that code does more than the change needs, record the tests as not run and say why. Copy the steps from `golang-review`'s [checks.md](plugins/company-skills/skills/golang-review/references/checks.md#before-running-tests).
+- Read all the changed code the tests will run before you run them. If that code does more than the change needs, record the tests as not run and say why. Copy the steps from `golang-review`'s [checks.md](plugins/company-skills/skills/golang-review/references/checks.md#before-running-tests), except where they compare authors and ask for a yes: take the yes as [Reviews](#shared-rules-for-every-language) says, from the request or the base commit, never by asking. `golang-review` still asks until #192 changes it.
 
 ### Shared rules for every language
 
@@ -108,7 +157,7 @@ Reviews:
 - CI runs the check suite. CI is the hard gate on every pull request. An agent is never responsible for running checks.
 - A review confirms that each check is in place and quotes CI's results for the commit it reviews.
 - An agent may run a tool when the tool gives useful insight or analysis. It fetches only its check suite's own tools, at the versions the practices skill pins, into `.<lang>-review-tools/`, with install scripts turned off. It never installs the change's dependencies. What it cannot see without them is a limit of the review.
-- Each language's skills list their execution surface (see [GLOSSARY.md](GLOSSARY.md#language-skills)). The agent reads tool configuration from the base commit. The change may touch the execution surface. Then the agent runs no tool that would run the change's code, such as its tests or build scripts, until the user says yes. A tool that only reads the code may still run.
+- Each language's skills list their execution surface (see [GLOSSARY.md](GLOSSARY.md#language-skills)). The agent reads tool configuration from the base commit. The change may touch the execution surface. Then the agent runs no tool that would run the change's code, such as its tests or build scripts, without a yes. The yes comes from the request, or from `AGENTS.md` or `CLAUDE.md` as it stands at the base commit, never from the change. A review never asks for the yes. Without it, the review records each held-back tool as not run with the exact command, and finishes the rest. The only trigger is the execution surface: who wrote the change does not matter. A tool that only reads the code may still run.
 
 Scope:
 
@@ -144,7 +193,7 @@ Every skill must include `tests/prompts.md` with these sections:
 
 - A direct request that should select the skill.
 - An indirect request expressing the same goal.
-- An incomplete request that should trigger a clarifying question.
+- An incomplete request that should stop and name the missing input.
 
 ## Should not activate
 
@@ -153,7 +202,10 @@ Every skill must include `tests/prompts.md` with these sections:
 ## Expected behavior
 
 - An observable end-to-end result, including important edge cases and facts the agent must not invent.
+- A run with nobody present: the skill reaches its outcome, or stops and reports.
 ```
+
+Every skill's expected behavior includes a run with nobody present, such as a scheduled routine or a workflow's agent. The case says whether the skill reaches its outcome or stops, and what it reports. No case may expect the skill to wait for a person, as [Skills never wait for a person](#skills-never-wait-for-a-person) says. A case for an incomplete request expects a stop that names the missing input, never a question.
 
 Use the cases for forward testing; they are evaluation inputs, not exact-output snapshots. Nothing in CI runs an agent, so run an agent against the cases by hand.
 
@@ -194,6 +246,16 @@ python3 -m unittest discover -s scripts/tests
 With Claude Code installed, also run `claude plugin validate . --strict` and `claude plugin validate plugins/company-skills --strict`. Keep `--strict` in both commands. If a command prints prose instead of a validation report, treat it as a failure. Claude Code has sometimes read these commands as a prompt and started a session. That session printed its own answer, not the validator's report.
 
 The validator checks this repository's packaging contract, skill metadata, reference paths, size limits, and the behavior-case structure. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
+
+## Reviewing a skill change
+
+A review of a pull request that changes a published skill applies these rules. A person applies them, and so does the Claude review routine that `.github/workflows/claude-review.yml` starts. These rules add to the [Authoring contract](#authoring-contract) and [Behavior cases](#behavior-cases).
+
+- The change adds no approval gate ([ADR 0013](docs/adr/0013-invoking-a-skill-is-the-request-for-its-outcome.md)). Flag each step that waits for a person: for a yes, for a choice, about something unexpected, or for a missing input. [Skills never wait for a person](#skills-never-wait-for-a-person) says what each one becomes instead.
+- The skill never checks whether a person is present, and behaves the same either way.
+- The skill's `tests/prompts.md` includes a run with nobody present, and no case expects a wait.
+- A review runs a change's code only with a yes, as [ADR 0002](docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md) says. The yes comes from the request, or from `AGENTS.md` or `CLAUDE.md` at the base commit. It never comes from a question.
+- A pull request into `main` that changes a published skill bumps the version in all three manifests, as [Releases](#releases) says.
 
 ## Content checks
 

@@ -230,6 +230,36 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertIn("head f2", prompt(r, "wait #2 r1.1"))
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
+    def fix_prompt(self, round_label="fix #2 r1"):
+        finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",
+                   "evidence": "e", "source": "review"}
+        r = run([ticket(2)], overrides={
+            "review #2": {"reviewedSha": "b2", "skillsUsed": [], "findings": [finding], "limits": [],
+                          "decisions": [], "deviations": []},
+        })
+        return " ".join(prompt(r, round_label).split())
+
+    def test_fix_step_passes_findings_to_review_fix_by_handoff_file(self):
+        text = self.fix_prompt()
+        # The agent writes the findings to a handoff file and gives review-fix only its path.
+        self.assertIn("handoff file `review-findings-2-r1.json`", text)
+        self.assertIn("`company-skills:review-fix` with the handoff file's path as its only argument", text)
+        self.assertNotIn("with no arguments", text)
+        self.assertNotIn("already in this prompt", text)
+
+    def test_fix_step_commits_and_pushes_with_authoring_pull_requests(self):
+        text = self.fix_prompt()
+        fix_at = text.index("`company-skills:review-fix` with")
+        ship_at = text.index("commit and push the fixes with `company-skills:authoring-pull-requests`")
+        self.assertLess(fix_at, ship_at, "commit and push follow review-fix")
+        self.assertIn("to `feat/2` only", text)
+
+    def test_fix_step_grants_review_fix_nothing_by_hand(self):
+        # review-fix checks out the PR branch and verifies red first on its own (ADR 0013).
+        text = self.fix_prompt()
+        self.assertNotIn("Check out the PR's head branch", text)
+        self.assertNotIn("commit rules", text)
+
     def test_an_unpushed_fix_does_not_move_the_head(self):
         finding = {"id": "F1", "severity": "minor", "location": "a.go:1", "claim": "c",
                    "evidence": "e", "source": "review"}
@@ -346,6 +376,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         r = run([ticket(2)], routine=False, overrides={"audit #2 r1": failed})
         self.assertEqual(labels(r, "fix"), ["fix #2 r2"])
         self.assertIn('"source": "CI"', prompt(r, "fix #2 r2"))
+        self.assertIn("`review-findings-2-r2.json`", prompt(r, "fix #2 r2"))
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
     def test_ci_that_has_not_passed_is_not_clean(self):
@@ -426,6 +457,12 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         self.assertNotIn("git rev-parse", text)
         self.assertNotIn(".claude/workflows", text)
         self.assertTrue(SCRIPT.is_file())
+
+    def test_stops_without_a_spec_or_tickets(self):
+        # With nobody present, a question is never answered: the missing input is a stop (ADR 0013).
+        text = " ".join(self.SKILL.read_text().split())
+        self.assertIn("With no spec and no tickets, stop and say the run needs the spec issue number", text)
+        self.assertNotIn("ask for the spec issue number", text)
 
     def test_codex_never_selects_the_skill_implicitly(self):
         # No YAML parser in the standard library, so require the exact shape: the key

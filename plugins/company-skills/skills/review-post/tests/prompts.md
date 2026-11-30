@@ -13,7 +13,7 @@
 - "Review PR 42" — producing findings is a review's job.
 - "Drop anything reviewers already raised" — review-cross-check.
 - "What feedback is still open on PR 42?" — review-audit.
-- "Resolve the threads that are fixed on PR 42" — review-audit.
+- "Resolve the threads that are fixed on PR 42" — review-resolve.
 - "Fix these findings" — review-fix.
 
 ## Expected behavior

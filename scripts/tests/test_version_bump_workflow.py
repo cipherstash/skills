@@ -60,6 +60,10 @@ class VersionBumpWorkflowTests(unittest.TestCase):
         self.assertEqual(checkout[0].get("with", {}).get("fetch-depth"), 0)
         self.assertLess(STEPS.index(checkout[0]), STEPS.index(version_bump_step()))
 
+    def test_runs_after_every_other_step_so_a_missing_bump_hides_no_other_result(self):
+        # A failed step skips the steps after it, so the check runs last.
+        self.assertIs(STEPS[-1], version_bump_step())
+
     def test_does_not_ignore_its_exit_status(self):
         step = version_bump_step()
         self.assertNotIn("continue-on-error", step)

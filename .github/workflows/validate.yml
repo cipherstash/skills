@@ -20,15 +20,6 @@ jobs:
         with:
           python-version: "3.13"
       - run: python3 -m pip install pyyaml==6.0.2
-      # ADR 0012: a pull request into main that changes the plugin must raise the version above main's.
-      # scripts/tests/test_version_bump_workflow.py checks this step is in place.
-      - name: Version bump
-        if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.base_ref }}
-        run: |
-          git fetch --no-tags origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
-          python3 scripts/check_version_bump.py "$BASE"
       # The golang-practices and golang-review script tests run Go.
       - uses: actions/setup-go@v5
         with:
@@ -44,6 +35,16 @@ jobs:
               python3 -m unittest discover -s "$d"
             fi
           done
+      # ADR 0012: a pull request into main that changes the plugin must raise the version above main's.
+      # scripts/tests/test_version_bump_workflow.py checks this step is in place. It runs last, because a failed
+      # step skips the steps after it, and a missing bump should not hide the other checks' results.
+      - name: Version bump
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          python3 scripts/check_version_bump.py "$BASE"
 
   # The Go check suite, listed with its pinned versions in golang-practices'
   # references/checks.md, over the golang-practices examples module.

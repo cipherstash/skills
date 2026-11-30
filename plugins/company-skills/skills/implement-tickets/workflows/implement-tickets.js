@@ -505,16 +505,18 @@ not review as limits.`, {
       rounds.push(entry)
       // Fix the independent review's findings first (round 1), then whatever the audit finds open.
       if (pending.length) {
-        const fix = await run(`Work these review findings on pull request #${pr.number} of ${REPO} with \`company-skills:review-fix\`.
+        const handoff = `review-findings-${t.number}-r${round}.json`
+        const fix = await run(`Fix the review findings on pull request #${pr.number} of ${REPO}.
 ${RULES}
 
-Check out the PR's head branch \`${o.branch}\` in your worktree (fetch it from origin). Every finding is a
-claim: verify it first. Fix each confirmed behavioral defect red first, with a regression test that fails
-before the fix. Commit with the \`company-skills:authoring-pull-requests\` commit rules and push to
-\`${o.branch}\` only. Do not reply to or resolve threads.
-Load \`company-skills:review-fix\` with no arguments: the findings below are already in this prompt, and
-pasting them into the skill's arguments overflows the prompt and truncates the skill.
-Findings:
+1. Write the findings at the end of this prompt, unchanged, to the handoff file \`${handoff}\` in your
+   scratchpad directory, or another directory outside the repository, so it is never committed.
+2. Run \`company-skills:review-fix\` with the handoff file's path as its only argument. It reads that file's
+   JSON array of findings, checks out the PR's head branch \`${o.branch}\`, and ends with verified fixes
+   in the working tree and its checks passing.
+3. Then commit and push the fixes with \`company-skills:authoring-pull-requests\`, to \`${o.branch}\` only.
+   Do not reply to or resolve threads.
+Findings for the handoff file:
 ${JSON.stringify(pending, null, 2)}`, {
           label: `fix #${t.number} r${round}`, phase: 'Fix', model: OPUS, isolation: 'worktree', schema: FIX_SCHEMA,
         })

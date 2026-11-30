@@ -26,10 +26,10 @@ Write files under a scratch directory outside the user's repository, never in it
 
 ## 3. Post one review
 
-Record the posting account first: `gh api user --jq .login`. Then snapshot the ids of that account's existing reviews, so a retry can tell this attempt's review from an earlier one with the same commit and counts:
+Record the posting account first: `gh api user --jq .login`. Then snapshot the ids of every review already on the pull request, from any person or bot. The snapshot lets a retry tell this attempt's review from an earlier one with the same commit and counts, and shows a review that someone else posts at the same time:
 
 ```sh
-gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[] | select(.user.login == "<login>") | .id' > <scratch>/reviews-before.txt
+gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[].id' > <scratch>/reviews-before.txt
 ```
 
 Then post:
@@ -42,13 +42,13 @@ The response's `html_url` is the review URL.
 
 ## 4. Handle a rejection
 
-Before any retry — after a rejection, a timeout, or a 5xx — list the account's reviews and check whether this attempt already posted, since a timed-out request may have succeeded:
+Before any retry — after a rejection, a timeout, or a 5xx — list every review and check whether this attempt already posted, since a timed-out request may have succeeded:
 
 ```sh
-gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[] | select(.user.login == "<login>") | {id, html_url, commit_id, body}'
+gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[] | {id, login: .user.login, html_url, commit_id, body}'
 ```
 
-Only a review whose `id` is not in `reviews-before.txt` can be this attempt; an older review with the same commit, provenance, and counts is never taken as it. A new review at the head commit whose provenance and **Findings** lines match the summary's is the posted review — GitHub may normalise whitespace, so do not compare the body byte for byte: do not post again. A new review that does not match was posted by something else at the same time: stop. Post nothing more, report that review's URL and the payload's path, and name re-verifying the findings against the PR's feedback (review-cross-check) as the next step. Otherwise read the 422's message:
+Only a review whose `id` is not in `reviews-before.txt` can be this attempt; an older review with the same commit, provenance, and counts is never taken as it. A new review by the posting account at the head commit whose provenance and **Findings** lines match the summary's is the posted review — GitHub may normalise whitespace, so do not compare the body byte for byte: do not post again. Any other new review, from another person or bot or from the posting account, was posted by something else at the same time: stop. Post nothing more, report that review's URL, this attempt's review URL if it posted, and the payload's path, and name re-verifying the findings against the PR's feedback (review-cross-check) as the next step. Otherwise read the 422's message:
 
 - **A line or path not in the diff** — move the comments it names into the summary as bullets; when it names none, move every inline comment whose placement is in doubt (a range, a renamed file, a context line far from a change), and if none is, move them all. Add the moved comments as summary bullets and update the **Findings** counts. These moves lose nothing, so make them and report each one.
 - **A pending review of the user's own** — GitHub allows one per PR. Stop: report the pending review and the payload's path, and say that submitting or discarding it in GitHub, then running review-post again, would let the post go on. Never discard it.
@@ -58,7 +58,9 @@ Retry once: after moving comments to the summary, or after a timeout or 5xx when
 
 ## 5. Post the replies
 
-Only after the review has posted, post each reply. A reply attaches to the thread's first comment; the target may be any comment in the thread, so resolve it first:
+Only after the review has posted, list the reviews again with step 4's command, whether the first POST succeeded or a retry did. When there is any other review whose `id` is not in `reviews-before.txt`, besides the one this run posted, someone else reviewed while this one posted: stop, even with no replies to post. Post no reply, report both reviews' URLs and each reply body's path, and name re-verifying the findings against the PR's feedback (review-cross-check) as the next step.
+
+Otherwise post each reply. A reply attaches to the thread's first comment; the target may be any comment in the thread, so resolve it first:
 
 ```sh
 gh api repos/<owner>/<repo>/pulls/comments/<id> --jq '.in_reply_to_id // .id'

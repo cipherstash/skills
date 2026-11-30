@@ -12,7 +12,10 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
+      # Full history, so the version bump check can find where the pull request branched from its base.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -22,22 +25,21 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - run: python3 scripts/validate.py
-      - run: python3 -m unittest discover -s scripts/tests
-      - name: Run skill script tests
+      # validate.py runs the agent instructions and descriptions content checks
+      # (ADR 0012), and prints the total size of all skill descriptions, which
+      # goes to the job summary. scripts/tests/test_validate_workflow.py checks
+      # that this step stays in place.
+      - name: Validate manifests, skills and agent instructions
         run: |
-          for d in plugins/company-skills/skills/*/tests; do
-            if ls "$d"/test_*.py >/dev/null 2>&1; then
-              echo "== $d"
-              python3 -m unittest discover -s "$d"
-            fi
-          done
-      # Claude Code's own plugin validator (ADR 0012). It needs no credentials, and these steps pass it no secret.
-      # A run that prints anything but the validator's JSON report fails at jq, such as a session's prose.
-      # scripts/tests/test_claude_validator_workflow.py checks these steps.
+          set -o pipefail
+          python3 scripts/validate.py | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - run: npm ci
+      # Claude Code's own plugin validator (ADR 0012). It needs no credentials, and these steps pass it no secret.
+      # A run that prints anything but the validator's JSON report fails at jq, such as a session's prose.
+      # scripts/tests/test_claude_validator_workflow.py checks these steps. They use the Node set up above.
       - name: Install Claude Code
         run: npm install --global @anthropic-ai/claude-code@2.1.326
       - name: Claude Code validator on the marketplace
@@ -54,6 +56,38 @@ jobs:
           set -o pipefail
           claude plugin validate plugins/company-skills --strict --json | tee "$RUNNER_TEMP/claude-validate-plugin.json"
           jq -e '.success == true and .strict == true and .manifest.type == "plugin" and (.manifest.errors | type == "array") and (.manifest.warnings | type == "array") and ((.directory // {findings: []}).findings | length == 0)' "$RUNNER_TEMP/claude-validate-plugin.json"
+      # The link and anchor check (ADR 0012), pinned by package-lock.json.
+      # scripts/tests/test_links_workflow.py checks that it stays in place.
+      # repository:"none/none" stops remark-validate-links reading the origin remote, so it
+      # checks relative links only and leaves github.com links to this repository alone.
+      - name: Check relative links and anchors in every tracked Markdown file
+        run: |
+          git ls-files -z -- '*.md' > "$RUNNER_TEMP/markdown-files"
+          mapfile -d '' files < "$RUNNER_TEMP/markdown-files"
+          echo "Checking ${#files[@]} Markdown files"
+          npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"' "${files[@]}"
+      # A broken link must not hide a test failure, so the tests run after a failed step too.
+      - if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s scripts/tests
+      - name: Run skill script tests
+        if: ${{ !cancelled() }}
+        run: |
+          for d in plugins/company-skills/skills/*/tests; do
+            if ls "$d"/test_*.py >/dev/null 2>&1; then
+              echo "== $d"
+              python3 -m unittest discover -s "$d"
+            fi
+          done
+      # ADR 0012: a pull request into main that changes the plugin must raise the version above main's.
+      # scripts/tests/test_version_bump_workflow.py checks this step is in place. It runs last, because a failed
+      # step skips the steps after it, and a missing bump should not hide the other checks' results.
+      - name: Version bump
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          python3 scripts/check_version_bump.py "$BASE"
 
   # The Go check suite, listed with its pinned versions in golang-practices'
   # references/checks.md, over the golang-practices examples module.

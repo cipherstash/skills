@@ -197,7 +197,7 @@ Each skill is authored once under `plugins/company-skills/skills/`. The portable
 | `filing-github-issues` | Draft and file well-structured GitHub issues on CipherStash repos | Explicit or automatic |
 | `authoring-pull-requests` | Branch, commit, and open draft pull requests with a consistent structure | Explicit or automatic |
 | `stacking-pull-requests` | Build, update, and merge a GitHub stack of pull requests that each need the one below, with GitHub's gh-stack extension | Explicit or automatic |
-| `linking-github-issues` | Make the links GitHub stores between issues, pull requests, and branches (relates to, blocked by, sub-issues, closing pull requests, duplicates, and linked branches), and read each one back | Explicit or automatic |
+| `linking-github-issues` | Make the links GitHub stores between issues, pull requests, and branches (closing pull requests, blocked by, sub-issues, relates to, duplicates, and linked branches) with a `Closes` line, then the GitHub MCP tools or REST, and GraphQL last, and read each one back | Explicit or automatic |
 | `plain-language` | Write, rewrite, and review prose in plain language (ISO 24495 and GOV.UK), with a bundled checker | Explicit or automatic |
 | `implement-tickets` | Build a spec's `ready-for-agent` tickets into a chain of draft PRs, review and fix each one, and write a run report | Claude Code only: a person types `/company-skills:implement-tickets <spec number>` |
 
@@ -209,11 +209,12 @@ Convention skills, such as the Rust skills (`rust-*`), `golang-practices`, and `
 
 `stacking-pull-requests` requires Git, `gh` authenticated for the target repository, and GitHub's gh-stack extension. Its `SKILL.md` names the gh-stack version it was checked with. It installs the extension with `gh extension install github/gh-stack`. It asks first, unless you already asked for a stack.
 
-`linking-github-issues` requires `gh` authenticated for the target repository. It runs these `gh` commands:
+`linking-github-issues` requires `gh` authenticated for the target repository, and uses the GitHub MCP server's `issue_read`, `issue_write`, and `sub_issue_write` when they are available. Where GraphQL is refused, as in Claude Code cloud sessions, it makes every link except these: relates to, a linked branch, a duplicate without the MCP server, and a closing link for a pull request into a long-lived branch or needed before its retarget. For those it names the issue's sidebar. It runs these `gh` commands:
 
-- `gh api graphql`, to look up node ids, to make each link and read it back, and to list GitHub's mutations;
-- `gh repo view` and `gh pr view`, to compare a pull request's base with the default branch;
-- `gh api repos/<owner>/<repo>/issues/<number>`, to read an issue's REST id, and `gh api repos/<owner>/<repo>/issues/<number>/sub_issues`, to add a sub-issue through REST.
+- `gh api repos/<owner>/<repo>` and `gh api repos/<owner>/<repo>/pulls/<number>`, to compare a pull request's base with the default branch and to add a `Closes #N` line;
+- `gh api repos/<owner>/<repo>/issues/<number>/…`, to read an issue's REST id and to add, remove, and read blocked-by links and sub-issues;
+- `gh api -X GET search/issues`, to read back a pull request's closing link;
+- `gh api graphql`, only for a link that has no other route, and to list GitHub's mutations.
 
 The Vanta skills also need the Linear connector, read-only Vanta API credentials (`vanta-api.all:read`) with network access to `api.vanta.com` for `vanta-triage`, either as an environment network secret of type OAuth 2.0 client credentials for `api.vanta.com` or as `VANTA_CLIENT_ID` and `VANTA_CLIENT_SECRET`, and each target ecosystem's toolchain (`cargo`, `pnpm`/`npm`/`yarn`/`bun`, `go`, `poetry`/`uv`) for `vanta-remediate`. `vanta-remediate` also needs the GitHub MCP server for pull requests and `git` push access to the target repos; it does not use the `gh` CLI. Both run unattended, so they suit Claude Code routines.
 
@@ -245,7 +246,7 @@ The code review skills were renamed in 0.8.0 and their deprecated aliases were r
 
 ## Contribute
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md) to add or change a skill: naming, progressive disclosure, required behavior cases, releases, and the validation commands to run. Pull requests run `python3 scripts/validate.py`, `python3 -m unittest discover -s scripts/tests`, each skill's `tests/` suite, and `claude plugin validate --strict` on the marketplace and the plugin in GitHub Actions.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) to add or change a skill: naming, progressive disclosure, required behavior cases, releases, and the validation commands to run. Pull requests run `python3 scripts/validate.py`, the link and anchor check, `python3 -m unittest discover -s scripts/tests`, each skill's `tests/` suite, and `claude plugin validate --strict` on the marketplace and the plugin in GitHub Actions.
 
 The `golang-practices` script tests check that every Go block in the skill's references is quoted from a file in its examples module. They also run each benchmark in that module once. A separate job runs the Go check suite, listed in [`references/checks.md`](plugins/company-skills/skills/golang-practices/references/checks.md), over the module.
 

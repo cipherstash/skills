@@ -389,21 +389,29 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         for text in (build, review):
             self.assertIn("record a deviation", text[text.index("cannot be loaded"):])
 
-    def test_links_a_pr_whose_base_is_not_the_default_branch(self):
+    def test_a_pr_whose_base_is_not_the_default_branch_relies_on_its_closes_line(self):
         r = run([ticket(2), ticket(3, [2])])
         self.assertIsNone(r["error"])
         bottom = " ".join(prompt(r, "pr #2").split())
         self.assertNotIn("linking-github-issues", bottom)
+        self.assertNotIn("retargeted", bottom)
         upper = " ".join(prompt(r, "pr #3").split())
-        self.assertIn("company-skills:linking-github-issues", upper)
         self.assertIn("`feat/2`, not the default branch `main`", upper)
+        self.assertIn("only once the PR is retargeted to `main`", upper)
+        self.assertIn("make no other linking call: no GraphQL", upper)
 
-    def test_links_the_bottom_pr_when_the_run_base_is_not_the_default(self):
-        r = run([ticket(2)], base="next")
+    def test_links_every_pr_when_the_run_base_is_not_the_default(self):
+        # A run based on a long-lived branch never retargets its PRs to the default branch, so a
+        # Closes line never links them: the PR agent links them with linking-github-issues instead.
+        r = run([ticket(2), ticket(3, [2])], base="next")
         self.assertIsNone(r["error"])
         bottom = " ".join(prompt(r, "pr #2").split())
-        self.assertIn("company-skills:linking-github-issues", bottom)
         self.assertIn("`next`, not the default branch `main`", bottom)
+        self.assertIn("company-skills:linking-github-issues", bottom)
+        self.assertNotIn("retargeted", bottom)
+        upper = " ".join(prompt(r, "pr #3").split())
+        self.assertIn("company-skills:linking-github-issues", upper)
+        self.assertNotIn("retargeted", upper)
 
     def test_run_report_gets_every_ledger_entry(self):
         r = run([ticket(2), ticket(3, labels=[])])

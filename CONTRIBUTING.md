@@ -2,7 +2,7 @@
 
 Add skills under `plugins/company-skills/skills/<skill-name>/`. The directory is the single source published to Codex and Claude Code.
 
-A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. AGENTS.md points to it, so Codex can follow it too.
+A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. The content checks still apply to it. AGENTS.md points to it, so Codex can follow it too.
 
 A multi-agent workflow script runs in Claude Code only, through the Workflow tool. To publish one, ship it inside the skill that starts it, as `<skill>/workflows/<name>.js`, and have the skill pass the Workflow tool `scriptPath: ${CLAUDE_SKILL_DIR}/workflows/<name>.js`. Claude Code fills in `${CLAUDE_SKILL_DIR}` with the installed skill's directory, so the script is found in any project. Never resolve it from the working directory or its git checkout, which is the user's project. A workflow that only works on this repository may stay unpublished in `.claude/workflows/`.
 
@@ -167,7 +167,7 @@ Install and refresh the plugin using the [README's Codex instructions](README.md
 
 ## Releases
 
-Installed copies are cached by plugin version, so users receive a change only when the version changes. For every pull request into `main` that changes anything under `plugins/company-skills/`, tests included, bump `version` in all three manifests together (see [Content checks](#content-checks)): `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ.
+Installed copies are cached by plugin version, so users receive a change only when the version changes. For every pull request into `main` that changes anything under `plugins/company-skills/`, tests included, bump `version` in all three manifests together (see [Content checks](#content-checks)): `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ. CI enforces the bump: on a pull request into `main`, `scripts/check_version_bump.py` compares the three manifests with `main`'s version as semantic versions, so 0.10.0 is above 0.9.0. CI fails when the plugin changed and any manifest is not above `main`'s version, and the message names both versions. Pull requests into other branches are not checked, and there is no opt-out. To run the check yourself, fetch `main` into `origin/main`, which the check reads first, with `git fetch origin +refs/heads/main:refs/remotes/origin/main`, then run `python3 scripts/check_version_bump.py main`. The explicit refspec updates `origin/main` even in a single-branch clone or one with a custom fetch refspec, where `git fetch origin main` would leave it stale.
 
 Keep all three manifests aligned on identity as well. The Codex compatibility manifest must publish `./skills/`. Both marketplace catalogs must point to `./plugins/company-skills` relative to the repository root. Keep Codex marketplace policies and its display name populated. Update the README's skill list when adding or removing a workflow.
 
@@ -193,13 +193,15 @@ python3 scripts/validate.py
 python3 -m unittest discover -s scripts/tests
 ```
 
+With Node installed, also run the link and anchor check, as [Content checks](#content-checks) shows.
+
 CI runs Claude Code's plugin validator on every pull request, so running it locally is optional. CI runs `claude plugin validate . --strict --json` and `claude plugin validate plugins/company-skills --strict --json` from a pinned Claude Code, and fails unless each exits 0 and prints the validator's JSON report with no directory finding. The validator reports a directory finding, such as a missing icon, as a warning that does not fail the command, so CI reads the report to catch it. The validator needs no credentials. To run it locally, keep `--strict` in both commands. If a command prints prose instead of a validation report, treat it as a failure. Claude Code has sometimes read these commands as a prompt and started a session. That session printed its own answer, not the validator's report.
 
-The validator checks this repository's packaging contract, skill metadata, reference paths, size limits, and the behavior-case structure. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
+The validator checks this repository's packaging contract, skill metadata, size limits, and the behavior-case structure. It rejects a reference path in `SKILL.md` that leaves the skill directory. Whether a link's target exists is the link and anchor check's decision. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
 
 ## Content checks
 
-Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The 1,024-character description limit already runs in `scripts/validate.py`.
+Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The agent instructions check, the 1,024-character description limit, and the description total already run in `scripts/validate.py`.
 
 - **Links and anchors**: every relative link and `#anchor` in every tracked Markdown file resolves.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys.
@@ -207,3 +209,12 @@ Content checks are the CI checks over this repository's text and manifests (see 
 - **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`.
 - **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total.
 - **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`.
+
+The link and anchor check runs remark-validate-links at the versions in `package-lock.json`. It makes no network calls, and it skips links inside code. It checks relative links only: `repository:"none/none"` stops it reading the `origin` remote, so it leaves full `https://github.com/cipherstash/skills/...` links alone and runs in a clone with any remote names. To run it as CI does, with Node installed, from the repository root:
+
+```sh
+npm ci
+git ls-files -z -- '*.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+```
+
+Each problem is one line under the file's name, giving the line and column of the link, then the message. `Cannot find file` means the link's file does not exist. `Cannot find heading for` means no heading in that file makes the anchor. Anchors follow GitHub's rules: lowercase, punctuation dropped, spaces turned into hyphens, and `-1`, `-2` added to repeated headings. The tool calls each problem a `warning`, but `--frail` makes any warning fail the check. Fix the link. Do not rename a heading to suit the tool.

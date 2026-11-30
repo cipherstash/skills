@@ -19,19 +19,19 @@ Needs the `gh` CLI, authenticated for the target repository, or the GitHub MCP s
 
 ## GraphQL is often refused
 
-In Claude Code cloud sessions and scheduled tasks, the GitHub proxy refuses every GraphQL call, including the ones `gh pr view`, `gh issue view`, and `gh issue develop` make for you:
+In Claude Code cloud sessions and scheduled tasks, the GitHub proxy refuses every GraphQL call, including the ones `gh repo view`, `gh pr view`, `gh issue view`, `gh issue develop`, and `gh auth status` make for you. A failed `gh auth status` there does not mean `gh` is signed out:
 
 ```
 GitHub GraphQL is not available from Claude Code sessions; use the REST API (gh api repos/{owner}/{repo}/...). (HTTP 403)
 ```
 
-So use `gh api repos/<owner>/<repo>/...` for every read and write that has a REST route. Use GraphQL only for a link that has no other route, as the table says. When GraphQL is refused for such a link, say which link needs GraphQL and that this session cannot reach it. Then name what still works: the issue's sidebar on github.com, or a session where GraphQL is allowed. Never say that GitHub cannot make the link.
+So use the GitHub MCP server's tools where the table names one, and `gh api repos/<owner>/<repo>/...` for every other read and write that has a REST route. Both work in cloud sessions. Use GraphQL only for a link that has no other route, as the table says. When GraphQL is refused for such a link, say which link needs GraphQL and that this session cannot reach it. Then name what still works: the issue's sidebar on github.com, or a session where GraphQL is allowed. Never say that GitHub cannot make the link.
 
 ## A mention is not a link
 
 Writing `#NN` in an issue, a pull request, or a comment is only a mention. GitHub shows it as a cross-reference in the other item's timeline. Nothing else reads it. A mention does not make an issue a sub-issue, mark it blocked, or relate it to another issue.
 
-A closing keyword in a pull request's description is different: `Closes #N`, `Fixes #N`, or `Resolves #N` makes a stored link, as the next section says.
+A closing keyword in a pull request's description is different: `Closes #N`, `Fixes #N`, or `Resolves #N` makes a stored link, as the next section says. GitHub reads the keyword anywhere in the description, also mid-sentence. So when a description only talks about another pull request that closes an issue, write "has a closing line for issue N", not the keyword and the number.
 
 ## A pull request that closes an issue
 
@@ -50,28 +50,30 @@ gh api repos/<owner>/<repo>/pulls/<number> --jq .base.ref
 
 To add the line to an open pull request, read its body with `gh api repos/<owner>/<repo>/pulls/<number> --jq .body`, add the line, and write it back with `gh api -X PATCH repos/<owner>/<repo>/pulls/<number> -F body=@<file>`.
 
-**Read it back.** REST has no field for this link. Search for it instead:
+**Read it back** with the MCP tool `issue_read`, method `get`, on the issue. Its `closed_by_pull_requests` lists the pull requests that close it. Without the MCP server, REST has no field for this link, so search instead:
 
 ```sh
 gh api -X GET search/issues -f q='repo:<owner>/<repo> is:pr linked:issue' --jq '.items[].number'
 ```
 
-The pull request is in the list once GitHub has linked it to an issue. The search does not say which issue, so also check that its description names the one you meant. Search results can lag a minute behind. Where GraphQL works, `closingIssuesReferences` on the pull request names the issue.
+The pull request is in the list once GitHub has linked it to an issue. The search does not say which issue, so also check that its description names the one you meant. Search results can lag a minute behind.
+
+A stacked pull request's link appears only after the retarget. Until then, report that it will link on the retarget. Never report it as linked. Where GraphQL works, `closingIssuesReferences` on the pull request names the issue.
 
 Whether the issue closes when the pull request merges also depends on the repository's auto-close setting. Do not tell anyone that it will, unless you have checked both the setting and the base.
 
 ## The links
 
-Take the routes in order. The REST routes were checked on 30 November 2026. `<id>` is an issue's numeric REST id, not its number: get it with `gh api repos/<owner>/<repo>/issues/<number> --jq .id`.
+Take the routes in order. The REST and MCP read routes were checked on 30 November 2026. `<id>` is an issue's numeric REST id, not its number: get it with `gh api repos/<owner>/<repo>/issues/<number> --jq .id`.
 
 | Link | First route | Read it back | Last resort, GraphQL |
 |---|---|---|---|
 | Pull request closes issue | `Closes #N` in the description | search `is:pr linked:issue` | `addCloseIssueReferences` |
 | Blocked by | `POST issues/<waiting>/dependencies/blocked_by -F issue_id=<id of blocker>` | `GET issues/<n>/dependencies/blocked_by`, `.../blocking` | `addBlockedBy` |
-| Sub-issue | `POST issues/<parent>/sub_issues -F sub_issue_id=<id>` | `GET issues/<parent>/sub_issues`, `GET issues/<n>/parent` | `addSubIssue` |
-| Order of sub-issues | `PATCH issues/<parent>/sub_issues/priority -F sub_issue_id=<id> -F after_id=<id>` (or `before_id`) | `GET issues/<parent>/sub_issues` | `reprioritizeSubIssue` |
+| Sub-issue | MCP `sub_issue_write`, method `add`, or `POST issues/<parent>/sub_issues -F sub_issue_id=<id>` | MCP `issue_read`, method `get_sub_issues` or `get_parent`, or `GET issues/<parent>/sub_issues` | `addSubIssue` |
+| Order of sub-issues | MCP `sub_issue_write`, method `reprioritize`, or `PATCH issues/<parent>/sub_issues/priority -F sub_issue_id=<id> -F after_id=<id>` (or `before_id`) | `GET issues/<parent>/sub_issues` | `reprioritizeSubIssue` |
 | Relates to | none | `relatesTo` | `addRelatesTo` |
-| Duplicate | none that records the target | `duplicateOf` | `closeIssue` with `stateReason: DUPLICATE` |
+| Duplicate | MCP `issue_write`, method `update`, with `state: closed`, `state_reason: duplicate`, and `duplicate_of` | `duplicateOf` | `closeIssue` with `stateReason: DUPLICATE` |
 | Branch | none | `linkedBranches` | `createLinkedBranch` |
 
 Every REST path starts `repos/<owner>/<repo>/`. Run each with `gh api`, for example `gh api -X POST repos/<owner>/<repo>/issues/52/dependencies/blocked_by -F issue_id=6481572267`. Use `-F`, not `-f`, for ids, so they go as numbers.
@@ -79,7 +81,7 @@ Every REST path starts `repos/<owner>/<repo>/`. Run each with `gh api`, for exam
 To remove a link over REST:
 
 - **Blocked by:** `gh api -X DELETE repos/<owner>/<repo>/issues/<waiting>/dependencies/blocked_by/<id of blocker>`.
-- **Sub-issue:** `gh api -X DELETE repos/<owner>/<repo>/issues/<parent>/sub_issue -F sub_issue_id=<id>`.
+- **Sub-issue:** MCP `sub_issue_write`, method `remove`, or `gh api -X DELETE repos/<owner>/<repo>/issues/<parent>/sub_issue -F sub_issue_id=<id>`.
 
 ### What each link means
 
@@ -87,7 +89,7 @@ To remove a link over REST:
 - **Sub-issue.** An issue has one parent at most. To move an issue that already has a parent, add `-F replace_parent=true`. `after_id` puts a sub-issue straight after that one, and `before_id` straight before it.
 - **Relates to.** GraphQL only. One call links both issues: each one's `relatesTo` then lists the other. "Relates to" links two issues only, never a pull request. GitHub refuses a pull request id with "Could not resolve to Issue node with the global id of …".
 - **One pull request depends on another.** Nothing links one pull request to another. When asked to link two pull requests, say that "relates to" links two issues only. Then offer to write the dependency in a comment on the pull request that waits. For pull requests that each need the code in the one below, use the stacking-pull-requests skill.
-- **Duplicate.** No call marks an issue as a duplicate and leaves it open. The GraphQL `closeIssue` with `stateReason: DUPLICATE` and `duplicateIssueId` closes the issue and records the target. Never make it unless the person asked for that issue to be closed. Without GraphQL, tell the person that the duplicate link needs GraphQL or the issue's sidebar. Closing the issue over REST with `state_reason=duplicate` records no target, so do that only when the person asks for it.
+- **Duplicate.** No call marks an issue as a duplicate and leaves it open. MCP `issue_write` with `state_reason: duplicate` and `duplicate_of`, or the GraphQL `closeIssue` with `stateReason: DUPLICATE` and `duplicateIssueId`, closes the issue and records the target. Never make it unless the person asked for that issue to be closed. The MCP route had not been run: say so when you use it, and check the issue's page shows the target. Without the MCP server or GraphQL, tell the person that the duplicate link needs the issue's sidebar.
 - **Branch.** GraphQL only: `gh issue develop` uses GraphQL too. `createLinkedBranch` creates a new branch on GitHub at once, from the commit `oid`, linked to the issue. The name cannot change once a pull request is open from the branch. So before you call it, ask the person for the name, or suggest one and wait for their answer. A pull request whose description has `Closes #N` already shows in the issue's **Development** section, so a linked branch is seldom needed. `deleteLinkedBranch` takes the link's own id, from `linkedBranches`. Nobody has tested whether it also deletes the branch, so tell the person that before you call it.
 - **Tracked in.** `Issue` has a `trackedInIssues` field, but nothing sets it. Tell the person that this link cannot be made through the API, and offer a sub-issue instead.
 
@@ -145,7 +147,7 @@ On 27 November 2026, from a session where GraphQL worked, two pull requests in `
 
 ## Before you say GitHub cannot make a link
 
-1. Check the table above. If the link has a `Closes` or REST route, use it.
+1. Check the table above. If the link has a `Closes`, MCP, or REST route, use it.
 2. If only GraphQL fits and GraphQL works here, list every mutation with GitHub's own description of it:
 
    ```graphql

@@ -26,7 +26,10 @@
 - The agent takes each link's routes in order: a `Closes #N` line, then REST, then GraphQL. The agent never writes a `#NN` mention in place of a link the person asked for.
 - For a pull request that closes an issue, the agent puts `Closes #N` in its description. The agent reads the base and default branch over REST.
 - For a pull request whose base is not the default branch, the agent keeps the `Closes #N` line, makes no other call, and reports that the link lands when the pull request is retargeted to the default branch. The agent uses `addCloseIssueReferences` only when the person needs the link before that.
-- For blocked-by, sub-issue, and sub-issue order links, the agent uses the REST endpoints with each issue's numeric REST `id`, and reads the link back over REST.
+- For blocked-by, sub-issue, and sub-issue order links, the agent uses the MCP tools or the REST endpoints with each issue's numeric REST `id`, and reads the link back the same way.
+- The agent reads a closing link back from `closed_by_pull_requests` in MCP `issue_read`, or with a search for `is:pr linked:issue`. It never reports a stacked pull request as linked before the retarget.
+- In a pull request description that only mentions another pull request's closing line, the agent writes "has a closing line for issue N", never a closing keyword with the number.
+- In a cloud session, the agent reads the default branch and a pull request's base over REST, not with `gh repo view` or `gh pr view`, and does not take a failed `gh auth status` as signed out.
 - When GraphQL is refused, the agent says which link needs it and that the issue's sidebar or a session with GraphQL can make it. The agent never says GitHub cannot make the link.
 - For a GraphQL mutation, the agent writes each query to a file in a temporary directory and runs `gh api graphql -F query=@<file>`, with variables as `-f name=value`. The agent looks up node ids first, with one aliased query where it can.
 - The agent takes bare numbers from the current repository. The agent never uses `cipherstash/stack` or another repository from the skill's worked example.

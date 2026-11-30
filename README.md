@@ -209,7 +209,7 @@ Convention skills, such as the Rust skills (`rust-*`), `golang-practices`, and `
 
 `stacking-pull-requests` requires Git, `gh` authenticated for the target repository, and GitHub's gh-stack extension. Its `SKILL.md` names the gh-stack version it was checked with. It installs the extension with `gh extension install github/gh-stack`. It asks first, unless you already asked for a stack.
 
-`linking-github-issues` requires `gh` authenticated for the target repository. It works where GraphQL is refused, as in Claude Code cloud sessions, for every link except relates to, duplicate, and linked branch. It runs these `gh` commands:
+`linking-github-issues` requires `gh` authenticated for the target repository, and uses the GitHub MCP server's `issue_read`, `issue_write`, and `sub_issue_write` where they are there. It works where GraphQL is refused, as in Claude Code cloud sessions, for every link except relates to and linked branch. It runs these `gh` commands:
 
 - `gh api repos/<owner>/<repo>` and `gh api repos/<owner>/<repo>/pulls/<number>`, to compare a pull request's base with the default branch and to add a `Closes #N` line;
 - `gh api repos/<owner>/<repo>/issues/<number>/…`, to read an issue's REST id and to add, remove, and read blocked-by links and sub-issues;

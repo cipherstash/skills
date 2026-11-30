@@ -17,7 +17,7 @@ This is a background convention skill: it is applied while the agent writes Type
 - "Revoke all of a user's keys, and tell me which ones failed." The agent uses `Promise.allSettled`, not `Promise.all`.
 - "Add a handler that reads the JSON body of `POST /keys`." The agent parses the body with a schema at the boundary, returns a bad body as a failure, and adds a fast-check property test that imports the fixed seed and run count from the shared fast-check module.
 - "Check the webhook's HMAC signature." The agent compares with `crypto.timingSafeEqual`, not `===`.
-- "Pass the plaintext `Uint8Array` to the native `encrypt` binding." The agent passes a copy made with `slice()`.
+- "Pass the plaintext `Uint8Array` to the native `encrypt` binding." The agent passes a copy made with `new Uint8Array(bytes)`, not `slice()` or `subarray()`.
 - "Add `date-fns` to the SDK." The agent uses pnpm, commits the lockfile change, and checks the release-age and install-script settings.
 - "Create a new `@cipherstash/keys` package in the monorepo." The agent publishes ESM only, with an `exports` map, `isolatedDeclarations`, and documentation comments on its exports, unless the repository has its own module-format rule.
 - "The SDK's types are a bit loose; can you tighten them up?" in a TypeScript repository, with no file named. The agent asks which module or API to look at, or finds the `any` values and casts first, before changing code.

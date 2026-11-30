@@ -13,6 +13,7 @@ How to report a failure: a result union for a failure the caller expects, and a 
 Return `{ data }` on success and `{ failure }` on an expected failure. This is the shape CipherStash's TypeScript SDK uses. The `?: never` on the other field lets a caller test `result.failure` and then use `result.data` with no cast. From [`src/error-handling/result.ts`](../examples/src/error-handling/result.ts):
 
 ```ts
+/** A value of type `T` in `data`, or an expected failure of type `E` in `failure`. */
 export type Result<T, E> =
   | { data: T; failure?: never }
   | { data?: never; failure: E };

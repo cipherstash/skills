@@ -1,10 +1,14 @@
+/** A signed-in user. */
 export interface User {
   type: "user";
   name: string;
   email: string;
 }
 
-// Assertion function: check every field the type promises
+/**
+ * Throws unless `value` has every field of a `User`. After it returns, the
+ * compiler treats `value` like a `User`.
+ */
 export function assertIsUser(value: unknown): asserts value is User {
   if (
     typeof value !== "object" ||

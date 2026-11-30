@@ -215,7 +215,7 @@ class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
     def test_examples_tsconfig_extends_the_template_and_weakens_nothing(self):
         config = read_json(REPO / EXAMPLES / "tsconfig.json")
         self.assertEqual(config["extends"], "../assets/tsconfig.json")
-        overridden = set(config["compilerOptions"]) & set(read_json(PRACTICES / "assets/tsconfig.json")["compilerOptions"])
+        overridden = set(config.get("compilerOptions", {})) & set(read_json(PRACTICES / "assets/tsconfig.json")["compilerOptions"])
         self.assertEqual(overridden, set())
         for path in (REPO / EXAMPLES).glob("tsconfig*.json"):
             with self.subTest(config=path.name):

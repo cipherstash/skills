@@ -437,8 +437,8 @@ re-signed by rebase (if a commit needs a new signature, record a deviation inste
 The body links the ticket (Closes #${t.number}), says where the PR sits in the stack, and marks each
 acceptance criterion met or open, from this build record:
 ${JSON.stringify({ criteria: build.criteria, checks: build.checks }, null, 2)}
-${build.base === plan.defaultBranch ? '' : `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, so \`Closes #${t.number}\` does not link it.
-After the PR is open, link it to ticket #${t.number} with the \`company-skills:linking-github-issues\` skill, and read the link back.
+${build.base === plan.defaultBranch ? '' : `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, so \`Closes #${t.number}\` links it to the ticket only once the PR is retargeted to \`${plan.defaultBranch}\`.
+Keep the line and make no other linking call: no GraphQL, and no \`company-skills:linking-github-issues\` call.
 `}Keep it a draft. ${USE_ROUTINE ? `Then start the Claude review routine: ${ROUTINE}
 Record whether the request went through.` : 'This repository has no Claude review routine: request no review.'}`, {
       label: `pr #${t.number}`, phase: 'Build', model: SONNET, schema: PR_SCHEMA,

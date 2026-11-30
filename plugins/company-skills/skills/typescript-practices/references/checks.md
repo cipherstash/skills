@@ -23,9 +23,9 @@ Every tool version is pinned. A repository's CI uses these versions.
 | osv-scanner | `v2.7.1` | `github.com/google/osv-scanner/v2/cmd/osv-scanner` |
 | semgrep | `1.186.0` | `semgrep` on PyPI |
 
-Each npm tool except attw is an exact devDependency, fixed by a committed `pnpm-lock.yaml` and installed with `pnpm install --frozen-lockfile`. A caret or tilde range is not pinned. pnpm itself is pinned in `packageManager`, such as `"packageManager": "pnpm@12.23.0"`. CI runs attw with `pnpm dlx @arethetypeswrong/cli@<version>`, because attw depends on its own exact TypeScript, which would put a second TypeScript in the lockfile. osv-scanner and semgrep are pinned in the workflow. semgrep has one pin, shared by every language's suite.
+Each npm tool except attw is an exact devDependency, fixed by a committed `pnpm-lock.yaml` and installed with `pnpm install --frozen-lockfile`. A caret or tilde range is not pinned. pnpm itself is pinned in `packageManager`, such as `"packageManager": "pnpm@12.23.0"`. CI runs attw with `pnpm dlx @arethetypeswrong/cli@<version>`, because attw depends on its own exact TypeScript, which would put a second TypeScript in the lockfile. That pins only attw itself: its dependencies are resolved again on every run, and osv-scanner does not scan them. `pip install` resolves semgrep's dependencies the same way. osv-scanner and semgrep are pinned in the workflow. semgrep has one pin, shared by every language's suite.
 
-Two things float by choice. CI uses the latest Node LTS release, through `actions/setup-node` with `node-version: lts/*`. semgrep reads the latest `p/typescript` and `p/javascript` rulesets. Either can fail a pull request that did not cause the finding. Fix the finding.
+Three things float by choice. CI uses the latest Node LTS release, through `actions/setup-node` with `node-version: lts/*`. It builds osv-scanner with the latest stable Go, through `actions/setup-go` with `go-version: stable`. semgrep reads the latest `p/typescript` and `p/javascript` rulesets. Any of them can fail a pull request that did not cause the finding. Fix the finding.
 
 The oxlint-tsgolint pin moves with the TypeScript pin, in the same pull request. Its version starts with the TypeScript version it is built on: `7.0.2008` is built on TypeScript `7.0.2`.
 
@@ -35,10 +35,21 @@ The oxlint-tsgolint pin moves with the TypeScript pin, in the same pull request.
 - **Format and general lint**: `biome ci --error-on-warnings`. Start from the template [assets/biome.json](../assets/biome.json).
 - **Type-aware lint**: `oxlint --type-aware --deny-warnings`, with oxlint-tsgolint installed. Start from the template [assets/oxlintrc.json](../assets/oxlintrc.json), and save the copy as `.oxlintrc.json` at the package or repository root. oxlint finds that name by itself, but not `oxlintrc.json`, so a copy under the template's name runs none of the type-aware rules unless `-c` names it. The template turns on the rules for un-awaited promises, unsafe `any` values, and throwing a non-`Error` value. A repository's own configuration may turn on more rules, but must keep these.
 - **Tests and coverage**: `vitest run --coverage --coverage.provider=v8`. There is no coverage threshold.
-- **Vulnerabilities**: `osv-scanner scan source -r .`, over every lockfile. It fails on any known vulnerability. #110 decides how to suppress an advisory that has no fix.
+- **Vulnerabilities**: `osv-scanner scan source -r .`, over every lockfile. It fails on any known vulnerability.
 - **SAST**: `semgrep scan --config p/typescript --config p/javascript --error --metrics=off`, plus `--config .semgrep` when the repository has its own rules in `.semgrep/` at its root. Keep test files in the scan: a root `.semgrepignore` replaces semgrep's default list, which skips test directories.
 - **Package shape**: publint (`publint --strict`) and attw (`attw --pack .`) for every package that does not set `"private": true`. Build the package first. A package that publishes ESM only, as new packages do, runs attw with `--profile esm-only`.
-- **Untrusted input**: a function that parses or decodes untrusted input must have a fast-check property test, written with `@fast-check/vitest`. Untrusted input is bytes from outside the process, such as a request body, a file, or a message. In pull request CI, every property test runs with a fixed seed and a set number of runs: the Vitest setup file calls `fc.configureGlobal({ seed: 42, numRuns: 100 })`. Random seeds and longer runs go in a scheduled job, never in pull request CI. CI cannot tell that a property test is missing, so code review enforces this rule.
+- **Untrusted input**: a function that parses or decodes untrusted input must have a fast-check property test, written with `@fast-check/vitest`. Untrusted input is bytes from outside the process, such as a request body, a file, or a message. In pull request CI, every property test runs with a fixed seed and a set number of runs: it imports `fc` and `test` from a module that first calls `fc.configureGlobal({ seed: 42, numRuns: 100 })`, as in [`src/testing/fast-check.ts`](../examples/src/testing/fast-check.ts) below. Random seeds and longer runs go in a scheduled job, never in pull request CI. CI cannot tell that a property test is missing, so code review enforces this rule.
+
+  ```ts
+  import { fc } from "@fast-check/vitest";
+
+  // Pull request CI: the same inputs on every run, so a pull request fails
+  // only for its own change. Property tests import fc and test from here.
+  fc.configureGlobal({ seed: 42, numRuns: 100 });
+
+  export { fc, test } from "@fast-check/vitest";
+  ```
+
 
 ## The execution surface
 

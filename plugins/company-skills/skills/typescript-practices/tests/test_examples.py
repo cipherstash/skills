@@ -56,7 +56,7 @@ def uncommented_casts(source_text):
             if not covered:
                 found.append(number)
         else:
-            covered = line.lstrip().startswith("//")
+            covered = line.lstrip().startswith("//") and bool(line.lstrip()[2:].strip())
     return found
 
 
@@ -242,6 +242,9 @@ class ExamplesFollowTheirRulesTest(unittest.TestCase):
 
     def test_accepts_a_commented_cast(self):
         self.assertEqual(uncommented_casts("// Why it holds.\nconst a = b as A;\nconst c = d!; // Why.\n"), [])
+
+    def test_an_empty_comment_line_does_not_cover_a_cast(self):
+        self.assertEqual(uncommented_casts("//\nconst a = b as A;\n"), [2])
 
     def test_a_comment_covers_the_run_of_casts_below_it(self):
         self.assertEqual(uncommented_casts("// Why.\nconst a = b as A;\nconst c = d as C;\n\nconst e = f as E;\n"), [5])

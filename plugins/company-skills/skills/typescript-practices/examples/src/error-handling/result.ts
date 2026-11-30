@@ -7,13 +7,16 @@ export type PortFailure = {
   message: string;
 };
 
+/**
+ * Reads a port number from text. Returns an expected failure in the result, and never throws.
+ */
 export function parsePort(input: string): Result<number, PortFailure> {
   // Number() also accepts "", " 80 ", "0x50", and "1e3", so check the text first.
   if (!/^[0-9]+$/.test(input)) {
     return {
       failure: {
         type: "NotANumber",
-        message: `port "${input}" is not a number`,
+        message: `port ${JSON.stringify(input)} is not a number`,
       },
     };
   }
@@ -22,7 +25,7 @@ export function parsePort(input: string): Result<number, PortFailure> {
     return {
       failure: {
         type: "OutOfRange",
-        message: `port ${port} is not 1 to 65535`,
+        message: `port ${input} is not 1 to 65535`,
       },
     };
   }

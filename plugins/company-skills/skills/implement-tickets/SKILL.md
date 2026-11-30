@@ -20,7 +20,7 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
    - `rounds <n>` sets `maxFixRounds`;
    - `routine on` or `routine off` sets `routine` to true or false. Leave it out to let the run check for `.github/workflows/claude-review.yml`.
 
-   With no spec and no tickets, ask for the spec issue number. Pass `args` as a JSON object, not a string.
+   With no spec and no tickets, stop and say the run needs the spec issue number, and start nothing. Pass `args` as a JSON object, not a string.
 3. Call the Workflow tool with `scriptPath` set to the script's absolute path and `args`. Say in one line that it has started, and what it will build.
 4. When it finishes, give the person its run report. List each PR it opened or updated, with its place in the chain, CI state, and open findings.
 

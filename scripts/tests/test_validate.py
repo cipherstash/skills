@@ -54,8 +54,9 @@ class PackagingTests(unittest.TestCase):
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             result = validate.main()
-        self.assertEqual(result, expected, output.getvalue())
-        self.assertIn(diagnostic, output.getvalue())
+        self.output = output.getvalue()
+        self.assertEqual(result, expected, self.output)
+        self.assertIn(diagnostic, self.output)
 
     def test_repository_passes(self):
         self.check_result(0, "Validation passed")
@@ -99,11 +100,38 @@ class PackagingTests(unittest.TestCase):
                 (self.root / "CLAUDE.md").write_text(text, encoding="utf-8")
                 self.check_result(1, "CLAUDE.md: must hold only the @AGENTS.md import")
 
+    def test_agents_md_lines_count_only_line_feeds(self):
+        # str.splitlines() also splits on these, which would count 201 lines.
+        for separator in ("\f", "\v", "\x1c", "\x85", "\u2028", "\u2029"):
+            with self.subTest(separator=repr(separator)):
+                text = "".join(f"line {number}\n" for number in range(199)) + f"a{separator}b\n"
+                (self.root / "AGENTS.md").write_text(text, encoding="utf-8")
+                self.check_result(0, "Validation passed")
+
+    def test_agents_md_last_line_without_a_line_feed_counts(self):
+        text = "".join(f"line {number}\n" for number in range(200)) + "line 200"
+        (self.root / "AGENTS.md").write_text(text, encoding="utf-8")
+        self.check_result(1, "AGENTS.md: must stay at or below 200 lines (has 201)")
+
+    def test_agents_md_is_required(self):
+        (self.root / "AGENTS.md").unlink()
+        self.check_result(1, "AGENTS.md: is required")
+
+    def test_agents_md_must_be_valid_utf8(self):
+        (self.root / "AGENTS.md").write_bytes(b"# Guidance\n\xff\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            result = validate.main()
+        self.assertEqual(result, 1, output.getvalue())
+        self.assertIn("AGENTS.md: must be valid UTF-8", output.getvalue())
+        self.assertIn("Description total:", output.getvalue())
+
     def test_claude_md_must_be_a_file(self):
         claude = self.root / "CLAUDE.md"
         claude.unlink()
         claude.mkdir()
-        self.check_result(1, "CLAUDE.md: must hold only the @AGENTS.md import")
+        self.check_result(1, "CLAUDE.md: must be a regular file")
+        self.assertNotIn("must hold only", self.output)
 
     def replace_skills(self, descriptions):
         """Replace the published skills with minimal ones holding these descriptions."""
@@ -114,6 +142,20 @@ class PackagingTests(unittest.TestCase):
             (skill / "tests").mkdir(parents=True)
             (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n\nDo the thing.\n")
             (skill / "tests/prompts.md").write_text(cases)
+
+    def test_skill_md_lines_count_only_line_feeds(self):
+        self.replace_skills({"first-skill": "Ten chars."})
+        head = "---\nname: first-skill\ndescription: Ten chars.\n---\n\nDo the thing.\n"
+        body = "".join(f"line {number}\n" for number in range(500 - head.count("\n") - 1)) + "a\u2028b\n"
+        (validate.SKILLS / "first-skill/SKILL.md").write_text(head + body, encoding="utf-8")
+        self.check_result(0, "Validation passed")
+
+    def test_skill_md_over_500_lines_fails(self):
+        self.replace_skills({"first-skill": "Ten chars."})
+        head = "---\nname: first-skill\ndescription: Ten chars.\n---\n\nDo the thing.\n"
+        body = "".join(f"line {number}\n" for number in range(501 - head.count("\n")))
+        (validate.SKILLS / "first-skill/SKILL.md").write_text(head + body, encoding="utf-8")
+        self.check_result(1, "SKILL.md must stay at or below 500 lines")
 
     def test_reports_the_description_total(self):
         # 10 + 25 characters.

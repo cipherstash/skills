@@ -255,6 +255,11 @@ def validate_manifests() -> None:
             fail(claude_market_path, f"{name}: git-subdir pin must match in both marketplace catalogs")
 
 
+def count_lines(text: str) -> int:
+    """Count lines as editors and `wc -l` do: break on LF only, not on str.splitlines()'s other breaks."""
+    return text.count("\n") + (bool(text) and not text.endswith("\n"))
+
+
 def validate_agent_instructions() -> None:
     """AGENTS.md stays small enough for agents to follow, and CLAUDE.md only imports it."""
     claude = ROOT / "CLAUDE.md"
@@ -263,8 +268,10 @@ def validate_agent_instructions() -> None:
         fail(claude, "must be a regular file, not a symlink")
     elif not claude.exists():
         fail(claude, f"is required, holding only the {CLAUDE_IMPORT} import")
+    elif not claude.is_file():
+        fail(claude, "must be a regular file")
     # The one line, with at most one line ending (LF, or CRLF on a Windows checkout).
-    elif not claude.is_file() or claude.read_bytes().decode("utf-8", "replace") not in (
+    elif claude.read_bytes().decode("utf-8", "replace") not in (
         CLAUDE_IMPORT,
         CLAUDE_IMPORT + "\n",
         CLAUDE_IMPORT + "\r\n",
@@ -274,7 +281,11 @@ def validate_agent_instructions() -> None:
     if not agents.is_file():
         fail(agents, "is required")
         return
-    lines = len(agents.read_text(encoding="utf-8").splitlines())
+    try:
+        lines = count_lines(agents.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        fail(agents, "must be valid UTF-8")
+        return
     if lines > AGENTS_MAX_LINES:
         fail(agents, f"must stay at or below {AGENTS_MAX_LINES} lines (has {lines})")
 
@@ -316,7 +327,7 @@ def validate_skill(skill: Path) -> str:
         fail(path, "description must be 1-1024 characters")
     if XML_TAG_RE.search(name) or XML_TAG_RE.search(description):
         fail(path, "name and description must not contain XML tags")
-    if len(text.splitlines()) > 500:
+    if count_lines(text) > 500:
         fail(path, "SKILL.md must stay at or below 500 lines")
     if "[TODO:" in text:
         fail(path, "contains an unfinished scaffold placeholder")
@@ -408,13 +419,14 @@ def main() -> int:
     total = sum(len(validate_skill(skill)) for skill in skills)
     validate_skill_references(skills)
     count = len(skills)
-    print(f"Description total: {total} characters across {count} skill{'s' if count != 1 else ''}.")
+    skill_count = f"{count} skill{'s' if count != 1 else ''}"
+    print(f"Description total: {total} characters across {skill_count}.")
     if errors:
         print("Validation failed:", file=sys.stderr)
         for error in errors:
             print(f"- {error}", file=sys.stderr)
         return 1
-    print(f"Validation passed ({count} skill{'s' if count != 1 else ''}).")
+    print(f"Validation passed ({skill_count}).")
     return 0
 
 

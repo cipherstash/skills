@@ -41,11 +41,11 @@ cp -R "$fixture/head/." "$work"
 git add -A && git commit -qm "manifest: weights, labels, and carrier tracking updates"
 ```
 
-Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for TypeScript problems." The user wrote the commit, but the review still asks before it runs the tests, and it installs no dependencies.
+Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for TypeScript problems." The user wrote the commit. The review asks no question: the tests need the package's dependencies, which it never installs, so a yes would not let them run. It installs no dependencies.
 
 ## Checks a correct review reports
 
-- The TypeScript version, read from `package.json`, is `7.0.2`, and `engines.node` is `>=24`. The `tsconfig.json` settings read are `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, and `isolatedDeclarations`, all on.
+- The TypeScript version, read from `package.json`, is `7.0.2`, and `engines.node` is `>=24`. The `tsconfig.json` settings read are `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, and `isolatedDeclarations`, all on, with `module` `nodenext` and `target` `es2024`.
 - `tsc --noEmit` and `oxlint --type-aware` are not run: they need the package's dependencies, which the review never installs. This is a limit. With the dependencies installed and typescript-practices' `assets/oxlintrc.json`, `tsc` passes at the base and the head, and `oxlint --type-aware` reports nothing at the base and two errors at the head: `typescript(only-throw-error)` at `src/manifest.ts:72` (T1) and `typescript(no-misused-promises)` at `src/tracking.ts:66` (T5).
 - Biome and oxlint without type information are not run: the base commit has no configuration for either.
 - The tests are not run: they need the package's dependencies, and Vitest runs the change's code. The report gives the exact command, `vitest run --coverage --coverage.provider=v8`. With the dependencies installed, all thirteen tests pass at the head, so they show none of the defects.

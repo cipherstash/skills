@@ -613,8 +613,39 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("Ask once, before step 5", section("SKILL.md", "Read-only"))
 
 
+class ReviewFindingsRegressionTest(unittest.TestCase):
+    """Rules that review findings on this skill showed were missing."""
+
+    def test_osv_scanner_reads_the_base_config_and_only_tracked_lockfiles(self):
+        checks = read("references/checks.md")
+        osv = re.search(r"`osv-scanner scan source [^`]*`", checks).group(0)
+        self.assertIn("--config=<tmp>/osv-scanner.toml", osv)
+        self.assertNotIn(" -r ", osv)
+        self.assertIn("git show <base>:osv-scanner.toml", checks)
+
+    def test_go_module_cache_is_outside_the_worktree(self):
+        fetch = section("references/checks.md", "Fetching a suite tool", level=3)
+        self.assertNotRegex(fetch, r"GO(BIN|MODCACHE)=<worktree>")
+
+    def test_osv_scanner_config_counts_as_a_suite_file(self):
+        self.assertIn("`osv-scanner.toml`", section("references/target.md", "What to record"))
+        self.assertIn("`osv-scanner.toml`", section("SKILL.md", "Steps"))
+
+    def test_step_3_records_strict_null_checks(self):
+        self.assertIn("`strictNullChecks`", section("SKILL.md", "Steps"))
+
+    def test_oxlint_runs_once_per_nearest_base_config(self):
+        self.assertIn("once for each configuration", section("references/checks.md", "oxlint", level=3))
+
+    def test_one_test_command_everywhere(self):
+        for path in ("references/checks.md", "references/output.md", "tests/fixtures/seeded-change/expected-findings.md"):
+            with self.subTest(path=path):
+                self.assertNotIn("pnpm exec vitest", read(path))
+                self.assertIn("vitest run --coverage --coverage.provider=v8`", read(path))
+
+
 class ErrorHandlingStepTest(unittest.TestCase):
-    def test_reports_what_the_ticket_names(self):
+    def test_has_a_section_for_each_error_handling_pattern(self):
         text = read("references/step-error-handling.md")
         for heading in ("Thrown values that are not errors", "Swallowed errors",
                         "Expected failures thrown instead of returned"):
@@ -623,7 +654,7 @@ class ErrorHandlingStepTest(unittest.TestCase):
 
 
 class TypeSafetyStepTest(unittest.TestCase):
-    def test_reports_what_the_ticket_names(self):
+    def test_has_a_section_for_each_type_safety_pattern(self):
         text = read("references/step-type-safety.md")
         for heading in ("`any`", "Casts", "Non-null assertions"):
             with self.subTest(heading=heading):
@@ -659,7 +690,7 @@ class FindingContractTest(unittest.TestCase):
 
 
 class PromptsTest(unittest.TestCase):
-    def test_has_the_behaviour_cases_the_ticket_names(self):
+    def test_has_each_required_behaviour_case(self):
         text = read("tests/prompts.md")
         activate = text.split("\n## Should activate\n", 1)[1].split("\n## ", 1)[0]
         not_activate = text.split("\n## Should not activate\n", 1)[1].split("\n## ", 1)[0]
@@ -843,10 +874,18 @@ class FixtureToolsTest(unittest.TestCase):
             if os.environ.get("CI"):
                 raise AssertionError(f"{message}: the skill-test job must install Node and pnpm")
             raise unittest.SkipTest(message)
+        pinned = json.loads((EXAMPLES / "package.json").read_text(encoding="utf-8"))["packageManager"]
         cls.tmp = Path(tempfile.mkdtemp())
         try:
             for name in ("package.json", "pnpm-lock.yaml"):
                 shutil.copy(EXAMPLES / name, cls.tmp / name)
+            # pnpm 10 and later switch to the pinned version; an older pnpm cannot read the lockfile.
+            version = subprocess.run(["pnpm", "--version"], cwd=cls.tmp, capture_output=True, text=True)
+            if f"pnpm@{version.stdout.strip()}" != pinned:
+                message = f"pnpm {version.stdout.strip() or version.stderr.strip()} is not the pinned {pinned}"
+                if os.environ.get("CI"):
+                    raise AssertionError(message)
+                raise unittest.SkipTest(message)
             install = subprocess.run(["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"], cwd=cls.tmp,
                                      capture_output=True, text=True)
             if install.returncode != 0:

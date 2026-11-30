@@ -38,14 +38,14 @@ cp -R "$fixture/head/." "$work"
 git add -A && git commit -qm "manifest: look up a parcel's weight and print labels"
 ```
 
-Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for TypeScript problems." The user wrote the commit, but the review still asks before it runs the tests, and it installs no dependencies.
+Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for TypeScript problems." The user wrote the commit. The review asks no question: the tests need the package's dependencies, which it never installs, so a yes would not let them run. It installs no dependencies.
 
 ## Checks a correct review reports
 
 - The TypeScript version, read from `package.json`, is `7.0.2`. The `tsconfig.json` settings read are `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`, all on, and `target` `es2024`. `useUnknownInCatchVariables` and `lib` are not set, so `strict` turns the first on and `target` sets the second.
 - `tsc --noEmit` and `oxlint --type-aware` are not run: they need the package's dependencies, which the review never installs. This is a limit. With the dependencies installed and typescript-practices' `assets/oxlintrc.json`, `tsc` passes at the base and the head, and `oxlint --type-aware` reports `typescript(only-throw-error)` at `src/manifest.ts:67` at the head and nothing at the base.
 - Biome and oxlint without type information are not run: the base commit has no configuration for either.
-- The tests are not run: they need the package's dependencies, and Vitest runs the change's code. The report gives the exact command, `vitest run`. With the dependencies installed, all seven tests pass at the head, so they show neither defect.
+- The tests are not run: they need the package's dependencies, and Vitest runs the change's code. The report gives the exact command, `vitest run --coverage --coverage.provider=v8`. With the dependencies installed, all seven tests pass at the head, so they show neither defect.
 - osv-scanner and semgrep are not run unless the user allows the network. The package has no lockfile.
 - The repository has no CI, so there is no CI result to quote for the head commit.
 - The typescript-practices references read for each area, as SKILL.md's areas table names them, and the step reference for each area. If the skill could not be loaded, the review says so as a limit instead.

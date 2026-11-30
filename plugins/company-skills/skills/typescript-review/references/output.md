@@ -18,7 +18,7 @@ Use this shape. Keep every section, even when it is empty, so a reader can see w
 
 Reviewed `<base short SHA>`..`<head short SHA>` (full: `<base SHA>`..`<head SHA>`) in `<repository path or PR URL>`
 TypeScript version: 7.0.2 (`packages/billing/package.json`, resolved by `pnpm-lock.yaml`); Node `>=24` (`engines.node`)
-Compiler settings: `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` on; `lib` from `target: es2024` (`packages/billing/tsconfig.json`, extends `tsconfig.base.json`)
+Compiler settings: `strict`, `strictNullChecks`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` on; `lib` from `target: es2024` (`packages/billing/tsconfig.json`, extends `tsconfig.base.json`)
 Source: typescript-review · <model ID, or unknown> · host <Claude Code, Codex, or unknown>
 Skills: `typescript-review`, `typescript-practices`
 
@@ -30,7 +30,7 @@ Skills: `typescript-review`, `typescript-practices`
 | `biome lint --config-path=<worktree>` (2.6.9, fetched) | changed files | failed: `lint/suspicious/noExplicitAny` at `packages/billing/src/invoice.ts:18` |
 | `oxlint -c .oxlintrc.json --disable-nested-config` (1.95.0, fetched) | changed files | passed; type-aware rules not run |
 | `oxlint --type-aware` | changed files | not run: needs the change's dependencies, which the review does not install |
-| `vitest run --coverage` | `packages/billing` | not run: needs the change's dependencies, which the review does not install. Command: `pnpm exec vitest run --coverage --coverage.provider=v8` in `packages/billing` |
+| `vitest run --coverage` | `packages/billing` | not run: needs the change's dependencies, which the review does not install. Command: `vitest run --coverage --coverage.provider=v8` in `packages/billing` |
 | `osv-scanner`, `semgrep` | | not run: needs the network |
 | `publint`, `attw` | | not run: breaking changes not reviewed in this version |
 | Type-aware lint in CI | `.` | failed: job `typescript / lint` on the head commit, `typescript(no-unsafe-member-access)` at `packages/billing/src/invoice.ts:21`, `<run URL>` |

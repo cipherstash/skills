@@ -36,6 +36,10 @@ these changes:
 - SKILL.md stops and names the missing text instead of asking for it,
   and takes the conservative reader and states it instead of asking
   who the reader is;
+- references/guidelines.md takes the conservative reader for a file and
+  states it, instead of asking who else reads the file;
+- references/guidelines.md says that AI helped write a document the user
+  will publish, and tells the user, instead of asking whether to say so;
 - scripts/check.py's comments no longer describe hooks, it exits 2 and
   names a file it cannot read, and it skips a file with
   <!-- plain-language-check: off --> on a line of its own;

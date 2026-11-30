@@ -52,21 +52,33 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 
 An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
 
-In Claude Code, add a `permissions.ask` rule to the project's `.claude/settings.json` to have Claude Code ask before every pull request it opens. A `permissions.deny` rule blocks the command instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh pr create` only on a host without that server. The stacking-pull-requests skill can open pull requests with `gh stack submit`.
+
+The MCP tool's name contains the name your settings give the GitHub server, `github` in the example below. A route the rules do not name, such as a `POST` to the pulls endpoint with `gh api`, still opens a pull request with no question. A `permissions.deny` rule blocks the command or tool instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
 
 ```json
 {
   "permissions": {
-    "ask": ["Bash(gh pr create *)"]
+    "ask": [
+      "Bash(gh pr create *)",
+      "Bash(gh stack submit *)",
+      "mcp__github__create_pull_request"
+    ]
   }
 }
 ```
 
-In Codex, add a `prompt` rule to a `.rules` file, such as `~/.codex/rules/default.rules`, or `.codex/rules/` in a trusted project. Use `decision = "forbidden"` to block the command instead.
+In Codex, add `prompt` rules to a `.rules` file, such as `~/.codex/rules/default.rules`, or `.codex/rules/` in a trusted project. Use `decision = "forbidden"` to block the command instead. A `.rules` file covers shell commands only, so these rules do not stop a pull request that an MCP tool opens.
 
 ```python
 prefix_rule(
     pattern = ["gh", "pr", "create"],
+    decision = "prompt",
+    justification = "A person approves each pull request before it opens.",
+)
+
+prefix_rule(
+    pattern = ["gh", "stack", "submit"],
     decision = "prompt",
     justification = "A person approves each pull request before it opens.",
 )
@@ -117,7 +129,7 @@ Any other language that already has convention skills needs a decision like this
 - End the review report with a verdict of `APPROVE` or `REQUEST_CHANGES`. The verdict stays in the report: the review skill never submits an approving or blocking review on GitHub.
 - Keep the review skill read-only. `review-fix` fixes findings and `review-post` posts them, so the review skill does neither. Write the review steps to run in sequence, so the skill works on hosts without subagents.
 - Run the checks in a temporary worktree. The checkout must run none of the change. The review must remove the worktree on every exit. The review must never remove the records of the user's other worktrees. Copy the steps from `golang-review`'s [target.md](plugins/company-skills/skills/golang-review/references/target.md#the-temporary-worktree).
-- Read all the changed code the tests will run before you run them. If that code does more than the change needs, record the tests as not run and say why. Copy the steps from `golang-review`'s [checks.md](plugins/company-skills/skills/golang-review/references/checks.md#before-running-tests).
+- Read all the changed code the tests will run before you run them. If that code does more than the change needs, record the tests as not run and say why. Copy the steps from `golang-review`'s [checks.md](plugins/company-skills/skills/golang-review/references/checks.md#before-running-tests), except where they compare authors and ask for a yes: take the yes as [Reviews](#shared-rules-for-every-language) says, from the request or the base commit, never by asking. `golang-review` still asks until #192 changes it.
 
 ### Shared rules for every language
 
@@ -207,7 +219,7 @@ Install and refresh the plugin using the [README's Codex instructions](README.md
 
 ## Releases
 
-Installed copies are cached by plugin version, so users receive a change only when the version changes. For every change meant to reach installed users, bump `version` in all three manifests together: `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ.
+Installed copies are cached by plugin version, so users receive a change only when the version changes. For every pull request into `main` that changes anything under `plugins/company-skills/`, tests included, bump `version` in all three manifests together (see [Content checks](#content-checks)): `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ.
 
 Keep all three manifests aligned on identity as well. The Codex compatibility manifest must publish `./skills/`. Both marketplace catalogs must point to `./plugins/company-skills` relative to the repository root. Keep Codex marketplace policies and its display name populated. Update the README's skill list when adding or removing a workflow.
 
@@ -242,5 +254,16 @@ A review of a pull request that changes a published skill applies these rules. A
 - The change adds no approval gate ([ADR 0013](docs/adr/0013-invoking-a-skill-is-the-request-for-its-outcome.md)). Flag each step that waits for a person: for a yes, for a choice, about something unexpected, or for a missing input. [Skills never wait for a person](#skills-never-wait-for-a-person) says what each one becomes instead.
 - The skill never checks whether a person is present, and behaves the same either way.
 - The skill's `tests/prompts.md` includes a run with nobody present, and no case expects a wait.
-- A review that does not run a change's code without a yes gets that yes as [ADR 0002](docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md) says. The yes comes from the request, or from `AGENTS.md` or `CLAUDE.md` at the base commit. It never comes from a question.
-- A change to a published skill bumps the version in all three manifests, as [Releases](#releases) says.
+- A review runs a change's code only with a yes, as [ADR 0002](docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md) says. The yes comes from the request, or from `AGENTS.md` or `CLAUDE.md` at the base commit. It never comes from a question.
+- A pull request into `main` that changes a published skill bumps the version in all three manifests, as [Releases](#releases) says.
+
+## Content checks
+
+Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The 1,024-character description limit already runs in `scripts/validate.py`.
+
+- **Links and anchors**: every relative link and `#anchor` in every tracked Markdown file resolves.
+- **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys.
+- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. `main` requires a branch to be up to date before it merges, so the check always sees the latest version. Until that ruleset change is made, merge `main` into such a pull request, and let CI pass, just before merging.
+- **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`.
+- **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total.
+- **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`.

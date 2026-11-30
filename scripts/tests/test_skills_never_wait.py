@@ -13,8 +13,6 @@ from test_contributing_links import relative_links, section
 
 
 REPO = Path(__file__).resolve().parents[2]
-CONTRIBUTING = REPO / "CONTRIBUTING.md"
-GLOSSARY = REPO / "GLOSSARY.md"
 ADR_0002 = "docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md"
 ADR_0013 = "docs/adr/0013-invoking-a-skill-is-the-request-for-its-outcome.md"
 
@@ -50,6 +48,11 @@ class DecisionRecordsTest(unittest.TestCase):
         self.assertIn("A review never asks for it (ADR 0013)", text)
         self.assertIn("The only trigger is the execution surface", text)
 
+    def test_adr_0002_no_longer_waits_for_or_asks_the_user(self):
+        text = flat(read(ADR_0002))
+        self.assertNotIn("until the user says yes", text)
+        self.assertNotIn("asks the user", text)
+
 
 class GlossaryTest(unittest.TestCase):
     def test_defines_the_skill_behaviour_terms(self):
@@ -65,7 +68,7 @@ class GlossaryTest(unittest.TestCase):
 
 class AuthoringRuleTest(unittest.TestCase):
     def setUp(self):
-        self.body = section(CONTRIBUTING.read_text(encoding="utf-8"), "Skills never wait for a person")
+        self.body = section(read("CONTRIBUTING.md"), "Skills never wait for a person")
         self.text = flat(self.body)
 
     def test_links_adr_0013_and_the_glossary_terms(self):
@@ -89,7 +92,7 @@ class AuthoringRuleTest(unittest.TestCase):
 
 class WantedApprovalTest(unittest.TestCase):
     def setUp(self):
-        text = section(CONTRIBUTING.read_text(encoding="utf-8"), "Skills never wait for a person")
+        text = section(read("CONTRIBUTING.md"), "Skills never wait for a person")
         self.text = flat(text.split("### Where a wanted approval goes", 1)[1])
 
     def test_puts_a_wanted_approval_in_the_request_or_the_host_settings(self):
@@ -98,17 +101,31 @@ class WantedApprovalTest(unittest.TestCase):
 
     def test_gives_a_claude_code_permissions_ask_example(self):
         self.assertIn("`permissions.ask`", self.text)
-        self.assertIn('```json { "permissions": { "ask": ["Bash(', self.text)
+        self.assertRegex(self.text, r'```json \{ "permissions": \{ "ask": \[ ?"Bash\(')
 
     def test_gives_a_codex_rules_example(self):
         self.assertIn("In Codex", self.text)
         self.assertIn('prefix_rule( pattern = ["gh", "pr", "create"], decision = "prompt",', self.text)
 
+    def test_the_claude_code_example_covers_every_route_the_skills_open_a_pull_request_by(self):
+        # authoring-pull-requests opens a pull request with the GitHub MCP server's create_pull_request tool, and falls
+        # back to gh pr create; stacking-pull-requests' gh stack submit --auto can open them too.
+        example = self.text.split("```json", 1)[1].split("```", 1)[0]
+        for rule in ('"Bash(gh pr create *)"', '"Bash(gh stack submit *)"', '"mcp__github__create_pull_request"'):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, example)
+        self.assertNotIn("before every pull request it opens", self.text)
+        self.assertIn("A rule matches only the commands and tools it names", self.text)
+
+    def test_the_codex_example_says_it_covers_shell_commands_only(self):
+        self.assertIn('prefix_rule( pattern = ["gh", "stack", "submit"], decision = "prompt",', self.text)
+        self.assertIn("covers shell commands only", self.text)
+
 
 class BehaviorCasesTest(unittest.TestCase):
     def setUp(self):
         # section() would stop at the template's own level-2 headings, so cut up to the next section instead.
-        text = CONTRIBUTING.read_text(encoding="utf-8")
+        text = read("CONTRIBUTING.md")
         self.text = flat(text.split("\n## Behavior cases\n", 1)[1].split("\n## Codex compatibility\n", 1)[0])
 
     def test_the_template_asks_for_a_stop_that_names_the_missing_input(self):
@@ -122,10 +139,31 @@ class BehaviorCasesTest(unittest.TestCase):
 
 class ReviewRulesTest(unittest.TestCase):
     def setUp(self):
-        self.contributing = CONTRIBUTING.read_text(encoding="utf-8")
+        self.contributing = read("CONTRIBUTING.md")
 
-    def test_no_review_rule_waits_until_the_user_says_yes(self):
-        self.assertNotIn("until the user says yes", flat(self.contributing))
+    def test_no_review_rule_waits_for_or_asks_the_user(self):
+        text = flat(self.contributing)
+        for phrase in ("until the user says yes", "when the user says yes", "the user opts in", "ask the user",
+                       "asks the user"):
+            with self.subTest(phrase=phrase):
+                self.assertNotIn(phrase, text)
+
+    def test_the_language_review_test_rule_does_not_copy_golang_reviews_question(self):
+        # golang-review's checks.md still compares authors and asks the user until ticket #192 changes it.
+        text = flat(section(self.contributing, "Language skills"))
+        rule = text.split("Read all the changed code the tests will run", 1)[1].split(" - ", 1)[0]
+        self.assertIn("#192", rule)
+        self.assertIn("never by asking", rule)
+
+    def test_the_skill_change_review_rules_state_the_yes_rule_plainly(self):
+        text = flat(section(self.contributing, "Reviewing a skill change"))
+        self.assertNotIn("does not run a change's code without a yes gets that yes", text)
+        self.assertIn("A review runs a change's code only with a yes", text)
+
+    def test_the_skill_change_version_rule_covers_only_pull_requests_into_main(self):
+        # A language's ticket PRs into its integration branch leave the version bump to the main PR.
+        text = flat(section(self.contributing, "Reviewing a skill change"))
+        self.assertIn("A pull request into `main` that changes a published skill bumps the version", text)
 
     def test_the_language_review_rule_matches_the_adr_0002_amendment(self):
         text = flat(section(self.contributing, "Language skills"))

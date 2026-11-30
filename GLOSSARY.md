@@ -156,3 +156,9 @@ A ticket for work that every language shares: one shared decision, or a change t
 **Shared-text ticket**:
 A ticket that changes shared text, such as CONTRIBUTING.md, GLOSSARY.md, the ADRs, or the process skill. A language's own PRs never change shared text, so a gap found in shared text during design or build gets a shared-text ticket. A language's grill writes its drafts in the body of one shared-text ticket. The files change when that ticket is built. That ticket blocks the first ticket in the language's ticket breakdown.
 _Avoid_: Docs ticket
+
+## Repository checks
+
+**Content check**:
+A CI check over the text this repository ships or follows: skills and their references, the root docs, GLOSSARY.md, the ADRs, and the plugin and marketplace manifests. Examples are the link and anchor check, the frontmatter check, and the version bump check. Content checks apply whatever the language, and gate pull requests the way a check suite does. The version bump check applies only to pull requests into `main`. They are not part of any language's check suite. ADR 0012 lists them.
+_Avoid_: Repository check suite, docs lint, skill checks

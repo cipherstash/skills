@@ -2,8 +2,8 @@
 
 The process skill lives in .claude/skills/ and is not published, so the validator does not read it. These tests pin
 the decisions of ticket #128: design drafts the check suite and the execution surface, the review-tools gotcha says
-what ADR 0002 says, and the ticket breakdown matches CONTRIBUTING.md's Language skills section. Its links and anchors
-are the links and anchors content check's to check (ADR 0012).
+what ADR 0002 says, and the ticket breakdown matches CONTRIBUTING.md's Language skills section. The process skill's
+links and anchors are checked by the link and anchor check (ADR 0012).
 """
 
 from pathlib import Path

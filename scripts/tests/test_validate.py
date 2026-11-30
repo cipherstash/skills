@@ -311,7 +311,7 @@ class PackagingTests(unittest.TestCase):
         path = self.root / "plugins/company-skills/skills/plain-language/SKILL.md"
         path.write_text(path.read_text() + f"\nSee [the link]({target}).\n")
 
-    def test_skill_link_to_a_missing_file_is_left_to_the_link_check(self):
+    def test_skill_link_to_a_missing_file_is_left_to_the_link_and_anchor_check(self):
         # remark-validate-links decides whether a link target exists (ADR 0012).
         self.add_skill_link("references/missing.md#nowhere")
         self.check_result(0, "Validation passed")

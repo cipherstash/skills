@@ -298,8 +298,8 @@ def validate_skill(skill: Path) -> None:
         try:
             resolved.relative_to(skill.resolve())
         except ValueError:
-            # Files outside the plugin are not copied to users. Whether a target exists is the link check's
-            # decision (ADR 0012).
+            # A skill's paths resolve from its own directory, and other skills are invoked by name. Whether a
+            # target exists is the link and anchor check's decision (ADR 0012).
             fail(path, f"reference escapes the skill directory: {target}")
     validate_cases(skill)
 

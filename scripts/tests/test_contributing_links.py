@@ -2,7 +2,7 @@
 
 The shared rules for every language's skills are settled in GLOSSARY.md and docs/adr/ (ADR 0003). CONTRIBUTING.md's
 Language skills section states them and links their source, so an author reads them once instead of deciding again.
-Whether those links resolve is the links and anchors content check's decision (ADR 0012), not these tests'.
+Whether those links resolve is the link and anchor check's decision (ADR 0012), not these tests'.
 """
 
 from pathlib import Path
@@ -99,7 +99,6 @@ class ContributingLinksTest(unittest.TestCase):
         ):
             with self.subTest(target=target):
                 self.assertIn(target, links)
-
 
 
 if __name__ == "__main__":

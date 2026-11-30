@@ -64,6 +64,27 @@ class ReviewResolveTest(unittest.TestCase):
         self.assertIn("nobody present", cases)
         self.assertNotRegex(cases, r"(?i)waits? for|asks? (the user|for)")
 
+    def test_every_script_run_passes_the_reports_head_and_api(self):
+        # The thread ids only work on the API that produced them (F1 on PR #209).
+        skill = (RESOLVE / "SKILL.md").read_text(encoding="utf-8")
+        runs = re.findall(r"`python3 [^`]*resolve_threads\.py[^`]*`", skill)
+        self.assertEqual(len(runs), 2, runs)
+        for run in runs:
+            with self.subTest(run=run):
+                self.assertIn("--head", run)
+                self.assertIn("--api", run)
+
+    def test_an_exit_1_with_no_json_is_a_stop_in_the_resolve_step(self):
+        # The script exits 1 with empty stdout when it cannot read the head (F3 on PR #209).
+        skill = flat((RESOLVE / "SKILL.md").read_text(encoding="utf-8"))
+        step3 = skill[skill.index("3. **Resolve.**"):skill.index("4. **Reply")]
+        self.assertRegex(step3, r"(?i)empty stdout|nothing on stdout")
+
+    def test_review_audit_reports_the_full_head_sha(self):
+        # resolve_threads.py compares the report's head with the PR's (F2 on PR #209).
+        audit = flat((AUDIT / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertRegex(audit, r"full `(pr\.)?headRefOid`|full sha")
+
 
 class OtherSkillsNameReviewResolveForResolvingTest(unittest.TestCase):
     def test_no_skill_names_review_audit_as_the_one_that_resolves(self):

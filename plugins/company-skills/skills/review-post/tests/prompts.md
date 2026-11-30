@@ -6,6 +6,7 @@
 - "Leave those comments on https://github.com/org/repo/pull/42 with an attestation" with findings pasted from parallel agents.
 - "Get these in front of the author as review comments" after review-cross-check reported a postable set for PR 42.
 - "Post the review in `/tmp/run/findings.json` to PR 42" from a workflow agent — the skill reads the findings and the reviewed commit from the handoff file.
+- "Post the review in `/tmp/run/findings.json` to PR 42, reviewed at `<sha>` by code-review" from a workflow agent, where the file is missing, empty, or holds none of the findings shapes — the skill stops and names the file. It never posts a `No findings.` attestation for it.
 - "Draft the review comments for PR 42 so I can look first" after a review — the skill stops at the draft.
 - "Put this on the PR" after a review, with no PR given — the skill stops and names the missing PR number or URL. It asks nothing.
 - "Post a review attestation on PR 42" with no review in the session, no handoff file, nothing pasted, and no reviewed commit stated — the skill stops and names what is missing: the findings, or the reviewed commit and source of a review done elsewhere. It never asks whether to run a review.

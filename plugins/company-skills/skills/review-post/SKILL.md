@@ -17,6 +17,8 @@ Invoking this skill is the request to post. It shows the target and the full dra
 - The **reviewed commit**: the commit the findings were checked against. Take review-cross-check's stated head commit verified; for this session's own review, the commit it read, as recorded when it ran — if it was not recorded, run `git rev-parse HEAD` and `git status --porcelain` now only when nothing in the session has committed, edited, or checked out since the review, and accept HEAD only with a clean tree; for pasted findings or a handoff file, the commit they name. Otherwise it is `unknown`.
 - The posting session's provenance: host (Claude Code, Codex), model ID, effort level when one was set. Any value the session does not reveal is `unknown`.
 
+A handoff file the request names that cannot be read, or holds none of these shapes, is a stop that names the file; never treat it as no findings.
+
 With no review in the session, nothing pasted, no handoff file, and no stated reviewed commit, stop and name what is missing: the findings, or the reviewed commit and source of a review done elsewhere. Never ask whether to run a review. Post a no-findings attestation only with a stated reviewed commit and source.
 
 ## Steps

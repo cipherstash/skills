@@ -173,6 +173,13 @@ class PackagingTests(unittest.TestCase):
                 self.change_json("plugins/company-skills/.codex-plugin/plugin.json", lambda data: data.update(skills=value))
                 self.check_result(1, "skills must be ./skills/")
 
+    def test_version_must_follow_the_semver_grammar(self):
+        # The version bump check rejects these, so a main that holds one would stop every later plugin pull request.
+        for version in ("01.0.0", "1.0.0-rc.01", "0.2\u0662.0", "1.0.0-\u0662"):
+            with self.subTest(version=version):
+                self.change_json("plugins/company-skills/plugin.json", lambda data: data.update(version=version))
+                self.check_result(1, "version must be semantic versioning")
+
     def test_versions_stay_aligned(self):
         self.change_json("plugins/company-skills/.codex-plugin/plugin.json", lambda data: data.update(version="9.0.0"))
         self.check_result(1, "version must match plugin.json")
@@ -277,11 +284,7 @@ class PackagingTests(unittest.TestCase):
                 self.check_result(1, diagnostic)
 
     def test_manifests_declare_no_dependencies(self):
-        for manifest in (
-            "plugins/company-skills/plugin.json",
-            "plugins/company-skills/.codex-plugin/plugin.json",
-            "plugins/company-skills/.claude-plugin/plugin.json",
-        ):
+        for manifest in validate.MANIFESTS:
             self.assertNotIn("dependencies", json.loads((REPO / manifest).read_text()))
             for dependencies in (["differential-review"], [], "differential-review"):
                 with self.subTest(manifest=manifest, dependencies=dependencies):

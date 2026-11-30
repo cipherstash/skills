@@ -46,14 +46,14 @@ jobs:
         run: |
           set -o pipefail
           claude plugin validate . --strict --json | tee "$RUNNER_TEMP/claude-validate-marketplace.json"
-          jq -e '.success == true and .strict == true and .manifest.type == "marketplace" and (.manifest.errors | type == "array") and (.manifest.warnings | type == "array")' "$RUNNER_TEMP/claude-validate-marketplace.json"
+          jq -e '.success == true and .strict == true and .manifest.type == "marketplace" and (.manifest.errors | type == "array") and (.manifest.warnings | type == "array") and ((.directory // {findings: []}).findings | length == 0)' "$RUNNER_TEMP/claude-validate-marketplace.json"
       - name: Claude Code validator on the plugin
         env:
           DISABLE_AUTOUPDATER: "1"
         run: |
           set -o pipefail
           claude plugin validate plugins/company-skills --strict --json | tee "$RUNNER_TEMP/claude-validate-plugin.json"
-          jq -e '.success == true and .strict == true and .manifest.type == "plugin" and (.manifest.errors | type == "array") and (.manifest.warnings | type == "array")' "$RUNNER_TEMP/claude-validate-plugin.json"
+          jq -e '.success == true and .strict == true and .manifest.type == "plugin" and (.manifest.errors | type == "array") and (.manifest.warnings | type == "array") and ((.directory // {findings: []}).findings | length == 0)' "$RUNNER_TEMP/claude-validate-plugin.json"
 
   # The Go check suite, listed with its pinned versions in golang-practices'
   # references/checks.md, over the golang-practices examples module.

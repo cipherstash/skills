@@ -78,5 +78,22 @@ class OtherReviewStopTest(unittest.TestCase):
         self.assertIn("any other review whose `id` is not in `reviews-before.txt`", replies)
 
 
+class HostnamePlacementTest(unittest.TestCase):
+    """`--hostname` goes after the endpoint, so the README's ask rules still match on a GitHub Enterprise host."""
+
+    def test_posting_puts_hostname_after_the_endpoint(self):
+        intro = flat(read(SKILL_DIR / "references/posting.md").split("\n## ", 1)[0])
+        self.assertIn("at the end of the call, after the endpoint", intro)
+
+    def test_skill_puts_hostname_after_the_endpoint(self):
+        self.assertIn("at the end of the call, after the endpoint", flat(read(SKILL_DIR / "SKILL.md")))
+
+    def test_readme_says_the_rules_rely_on_that_order(self):
+        readme = flat(read(REPO / "README.md"))
+        start = readme.index("`review-post` posts when invoked")
+        paragraph = readme[start:readme.index("`review-audit` and `review-cross-check` require", start)]
+        self.assertIn("`--method POST` straight after `gh api`", paragraph)
+
+
 if __name__ == "__main__":
     unittest.main()

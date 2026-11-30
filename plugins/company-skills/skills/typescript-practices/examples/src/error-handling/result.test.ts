@@ -34,6 +34,15 @@ test("rejects text that is not only digits", () => {
   }
 });
 
+test("keeps outside text out of the message as it came", () => {
+  expect(parsePort("80\nINFO forged").failure?.message).toBe(
+    'port "80\\nINFO forged" is not a number',
+  );
+  expect(parsePort("99999999999999999999999").failure?.message).toBe(
+    "port 99999999999999999999999 is not 1 to 65535",
+  );
+});
+
 test("narrows on failure", () => {
   const result = parsePort("443");
   if (result.failure) {

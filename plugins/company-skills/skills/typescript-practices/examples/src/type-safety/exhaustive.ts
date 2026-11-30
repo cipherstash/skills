@@ -14,7 +14,7 @@ export function renderState(state: RequestState): string {
       return state.error.message;
     default: {
       const _exhaustive: never = state;
-      throw new Error(`Unhandled state: ${JSON.stringify(_exhaustive)}`);
+      throw new Error("Unhandled state");
     }
   }
 }

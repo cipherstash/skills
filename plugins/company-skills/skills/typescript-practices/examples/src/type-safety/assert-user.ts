@@ -4,7 +4,7 @@ export interface User {
   email: string;
 }
 
-// Assert with type predicate: check every field the type promises
+// Assertion function: check every field the type promises
 export function assertIsUser(value: unknown): asserts value is User {
   if (
     typeof value !== "object" ||

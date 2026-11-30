@@ -17,7 +17,7 @@ TypeScript narrows a union inside a branch that tests it: `typeof` for primitive
 A type predicate or assertion function is a promise the compiler cannot check. It must test every field the type promises. A check of the `type` field alone lets a value with no `email` become a `User`. From [`src/type-safety/assert-user.ts`](../examples/src/type-safety/assert-user.ts):
 
 ```ts
-// Assert with type predicate: check every field the type promises
+// Assertion function: check every field the type promises
 export function assertIsUser(value: unknown): asserts value is User {
   if (
     typeof value !== "object" ||
@@ -52,9 +52,7 @@ export const toUserId = (id: string): UserId => id as UserId;
 export const toOrderId = (id: number): OrderId => id as OrderId;
 
 // Usage — prevents accidental id mix-ups at compile time
-export function getOrder(userId: UserId, orderId: OrderId): string {
-  return `${userId}/${orderId}`;
-}
+export function getOrder(_userId: UserId, _orderId: OrderId): void {}
 ```
 
 ## Exhaustive checks
@@ -73,7 +71,7 @@ export function renderState(state: RequestState): string {
       return state.error.message;
     default: {
       const _exhaustive: never = state;
-      throw new Error(`Unhandled state: ${JSON.stringify(_exhaustive)}`);
+      throw new Error("Unhandled state");
     }
   }
 }

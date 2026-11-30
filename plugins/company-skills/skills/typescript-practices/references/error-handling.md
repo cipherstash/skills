@@ -21,13 +21,16 @@ export type Result<T, E> =
 Give each failure a `type` from a fixed set of string literals, so a caller can switch on it, and a `message` a person can read. From [`src/error-handling/result.ts`](../examples/src/error-handling/result.ts):
 
 ```ts
+/**
+ * Reads a port number from text. Returns an expected failure in the result, and never throws.
+ */
 export function parsePort(input: string): Result<number, PortFailure> {
   // Number() also accepts "", " 80 ", "0x50", and "1e3", so check the text first.
   if (!/^[0-9]+$/.test(input)) {
     return {
       failure: {
         type: "NotANumber",
-        message: `port "${input}" is not a number`,
+        message: `port ${JSON.stringify(input)} is not a number`,
       },
     };
   }
@@ -36,7 +39,7 @@ export function parsePort(input: string): Result<number, PortFailure> {
     return {
       failure: {
         type: "OutOfRange",
-        message: `port ${port} is not 1 to 65535`,
+        message: `port ${input} is not 1 to 65535`,
       },
     };
   }
@@ -57,6 +60,9 @@ export function parsePort(input: string): Result<number, PortFailure> {
 From [`src/error-handling/cause.ts`](../examples/src/error-handling/cause.ts):
 
 ```ts
+/**
+ * Reads the config file. Throws when it cannot be read, because the program ships with it.
+ */
 export async function readConfig(path: string): Promise<string> {
   try {
     return await readFile(path, "utf8");

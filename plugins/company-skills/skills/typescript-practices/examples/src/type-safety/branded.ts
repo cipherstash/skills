@@ -9,6 +9,4 @@ export const toUserId = (id: string): UserId => id as UserId;
 export const toOrderId = (id: number): OrderId => id as OrderId;
 
 // Usage — prevents accidental id mix-ups at compile time
-export function getOrder(userId: UserId, orderId: OrderId): string {
-  return `${userId}/${orderId}`;
-}
+export function getOrder(_userId: UserId, _orderId: OrderId): void {}

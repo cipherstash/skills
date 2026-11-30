@@ -27,4 +27,4 @@
 - A force-push that changes more than hashes on a branch with an open PR gets a PR comment via `add_issue_comment` explaining the change.
 - Without a GitHub MCP server, the `gh` CLI is used instead and the report says so.
 - The agent never merges, closes, or marks the PR ready for review unless asked.
-- For a pull request whose base is not the default branch, the agent keeps `Closes #N` and says that it links the pull request once it is retargeted to the default branch. The agent makes no GraphQL call for that link unless the person needs it sooner.
+- For a pull request stacked on another open pull request's branch, the agent keeps `Closes #N` and says that it links the pull request once it is retargeted to the default branch. For a long-lived base, such as `next`, the agent links the pull request with linking-github-issues.

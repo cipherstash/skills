@@ -96,7 +96,10 @@ Run these checks before each `gh stack rebase`, `sync`, `push`, or `submit`.
 
      A branch that has never been pushed has no `origin/<branch>`, and the command fails. Record that branch as absent.
    - Before each push, run `git fetch origin` again, and compare each branch's `git rev-parse origin/<branch>` with the commit you recorded.
-   - If a branch's commit has changed, someone else pushed to it. `git log --oneline <recorded commit>..origin/<branch>` lists their commits. Never overwrite them. Before you push, merge them into your local branch:
+   - If a branch's commit has changed, someone else pushed to it. `git log --oneline <recorded commit>..origin/<branch>` lists their commits. Never overwrite them. Before you push, bring them into your local branch, as below.
+   - First check that they added commits on top of the recorded one: run `git merge-base --is-ancestor <recorded commit> origin/<branch>`. If it fails, someone rewrote the branch on GitHub. Stop before you push, and report the branch, the recorded commit, and `git log --oneline <branch>...origin/<branch>`.
+   - Then check whether your local branch still contains the recorded commit: run `git merge-base --is-ancestor <recorded commit> <branch>`. It does not when you rewrote the branch after you recorded it, such as with `gh stack rebase`, a re-sign, or a restructure.
+   - If your local branch still contains the recorded commit, merge their commits in:
 
      ```bash
      gh stack checkout <branch>
@@ -104,7 +107,17 @@ Run these checks before each `gh stack rebase`, `sync`, `push`, or `submit`.
      gh stack rebase --upstack --remote origin
      ```
 
-     Record that branch's `git rev-parse origin/<branch>` again, then run the checks in this step again. Report each commit you merged in. If the merge conflicts, run `git merge --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
+     If the merge conflicts, run `git merge --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
+   - If you rewrote your local branch, a merge would bring back the old copies of your own commits. Copy only their commits onto your branch instead. If `git rev-list --merges <recorded commit>..origin/<branch>` prints anything, their commits include a merge, so stop before you push, and report the branch and those commits. Otherwise:
+
+     ```bash
+     gh stack checkout <branch>
+     git cherry-pick <recorded commit>..origin/<branch>
+     gh stack rebase --upstack --remote origin
+     ```
+
+     The copies have new commit IDs and the user's signature, and keep each author and change. If the cherry-pick conflicts, run `git cherry-pick --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
+   - Then record that branch's `git rev-parse origin/<branch>` again, and run the checks in this step again. Report each commit you brought in, and whether you merged it or copied it.
    - If a branch you recorded as absent now exists on GitHub, someone else pushed it. Stop before you push, and report the branch and `git log --oneline origin/<branch>`.
    - After each push, record the commits again.
 
@@ -130,7 +143,8 @@ git fetch origin <base>:<base>
 Git refuses this command when `<base>` is checked out in any worktree, including the current one.
 A fresh clone usually has `<base>` checked out.
 In that case, run `git fetch origin`, then run `git merge --ff-only origin/<base>` in the worktree that has `<base>` checked out.
-If that worktree is not one you created in this run, stop, and report its path and `git status --short` from it.
+The current worktree is yours, so run the merge there when it has `<base>` checked out, and report it. `--ff-only` refuses to replace commits, and Git refuses to overwrite uncommitted changes, so the merge loses nothing.
+If the worktree that has `<base>` checked out is neither the current one nor one you created in this run, stop, and report its path and `git status --short` from it.
 
 Git also refuses when your local `<base>` has commits that GitHub's does not.
 If Git refuses for that reason, stop, and report `git log --oneline origin/<base>..<base>`.
@@ -245,7 +259,7 @@ Never ask which.
 Nothing is pushed.
 CI does not run again.
 
-1. For each remaining branch, compare `git rev-parse <branch>` with the commit you recorded in step 2. A different commit means the branch has local work that GitHub does not have. If any branch differs, or you have no record, stop before any reset. Report each branch, its local commit, and the recorded one.
+1. For each remaining branch, compare `git rev-parse <branch>` with the commit you recorded in step 2. A different commit means the branch has local work that GitHub does not have. If you have no record, such as in a new session, do not fetch first. Record each branch's `git rev-parse origin/<branch>` now, before the `git fetch origin` in item 3 below, and use it as the record. It is the commit your clone last fetched from GitHub. If any branch differs, or has no `origin/<branch>`, stop before any reset. Report each branch, its local commit, and the recorded one.
 2. Run `git worktree list`. Run `git status --porcelain` in each worktree that has a stack branch checked out. If any prints a line, stop before any reset. Report the worktree's path and the lines.
 3. Run `git fetch origin`. Then record each branch's `git rev-parse origin/<branch>` again, as step 2 says. The new commits are GitHub's rebase, not someone else's work.
 4. For each remaining branch, run `git switch <branch>`, then `git reset --keep origin/<branch>`. `--keep` never discards uncommitted changes. Git keeps them in the working tree, or stops if they would conflict. If any reset fails, stop before the next branch, and report it.
@@ -303,5 +317,5 @@ To reorder, rename, or remove a branch, or to re-sign a branch in the middle, fo
 
 Give the stack number and each pull request from the bottom up, with its branch, base, draft state, and stack position as `gh api` reported it.
 Give each branch's signature status.
-Name anything you installed, any commits you merged in from GitHub, anything skipped, and any check you could not run.
+Name anything you installed, any commits you brought in from GitHub and whether you merged or copied them, anything skipped, and any check you could not run.
 If you stopped, say what you found, what you had already done, and what would let the run go on.

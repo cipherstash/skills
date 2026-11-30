@@ -22,9 +22,9 @@ Report a test the change deletes or weakens, such as a removed case, a loosened 
 
 A function the change adds that parses or decodes untrusted input, with no fast-check property test, is a `minor` finding. Untrusted input is bytes from outside the process: a request or webhook body, an uploaded file, a message from a queue, or a response from another service. The documentation comment, the parameter's source, or a caller usually says where the input comes from: name it in the finding.
 
-A property test counts when it is written with `@fast-check/vitest`'s `test.prop` and calls the function, as typescript-practices' `references/testing.md` shows. Tests with fixed inputs only, however many, do not count. A function that existed before the change, and that the change does not alter, is not a finding. A crash or wrong result that a property run finds is reported at its own severity, not as `minor`.
+A property test counts when it is written with `@fast-check/vitest`'s `test.prop` and calls the function, as typescript-practices' `references/testing.md` shows. Tests with fixed inputs only, however many, do not count. A function that existed before the change is not a finding, even when the change alters it. A crash or wrong result that a property run finds is reported at its own severity, not as `minor`.
 
-Report a property test the change adds that sets `seed` or `numRuns` itself, or imports `fc` from `fast-check` instead of the repository's configured module, as `minor`: pull request CI then runs it with random inputs.
+Report a property test the change adds that sets `seed` or `numRuns` itself, or imports `fc` from `fast-check` instead of the repository's configured module, as `minor`. A test that sets its own `seed` or `numRuns` overrides the shared fast-check configuration. A test that imports `fc` from `fast-check` skips it, so pull request CI runs it with random inputs.
 
 CI cannot tell that a property test is missing, so this rule is the review's to enforce. It is not a missing line in the check suite section.
 
@@ -64,5 +64,5 @@ Report a test the change adds that cannot fail for the defect it names:
 - A coverage percentage, high or low, by itself.
 - No test for code with no logic to get wrong: a constant, a type declaration, a re-export, or generated code.
 - No type test for a type the change does not export or that callers do not narrow.
-- A missing property test for a function that reads only input the program built itself, or one that existed before the change and that the change does not alter.
+- A missing property test for a function that reads only input the program built itself, or one that existed before the change.
 - A test style the practices reference prefers, such as one behaviour per test, when the existing tests check the behaviour.

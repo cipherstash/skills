@@ -133,7 +133,7 @@ Take no flags for a test run from the repository's scripts or CI files. Run `vit
 
 ## Network
 
-The review fetches nothing from the network unless the user allows it. [Fetching a suite tool](#fetching-a-suite-tool) is the one exception: it reads the npm registry for that fetch only.
+The review fetches nothing from the network unless the user allows it. [Fetching a suite tool](#fetching-a-suite-tool) is the one exception: it reads the npm registry, and for osv-scanner the Go module proxy (`proxy.golang.org`) and checksum database (`sum.golang.org`), for that fetch only.
 
 - osv-scanner sends the package names and versions in each lockfile to `osv.dev`. Run it only when the user's request allows network access for the review, such as "check for vulnerabilities too". Otherwise record it as `not run: needs osv.dev over the network`, and give the command.
 - semgrep reads the `p/typescript` and `p/javascript` rulesets from the Semgrep registry. Run it only when it is installed and the user's request allows network access. Otherwise record it as `not run: needs its rulesets over the network`.

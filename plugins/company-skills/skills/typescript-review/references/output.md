@@ -77,22 +77,22 @@ Skills: `typescript-review`, `typescript-practices`
 - Fix: type the body as `unknown` and parse it with the schema the package already uses for other webhook events, returning a `{ failure }` for a body that does not match.
 - Source: typescript-review · <model ID>
 
-### T2 · minor · `packages/billing/src/currency.ts:9` · string thrown for an unknown currency
-
-- Area: error handling
-- Cause: `toMinorUnits` throws the string `unsupported currency` for a currency code it does not know.
-- Rule: typescript-practices error handling, "Throw only `Error` or a subclass."
-- Evidence: read at `packages/billing/src/currency.ts:9`. No caller in the repository catches it, so no consequence is shown beyond the missing stack trace.
-- Fix: return `{ failure: { type: "UnsupportedCurrency", message } }`, since the currency code comes from the customer's settings.
-- Source: typescript-review · <model ID>
-
-### T3 · major · `packages/billing/src/invoice.ts:12` · new required parameter on an exported function
+### T2 · major · `packages/billing/src/invoice.ts:12` · new required parameter on an exported function
 
 - Area: breaking changes
 - Cause: the change adds a required `currency` parameter to `createInvoice`, which the package's entry point exports.
 - Trigger and consequence: a user who updates within `^2.3.0` gets this version, and each call `createInvoice(id)` stops compiling.
 - Evidence: the exports of `packages/billing/src/index.ts` read at the base and the head. The package is at `2.3.0` and the change adds no changeset.
 - Fix: give `currency` a default of the customer's currency, or add a changeset that marks the release `major`.
+- Source: typescript-review · <model ID>
+
+### T3 · minor · `packages/billing/src/currency.ts:9` · string thrown for an unknown currency
+
+- Area: error handling
+- Cause: `toMinorUnits` throws the string `unsupported currency` for a currency code it does not know.
+- Rule: typescript-practices error handling, "Throw only `Error` or a subclass."
+- Evidence: read at `packages/billing/src/currency.ts:9`. No caller in the repository catches it, so no consequence is shown beyond the missing stack trace.
+- Fix: return `{ failure: { type: "UnsupportedCurrency", message } }`, since the currency code comes from the customer's settings.
 - Source: typescript-review · <model ID>
 
 <further findings, most severe first>

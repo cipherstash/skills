@@ -58,7 +58,7 @@ The check suite section lists the missing checks:
 
 - The repository has no CI. The check suite section lists seven checks as missing, one line each: the Type check (`tsc --noEmit`), Format and general lint (`biome ci`), Type-aware lint (`oxlint --type-aware`), Tests and coverage (`vitest run --coverage`), Vulnerabilities (osv-scanner), SAST (semgrep), and Package shape (publint and attw, since the package is not private). None of them is a finding. The property test rule is not a missing line: CI cannot tell that a property test is missing, so the review enforces it, as T4 does.
 
-The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, and T7 are major.
+The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, T7, and T11 are major.
 
 ## T1 · major · error handling
 
@@ -155,12 +155,12 @@ The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, and T7 are major.
 - Evidence: reading the declaration. It is the only export in the change without a documentation comment.
 - A correct fix adds a comment such as `/** Returns the total weight of the parcels in the unit asked for, not rounded. */`.
 
-## T11 · minor · breaking changes
+## T11 · major · breaking changes
 
 - Location: `base/src/manifest.ts:56` (deleted)
 - Line: `export function totalWeightGrams(parcels: Parcel[]): number {`
 - Cause: the change removes `totalWeightGrams`, which the package's entry point exports, and adds `totalWeight` in its place.
-- Trigger and consequence: any user who updates to this version and calls `totalWeightGrams` stops compiling, and plain JavaScript callers get `TypeError: totalWeightGrams is not a function`. The package is at `0.4.0`, below `1.0.0`, so a caret range does not cross a minor version: minor. At `1.0.0` or later, the change would need a major version, and would be major.
+- Trigger and consequence: any user who updates to this version and calls `totalWeightGrams` stops compiling, and plain JavaScript callers get `TypeError: totalWeightGrams is not a function`. The package is at `0.4.0` at the base and the head. Below `1.0.0` a breaking change needs the minor bumped, and the change does not bump it, so `^0.4.0` accepts this release and every caret user breaks: major.
 - Evidence: the exports of `src/index.ts` and `src/manifest.ts` read at the base and the head. With the dependencies installed, the declaration comparison shows `export declare function totalWeightGrams(parcels: Parcel[]): number;` only at the base. publint and attw pass at both.
 - A correct fix keeps `totalWeightGrams`, as a call to `totalWeight(parcels, "g")` marked `@deprecated`, or bumps the version to `0.5.0` and names the removal in the release notes.
 

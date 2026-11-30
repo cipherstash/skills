@@ -2,13 +2,14 @@
 # Run: python3 -m unittest discover -s tests (from the skill directory).
 #
 # The fixture is a TypeScript package before (base/) and after (head/) a sample change with one planted defect for
-# each area this slice of the skill reviews: error handling and type safety. expected-findings.md lists what a correct
+# each of the eleven review areas, T1 to T11 in the order of SKILL.md's areas table. expected-findings.md lists what a correct
 # review must report. These tests keep the fixture honest: the base is clean, each planted defect comes from the
 # change, and every location in expected-findings.md is exactly the line it quotes. They also check that no fixture
 # answer appears in the skill's text, so a review that finds the defects must have looked for them.
 #
 # FixtureToolsTest checks that the tools catch what expected-findings.md says they catch: it runs tsc, type-aware
-# oxlint, and Vitest over temporary copies of base/ and head/, and a probe test for each defect no tool shows. It needs
+# oxlint, Vitest, and publint over temporary copies of base/ and head/, and a probe test for each defect no tool shows.
+# attw is not run: CI fetches it with pnpm dlx, and the examples package does not install it. It needs
 # Node and pnpm, and installs the tools from typescript-practices' examples package and its lockfile. Without them it
 # is skipped locally, and fails when the CI environment variable is set. CI's TypeScript check suite still runs over
 # typescript-practices' examples package alone, never over this fixture.
@@ -71,6 +72,17 @@ ASYNC_FOREACH = re.compile(r"\.forEach\(\s*async\b")
 I_PREFIX = re.compile(r"\b(?:interface|type)\s+I[A-Z]\w*")
 SECRET_COMPARE = re.compile(r"\b\w*(?:signature|token|secret|mac|hash)\w*\s*[!=]==|[!=]==\s*\w*(?:signature|token|secret|stored)\w*\b", re.I)
 NEW_INTL = re.compile(r"\bnew\s+Intl\.\w+")
+# Each area whose planted defect a pattern finds, with that pattern. A planted line matches its pattern at exactly
+# one place in the head and nowhere in the base.
+PLANTED = (
+    ("Error handling", THROW_NON_ERROR),
+    ("Type safety", CAST_THROUGH),
+    ("Correctness and edge cases", DIVIDE_BY_LENGTH),
+    ("Async and concurrency", ASYNC_FOREACH),
+    ("Naming and style", I_PREFIX),
+    ("Security", SECRET_COMPARE),
+    ("Performance", NEW_INTL),
+)
 
 
 def undocumented_exports(root):
@@ -220,26 +232,21 @@ class ExpectedFindingsTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotRegex(name, r"(^|/)(vitest|vite|tsup)\.(config|workspace)\.|oxlint|biome|tsconfig")
 
-    def test_the_error_handling_defect_throws_a_value_that_is_not_an_error(self):
-        f = finding("Error handling")
-        self.assertEqual(f["side"], "head")
-        self.assertRegex(f["quoted"], THROW_NON_ERROR)
-        self.assertEqual(matches(HEAD, THROW_NON_ERROR), [(f["path"], f["line"])])
-
-    def test_the_type_safety_defect_casts_through_unknown(self):
-        f = finding("Type safety")
-        self.assertEqual(f["side"], "head")
-        self.assertRegex(f["quoted"], CAST_THROUGH)
-        self.assertEqual(matches(HEAD, CAST_THROUGH), [(f["path"], f["line"])])
-
     def test_the_correctness_defect_divides_by_a_length_that_can_be_zero(self):
         f = finding("Correctness and edge cases")
-        self.assertEqual(f["side"], "head")
-        self.assertRegex(f["quoted"], DIVIDE_BY_LENGTH)
-        self.assertEqual(matches(HEAD, DIVIDE_BY_LENGTH), [(f["path"], f["line"])])
         # Its documentation comment promises 0 for no parcels, so the empty case is in its contract.
         lines = (HEAD / f["path"]).read_text(encoding="utf-8").splitlines()
         self.assertIn("or 0 for an empty manifest", lines[f["line"] - 3])
+
+    def test_each_planted_line_is_the_one_place_its_pattern_matches(self):
+        for area, pattern in PLANTED:
+            with self.subTest(area=area):
+                f = finding(area)
+                self.assertEqual(f["side"], "head")
+                if area in ("Naming and style", "Performance"):
+                    self.assertEqual(f["severity"], "minor")
+                self.assertRegex(f["quoted"], pattern)
+                self.assertEqual(matches(HEAD, pattern), [(f["path"], f["line"])])
 
     def test_the_testing_defect_is_a_new_parser_of_untrusted_input_with_no_property_test(self):
         f = finding("Testing and coverage")
@@ -258,32 +265,14 @@ class ExpectedFindingsTest(unittest.TestCase):
         source = (HEAD / f["path"]).read_text(encoding="utf-8")
         self.assertRegex(source, r"Reads the body of a webhook request")
 
-    def test_the_async_defect_passes_an_async_callback_to_foreach(self):
-        f = finding("Async and concurrency")
-        self.assertEqual(f["side"], "head")
-        self.assertRegex(f["quoted"], ASYNC_FOREACH)
-        self.assertEqual(matches(HEAD, ASYNC_FOREACH), [(f["path"], f["line"])])
-
-    def test_the_naming_defect_prefixes_an_interface_with_i(self):
-        f = finding("Naming and style")
-        self.assertEqual((f["severity"], f["side"]), ("minor", "head"))
-        self.assertRegex(f["quoted"], I_PREFIX)
-        self.assertEqual(matches(HEAD, I_PREFIX), [(f["path"], f["line"])])
-
-    def test_the_security_defect_compares_a_signature_with_an_operator(self):
-        f = finding("Security")
-        self.assertEqual(f["side"], "head")
-        self.assertRegex(f["quoted"], SECRET_COMPARE)
-        self.assertEqual(matches(HEAD, SECRET_COMPARE), [(f["path"], f["line"])])
+    def test_neither_side_compares_with_timing_safe_equal(self):
+        # The security defect compares a signature with an operator; no side may already use the safe comparison.
         for root in (BASE, HEAD):
             for path in root.rglob("*.ts"):
                 self.assertNotIn("timingSafeEqual", path.read_text(encoding="utf-8"))
 
     def test_the_performance_defect_builds_a_formatter_on_every_call(self):
         f = finding("Performance")
-        self.assertEqual((f["severity"], f["side"]), ("minor", "head"))
-        self.assertRegex(f["quoted"], NEW_INTL)
-        self.assertEqual(matches(HEAD, NEW_INTL), [(f["path"], f["line"])])
         line = (HEAD / f["path"]).read_text(encoding="utf-8").splitlines()[f["line"] - 1]
         self.assertTrue(line.startswith("  "), "the formatter is built inside a function, not at module level")
 
@@ -308,9 +297,10 @@ class ExpectedFindingsTest(unittest.TestCase):
         self.assertEqual(undocumented_exports(HEAD), [(f["path"], f["line"])])
         self.assertEqual(undocumented_exports(BASE), [])
 
-    def test_the_breaking_change_removes_an_export_of_a_published_package_below_1_0_0(self):
+    def test_the_breaking_change_removes_an_export_below_1_0_0_without_a_minor_bump(self):
+        # Below 1.0.0 a breaking change needs the minor bumped; with no bump, every caret user breaks, so it is major.
         f = finding("Breaking changes")
-        self.assertEqual((f["severity"], f["side"], f["deleted"]), ("minor", "base", True))
+        self.assertEqual((f["severity"], f["side"], f["deleted"]), ("major", "base", True))
         name = re.match(r"export function (\w+)\(", f["quoted"]).group(1)
         self.assertNotIn(f"function {name}(", (HEAD / f["path"]).read_text(encoding="utf-8"))
         for root in (BASE, HEAD):
@@ -361,18 +351,8 @@ class ExpectedFindingsTest(unittest.TestCase):
                 self.assertEqual(matches(HEAD, pattern), [])
 
     def test_the_base_is_clean(self):
-        patterns = {
-            "throw of a non-Error": THROW_NON_ERROR,
-            "cast through unknown or any": CAST_THROUGH,
-            "explicit any": EXPLICIT_ANY,
-            "non-null assertion": NON_NULL,
-            "empty catch": EMPTY_CATCH,
-            "division by a length": DIVIDE_BY_LENGTH,
-            "async callback to forEach": ASYNC_FOREACH,
-            "interface prefixed with I": I_PREFIX,
-            "secret compared with an operator": SECRET_COMPARE,
-            "formatter built per call": NEW_INTL,
-        }
+        patterns = dict(PLANTED)
+        patterns.update({"explicit any": EXPLICIT_ANY, "non-null assertion": NON_NULL, "empty catch": EMPTY_CATCH})
         for name, pattern in patterns.items():
             with self.subTest(pattern=name):
                 self.assertEqual(matches(BASE, pattern), [])
@@ -1240,6 +1220,19 @@ class FixtureToolsTest(unittest.TestCase):
             with self.subTest(side=side):
                 result = self.tool(side, "tsc", "--noEmit", "-p", "tsconfig.json")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_publint_passes_and_only_the_base_declares_the_removed_export(self):
+        # T11: the package shape is fine at both sides; the removal shows only in the declarations.
+        removed = re.match(r"export function (\w+)\(", finding("Breaking changes")["quoted"]).group(1)
+        for side, declared in (("base", True), ("head", False)):
+            with self.subTest(side=side):
+                build = self.tool(side, "tsc", "-p", "tsconfig.build.json")
+                self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+                publint = self.tool(side, "publint", "--strict")
+                self.assertEqual(publint.returncode, 0, publint.stdout + publint.stderr)
+                declarations = "".join(path.read_text(encoding="utf-8")
+                                       for path in sorted((self.tmp / side / "dist").rglob("*.d.ts")))
+                self.assertEqual(f"function {removed}(" in declarations, declared)
 
     def test_type_aware_oxlint_reports_only_the_thrown_string_and_the_async_callback(self):
         base = self.oxlint("base")

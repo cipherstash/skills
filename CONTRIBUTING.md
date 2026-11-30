@@ -28,7 +28,7 @@ Write the instructions the agent should follow.
 - Give each skill one recognizable user goal. Split workflows with different triggers, inputs, or success criteria.
 - Name the directory and frontmatter `name` identically. Use 1–64 lowercase ASCII letters, digits, and single hyphens, with no leading or trailing hyphen. Do not use the reserved words `anthropic` or `claude`. Prefer a specific gerund or noun phrase (`processing-pdfs`, `pdf-processing`) over vague names such as `helper` or `utils`.
 - Group related skills under a shared domain prefix followed by a verb or topic: `rust-testing`, `vanta-triage`, `review-fix`. Group by what the skills are about, not where they run — the `review-` skills are about a code review's findings, and one of them works without a pull request, so they are not `pr-`. A review skill for one language is about that language, so it takes the language prefix, such as `golang-review` (see [Language skills](#language-skills)). Choose verbs for what the skill actually does: `review-fix` fixes findings, and does not reply to or resolve threads, so it is not "address".
-- Write a non-empty `description` of at most 1,024 characters, in the third person and without XML tags, that says what the skill does and when it should activate. Include a boundary when a nearby request should not activate it. The frontmatter is YAML, so put a description that contains `: ` in double quotes.
+- Write a non-empty `description` of at most 1,024 characters, in the third person and without XML tags, that says what the skill does and when it should activate. Include a boundary when a nearby request should not activate it. The frontmatter is YAML, so write a new description in double quotes and put a backslash before any `"` or `\` inside it. Without quotes, a `: ` in the description is a YAML error and a ` #` starts a comment that cuts the description short.
 - Write imperative steps with explicit inputs, outputs, decision points, and stopping conditions. Preserve explicit user instructions and authorization boundaries.
 - Keep `SKILL.md` concise—preferably below 500 lines—and move branch-specific detail into focused files under `references/`. Link each reference directly from `SKILL.md`, keep references one level deep, and state when to read each one. Start any reference longer than 100 lines with a table of contents. Use forward-slash relative paths.
 - Add `scripts/` only for deterministic or repeated mechanics. Document inputs, outputs, dependencies, and failure behavior, then execute tests for every changed script.
@@ -184,9 +184,11 @@ A name that never shipped in a release needs no alias.
 
 ## Validation
 
-Run the repository validator before opening a pull request:
+Run the repository validator before opening a pull request. It needs PyYAML, at the version CI installs. Where pip refuses to install into the system Python (an "externally-managed-environment" error), install it in a virtual environment first:
 
 ```sh
+python3 -m venv .venv && . .venv/bin/activate  # only where pip refuses the system Python
+python3 -m pip install pyyaml==6.0.2
 python3 scripts/validate.py
 python3 -m unittest discover -s scripts/tests
 ```

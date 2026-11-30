@@ -6,6 +6,8 @@ import io
 import json
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -360,6 +362,20 @@ class FrontmatterTests(RepositoryTreeTestCase):
                 self.write_frontmatter(frontmatter)
                 self.check_result(1, f"{self.SKILL}: {diagnostic}")
 
+    def test_yaml_error_gives_the_line_number_in_skill_md(self):
+        # The description is on line 3 of SKILL.md: line 1 is the opening ---.
+        self.write_frontmatter("name: plain-language\ndescription: Writes prose: plainly.\n")
+        self.check_result(1, "line 3, column 26")
+
+    def test_merge_key_fails_with_its_own_message(self):
+        for frontmatter in (
+            "base: &b {name: plain-language}\n<<: *b\ndescription: Writes prose.\n",
+            "name: plain-language\ndescription: Writes prose.\nmetadata:\n  <<: {author: example}\n",
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                self.write_frontmatter(frontmatter)
+                self.check_result(1, f"{self.SKILL}: frontmatter must not use YAML merge keys (<<)")
+
     def test_duplicate_key_fails(self):
         self.write_frontmatter("name: plain-language\ndescription: Writes prose.\ndescription: Writes other prose.\n")
         self.check_result(1, f"{self.SKILL}: frontmatter key 'description' is duplicated")
@@ -370,17 +386,85 @@ class FrontmatterTests(RepositoryTreeTestCase):
             ("name: [plain-language]\ndescription: Writes prose.\n", "name"),
             ("name: plain-language\ndescription: true\n", "description"),
             ("name: plain-language\ndescription:\n  short: Writes prose.\n", "description"),
-            ("name: plain-language\n", "description"),
         ):
             with self.subTest(frontmatter=frontmatter):
                 self.write_frontmatter(frontmatter)
                 self.check_result(1, f"{self.SKILL}: frontmatter {key} must be a string")
 
+    def test_missing_name_or_description_is_reported_as_missing(self):
+        for frontmatter, key in (
+            ("name: plain-language\n", "description"),
+            ("description: Writes prose.\n", "name"),
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                self.write_frontmatter(frontmatter)
+                self.check_result(1, f"{self.SKILL}: frontmatter {key} is missing")
+
+    def test_optional_keys_must_have_their_types(self):
+        for line, diagnostic in (
+            ('user-invocable: "false"\n', "frontmatter user-invocable must be true or false"),
+            ("disable-model-invocation: 1\n", "frontmatter disable-model-invocation must be true or false"),
+            ("metadata: hello\n", "frontmatter metadata must be a mapping of strings to strings"),
+            ("metadata:\n  version: 2\n", "frontmatter metadata must be a mapping of strings to strings"),
+            ("license: 2026\n", "frontmatter license must be a string"),
+            ("compatibility: [python]\n", "frontmatter compatibility must be a string"),
+            ("allowed-tools: [Read, Grep]\n", "frontmatter allowed-tools must be a string"),
+            ("argument-hint: true\n", "frontmatter argument-hint must be a string"),
+        ):
+            with self.subTest(line=line):
+                self.write_frontmatter(f"name: plain-language\ndescription: Writes prose.\n{line}")
+                self.check_result(1, f"{self.SKILL}: {diagnostic}")
+
+    def test_yaml_1_1_booleans_fail(self):
+        # PyYAML reads yes, no, on and off as booleans, as YAML 1.1 does; a
+        # YAML 1.2 host reads them as strings.
+        for value in ("off", "yes", "On", "NO"):
+            with self.subTest(value=value):
+                self.write_frontmatter(f"name: plain-language\ndescription: Writes prose.\nuser-invocable: {value}\n")
+                self.check_result(1, f"{self.SKILL}: frontmatter value {value!r} is a YAML 1.1 boolean")
+        for value in ("true", "false", "True", "FALSE"):
+            with self.subTest(value=value):
+                self.write_frontmatter(f"name: plain-language\ndescription: Writes prose.\nuser-invocable: {value}\n")
+                self.check_result(0, "Validation passed")
+
+    def test_blank_description_fails(self):
+        for description in ('"   "', '"\\t"', '" \\n "'):
+            with self.subTest(description=description):
+                self.write_frontmatter(f"name: plain-language\ndescription: {description}\n")
+                self.check_result(1, f"{self.SKILL}: description must not be blank")
+
+    def test_comment_in_a_plain_description_fails(self):
+        self.write_frontmatter("name: plain-language\ndescription: Fixes issue #12 and more.\n")
+        self.check_result(1, f"{self.SKILL}: frontmatter description is cut short by a YAML comment")
+        for frontmatter in (
+            'name: plain-language\ndescription: "Fixes issue #12 and more."\n',
+            "name: plain-language\ndescription: Fixes issue#12 and more.\n",
+            "name: plain-language\ndescription: >-\n  Fixes issue #12 and more.\n",
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                self.write_frontmatter(frontmatter)
+                self.check_result(0, "Validation passed")
+
+    def test_indented_dashes_do_not_close_the_frontmatter(self):
+        self.write_frontmatter("name: plain-language\ndescription: |\n  Writes prose.\n  ---\n  More prose.\nfoo: bar\n")
+        self.check_result(1, f"{self.SKILL}: frontmatter key 'foo' is not allowed")
+
+    def test_closing_delimiter_may_have_trailing_spaces(self):
+        path = self.root / self.SKILL
+        body = path.read_text(encoding="utf-8").split("\n---\n", 1)[1]
+        path.write_text(f"--- \nname: plain-language\ndescription: Writes prose.\n---\t\n{body}", encoding="utf-8")
+        self.check_result(0, "Validation passed")
+
     def test_key_outside_the_allowed_list_fails(self):
         for key in ("desciption", "model", "version"):
             with self.subTest(key=key):
                 self.write_frontmatter(f"name: plain-language\ndescription: Writes prose.\n{key}: x\n")
-                self.check_result(1, f"{self.SKILL}: frontmatter key '{key}' is not allowed")
+                self.check_result(
+                    1,
+                    f"{self.SKILL}: frontmatter key '{key}' is not allowed; the allowed keys are allowed-tools, "
+                    "argument-hint, compatibility, description, disable-model-invocation, license, metadata, name, "
+                    "user-invocable (ADR 0012)",
+                )
 
     def test_skill_using_all_nine_allowed_keys_passes(self):
         self.write_frontmatter(
@@ -412,6 +496,21 @@ class FrontmatterTests(RepositoryTreeTestCase):
                 self.check_result(1, f"{self.SKILL}: {diagnostic}")
         self.write_frontmatter('name: "plain-language"\ndescription: "Writes prose: plainly."\n')
         self.check_result(0, "Validation passed")
+
+
+class MissingPyYAMLTests(unittest.TestCase):
+    def test_validator_says_how_to_install_pyyaml(self):
+        # A None entry in sys.modules makes `import yaml` raise ImportError.
+        code = (
+            "import runpy, sys; sys.modules['yaml'] = None; "
+            f"runpy.run_path({str(REPO / 'scripts/validate.py')!r}, run_name='__main__')"
+        )
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("needs PyYAML", result.stderr)
+        self.assertIn("pip install pyyaml==6.0.2", result.stderr)
+
 
 class LicenseDeclarationTests(unittest.TestCase):
     # plain-language ships Apache-2.0 code and OGL-UK-3.0 content

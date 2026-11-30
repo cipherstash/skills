@@ -12,7 +12,13 @@ import re
 import sys
 from pathlib import Path
 
-import yaml
+try:
+    import yaml
+except ImportError:
+    sys.exit(
+        "scripts/validate.py needs PyYAML. Install the version CI uses, in a virtual environment if pip refuses:\n"
+        "  python3 -m pip install pyyaml==6.0.2"
+    )
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +31,9 @@ LINK_RE =re.compile(r"\[[^]]*]\(([^)]+)\)")
 REQUIRED_CASES = ("Should activate", "Should not activate", "Expected behavior")
 RESERVED_WORDS = ("anthropic", "claude")
 XML_TAG_RE = re.compile(r"<[^>]+>")
+# A frontmatter delimiter: three dashes at the start of the line. An indented
+# --- is content, such as a line of a block-scalar description.
+DELIMITER_RE = re.compile(r"---[ \t]*")
 errors: list[str] = []
 
 # The only keys a published SKILL.md's frontmatter may use, as ADR 0012
@@ -94,13 +103,27 @@ class DuplicateKeyError(yaml.YAMLError):
         self.key = key
 
 
+class MergeKeyError(yaml.YAMLError):
+    pass
+
+
+class YAML11BooleanError(yaml.YAMLError):
+    def __init__(self, value: str) -> None:
+        super().__init__(value)
+        self.value = value
+
+
 class FrontmatterLoader(yaml.SafeLoader):
     """PyYAML's safe loader, except that a repeated key in any mapping is an
-    error: PyYAML keeps the last value, and a host may keep another."""
+    error: PyYAML keeps the last value, and a host may keep another. A merge
+    key (<<) is an error too: PyYAML merges it as YAML 1.1 does, but a YAML 1.2
+    host reads it as a key named <<, so the two would see different keys."""
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
         seen = set()
         for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                raise MergeKeyError()
             key = self.construct_object(key_node, deep=deep)
             try:
                 duplicate = key in seen
@@ -111,24 +134,66 @@ class FrontmatterLoader(yaml.SafeLoader):
             seen.add(key)
         return super().construct_mapping(node, deep=deep)
 
+    def construct_yaml_bool(self, node: yaml.ScalarNode) -> bool:
+        """Reject yes, no, on and off: PyYAML reads them as booleans, as YAML
+        1.1 does, but a YAML 1.2 host reads them as strings."""
+        value = self.construct_scalar(node)
+        if value.lower() not in ("true", "false"):
+            raise YAML11BooleanError(value)
+        return super().construct_yaml_bool(node)
+
+
+FrontmatterLoader.add_constructor("tag:yaml.org,2002:bool", FrontmatterLoader.construct_yaml_bool)
+
+
+def description_has_comment(source: str) -> bool:
+    """Whether an unquoted description is followed by a YAML comment, which
+    silently cuts the description short at the first ' #'."""
+    try:
+        root = yaml.compose(source, Loader=FrontmatterLoader)
+    except yaml.YAMLError:
+        return False
+    if not isinstance(root, yaml.MappingNode):
+        return False
+    lines = source.splitlines()
+    for key, value in root.value:
+        if isinstance(key, yaml.ScalarNode) and key.value == "description" and isinstance(value, yaml.ScalarNode):
+            if value.style is None:
+                rest = lines[value.end_mark.line][value.end_mark.column :]
+                return rest.lstrip().startswith("#")
+    return False
+
 
 def parse_frontmatter(path: Path, text: str) -> dict | None:
     """Return the SKILL.md frontmatter as parsed YAML, or None after reporting why it cannot be read."""
     lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
+    if not lines or not DELIMITER_RE.fullmatch(lines[0]):
         fail(path, "must start with YAML frontmatter")
         return None
     try:
-        end = next(index for index, line in enumerate(lines[1:], 1) if line.strip() == "---")
+        end = next(index for index, line in enumerate(lines[1:], 1) if DELIMITER_RE.fullmatch(line))
     except StopIteration:
         fail(path, "frontmatter has no closing ---")
         return None
     if not "\n".join(lines[end + 1 :]).strip():
         fail(path, "instruction body must not be empty")
     try:
-        fields = yaml.load("\n".join(lines[1:end]), Loader=FrontmatterLoader)
+        # The blank first line stands in for the opening ---, so the line
+        # numbers in a YAML error are SKILL.md's own.
+        source = "\n".join([""] + lines[1:end])
+        fields = yaml.load(source, Loader=FrontmatterLoader)
     except DuplicateKeyError as exc:
         fail(path, f"frontmatter key {exc.key!r} is duplicated")
+        return None
+    except MergeKeyError:
+        fail(path, "frontmatter must not use YAML merge keys (<<)")
+        return None
+    except YAML11BooleanError as exc:
+        fail(
+            path,
+            f"frontmatter value {exc.value!r} is a YAML 1.1 boolean, which a YAML 1.2 host reads as a string; "
+            "write true or false, or quote it",
+        )
         return None
     except yaml.YAMLError as exc:
         fail(path, f"frontmatter is not valid YAML: {' '.join(str(exc).split())}")
@@ -136,6 +201,8 @@ def parse_frontmatter(path: Path, text: str) -> dict | None:
     if not isinstance(fields, dict):
         fail(path, "frontmatter must be a YAML mapping")
         return None
+    if description_has_comment(source):
+        fail(path, "frontmatter description is cut short by a YAML comment (' #'); put the description in double quotes")
     return fields
 
 
@@ -311,11 +378,26 @@ def validate_cases(skill: Path) -> None:
 
 
 def validate_frontmatter(path: Path, fields: dict, directory: str) -> None:
+    allowed = ", ".join(sorted(ALLOWED_FRONTMATTER_KEYS))
     for key in sorted((key for key in fields if key not in ALLOWED_FRONTMATTER_KEYS), key=str):
-        fail(path, f"frontmatter key {key!r} is not allowed; validate.py lists the allowed keys (ADR 0012)")
+        fail(path, f"frontmatter key {key!r} is not allowed; the allowed keys are {allowed} (ADR 0012)")
+    for key in ("user-invocable", "disable-model-invocation"):
+        if key in fields and not isinstance(fields[key], bool):
+            fail(path, f"frontmatter {key} must be true or false")
+    for key in ("license", "compatibility", "allowed-tools", "argument-hint"):
+        if key in fields and not isinstance(fields[key], str):
+            fail(path, f"frontmatter {key} must be a string")
+    metadata = fields.get("metadata")
+    if "metadata" in fields and not (
+        isinstance(metadata, dict)
+        and all(isinstance(key, str) and isinstance(value, str) for key, value in metadata.items())
+    ):
+        fail(path, "frontmatter metadata must be a mapping of strings to strings")
     name = fields.get("name")
     description = fields.get("description")
-    if not isinstance(name, str):
+    if "name" not in fields:
+        fail(path, "frontmatter name is missing")
+    elif not isinstance(name, str):
         fail(path, "frontmatter name must be a string")
     else:
         if name != directory:
@@ -324,10 +406,14 @@ def validate_frontmatter(path: Path, fields: dict, directory: str) -> None:
             fail(path, "name must be 1-64 lowercase letters, digits, and single hyphens")
         if any(word in name for word in RESERVED_WORDS):
             fail(path, "name must not contain reserved words: " + ", ".join(RESERVED_WORDS))
-    if not isinstance(description, str):
+    if "description" not in fields:
+        fail(path, "frontmatter description is missing")
+    elif not isinstance(description, str):
         fail(path, "frontmatter description must be a string")
     elif not 1 <= len(description) <= 1024:
         fail(path, "description must be 1-1024 characters")
+    elif not description.strip():
+        fail(path, "description must not be blank")
     if any(isinstance(value, str) and XML_TAG_RE.search(value) for value in (name, description)):
         fail(path, "name and description must not contain XML tags")
 

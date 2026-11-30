@@ -21,6 +21,9 @@ GOTCHAS = (SKILL_DIR / "references/gotchas.md").read_text(encoding="utf-8")
 TICKETS = (SKILL_DIR / "references/tickets.md").read_text(encoding="utf-8")
 
 
+YES_RULE = "without a yes from the request or from `AGENTS.md` or `CLAUDE.md` at the base commit"
+
+
 def gotcha(title):
     """Return the bullet in gotchas.md whose bold title is this, up to the next bullet or heading."""
     marker = f"- **{title}**"
@@ -44,10 +47,24 @@ class ReviewToolsGotchaTest(unittest.TestCase):
             "never installs the change's dependencies",
             "is reported as a limit of the review",
             "execution surface",
-            "runs nothing until the user says yes",
+            YES_RULE,
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
+
+
+class WhereTheYesComesFromTest(unittest.TestCase):
+    # ADR 0002's 2026-11-30 amendment: the yes comes from the request or from AGENTS.md or CLAUDE.md at the base
+    # commit, and a review never asks for it (ADR 0013). A new <lang>-review is built from these passages.
+    def test_no_passage_waits_for_the_user(self):
+        for name, text in (("SKILL.md", SKILL), ("gotchas.md", GOTCHAS), ("tickets.md", TICKETS)):
+            with self.subTest(file=name):
+                self.assertNotIn("until the user says yes", text)
+
+    def test_design_and_ticket_three_say_where_the_yes_comes_from(self):
+        for name, text in (("SKILL.md", SKILL), ("ticket 3", proves(3))):
+            with self.subTest(source=name):
+                self.assertIn(YES_RULE, text)
 
 
 def proves(number):

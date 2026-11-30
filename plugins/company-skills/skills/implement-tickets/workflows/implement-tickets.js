@@ -437,8 +437,13 @@ re-signed by rebase (if a commit needs a new signature, record a deviation inste
 The body links the ticket (Closes #${t.number}), says where the PR sits in the stack, and marks each
 acceptance criterion met or open, from this build record:
 ${JSON.stringify({ criteria: build.criteria, checks: build.checks }, null, 2)}
-${build.base === plan.defaultBranch ? '' : `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, so \`Closes #${t.number}\` does not link it.
-After the PR is open, link it to ticket #${t.number} with the \`company-skills:linking-github-issues\` skill, and read the link back.
+${build.base === plan.defaultBranch ? '' : BASE === plan.defaultBranch
+  ? `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, so \`Closes #${t.number}\` links it to the ticket only once the PR is retargeted to \`${plan.defaultBranch}\`, as the PR below it merges.
+Keep the line and make no other linking call: no GraphQL, and no \`company-skills:linking-github-issues\` call.
+In the body, say the PR links to the ticket on that retarget. Never say it is already linked or linked separately.
+`
+  : `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, and this run's PRs end on \`${BASE}\`, so \`Closes #${t.number}\` never links it.
+After the PR is open, link it to ticket #${t.number} with the \`company-skills:linking-github-issues\` skill, and read the link back. If the skill cannot make the link, record a deviation and say so in the body. Never say it is linked unless the read-back shows it.
 `}Keep it a draft. ${USE_ROUTINE ? `Then start the Claude review routine: ${ROUTINE}
 Record whether the request went through.` : 'This repository has no Claude review routine: request no review.'}`, {
       label: `pr #${t.number}`, phase: 'Build', model: SONNET, schema: PR_SCHEMA,

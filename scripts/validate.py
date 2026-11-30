@@ -22,10 +22,26 @@ except ImportError:
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins" / "company-skills"
+# The plugin and its three manifests, as paths from the repository root. scripts/check_version_bump.py and the tests
+# import these, so adding or moving a manifest is one edit here.
+PLUGIN_PATH = "plugins/company-skills"
+MANIFESTS = (
+    f"{PLUGIN_PATH}/plugin.json",
+    f"{PLUGIN_PATH}/.codex-plugin/plugin.json",
+    f"{PLUGIN_PATH}/.claude-plugin/plugin.json",
+)
+PLUGIN = ROOT / PLUGIN_PATH
 SKILLS = PLUGIN / "skills"
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+# The grammar from semver.org's specification, version 2.0.0, shared with scripts/check_version_bump.py so a version
+# this validator accepts is one the version bump check can compare. [0-9], not \d, which matches any Unicode digit.
+SEMVER_NUMBER = r"(?:0|[1-9][0-9]*)"
+SEMVER_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
+SEMVER = re.compile(
+    rf"({SEMVER_NUMBER})\.({SEMVER_NUMBER})\.({SEMVER_NUMBER})"
+    rf"(?:-({SEMVER_IDENTIFIER}(?:\.{SEMVER_IDENTIFIER})*))?"
+    r"(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?"
+)
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 LINK_RE =re.compile(r"\[[^]]*]\(([^)]+)\)")
 REQUIRED_CASES = ("Should activate", "Should not activate", "Expected behavior")
@@ -80,6 +96,12 @@ BARE_SKILL_RE = re.compile(rf"\b(?:[Tt]he|[Aa]n?) `({SKILL_NAME}(?:-\*)?)` skill
 FALLBACK_RE = re.compile(r"cannot be loaded|is not installed|is not available|is unavailable|if (?:it is |it's )?available")
 FALLBACK_LINES = 3
 REFERENCE_SUFFIXES = (".md", ".js", ".yaml", ".yml", ".py", ".json", ".sh", ".toml")
+
+# The agent-instruction rules from ADR 0012 (docs/adr/0012-content-checks-gate-every-pull-request.md).
+# 200 lines is the size Claude Code's guidance gives for an instruction file.
+AGENTS_MAX_LINES = 200
+# CLAUDE.md holds only this import, so every Claude Code version reads AGENTS.md.
+CLAUDE_IMPORT = "@AGENTS.md"
 
 def fail(path: Path, message: str) -> None:
     errors.append(f"{path.relative_to(ROOT)}: {message}")
@@ -232,14 +254,14 @@ def git_subdir_pins(entries: list) -> dict[str, tuple]:
 
 
 def validate_manifests() -> None:
-    portable_path = PLUGIN / "plugin.json"
+    portable_path = ROOT / MANIFESTS[0]
     portable = load_json(portable_path)
     expected_schema = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
     if portable.get("$schema") != expected_schema:
         fail(portable_path, f"$schema must be {expected_schema}")
     if portable.get("name") != PLUGIN.name:
         fail(portable_path, "name must match the plugin directory")
-    if not SEMVER_RE.fullmatch(str(portable.get("version", ""))):
+    if not SEMVER.fullmatch(str(portable.get("version", ""))):
         fail(portable_path, "version must be semantic versioning")
     expected_license = "MIT AND Apache-2.0 AND OGL-UK-3.0"
     if portable.get("license") != expected_license:
@@ -254,13 +276,13 @@ def validate_manifests() -> None:
     if not isinstance(portable.get("description"), str) or not portable["description"].strip():
         fail(portable_path, "description is required")
 
-    for relative in (".codex-plugin/plugin.json", ".claude-plugin/plugin.json"):
-        path = PLUGIN / relative
+    for relative in MANIFESTS[1:]:
+        path = ROOT / relative
         manifest = load_json(path)
         for field in ("name", "version", "description", "license", "author"):
             if manifest.get(field) != portable.get(field):
                 fail(path, f"{field} must match plugin.json")
-        if relative == ".codex-plugin/plugin.json" and manifest.get("skills") != "./skills/":
+        if relative == MANIFESTS[1] and manifest.get("skills") != "./skills/":
             fail(path, "skills must be ./skills/ (relative to the plugin root)")
 
     if not SKILLS.is_dir():
@@ -329,7 +351,7 @@ def validate_manifests() -> None:
     ):
         fail(claude_market_path, "must publish ./plugins/company-skills")
 
-    for manifest_path in (PLUGIN / "plugin.json", PLUGIN / ".codex-plugin" / "plugin.json", PLUGIN / ".claude-plugin" / "plugin.json"):
+    for manifest_path in (ROOT / path for path in MANIFESTS):
         if "dependencies" in load_json(manifest_path):
             fail(
                 manifest_path,
@@ -358,6 +380,41 @@ def validate_manifests() -> None:
     for name in sorted(codex_pins, key=str):
         if claude_pins.get(name) != codex_pins[name]:
             fail(claude_market_path, f"{name}: git-subdir pin must match in both marketplace catalogs")
+
+
+def count_lines(text: str) -> int:
+    """Count lines as editors and `wc -l` do: break on LF only, not on str.splitlines()'s other breaks."""
+    return text.count("\n") + (bool(text) and not text.endswith("\n"))
+
+
+def validate_agent_instructions() -> None:
+    """AGENTS.md stays small enough for agents to follow, and CLAUDE.md only imports it."""
+    claude = ROOT / "CLAUDE.md"
+    # A symlink breaks on Windows checkouts, and Claude's Edit and Write tools refuse to write through one.
+    if claude.is_symlink():
+        fail(claude, "must be a regular file, not a symlink")
+    elif not claude.exists():
+        fail(claude, f"is required, holding only the {CLAUDE_IMPORT} import")
+    elif not claude.is_file():
+        fail(claude, "must be a regular file")
+    # The one line, with at most one line ending (LF, or CRLF on a Windows checkout).
+    elif claude.read_bytes().decode("utf-8", "replace") not in (
+        CLAUDE_IMPORT,
+        CLAUDE_IMPORT + "\n",
+        CLAUDE_IMPORT + "\r\n",
+    ):
+        fail(claude, f"must hold only the {CLAUDE_IMPORT} import, so that AGENTS.md stays the one source of guidance")
+    agents = ROOT / "AGENTS.md"
+    if not agents.is_file():
+        fail(agents, "is required")
+        return
+    try:
+        lines = count_lines(agents.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        fail(agents, "must be valid UTF-8")
+        return
+    if lines > AGENTS_MAX_LINES:
+        fail(agents, f"must stay at or below {AGENTS_MAX_LINES} lines (has {lines})")
 
 
 def validate_cases(skill: Path) -> None:
@@ -418,16 +475,19 @@ def validate_frontmatter(path: Path, fields: dict, directory: str) -> None:
         fail(path, "name and description must not contain XML tags")
 
 
-def validate_skill(skill: Path) -> None:
+def validate_skill(skill: Path) -> str:
+    """Validate one skill and return its description, or "" when it has none."""
     path = skill / "SKILL.md"
     if not path.is_file():
         fail(path, "is required")
-        return
+        return ""
     text = path.read_text(encoding="utf-8")
     fields = parse_frontmatter(path, text)
     if fields is not None:
         validate_frontmatter(path, fields, skill.name)
-    if len(text.splitlines()) > 500:
+    description = fields.get("description") if fields is not None else None
+    description = description if isinstance(description, str) else ""
+    if count_lines(text) > 500:
         fail(path, "SKILL.md must stay at or below 500 lines")
     if "[TODO:" in text:
         fail(path, "contains an unfinished scaffold placeholder")
@@ -440,11 +500,11 @@ def validate_skill(skill: Path) -> None:
         try:
             resolved.relative_to(skill.resolve())
         except ValueError:
+            # A skill's paths resolve from its own directory, and other skills are invoked by name. Whether a
+            # target exists is the link and anchor check's decision (ADR 0012).
             fail(path, f"reference escapes the skill directory: {target}")
-            continue
-        if not resolved.exists():
-            fail(path, f"reference does not exist: {target}")
     validate_cases(skill)
+    return description
 
 
 def is_plugin_namespace(name: str) -> bool:
@@ -506,22 +566,26 @@ def validate_skill_references(skills: list[Path]) -> None:
 def main() -> int:
     errors.clear()
     validate_manifests()
+    validate_agent_instructions()
     skills = (
         sorted(path for path in SKILLS.iterdir() if path.is_dir() and not path.name.startswith("."))
         if SKILLS.is_dir() else []
     )
     if SKILLS.is_dir() and not skills:
         fail(SKILLS, "must contain at least one skill")
-    for skill in skills:
-        validate_skill(skill)
+    # Every description loads at the start of every session. ADR 0012 reports the
+    # total, which CI writes to the job summary, with no threshold.
+    total = sum(len(validate_skill(skill)) for skill in skills)
     validate_skill_references(skills)
+    count = len(skills)
+    skill_count = f"{count} skill{'s' if count != 1 else ''}"
+    print(f"Description total: {total} characters across {skill_count}.")
     if errors:
         print("Validation failed:", file=sys.stderr)
         for error in errors:
             print(f"- {error}", file=sys.stderr)
         return 1
-    count = len(skills)
-    print(f"Validation passed ({count} skill{'s' if count != 1 else ''}).")
+    print(f"Validation passed ({skill_count}).")
     return 0
 
 

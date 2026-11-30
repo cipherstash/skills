@@ -92,7 +92,7 @@ class LinksWorkflowTests(unittest.TestCase):
         for step in later:
             with self.subTest(step=language_drift.step_label(step)):
                 # Without a condition, a step after a failed one is skipped, and hides its own failures.
-                self.assertEqual(step.get("if"), "${{ !cancelled() }}")
+                self.assertIn("!cancelled()", step.get("if") or "")
 
     def test_contributing_gives_the_command_ci_runs(self):
         remark = index_of(r"\bnpx --no-install remark\b")

@@ -167,7 +167,7 @@ Install and refresh the plugin using the [README's Codex instructions](README.md
 
 ## Releases
 
-Installed copies are cached by plugin version, so users receive a change only when the version changes. For every pull request into `main` that changes anything under `plugins/company-skills/`, tests included, bump `version` in all three manifests together (see [Content checks](#content-checks)): `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ.
+Installed copies are cached by plugin version, so users receive a change only when the version changes. For every pull request into `main` that changes anything under `plugins/company-skills/`, tests included, bump `version` in all three manifests together (see [Content checks](#content-checks)): `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ. CI enforces the bump: on a pull request into `main`, `scripts/check_version_bump.py` compares the three manifests with `main`'s version as semantic versions, so 0.10.0 is above 0.9.0. CI fails when the plugin changed and any manifest is not above `main`'s version, and the message names both versions. Pull requests into other branches are not checked, and there is no opt-out. To run the check yourself, fetch `main` into `origin/main`, which the check reads first, with `git fetch origin +refs/heads/main:refs/remotes/origin/main`, then run `python3 scripts/check_version_bump.py main`. The explicit refspec updates `origin/main` even in a single-branch clone or one with a custom fetch refspec, where `git fetch origin main` would leave it stale.
 
 Keep all three manifests aligned on identity as well. The Codex compatibility manifest must publish `./skills/`. Both marketplace catalogs must point to `./plugins/company-skills` relative to the repository root. Keep Codex marketplace policies and its display name populated. Update the README's skill list when adding or removing a workflow.
 
@@ -199,7 +199,7 @@ The validator checks this repository's packaging contract, skill metadata, size 
 
 ## Content checks
 
-Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The 1,024-character description limit already runs in `scripts/validate.py`.
+Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The agent instructions check, the 1,024-character description limit, and the description total already run in `scripts/validate.py`.
 
 - **Links and anchors**: every relative link and `#anchor` in every tracked Markdown file resolves.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys.

@@ -36,6 +36,9 @@ class PackagingTests(unittest.TestCase):
         self.root = Path(temp.name)
         for directory in ("plugins", ".agents", ".claude-plugin"):
             shutil.copytree(REPO / directory, self.root / directory)
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            if (REPO / name).is_file():
+                shutil.copy2(REPO / name, self.root / name)
         plugin = self.root / "plugins/company-skills"
         paths = patch.multiple(validate, ROOT=self.root, PLUGIN=plugin, SKILLS=plugin / "skills")
         paths.start()
@@ -51,17 +54,131 @@ class PackagingTests(unittest.TestCase):
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             result = validate.main()
-        self.assertEqual(result, expected, output.getvalue())
-        self.assertIn(diagnostic, output.getvalue())
+        self.output = output.getvalue()
+        self.assertEqual(result, expected, self.output)
+        self.assertIn(diagnostic, self.output)
 
     def test_repository_passes(self):
         self.check_result(0, "Validation passed")
+
+    def write_agents(self, lines):
+        (self.root / "AGENTS.md").write_text("".join(f"line {number}\n" for number in range(lines)), encoding="utf-8")
+
+    def test_agents_md_may_have_200_lines(self):
+        self.write_agents(200)
+        self.check_result(0, "Validation passed")
+
+    def test_agents_md_over_200_lines_fails(self):
+        self.write_agents(201)
+        self.check_result(1, "AGENTS.md: must stay at or below 200 lines (has 201)")
+
+    def test_claude_md_is_required(self):
+        (self.root / "CLAUDE.md").unlink(missing_ok=True)
+        self.check_result(1, "CLAUDE.md: is required, holding only the @AGENTS.md import")
+
+    def test_claude_md_must_not_be_a_symlink(self):
+        claude = self.root / "CLAUDE.md"
+        claude.unlink()
+        claude.symlink_to("AGENTS.md")
+        self.check_result(1, "CLAUDE.md: must be a regular file, not a symlink")
+
+    def test_claude_md_must_not_be_a_dangling_symlink(self):
+        claude = self.root / "CLAUDE.md"
+        claude.unlink()
+        claude.symlink_to("missing.md")
+        self.check_result(1, "CLAUDE.md: must be a regular file, not a symlink")
+
+    def test_claude_md_holding_only_the_import_passes(self):
+        for text in ("@AGENTS.md", "@AGENTS.md\n", "@AGENTS.md\r\n"):
+            with self.subTest(text=text):
+                (self.root / "CLAUDE.md").write_bytes(text.encode())
+                self.check_result(0, "Validation passed")
+
+    def test_claude_md_must_hold_only_the_import(self):
+        for text in ("", "\n", "# Guidance\n\n@AGENTS.md\n", "@AGENTS.md\nAlso run the tests.\n", "@README.md\n", "@./AGENTS.md\n", "@AGENTS.md\n\n"):
+            with self.subTest(text=text):
+                (self.root / "CLAUDE.md").write_text(text, encoding="utf-8")
+                self.check_result(1, "CLAUDE.md: must hold only the @AGENTS.md import")
+
+    def test_agents_md_lines_count_only_line_feeds(self):
+        # str.splitlines() also splits on these, which would count 201 lines.
+        for separator in ("\f", "\v", "\x1c", "\x85", "\u2028", "\u2029"):
+            with self.subTest(separator=repr(separator)):
+                text = "".join(f"line {number}\n" for number in range(199)) + f"a{separator}b\n"
+                (self.root / "AGENTS.md").write_text(text, encoding="utf-8")
+                self.check_result(0, "Validation passed")
+
+    def test_agents_md_last_line_without_a_line_feed_counts(self):
+        text = "".join(f"line {number}\n" for number in range(200)) + "line 200"
+        (self.root / "AGENTS.md").write_text(text, encoding="utf-8")
+        self.check_result(1, "AGENTS.md: must stay at or below 200 lines (has 201)")
+
+    def test_agents_md_is_required(self):
+        (self.root / "AGENTS.md").unlink()
+        self.check_result(1, "AGENTS.md: is required")
+
+    def test_agents_md_must_be_valid_utf8(self):
+        (self.root / "AGENTS.md").write_bytes(b"# Guidance\n\xff\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            result = validate.main()
+        self.assertEqual(result, 1, output.getvalue())
+        self.assertIn("AGENTS.md: must be valid UTF-8", output.getvalue())
+        self.assertIn("Description total:", output.getvalue())
+
+    def test_claude_md_must_be_a_file(self):
+        claude = self.root / "CLAUDE.md"
+        claude.unlink()
+        claude.mkdir()
+        self.check_result(1, "CLAUDE.md: must be a regular file")
+        self.assertNotIn("must hold only", self.output)
+
+    def replace_skills(self, descriptions):
+        """Replace the published skills with minimal ones holding these descriptions."""
+        shutil.rmtree(validate.SKILLS)
+        cases = "".join(f"## {heading}\n\n- A case.\n\n" for heading in validate.REQUIRED_CASES)
+        for name, description in descriptions.items():
+            skill = validate.SKILLS / name
+            (skill / "tests").mkdir(parents=True)
+            (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n\nDo the thing.\n")
+            (skill / "tests/prompts.md").write_text(cases)
+
+    def test_skill_md_lines_count_only_line_feeds(self):
+        self.replace_skills({"first-skill": "Ten chars."})
+        head = "---\nname: first-skill\ndescription: Ten chars.\n---\n\nDo the thing.\n"
+        body = "".join(f"line {number}\n" for number in range(500 - head.count("\n") - 1)) + "a\u2028b\n"
+        (validate.SKILLS / "first-skill/SKILL.md").write_text(head + body, encoding="utf-8")
+        self.check_result(0, "Validation passed")
+
+    def test_skill_md_over_500_lines_fails(self):
+        self.replace_skills({"first-skill": "Ten chars."})
+        head = "---\nname: first-skill\ndescription: Ten chars.\n---\n\nDo the thing.\n"
+        body = "".join(f"line {number}\n" for number in range(501 - head.count("\n")))
+        (validate.SKILLS / "first-skill/SKILL.md").write_text(head + body, encoding="utf-8")
+        self.check_result(1, "SKILL.md must stay at or below 500 lines")
+
+    def test_reports_the_description_total(self):
+        # 10 + 25 characters.
+        self.replace_skills({"first-skill": "Ten chars.", "second-skill": "Exactly twenty-five here."})
+        self.check_result(0, "Description total: 35 characters across 2 skills.")
+
+    def test_reports_the_description_total_when_validation_fails(self):
+        self.replace_skills({"first-skill": "x" * 1025, "second-skill": "Ten chars."})
+        self.check_result(1, "Description total: 1035 characters across 2 skills.")
+        self.check_result(1, "first-skill/SKILL.md: description must be 1-1024 characters")
 
     def test_codex_skill_path_is_required(self):
         for value in (None, "./.codex-plugin/skills/", "../skills/"):
             with self.subTest(value=value):
                 self.change_json("plugins/company-skills/.codex-plugin/plugin.json", lambda data: data.update(skills=value))
                 self.check_result(1, "skills must be ./skills/")
+
+    def test_version_must_follow_the_semver_grammar(self):
+        # The version bump check rejects these, so a main that holds one would stop every later plugin pull request.
+        for version in ("01.0.0", "1.0.0-rc.01", "0.2\u0662.0", "1.0.0-\u0662"):
+            with self.subTest(version=version):
+                self.change_json("plugins/company-skills/plugin.json", lambda data: data.update(version=version))
+                self.check_result(1, "version must be semantic versioning")
 
     def test_versions_stay_aligned(self):
         self.change_json("plugins/company-skills/.codex-plugin/plugin.json", lambda data: data.update(version="9.0.0"))
@@ -167,11 +284,7 @@ class PackagingTests(unittest.TestCase):
                 self.check_result(1, diagnostic)
 
     def test_manifests_declare_no_dependencies(self):
-        for manifest in (
-            "plugins/company-skills/plugin.json",
-            "plugins/company-skills/.codex-plugin/plugin.json",
-            "plugins/company-skills/.claude-plugin/plugin.json",
-        ):
+        for manifest in validate.MANIFESTS:
             self.assertNotIn("dependencies", json.loads((REPO / manifest).read_text()))
             for dependencies in (["differential-review"], [], "differential-review"):
                 with self.subTest(manifest=manifest, dependencies=dependencies):

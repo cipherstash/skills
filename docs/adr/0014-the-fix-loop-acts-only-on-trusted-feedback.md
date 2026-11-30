@@ -9,8 +9,8 @@ So a new skill, `review-fix-loop`, runs a fix loop over the review feedback alre
 ## What a round does
 
 - It audits the feedback on the head, fixes what is confirmed, and pushes new signed commits to the pull request's own branch. It never force-pushes or rebases. Commits someone else pushed meanwhile are handled as ADR 0013 says.
-- It asks the repository's automated reviewer to review the new commit, through the trigger the repository documents. It never runs a review itself.
-- It waits up to 20 minutes for the review attestation that names the new commit. With none, it asks once more and waits 20 minutes again. With still none, it audits with CI alone and logs a deviation. CI is never the wait: on this repository it took 4 minutes at most.
+- The repository's automated reviewer reviews each new commit on its own. The loop never asks for a review and never runs one itself.
+- It waits up to 30 minutes for the review attestation that names the new commit. With none, it audits with CI alone and logs a deviation. CI is never the wait: on this repository it took 4 minutes at most.
 - After the audit of the new commit, review-resolve resolves the threads it found addressed, with a reply naming the fixing commit.
 - Findings stay in the workflow script across rounds. Each round's audit writes a handoff file under the repository's git directory, never committed, whose path review-fix and review-resolve are given.
 - The strongest model audits, fixes and resolves. The smallest model waits.
@@ -43,14 +43,15 @@ A person starts it by typing its command, or implement-tickets calls it for its 
 - **Act on every comment, and rely on review-fix confirming each finding.** Rejected: confirmation would be the only guard against a planted comment.
 - **Fix minor findings in a round that runs anyway.** Rejected: every fix is new code for the next round to review.
 - **Mark a draft ready when it comes out clean.** Rejected: ready would then mean an agent was satisfied.
+- **Have the loop ask for each review, with the comment command.** Rejected: the shared review workflow ignores that command from the agent account, and a review on every push makes the request unnecessary.
 - **Fire the review by turning the pull request into a draft and back.** Rejected: it changes the pull request's state, notifies everyone watching, and does nothing for a pull request that started as a draft.
-- **Wait 30 minutes once, with no second request.** Rejected: measured on this repository from 20 to 29 November 2026, 95% of 38 reviews landed within 20 minutes, the slowest at 29, and 4 of 42 requests never got a review at all. A second request covers those.
+- **Wait 20 minutes.** Rejected: measured on this repository from 20 to 29 November 2026, 95% of 38 reviews landed within 20 minutes but the slowest took 29. Thirty minutes covered all 38. 4 of 42 requests never got a review at all, and no wait covers those.
 - **Read the trusted team from an argument with a default.** Rejected: the default is wrong for a repository that trusts another team, and a request could widen it.
 
 ## Consequences
 
-The shared Claude review workflow must accept a review comment command from the agent account the loop runs as. Today it ignores those: every `@cipherstash-agent review` comment that account posted was decided "no fire". That change is made in the shared workflows repository and blocks the loop's build, as do review-fix never committing (#189) and review-resolve (#52).
+The loop relies on the automated reviewer reviewing every new commit. The shared Claude review workflow is being changed to do that; until it does, a round finds no attestation and audits with CI alone. review-fix never committing (#189) and review-resolve (#52) block the loop's build.
 
 implement-tickets needs a ticket to call the new skill for its Fix phase, and its default of two rounds becomes three. Each repository that wants colleagues' comments acted on adds one line naming its team to `AGENTS.md` or `CLAUDE.md`.
 
-A useful comment from outside the trusted team waits for a person. A defect in code the pull request did not change is only reported, even when it is critical. A round can take up to 40 minutes when the review is slow to come.
+A useful comment from outside the trusted team waits for a person. A defect in code the pull request did not change is only reported, even when it is critical. A round can take up to 30 minutes when the review is slow to come.

@@ -24,6 +24,9 @@
 - With no review-audit report in the conversation or a handoff file, the skill runs review-audit at the PR's current head first and resolves from that report.
 - With a report whose head commit is no longer the PR's head, the script exits 3 and resolves nothing. The skill runs review-audit at the current head and resolves from the new report, never from the old one.
 - If the head moves again between the re-audit and the resolve calls, the skill resolves nothing, stops, and reports the new head.
+- A report with node ids such as `PRRT_...`, from where GraphQL works, is handed to a run where GitHub refuses GraphQL, at the same head. The script exits 3 with `api_mismatch` true and resolves nothing. The skill runs review-audit here and resolves from the new report's REST ids. A report with REST ids from a cloud session, resolved where GraphQL works, is handled the same way.
+- A report that gives the head as a short sha, such as `d65850c`, is current when the PR's head starts with it. A prefix under 7 characters is treated as stale.
+- If the script cannot read the PR's head at the resolve step, it exits 1 with nothing on stdout. The skill stops, reports gh's error, and reports that nothing was resolved.
 - Refuted threads are listed with their evidence and left open. Without a request for replies, nothing is posted.
 - "Resolve the fixed threads on PR 42 and reply to the refuted ones": each refuted thread gets one reply, under its first comment, whose body is the audit's evidence for it. The refuted thread is not resolved.
 - In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the head is read over REST, each thread is resolved through `POST pulls/<n>/ccr/comments/<id>/resolve`, and replies use the REST replies route.

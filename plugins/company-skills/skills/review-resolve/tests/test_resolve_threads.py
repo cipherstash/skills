@@ -89,7 +89,7 @@ class ResolveThreadsTest(unittest.TestCase):
                 if c[:2] == ["api", "graphql"] or any(a.endswith("/resolve") for a in c)]
 
     def test_resolves_each_thread_over_graphql_and_reports_each_call(self) -> None:
-        result = self.run_script("7", "--head", "abc123", "PRRT_a", "PRRT_b")
+        result = self.run_script("7", "--head", "abc123", "--api", "graphql", "PRRT_a", "PRRT_b")
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual((data["api"], data["head"], data["stale"]), ("graphql", "abc123", False))
@@ -100,21 +100,22 @@ class ResolveThreadsTest(unittest.TestCase):
         self.assertEqual(len(self.resolve_calls()), 2, "one call per thread")
 
     def test_a_stale_head_resolves_nothing_and_exits_3(self) -> None:
-        result = self.run_script("7", "--head", "old999", "PRRT_a", FAKE_GH_HEAD="new456")
+        result = self.run_script("7", "--head", "old999", "--api", "graphql", "PRRT_a", FAKE_GH_HEAD="new456")
         self.assertEqual(result.returncode, 3, result.stderr)
         data = json.loads(result.stdout)
-        self.assertEqual((data["head"], data["stale"], data["results"]), ("new456", True, []))
+        self.assertEqual((data["head"], data["stale"], data["api_mismatch"], data["results"]),
+                         ("new456", True, False, []))
         self.assertEqual(self.resolve_calls(), [], "no thread is resolved against a head the audit did not read")
 
     def test_with_no_thread_ids_it_only_checks_the_head(self) -> None:
-        result = self.run_script("7", "--head", "abc123")
+        result = self.run_script("7", "--head", "abc123", "--api", "graphql")
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual((data["stale"], data["results"]), (False, []))
         self.assertEqual(self.resolve_calls(), [])
 
     def test_resolves_through_the_ccr_route_where_graphql_is_refused(self) -> None:
-        result = self.run_script("7", "--head", "abc123", "101", "202", FAKE_GH_PROXY="1")
+        result = self.run_script("7", "--head", "abc123", "--api", "rest", "101", "202", FAKE_GH_PROXY="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual(data["api"], "rest")
@@ -128,7 +129,7 @@ class ResolveThreadsTest(unittest.TestCase):
 
     def test_ccr_route_on_an_enterprise_host_passes_hostname(self) -> None:
         url = "https://git.example.com/o/r/pull/7"
-        result = self.run_script(url, "--head", "abc123", "101", FAKE_GH_PROXY="1", FAKE_GH_URL=url,
+        result = self.run_script(url, "--head", "abc123", "--api", "rest", "101", FAKE_GH_PROXY="1", FAKE_GH_URL=url,
                                  FAKE_GH_HOST="git.example.com")
         self.assertEqual(result.returncode, 0, result.stderr)
         rest = [c for c in self.calls() if c[:1] == ["api"]]
@@ -136,7 +137,7 @@ class ResolveThreadsTest(unittest.TestCase):
         self.assertTrue(all(c[c.index("--hostname") + 1] == "git.example.com" for c in rest))
 
     def test_a_failed_call_is_reported_and_the_rest_still_run(self) -> None:
-        result = self.run_script("7", "--head", "abc123", "PRRT_a", "PRRT_bad", "PRRT_c", FAKE_GH_FAIL_ID="PRRT_bad")
+        result = self.run_script("7", "--head", "abc123", "--api", "graphql", "PRRT_a", "PRRT_bad", "PRRT_c", FAKE_GH_FAIL_ID="PRRT_bad")
         self.assertEqual(result.returncode, 1)
         data = json.loads(result.stdout)
         self.assertEqual([(r["thread"], r["ok"]) for r in data["results"]],
@@ -146,15 +147,54 @@ class ResolveThreadsTest(unittest.TestCase):
         self.assertIn("Could not resolve to a node", bad["error"])
 
     def test_an_unreadable_head_exits_1_and_resolves_nothing(self) -> None:
-        result = self.run_script("8", "--head", "abc123", "101", FAKE_GH_PROXY="1")
+        result = self.run_script("8", "--head", "abc123", "--api", "rest", "101", FAKE_GH_PROXY="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("cannot read the PR's head", result.stderr)
         self.assertEqual(result.stdout, "")
         self.assertEqual(self.resolve_calls(), [])
 
-    def test_missing_pr_or_head_is_bad_usage(self) -> None:
+    def test_graphql_ids_from_a_report_where_graphql_worked_are_not_used_where_it_is_refused(self) -> None:
+        result = self.run_script("7", "--head", "abc123", "--api", "graphql", "PRRT_a", FAKE_GH_PROXY="1")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual((data["api"], data["api_mismatch"], data["stale"], data["results"]),
+                         ("rest", True, False, []))
+        self.assertEqual(self.resolve_calls(), [], "the report's thread ids do not work on this API")
+
+    def test_rest_ids_from_a_report_where_graphql_was_refused_are_not_used_where_it_works(self) -> None:
+        result = self.run_script("7", "--head", "abc123", "--api", "rest", "101")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual((data["api"], data["api_mismatch"], data["results"]), ("graphql", True, []))
+        self.assertEqual(self.resolve_calls(), [])
+
+    def test_an_unknown_api_is_bad_usage(self) -> None:
+        self.assertEqual(self.run_script("7", "--head", "abc123", "--api", "soap").returncode, 2)
+
+    def test_a_short_sha_that_starts_the_head_is_current(self) -> None:
+        full = "d65850c0b1a2c3d4e5f60718293a4b5c6d7e8f90"
+        result = self.run_script("7", "--head", "d65850c", "--api", "graphql", "PRRT_a", FAKE_GH_HEAD=full)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual((data["head"], data["stale"]), (full, False))
+        self.assertEqual(len(self.resolve_calls()), 1)
+
+    def test_a_short_sha_that_does_not_start_the_head_is_stale(self) -> None:
+        full = "d65850c0b1a2c3d4e5f60718293a4b5c6d7e8f90"
+        result = self.run_script("7", "--head", "78615dc", "--api", "graphql", "PRRT_a", FAKE_GH_HEAD=full)
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertEqual(self.resolve_calls(), [])
+
+    def test_a_prefix_under_7_characters_is_stale(self) -> None:
+        full = "d65850c0b1a2c3d4e5f60718293a4b5c6d7e8f90"
+        result = self.run_script("7", "--head", "d658", "--api", "graphql", "PRRT_a", FAKE_GH_HEAD=full)
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertEqual(self.resolve_calls(), [])
+
+    def test_missing_pr_head_or_api_is_bad_usage(self) -> None:
         self.assertEqual(self.run_script().returncode, 2)
         self.assertEqual(self.run_script("7", "PRRT_a").returncode, 2)
+        self.assertEqual(self.run_script("7", "--head", "abc123", "PRRT_a").returncode, 2, "--api is required")
 
 
 if __name__ == "__main__":

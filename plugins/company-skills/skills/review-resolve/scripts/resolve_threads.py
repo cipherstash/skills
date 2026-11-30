@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Resolve a pull request's review threads, one call per thread, after checking the PR's head.
 
-Usage: resolve_threads.py <PR number | PR URL> --head <audited commit> [thread id ...]
+Usage: resolve_threads.py <PR number | PR URL> --head <audited commit> --api <graphql | rest> [thread id ...]
 
 Requires the GitHub CLI (`gh`), authenticated for the PR's host. A bare
 number resolves against the repository of the current directory.
@@ -15,22 +15,30 @@ Thread ids are the ones review-audit's report gives, from pr_feedback.py:
     for where GitHub refuses GraphQL (Claude Code cloud sessions and
     scheduled tasks).
 
+--head and --api come from the review-audit report: the head commit
+audited, and the report's `api`. --head is the full sha, or a prefix of
+it of at least 7 characters.
+
 First reads the PR's current head, over GraphQL (`gh pr view`) or, where
-GraphQL is refused, REST. When it is not --head, the audit is stale:
-nothing is resolved. With no thread ids, it only checks the head.
+GraphQL is refused, REST. When the head does not match --head, the audit
+is stale. When the API that read it is not --api, the report's thread ids
+are for the other API, and every call would fail. Either way nothing is
+resolved. With no thread ids, it only checks the head and the API.
 
 Writes to stdout:
   pr       the PR's URL
   api      "graphql", or "rest" when GraphQL was refused for the head read
   head     the PR's current head commit
-  stale    true when head is not --head; then results is empty
+  stale    true when head does not match --head; then results is empty
+  api_mismatch
+           true when api is not --api; then results is empty
   results  one per thread id, in the order given: thread, route
            ("graphql" or "ccr"), ok, resolved (true, false, or null when
            the response did not say), error (gh's message, or null)
 
 Exits 0 when every call succeeded, 1 when a call failed (the others are
 still made and reported) or the head could not be read, 2 on bad usage,
-and 3 when the head is stale.
+and 3 when the head is stale or the API is not --api.
 """
 
 from __future__ import annotations
@@ -108,11 +116,18 @@ def resolve(thread: str, host: str, owner: str, name: str, number: str) -> dict:
             "resolved": resolved if isinstance(resolved, bool) else None, "error": None}
 
 
+def head_matches(head: str, audited: str) -> bool:
+    """True when audited is the head, or a prefix of it of at least 7 characters."""
+    audited = audited.lower()
+    return head.lower() == audited or (len(audited) >= 7 and head.lower().startswith(audited))
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="resolve_threads.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("pr")
     parser.add_argument("--head", required=True)
+    parser.add_argument("--api", required=True, choices=("graphql", "rest"))
     parser.add_argument("threads", nargs="*")
     try:
         args = parser.parse_args(argv[1:])
@@ -127,12 +142,14 @@ def main(argv: list[str]) -> int:
     if not match:
         print(f"resolve_threads: cannot parse pull request URL: {url!r}", file=sys.stderr)
         return 1
-    stale = head != args.head
-    results = [] if stale else [
+    stale = not head_matches(head, args.head)
+    api_mismatch = api != args.api
+    results = [] if stale or api_mismatch else [
         resolve(t, match["host"], match["owner"], match["name"], match["number"]) for t in args.threads]
-    json.dump({"pr": url, "api": api, "head": head, "stale": stale, "results": results}, sys.stdout, indent=2)
+    json.dump({"pr": url, "api": api, "head": head, "stale": stale, "api_mismatch": api_mismatch,
+               "results": results}, sys.stdout, indent=2)
     print()
-    if stale:
+    if stale or api_mismatch:
         return 3
     return 0 if all(r["ok"] for r in results) else 1
 

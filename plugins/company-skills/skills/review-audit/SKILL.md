@@ -40,6 +40,6 @@ The outcome is the report. This skill only reads: it never resolves a thread, re
    - **Addressed, can resolve** — id, the evidence (head file:line, and the fixing commit where found), and the thread id to resolve, exactly as the JSON gives it; an entry sourced only from review bodies or conversation comments has no thread and says so.
    - **Refuted** — the evidence, the thread id, and its first comment's id. Resolving it silently would hide a disagreement, so it stays open until someone replies with the evidence.
 
-   Start the report with the PR URL, the head commit audited, and the JSON's `api`, since the thread ids depend on it. Then the tallies from step 3. Completion: every ledger entry appears in exactly one section, and every in-scope item is traceable to an entry or a tally.
+   Start the report with the PR URL, the head commit audited as the full `pr.headRefOid`, not a short sha, and the JSON's `api`, since the thread ids depend on it. Then the tallies from step 3. Completion: every ledger entry appears in exactly one section, and every in-scope item is traceable to an entry or a tally.
 
 6. **Next steps.** End the report with the next steps, then stop. Name review-resolve to resolve the **Addressed, can resolve** threads, and to reply to the **Refuted** ones with their evidence where the request asks for replies. Name review-fix to fix the **Unresolved** entries; it takes this report as its input. Leave out a step with nothing to act on. Completion: the report is delivered, and nothing on the pull request changed.

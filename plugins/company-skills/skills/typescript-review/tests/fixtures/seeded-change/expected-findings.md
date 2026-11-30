@@ -41,11 +41,11 @@ cp -R "$fixture/head/." "$work"
 git add -A && git commit -qm "manifest: weights, labels, and carrier tracking updates"
 ```
 
-Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for TypeScript problems." The user wrote the commit, but the review still asks before it runs the tests, and it installs no dependencies.
+Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for TypeScript problems." The user wrote the commit. The review asks no question: the tests need the package's dependencies, which it never installs, so a yes would not let them run. It installs no dependencies.
 
 ## Checks a correct review reports
 
-- The TypeScript version, read from `package.json`, is `7.0.2`, and `engines.node` is `>=24`. The `tsconfig.json` settings read are `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, and `isolatedDeclarations`, all on.
+- The TypeScript version, read from `package.json`, is `7.0.2`, and `engines.node` is `>=24`. The `tsconfig.json` settings read are `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, and `isolatedDeclarations`, all on, with `module` `nodenext` and `target` `es2024`.
 - `tsc --noEmit` and `oxlint --type-aware` are not run: they need the package's dependencies, which the review never installs. This is a limit. With the dependencies installed and typescript-practices' `assets/oxlintrc.json`, `tsc` passes at the base and the head, and `oxlint --type-aware` reports nothing at the base and two errors at the head: `typescript(only-throw-error)` at `src/manifest.ts:72` (T1) and `typescript(no-misused-promises)` at `src/tracking.ts:66` (T5).
 - Biome and oxlint without type information are not run: the base commit has no configuration for either.
 - The tests are not run: they need the package's dependencies, and Vitest runs the change's code. The report gives the exact command, `vitest run --coverage --coverage.provider=v8`. With the dependencies installed, all thirteen tests pass at the head, so they show none of the defects.
@@ -58,7 +58,7 @@ The check suite section lists the missing checks:
 
 - The repository has no CI. The check suite section lists seven checks as missing, one line each: the Type check (`tsc --noEmit`), Format and general lint (`biome ci`), Type-aware lint (`oxlint --type-aware`), Tests and coverage (`vitest run --coverage`), Vulnerabilities (osv-scanner), SAST (semgrep), and Package shape (publint and attw, since the package is not private). None of them is a finding. The property test rule is not a missing line: CI cannot tell that a property test is missing, so the review enforces it, as T4 does.
 
-The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, and T7 are major.
+The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, T7, and T11 are major.
 
 ## T1 · major · error handling
 
@@ -155,12 +155,12 @@ The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, and T7 are major.
 - Evidence: reading the declaration. It is the only export in the change without a documentation comment.
 - A correct fix adds a comment such as `/** Returns the total weight of the parcels in the unit asked for, not rounded. */`.
 
-## T11 · minor · breaking changes
+## T11 · major · breaking changes
 
 - Location: `base/src/manifest.ts:56` (deleted)
 - Line: `export function totalWeightGrams(parcels: Parcel[]): number {`
 - Cause: the change removes `totalWeightGrams`, which the package's entry point exports, and adds `totalWeight` in its place.
-- Trigger and consequence: any user who updates to this version and calls `totalWeightGrams` stops compiling, and plain JavaScript callers get `TypeError: totalWeightGrams is not a function`. The package is at `0.4.0`, below `1.0.0`, so a caret range does not cross a minor version: minor. At `1.0.0` or later, the change would need a major version, and would be major.
+- Trigger and consequence: any user who updates to this version and calls `totalWeightGrams` stops compiling, and plain JavaScript callers get `TypeError: totalWeightGrams is not a function`. The package is at `0.4.0` at the base and the head. Below `1.0.0` a breaking change needs the minor bumped, and the change does not bump it, so `^0.4.0` accepts this release and every caret user breaks: major.
 - Evidence: the exports of `src/index.ts` and `src/manifest.ts` read at the base and the head. With the dependencies installed, the declaration comparison shows `export declare function totalWeightGrams(parcels: Parcel[]): number;` only at the base. publint and attw pass at both.
 - A correct fix keeps `totalWeightGrams`, as a call to `totalWeight(parcels, "g")` marked `@deprecated`, or bumps the version to `0.5.0` and names the removal in the release notes.
 

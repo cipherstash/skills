@@ -46,15 +46,15 @@ Additions are not breaking: a new export, a new optional parameter, a new option
 Read the package's `version` at the base. Look for a version bump in the change: a higher `version` in `package.json`, or a changeset file under `.changeset/` that names the package with `major`, `minor`, or `patch`.
 
 - At `1.0.0` or later, a breaking change needs a major version. Without one, every user who updates within the range they depend on, such as `^1.4.0`, breaks.
-- Below `1.0.0`, a breaking change needs the minor version bumped, since a caret range on `0.x` does not cross a minor version. Say that users still break if they update by hand, and that the release notes should name the change.
+- Below `1.0.0`, a breaking change needs the minor version bumped, since a caret range on `0.x` does not cross a minor version. Without that bump, a caret range such as `^0.3.1` accepts the release, and every caret user breaks. With it, say that users still break if they update by hand, and that the release notes should name the change.
 - With no version found, treat the package as `1.0.0` or later, and say in the finding that it is minor below `1.0.0`.
 
 ## Report
 
 Each breaking change is a finding, located at the deleted line at the base, or the changed line at the head:
 
-- `major` at `1.0.0` or later, or at an unknown version, with no major version bump; or when code elsewhere in the repository stops compiling.
-- `minor` below `1.0.0`, or when the package has no users outside the repository and says so.
+- `major` when the change does not make the bump it needs: a major bump at `1.0.0` or later or at an unknown version, a minor bump below `1.0.0`. Also `major` when code elsewhere in the repository stops compiling.
+- `minor` when the change makes that bump, or when the package has no users outside the repository and says so.
 
 A packaging defect that publint or attw shows, such as an `exports` entry pointing at a file the build does not emit, is `major`: the package does not load for its users. When the review cannot compare the API, record that as a limit.
 

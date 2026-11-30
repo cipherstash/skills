@@ -19,9 +19,9 @@ Read this in steps 1 and 2: how each kind of target becomes a base and a head, w
 - The repository: its local path, and the PR's URL for a pull request.
 - The reviewed state: the full base and head commit SHAs, or, for uncommitted changes, the commit they sit on and the words "plus uncommitted changes". A snapshot is not a commit, so `review-post` cannot post a review of it until it is committed.
 - The changed files from `git diff --name-status <base> <head>`. For uncommitted changes there is no head commit: the list is `git diff --name-status HEAD` plus the untracked files from `git ls-files --others --exclude-standard`.
-- From that list, the changed TypeScript files and the packages they belong to. TypeScript files are the source files `.ts`, `.tsx`, `.mts`, and `.cts`, and the JavaScript files in a TypeScript repository, `.js`, `.mjs`, and `.cjs`. A package is the nearest directory above a file with a `package.json`. Also list a changed `package.json`, `tsconfig` file (`tsconfig.json`, `tsconfig.*.json`, or one a `tsconfig` names in `extends`), and lockfile (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, or `bun.lock`). A change to one of those is a TypeScript change even when no source file changes.
+- From that list, the changed TypeScript files and the packages they belong to. TypeScript files are the source files `.ts`, `.tsx`, `.mts`, and `.cts`, and the JavaScript files in a TypeScript repository, `.js`, `.mjs`, and `.cjs`. A package is the nearest directory above a file with a `package.json`. Also list a changed `package.json`, `pnpm-workspace.yaml`, `.npmrc`, `tsconfig` file (`tsconfig.json`, `tsconfig.*.json`, or one a `tsconfig` names in `extends`), and lockfile (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, or `bun.lock`). A change to one of those is a TypeScript change even when no source file changes.
 - The changed files on the execution surface, as [checks.md](checks.md#the-execution-surface) lists them, and the changed tool configuration: `biome.json`, `biome.jsonc`, `.oxlintrc.json`, `.oxlintrc.jsonc`, `oxlint.config.ts`, and `oxlint.config.mts`, anywhere in the repository.
-- The changed files that CI's check suite depends on: `.semgrepignore`, the files under `.github/workflows/`, `.github/actions/`, and `.semgrep/`, and the Biome and oxlint configuration files. Step 1 reviews a change that touches any of them, even when it changes no TypeScript file, so step 6 can report a check the change weakens.
+- The changed files that CI's check suite depends on: `.semgrepignore`, `osv-scanner.toml`, the files under `.github/workflows/`, `.github/actions/`, and `.semgrep/`, and the Biome and oxlint configuration files. Step 1 reviews a change that touches any of them, even when it changes no TypeScript file, so step 6 can report a check the change weakens.
 
 ## Pull request
 
@@ -57,7 +57,7 @@ Resolve each name with `git rev-parse --verify <name>^{commit}`. A name that doe
 
 A request such as "review my TypeScript changes" or "is this ready to merge?" names no target. Resolve it from the repository, in this order:
 
-1. Uncommitted changes that touch TypeScript files: review them as a snapshot. If the current branch also has commits ahead of `refs/remotes/origin/<default branch>`, review the branch and the uncommitted changes together, and say so: the base is then the branch's base, found against the remote-tracking ref as [Branch](#branch) describes, and the head is the snapshot.
+1. Uncommitted changes that touch TypeScript files, or the tool configuration and CI files that [What to record](#what-to-record) lists: review them as a snapshot. If the current branch also has commits ahead of `refs/remotes/origin/<default branch>`, review the branch and the uncommitted changes together, and say so: the base is then the branch's base, found against the remote-tracking ref as [Branch](#branch) describes, and the head is the snapshot.
 2. A current branch with commits ahead of the default branch: review that branch. Count the commits against `refs/remotes/origin/<default branch>`, as in [Branch](#branch).
 3. Otherwise there is no identifiable target.
 

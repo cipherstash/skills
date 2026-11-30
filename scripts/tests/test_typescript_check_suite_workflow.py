@@ -204,8 +204,17 @@ class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
         self.assertEqual(semgrep_ignored(ignore.read_text(encoding="utf-8"), test_files), [])
 
     def test_leaves_out_the_typescript_review_fixture(self):
-        # The fixture holds planted defects, so the suite would fail on it.
-        self.assertNotIn("typescript-review", yaml.safe_dump(SUITE))
+        # The fixture holds planted defects, so the suite would fail on it. Only what a step runs or reads counts: a
+        # step name that mentions the skill is fine.
+        def values(step):
+            yield step.get("run", "")
+            yield step.get("working-directory", "")
+            yield from (str(value) for value in (step.get("with") or {}).values())
+
+        defaults = (SUITE.get("defaults") or {}).get("run", {}).get("working-directory", "")
+        for text in [defaults, *(value for step in SUITE["steps"] for value in values(step))]:
+            with self.subTest(text=text):
+                self.assertNotIn(REVIEW_FIXTURES, text)
 
     def test_covers_every_package_except_the_typescript_review_fixture(self):
         # Every check runs over the examples package only, so a package anywhere else would go unchecked. The

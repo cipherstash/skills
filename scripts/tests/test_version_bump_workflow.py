@@ -38,7 +38,7 @@ class VersionBumpWorkflowTests(unittest.TestCase):
     def test_runs_in_the_validate_job_on_pull_requests(self):
         step = version_bump_step()
         # On a push to main there is no base to compare with, so the step runs only for pull requests.
-        self.assertEqual(step.get("if"), "github.event_name == 'pull_request'")
+        self.assertIn("github.event_name == 'pull_request'", step.get("if") or "")
         self.assertNotIn("if", JOB)
 
     def test_passes_the_pull_requests_base_branch_through_the_environment(self):

@@ -1,12 +1,12 @@
-"""Tests that CONTRIBUTING.md points skill authors at the shared language decisions, and that its links resolve.
+"""Tests that CONTRIBUTING.md points skill authors at the shared language decisions.
 
 The shared rules for every language's skills are settled in GLOSSARY.md and docs/adr/ (ADR 0003). CONTRIBUTING.md's
 Language skills section states them and links their source, so an author reads them once instead of deciding again.
+Whether those links resolve is the link and anchor check's decision (ADR 0012), not these tests'.
 """
 
 from pathlib import Path
 import re
-import tempfile
 import unittest
 
 
@@ -51,24 +51,6 @@ def unfenced_lines(text):
             fence = None
 
 
-def anchors(path):
-    """Return the GitHub anchors of the Markdown headings in a file.
-
-    As GitHub does, keep letters, digits, underscores, hyphens and spaces, turn spaces into hyphens, and give the
-    second and later headings with the same anchor a -1, -2, ... suffix.
-    """
-    found = set()
-    seen = {}
-    for line in unfenced_lines(path.read_text(encoding="utf-8")):
-        match = re.match(r"#{1,6} +(.*?) *#*$", line)
-        if match:
-            slug = re.sub(r"[^\w\- ]", "", match.group(1).lower()).replace(" ", "-")
-            count = seen.get(slug, 0)
-            seen[slug] = count + 1
-            found.add(f"{slug}-{count}" if count else slug)
-    return found
-
-
 def relative_links(text):
     """Yield each link target that is not an absolute URL, skipping links quoted in code."""
     prose = "\n".join(CODE_SPAN.sub("", line) for line in unfenced_lines(text))
@@ -76,37 +58,6 @@ def relative_links(text):
         target = angled or bare
         if not re.match(r"[a-z]+:", target):
             yield target
-
-
-class AnchorsTest(unittest.TestCase):
-    def anchors_of(self, markdown):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "doc.md"
-            path.write_text(markdown, encoding="utf-8")
-            return anchors(path)
-
-    def test_keeps_underscores_as_github_does(self):
-        self.assertIn(
-            "the-allow_implicit_invocation-policy",
-            self.anchors_of("## The `allow_implicit_invocation` policy\n"),
-        )
-
-    def test_numbers_repeated_headings_as_github_does(self):
-        self.assertEqual(
-            {"setup", "setup-1", "setup-2"},
-            self.anchors_of("## Setup\n\n### Setup\n\n## Setup\n"),
-        )
-
-    def test_skips_headings_in_tilde_and_indented_fences(self):
-        for fence in ("~~~", "  ```"):
-            with self.subTest(fence=fence):
-                self.assertEqual({"setup"}, self.anchors_of(f"{fence}\n# Setup\n{fence}\n\n## Setup\n"))
-
-    def test_closes_a_fence_only_on_its_own_marker_at_its_length(self):
-        self.assertEqual(
-            {"setup"},
-            self.anchors_of("````\n```\n# Setup\n```\n~~~\n````\n\n## Setup\n"),
-        )
 
 
 class RelativeLinksTest(unittest.TestCase):
@@ -148,15 +99,6 @@ class ContributingLinksTest(unittest.TestCase):
         ):
             with self.subTest(target=target):
                 self.assertIn(target, links)
-
-    def test_relative_links_resolve(self):
-        for target in relative_links(self.text):
-            with self.subTest(target=target):
-                path, _, anchor = target.partition("#")
-                resolved = (CONTRIBUTING.parent / path) if path else CONTRIBUTING
-                self.assertTrue(resolved.exists(), f"{path} does not exist")
-                if anchor and resolved.suffix == ".md":
-                    self.assertIn(anchor, anchors(resolved))
 
 
 if __name__ == "__main__":

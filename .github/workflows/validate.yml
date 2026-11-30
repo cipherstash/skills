@@ -33,8 +33,25 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/validate.py | tee -a "$GITHUB_STEP_SUMMARY"
-      - run: python3 -m unittest discover -s scripts/tests
+      # The link and anchor check (ADR 0012), pinned by package-lock.json.
+      # scripts/tests/test_links_workflow.py checks that it stays in place.
+      # repository:"none/none" stops remark-validate-links reading the origin remote, so it
+      # checks relative links only and leaves github.com links to this repository alone.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - name: Check relative links and anchors in every tracked Markdown file
+        run: |
+          git ls-files -z -- '*.md' > "$RUNNER_TEMP/markdown-files"
+          mapfile -d '' files < "$RUNNER_TEMP/markdown-files"
+          echo "Checking ${#files[@]} Markdown files"
+          npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"' "${files[@]}"
+      # A broken link must not hide a test failure, so the tests run after a failed step too.
+      - if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s scripts/tests
       - name: Run skill script tests
+        if: ${{ !cancelled() }}
         run: |
           for d in plugins/company-skills/skills/*/tests; do
             if ls "$d"/test_*.py >/dev/null 2>&1; then
@@ -46,7 +63,7 @@ jobs:
       # scripts/tests/test_version_bump_workflow.py checks this step is in place. It runs last, because a failed
       # step skips the steps after it, and a missing bump should not hide the other checks' results.
       - name: Version bump
-        if: github.event_name == 'pull_request'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.base_ref }}
         run: |

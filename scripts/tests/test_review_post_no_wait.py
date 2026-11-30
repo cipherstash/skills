@@ -95,5 +95,15 @@ class HostnamePlacementTest(unittest.TestCase):
         self.assertIn("`--method POST` straight after `gh api`", paragraph)
 
 
+class StatedReviewedCommitTest(unittest.TestCase):
+    def test_a_commit_stated_in_the_request_is_a_source(self):
+        inputs = flat(section(read(SKILL_DIR / "SKILL.md"), "Inputs"))
+        self.assertIn("the commit they name or the request states", inputs)
+
+    def test_a_file_and_request_that_disagree_is_a_stop(self):
+        inputs = flat(section(read(SKILL_DIR / "SKILL.md"), "Inputs"))
+        self.assertIn("When they name different commits, stop and name both", inputs)
+
+
 if __name__ == "__main__":
     unittest.main()

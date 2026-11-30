@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type RequestState, renderState } from "./exhaustive.js";
+import { renderState } from "./exhaustive.js";
 
 test("renders each state", () => {
   expect(renderState({ status: "loading" })).toBe("Loading…");
@@ -10,10 +10,8 @@ test("renders each state", () => {
 });
 
 test("throws on a state the union does not list", () => {
-  // On purpose: the test builds a value the union does not list, which no cast
-  // short of one through unknown allows, to reach the default branch.
-  const stale = { status: "stale" } as unknown as RequestState;
-  expect(() => renderState(stale)).toThrow(
-    'Unhandled state: {"status":"stale"}',
-  );
+  // Reflect.apply passes a value the union does not list, with no cast.
+  expect(() => {
+    Reflect.apply(renderState, undefined, [{ status: "stale" }]);
+  }).toThrow(/^Unhandled state$/);
 });

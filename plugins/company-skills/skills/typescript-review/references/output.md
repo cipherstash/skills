@@ -31,8 +31,10 @@ Skills: `typescript-review`, `typescript-practices`
 | `oxlint -c .oxlintrc.json --disable-nested-config` (1.95.0, fetched) | changed files | passed; type-aware rules not run |
 | `oxlint --type-aware` | changed files | not run: needs the change's dependencies, which the review does not install |
 | `vitest run --coverage` | `packages/billing` | not run: needs the change's dependencies, which the review does not install. Command: `vitest run --coverage --coverage.provider=v8` in `packages/billing` |
-| `osv-scanner`, `semgrep` | | not run: needs the network |
+| `osv-scanner` | | not run: needs osv.dev over the network |
+| `semgrep` | | not run: needs its rulesets over the network |
 | `publint`, `attw` | | not run: breaking changes not reviewed in this version |
+| Type check in CI | `.` | passed: job `typescript / typecheck` on the head commit, `<run URL>` |
 | Type-aware lint in CI | `.` | failed: job `typescript / lint` on the head commit, `typescript(no-unsafe-member-access)` at `packages/billing/src/invoice.ts:21`, `<run URL>` |
 | Tests and coverage in CI | `.` | passed: job `typescript / test` on the head commit, `<run URL>` |
 

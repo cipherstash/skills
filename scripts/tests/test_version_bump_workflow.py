@@ -5,10 +5,11 @@ pull request, against the pull request's base, and that a failure fails the `val
 """
 
 from pathlib import Path
-import re
 import unittest
 
 import yaml
+
+import language_drift
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -18,8 +19,6 @@ TRIGGERS = WORKFLOW.get("on", WORKFLOW.get(True))
 JOB = WORKFLOW["jobs"]["validate"]
 STEPS = JOB["steps"]
 COMMAND = 'python3 scripts/check_version_bump.py "$BASE"'
-# Ways a shell step can carry on after a failing command.
-ESCAPES = re.compile(r"\|\|\s*(true|:|exit 0)\b|\bset \+e\b|;\s*true\s*$", re.MULTILINE)
 
 
 def version_bump_step():
@@ -31,9 +30,13 @@ def version_bump_step():
 
 class VersionBumpWorkflowTests(unittest.TestCase):
     def test_runs_on_every_pull_request_with_no_path_or_branch_filter(self):
-        self.assertIn("pull_request", TRIGGERS)
-        for key in ("paths", "paths-ignore", "branches", "branches-ignore"):
-            self.assertNotIn(key, TRIGGERS["pull_request"] or {}, msg=f"pull_request trigger has {key}")
+        self.assertEqual(language_drift.trigger_problems(WORKFLOW, "validate"), [])
+
+    def test_runs_again_when_a_pull_request_is_retargeted(self):
+        # The default activity types leave out edited, which GitHub sends when a pull request's base changes. A stacked
+        # pull request retargeted to main would keep the green run that skipped this check for its old base.
+        types = (TRIGGERS["pull_request"] or {}).get("types")
+        self.assertEqual(types, ["opened", "synchronize", "reopened", "edited"], msg="pull_request activity types")
 
     def test_runs_in_the_validate_job_on_pull_requests(self):
         step = version_bump_step()
@@ -65,11 +68,11 @@ class VersionBumpWorkflowTests(unittest.TestCase):
         self.assertIs(STEPS[-1], version_bump_step())
 
     def test_does_not_ignore_its_exit_status(self):
-        step = version_bump_step()
-        self.assertNotIn("continue-on-error", step)
-        self.assertNotIn("continue-on-error", JOB)
-        self.assertNotIn("shell", step, msg="a custom shell could drop bash's -e")
-        self.assertIsNone(ESCAPES.search(step["run"]), msg=step["run"])
+        # Without its condition, which test_runs_in_the_validate_job_on_pull_requests checks: exit_problems fails any
+        # condition but ${{ !cancelled() }}, and this step must also skip pushes.
+        step = {key: value for key, value in version_bump_step().items() if key != "if"}
+        only = {**WORKFLOW, "jobs": {"validate": {**JOB, "steps": [step]}}}
+        self.assertEqual(language_drift.exit_problems(only, "validate"), [])
 
     def test_contributing_releases_section_says_ci_enforces_the_bump(self):
         text = (REPO / "CONTRIBUTING.md").read_text(encoding="utf-8")

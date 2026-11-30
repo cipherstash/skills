@@ -2,7 +2,7 @@
 
 Add skills under `plugins/company-skills/skills/<skill-name>/`. The directory is the single source published to Codex and Claude Code.
 
-A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. The content checks still apply to it. AGENTS.md points to it, so Codex can follow it too.
+A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. Of the [content checks](#content-checks), only the link and anchor check covers it. The frontmatter, description, and version bump checks do not. AGENTS.md points to it, so Codex can follow it too.
 
 A multi-agent workflow script runs in Claude Code only, through the Workflow tool. To publish one, ship it inside the skill that starts it, as `<skill>/workflows/<name>.js`, and have the skill pass the Workflow tool `scriptPath: ${CLAUDE_SKILL_DIR}/workflows/<name>.js`. Claude Code fills in `${CLAUDE_SKILL_DIR}` with the installed skill's directory, so the script is found in any project. Never resolve it from the working directory or its git checkout, which is the user's project. A workflow that only works on this repository may stay unpublished in `.claude/workflows/`.
 
@@ -28,7 +28,7 @@ Write the instructions the agent should follow.
 - Give each skill one recognizable user goal. Split workflows with different triggers, inputs, or success criteria.
 - Name the directory and frontmatter `name` identically. Use 1–64 lowercase ASCII letters, digits, and single hyphens, with no leading or trailing hyphen. Do not use the reserved words `anthropic` or `claude`. Prefer a specific gerund or noun phrase (`processing-pdfs`, `pdf-processing`) over vague names such as `helper` or `utils`.
 - Group related skills under a shared domain prefix followed by a verb or topic: `rust-testing`, `vanta-triage`, `review-fix`. Group by what the skills are about, not where they run — the `review-` skills are about a code review's findings, and one of them works without a pull request, so they are not `pr-`. A review skill for one language is about that language, so it takes the language prefix, such as `golang-review` (see [Language skills](#language-skills)). Choose verbs for what the skill actually does: `review-fix` fixes findings, and does not reply to or resolve threads, so it is not "address".
-- Write a non-empty `description` of at most 1,024 characters, in the third person and without XML tags, that says what the skill does and when it should activate. Include a boundary when a nearby request should not activate it. The frontmatter is YAML, so write a new description in double quotes and put a backslash before any `"` or `\` inside it. Without quotes, a `: ` in the description is a YAML error and a ` #` starts a comment that cuts the description short.
+- Write a non-empty `description` of at most 1,024 characters, in the third person and without XML tags, that says what the skill does and when it should activate. Include a boundary when a nearby request should not activate it. The frontmatter is YAML, so write a new description in double quotes and put a backslash before any `"` or `\` inside it. Without quotes, a `: ` in the description is a YAML error and a ` #` starts a comment that cuts the description short. Quote any other frontmatter string value that holds a ` #`, top-level or nested such as `metadata.author`, the same way. The validator fails a value that a ` #` comment cuts short.
 - Write imperative steps with explicit inputs, outputs, decision points, and stopping conditions. Preserve explicit user instructions and authorization boundaries.
 - Keep `SKILL.md` concise—preferably below 500 lines—and move branch-specific detail into focused files under `references/`. Link each reference directly from `SKILL.md`, keep references one level deep, and state when to read each one. Start any reference longer than 100 lines with a table of contents. Use forward-slash relative paths.
 - Add `scripts/` only for deterministic or repeated mechanics. Document inputs, outputs, dependencies, and failure behavior, then execute tests for every changed script.
@@ -201,16 +201,16 @@ The validator checks this repository's packaging contract, skill metadata, size 
 
 ## Content checks
 
-Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The agent instructions check, the 1,024-character description limit, and the description total already run in `scripts/validate.py`.
+Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Each check below names the tool that runs it.
 
-- **Links and anchors**: every relative link and `#anchor` in every tracked Markdown file resolves.
-- **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys.
-- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. `main` requires a branch to be up to date before it merges, so the check always sees the latest version. Until that ruleset change is made, merge `main` into such a pull request, and let CI pass, just before merging.
-- **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`.
-- **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total.
-- **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`.
+- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
+- **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys. `scripts/validate.py` runs it.
+- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. `main` requires a branch to be up to date before it merges, so the check always sees the latest version. Until that ruleset change is made, merge `main` into such a pull request, and let CI pass, just before merging. `scripts/check_version_bump.py` runs it.
+- **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`. `scripts/validate.py` runs it.
+- **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total. `scripts/validate.py` runs it.
+- **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`. A step in `.github/workflows/validate.yml` runs it.
 
-The link and anchor check runs remark-validate-links at the versions in `package-lock.json`. It makes no network calls, and it skips links inside code. It checks relative links only: `repository:"none/none"` stops it reading the `origin` remote, so it leaves full `https://github.com/cipherstash/skills/...` links alone and runs in a clone with any remote names. To run it as CI does, with Node installed, from the repository root:
+The link and anchor check runs remark-validate-links at the versions in `package-lock.json`. It makes no network calls, and it skips links inside code. It checks relative links, and links from the repository root such as `/GLOSSARY.md`, which it resolves against the root of the git checkout. `repository:"none/none"` stops it reading the `origin` remote, so it leaves full `https://github.com/cipherstash/skills/...` links alone and runs in a clone with any remote names. To run it as CI does, with Node installed, from the repository root:
 
 ```sh
 npm ci

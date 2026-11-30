@@ -171,7 +171,12 @@ class ClaudeValidatorWorkflowTests(unittest.TestCase):
         # allowed, because `${{ toJSON(secrets) }}`, `secrets['X']` and `github.token` each pass a secret.
         # The steps also inherit the workflow's and the job's env, so those are checked with them.
         inherited = {"workflow env": WORKFLOW.get("env"), "job env": WORKFLOW["jobs"][JOB].get("env")}
-        sources = [*((f"step {index}", step) for index, step in enumerate(check_steps())), *inherited.items()]
+        # The one expression allowed is the condition that runs a step after an earlier failure, which reads no secret.
+        steps = [
+            {key: value for key, value in step.items() if (key, value) != ("if", language_drift.NOT_CANCELLED)}
+            for step in check_steps()
+        ]
+        sources = [*((f"step {index}", step) for index, step in enumerate(steps)), *inherited.items()]
         for name, source in sources:
             with self.subTest(source=name):
                 text = yaml.safe_dump(source)

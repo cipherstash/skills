@@ -6,16 +6,15 @@ summary.
 """
 
 from pathlib import Path
-import re
 import unittest
 
 import yaml
 
+import language_drift
+
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((REPO / ".github/workflows/validate.yml").read_text())
-# PyYAML reads the bare key `on` as the boolean true.
-TRIGGERS = WORKFLOW.get("on", WORKFLOW.get(True))
 JOB = WORKFLOW["jobs"]["validate"]
 
 
@@ -28,21 +27,17 @@ def validator_step():
 
 class ValidatorStepTests(unittest.TestCase):
     def test_runs_on_every_pull_request(self):
-        self.assertIn("pull_request", TRIGGERS)
-        pull_request = TRIGGERS["pull_request"] or {}
-        for key in ("paths", "paths-ignore", "branches", "branches-ignore"):
-            self.assertNotIn(key, pull_request, f"pull_request must have no {key} filter")
-        self.assertNotIn("if", JOB)
+        self.assertEqual(language_drift.trigger_problems(WORKFLOW, "validate"), [])
 
     def test_cannot_pass_when_the_validator_fails(self):
         step = validator_step()
-        self.assertNotIn("continue-on-error", step)
-        self.assertNotIn("continue-on-error", JOB)
+        # The validator runs first of the content checks, so nothing should skip it.
         self.assertNotIn("if", step)
-        run = step["run"]
-        self.assertNotRegex(run, r"\|\|\s*(true|:|exit 0)")
+        # Only this step: the job's other steps are other checks' to test.
+        only = {**WORKFLOW, "jobs": {"validate": {**JOB, "steps": [step]}}}
+        self.assertEqual(language_drift.exit_problems(only, "validate"), [])
         # Piped into tee, the step takes the validator's exit status only with pipefail.
-        self.assertRegex(run, r"(?m)^set -o pipefail$")
+        self.assertRegex(step["run"], r"(?m)^set -o pipefail$")
 
     def test_writes_the_description_total_to_the_job_summary(self):
         run = validator_step()["run"]

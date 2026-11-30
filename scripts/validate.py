@@ -7,18 +7,11 @@ Needs PyYAML, which CI installs, to read SKILL.md frontmatter as the hosts do.
 from __future__ import annotations
 
 import fnmatch
+import functools
 import json
 import re
 import sys
 from pathlib import Path
-
-try:
-    import yaml
-except ImportError:
-    sys.exit(
-        "scripts/validate.py needs PyYAML. Install the version CI uses, in a virtual environment if pip refuses:\n"
-        "  python3 -m pip install pyyaml==6.0.2"
-    )
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -119,77 +112,110 @@ def load_json(path: Path) -> dict:
     return value
 
 
-class DuplicateKeyError(yaml.YAMLError):
+@functools.cache
+def require_yaml():
+    """Import PyYAML on first use, so scripts/check_version_bump.py, which imports this module's constants and reads
+    no YAML, runs without it."""
+    try:
+        import yaml
+    except ImportError:
+        sys.exit(
+            "scripts/validate.py needs PyYAML. Install the version CI uses, in a virtual environment if pip refuses:\n"
+            "  python3 -m pip install pyyaml==6.0.2"
+        )
+    return yaml
+
+
+class DuplicateKeyError(Exception):
     def __init__(self, key: object) -> None:
         super().__init__(key)
         self.key = key
 
 
-class MergeKeyError(yaml.YAMLError):
+class MergeKeyError(Exception):
     pass
 
 
-class YAML11BooleanError(yaml.YAMLError):
+class YAML11BooleanError(Exception):
     def __init__(self, value: str) -> None:
         super().__init__(value)
         self.value = value
 
 
-class FrontmatterLoader(yaml.SafeLoader):
+@functools.cache
+def frontmatter_loader():
     """PyYAML's safe loader, except that a repeated key in any mapping is an
     error: PyYAML keeps the last value, and a host may keep another. A merge
     key (<<) is an error too: PyYAML merges it as YAML 1.1 does, but a YAML 1.2
     host reads it as a key named <<, so the two would see different keys."""
+    yaml = require_yaml()
 
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
-        seen = set()
-        for key_node, _ in node.value:
-            if key_node.tag == "tag:yaml.org,2002:merge":
-                raise MergeKeyError()
-            key = self.construct_object(key_node, deep=deep)
-            try:
-                duplicate = key in seen
-            except TypeError:
-                continue  # unhashable: the base constructor reports it
-            if duplicate:
-                raise DuplicateKeyError(key)
-            seen.add(key)
-        return super().construct_mapping(node, deep=deep)
+    class FrontmatterLoader(yaml.SafeLoader):
+        def construct_mapping(self, node, deep=False):
+            seen = set()
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    raise MergeKeyError()
+                key = self.construct_object(key_node, deep=deep)
+                try:
+                    duplicate = key in seen
+                except TypeError:
+                    continue  # unhashable: the base constructor reports it
+                if duplicate:
+                    raise DuplicateKeyError(key)
+                seen.add(key)
+            return super().construct_mapping(node, deep=deep)
 
-    def construct_yaml_bool(self, node: yaml.ScalarNode) -> bool:
-        """Reject yes, no, on and off: PyYAML reads them as booleans, as YAML
-        1.1 does, but a YAML 1.2 host reads them as strings."""
-        value = self.construct_scalar(node)
-        if value.lower() not in ("true", "false"):
-            raise YAML11BooleanError(value)
-        return super().construct_yaml_bool(node)
+        def construct_yaml_bool(self, node):
+            """Reject yes, no, on and off: PyYAML reads them as booleans, as YAML
+            1.1 does, but a YAML 1.2 host reads them as strings."""
+            value = self.construct_scalar(node)
+            if value.lower() not in ("true", "false"):
+                raise YAML11BooleanError(value)
+            return super().construct_yaml_bool(node)
+
+    FrontmatterLoader.add_constructor("tag:yaml.org,2002:bool", FrontmatterLoader.construct_yaml_bool)
+    return FrontmatterLoader
 
 
-FrontmatterLoader.add_constructor("tag:yaml.org,2002:bool", FrontmatterLoader.construct_yaml_bool)
+# Spaces or tabs, then #: what ends a plain scalar and starts a YAML comment on the same line.
+TRAILING_COMMENT_RE = re.compile(r"[ \t]+#")
 
 
-def description_has_comment(source: str) -> bool:
-    """Whether an unquoted description is followed by a YAML comment, which
-    silently cuts the description short at the first ' #'."""
+def keys_cut_by_comments(source: str) -> list[str]:
+    """The keys, as dotted paths such as metadata.author, whose unquoted value is followed by a YAML comment on the
+    same line, which silently cuts the value short at the first ' #'."""
+    yaml = require_yaml()
     try:
-        root = yaml.compose(source, Loader=FrontmatterLoader)
+        root = yaml.compose(source, Loader=frontmatter_loader())
     except yaml.YAMLError:
-        return False
-    if not isinstance(root, yaml.MappingNode):
-        return False
-    lines = source.splitlines()
-    for key, value in root.value:
-        if isinstance(key, yaml.ScalarNode) and key.value == "description" and isinstance(value, yaml.ScalarNode):
-            if value.style is None:
-                rest = lines[value.end_mark.line][value.end_mark.column :]
-                return rest.lstrip().startswith("#")
-    return False
+        return []
+    found = []
+
+    def walk(node, path: str) -> None:
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                name = key.value if isinstance(key, yaml.ScalarNode) else "?"
+                walk(value, f"{path}.{name}" if path else name)
+        elif isinstance(node, yaml.SequenceNode):
+            for index, item in enumerate(node.value):
+                walk(item, f"{path}[{index}]")
+        elif isinstance(node, yaml.ScalarNode) and node.style is None and path:
+            # The mark's index is into the source itself, so no line splitting can disagree with PyYAML's.
+            if TRAILING_COMMENT_RE.match(source, node.end_mark.index):
+                found.append(path)
+
+    walk(root, "")
+    return found
 
 
 def parse_frontmatter(path: Path, text: str) -> dict | None:
     """Return the SKILL.md frontmatter as parsed YAML, or None after reporting why it cannot be read."""
-    lines = text.splitlines()
-    if not lines or not DELIMITER_RE.fullmatch(lines[0]):
+    yaml = require_yaml()
+    # Split on the file's own line endings only: read_text has already turned CRLF and CR into LF, and
+    # str.splitlines() would also break at characters such as a vertical tab, which PyYAML rejects.
+    lines = text.split("\n")
+    if not DELIMITER_RE.fullmatch(lines[0]):
         fail(path, "must start with YAML frontmatter")
         return None
     try:
@@ -203,7 +229,7 @@ def parse_frontmatter(path: Path, text: str) -> dict | None:
         # The blank first line stands in for the opening ---, so the line
         # numbers in a YAML error are SKILL.md's own.
         source = "\n".join([""] + lines[1:end])
-        fields = yaml.load(source, Loader=FrontmatterLoader)
+        fields = yaml.load(source, Loader=frontmatter_loader())
     except DuplicateKeyError as exc:
         fail(path, f"frontmatter key {exc.key!r} is duplicated")
         return None
@@ -223,8 +249,8 @@ def parse_frontmatter(path: Path, text: str) -> dict | None:
     if not isinstance(fields, dict):
         fail(path, "frontmatter must be a YAML mapping")
         return None
-    if description_has_comment(source):
-        fail(path, "frontmatter description is cut short by a YAML comment (' #'); put the description in double quotes")
+    for key in keys_cut_by_comments(source):
+        fail(path, f"frontmatter {key} is cut short by a YAML comment (' #'); put the value in double quotes")
     return fields
 
 
@@ -564,6 +590,7 @@ def validate_skill_references(skills: list[Path]) -> None:
 
 
 def main() -> int:
+    require_yaml()
     errors.clear()
     validate_manifests()
     validate_agent_instructions()

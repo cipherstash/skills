@@ -281,6 +281,21 @@ class VersionBumpErrorTests(FixtureTestCase):
         self.assertStops(self.repo.check(), "Version bump: git diff")
 
 
+class MissingPyYAMLTests(unittest.TestCase):
+    def test_usage_error_exits_2_without_pyyaml(self):
+        # The check reads no YAML, so a machine without PyYAML still gets its own exit statuses. A None entry in
+        # sys.modules makes `import yaml` raise ImportError.
+        code = (
+            "import runpy, sys; sys.modules['yaml'] = None; "
+            f"sys.path.insert(0, {str(COMMAND.parent)!r}); sys.argv = [{str(COMMAND)!r}]; "
+            f"runpy.run_path({str(COMMAND)!r}, run_name='__main__')"
+        )
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("usage: check_version_bump.py <base branch>", result.stderr)
+        self.assertNotIn("PyYAML", result.stderr)
+
+
 class GitEnvironmentTests(unittest.TestCase):
     def test_leaves_the_repository_in_git_dir_alone(self):
         # A git hook, or a linked worktree, exports GIT_DIR; the fixture must still use its own repository.

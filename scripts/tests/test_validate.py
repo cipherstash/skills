@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -577,6 +578,28 @@ class FrontmatterTests(RepositoryTreeTestCase):
                 self.write_frontmatter(frontmatter)
                 self.check_result(0, "Validation passed")
 
+    def test_comment_in_any_plain_frontmatter_value_fails(self):
+        for frontmatter, key in (
+            ("name: plain-language\ndescription: Writes prose.\nargument-hint: PR #123\n", "argument-hint"),
+            ("name: plain-language\ndescription: Writes prose.\nlicense: MIT #see NOTICE\n", "license"),
+            ("name: plain-language\ndescription: Writes prose.\ncompatibility: Python 3 #or later\n", "compatibility"),
+            ("name: plain-language\ndescription: Writes prose.\nallowed-tools: Read #Grep\n", "allowed-tools"),
+            ("name: plain-language\ndescription: Writes prose.\nmetadata:\n  author: Team #4\n", "metadata.author"),
+        ):
+            with self.subTest(key=key):
+                self.write_frontmatter(frontmatter)
+                self.check_result(1, f"{self.SKILL}: frontmatter {key} is cut short by a YAML comment (' #')")
+        self.write_frontmatter('name: plain-language\ndescription: Writes prose.\nargument-hint: "PR #123"\n')
+        self.check_result(0, "Validation passed")
+
+    def test_frontmatter_is_parsed_with_its_own_line_endings(self):
+        # str.splitlines() breaks lines at characters YAML does not, such as a vertical tab; PyYAML rejects these
+        # characters in the file's own text, so the validator must too.
+        for separator in ("\x0b", "\x0c", "\x1c"):
+            with self.subTest(separator=repr(separator)):
+                self.write_frontmatter(f"name: plain-language\ndescription: Writes{separator}  prose.\n  More.\n")
+                self.check_result(1, f"{self.SKILL}: frontmatter is not valid YAML")
+
     def test_indented_dashes_do_not_close_the_frontmatter(self):
         self.write_frontmatter("name: plain-language\ndescription: |\n  Writes prose.\n  ---\n  More prose.\nfoo: bar\n")
         self.check_result(1, f"{self.SKILL}: frontmatter key 'foo' is not allowed")
@@ -641,7 +664,13 @@ class MissingPyYAMLTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         self.assertIn("needs PyYAML", result.stderr)
-        self.assertIn("pip install pyyaml==6.0.2", result.stderr)
+        # CI's install line is the pin; the validator's hint and CONTRIBUTING.md must name the same version.
+        workflow = (REPO / ".github/workflows/validate.yml").read_text(encoding="utf-8")
+        pins = re.findall(r"pip install (pyyaml==\S+)", workflow)
+        self.assertEqual(len(pins), 1, f"expected one PyYAML install in validate.yml, found {pins}")
+        self.assertIn(f"pip install {pins[0]}", result.stderr)
+        contributing = (REPO / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"pyyaml==\S+", contributing), [pins[0]], "CONTRIBUTING.md must pin CI's PyYAML")
 
 
 class LicenseDeclarationTests(unittest.TestCase):

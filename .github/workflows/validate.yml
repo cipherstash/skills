@@ -1,7 +1,10 @@
 name: Validate skills
 
 on:
+  # edited runs the checks again when a pull request's base changes, such as a stacked pull request retargeted to
+  # main, which the version bump check then compares against.
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -33,16 +36,20 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/validate.py | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/setup-node@v4
+      - if: ${{ !cancelled() }}
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm ci
+      - if: ${{ !cancelled() }}
+        run: npm ci
       # Claude Code's own plugin validator (ADR 0012). It needs no credentials, and these steps pass it no secret.
       # A run that prints anything but the validator's JSON report fails at jq, such as a session's prose.
       # scripts/tests/test_claude_validator_workflow.py checks these steps. They use the Node set up above.
       - name: Install Claude Code
+        if: ${{ !cancelled() }}
         run: npm install --global @anthropic-ai/claude-code@2.1.326
       - name: Claude Code validator on the marketplace
+        if: ${{ !cancelled() }}
         env:
           DISABLE_AUTOUPDATER: "1"
         run: |
@@ -50,6 +57,7 @@ jobs:
           claude plugin validate . --strict --json | tee "$RUNNER_TEMP/claude-validate-marketplace.json"
           jq -e '.success == true and .strict == true and .manifest.type == "marketplace" and (.manifest.errors | type == "array") and (.manifest.warnings | type == "array") and ((.directory // {findings: []}).findings | length == 0)' "$RUNNER_TEMP/claude-validate-marketplace.json"
       - name: Claude Code validator on the plugin
+        if: ${{ !cancelled() }}
         env:
           DISABLE_AUTOUPDATER: "1"
         run: |
@@ -58,9 +66,11 @@ jobs:
           jq -e '.success == true and .strict == true and .manifest.type == "plugin" and (.manifest.errors | type == "array") and (.manifest.warnings | type == "array") and ((.directory // {findings: []}).findings | length == 0)' "$RUNNER_TEMP/claude-validate-plugin.json"
       # The link and anchor check (ADR 0012), pinned by package-lock.json.
       # scripts/tests/test_links_workflow.py checks that it stays in place.
-      # repository:"none/none" stops remark-validate-links reading the origin remote, so it
-      # checks relative links only and leaves github.com links to this repository alone.
+      # repository:"none/none" stops remark-validate-links reading the origin remote. It still checks
+      # relative links and repository-root links such as /docs/x.md#y, and leaves full
+      # https://github.com/cipherstash/skills/... links alone.
       - name: Check relative links and anchors in every tracked Markdown file
+        if: ${{ !cancelled() }}
         run: |
           git ls-files -z -- '*.md' > "$RUNNER_TEMP/markdown-files"
           mapfile -d '' files < "$RUNNER_TEMP/markdown-files"

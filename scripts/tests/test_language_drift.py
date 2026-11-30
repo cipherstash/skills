@@ -116,10 +116,19 @@ class TriggerTests(unittest.TestCase):
             "a branch filter": workflow(job(), on={"pull_request": {"branches": ["main"]}}),
             "a path filter": workflow(job(), on={"pull_request": {"paths": ["src/**"]}}),
             "a job condition": workflow(job(**{"if": "github.event_name == 'push'"})),
+            "activity types that leave out synchronize": workflow(job(), on={"pull_request": {"types": ["opened"]}}),
+            "the default activity types and closed": workflow(
+                job(), on={"pull_request": {"types": ["opened", "synchronize", "reopened", "closed"]}}
+            ),
         }
         for case, flow in cases.items():
             with self.subTest(case):
                 self.assertNotEqual(language_drift.trigger_problems(flow, "suite"), [])
+
+    def test_the_default_activity_types_and_edited_pass(self):
+        # edited runs the job again when a pull request is retargeted, as to main from a stacked base.
+        on = {"pull_request": {"types": ["opened", "synchronize", "reopened", "edited"]}}
+        self.assertEqual(language_drift.trigger_problems(workflow(job(), on=on), "suite"), [])
 
     def test_a_job_that_needs_another_job_fails(self):
         # A job whose needed job is skipped or fails is skipped, and GitHub reports a skipped required job as passing.
@@ -193,6 +202,9 @@ class BlocksTests(unittest.TestCase):
             "step continue-on-error": workflow(job({"run": "lint .", "continue-on-error": True})),
             # A skipped step passes.
             "step condition": workflow(job({"run": "lint .", "if": "always()"})),
+            "a condition beside !cancelled()": workflow(
+                job({"run": "lint .", "if": "${{ !cancelled() && github.event_name == 'push' }}"})
+            ),
             # A shell set without -e, such as `bash {0}`, lets a failing line pass if a later line passes.
             "step shell": workflow(job({"run": "lint .\ntrue", "shell": "bash {0}"})),
             "job default shell": workflow(job({"run": "lint ."}, defaults={"run": {"shell": "bash {0}"}})),
@@ -233,6 +245,11 @@ class BlocksTests(unittest.TestCase):
         for case, flow in cases.items():
             with self.subTest(case):
                 self.assertNotEqual(language_drift.exit_problems(flow, "suite"), [])
+
+    def test_a_step_that_runs_after_an_earlier_failure_passes(self):
+        # ${{ !cancelled() }} runs the step after a failed one, and the step's own failure still fails the job.
+        flow = workflow(job({"run": "lint .", "if": "${{ !cancelled() }}"}))
+        self.assertEqual(language_drift.exit_problems(flow, "suite"), [])
 
     def test_reads_empty_defaults(self):
         # YAML loads `defaults:` and `run:` with nothing after them as None.

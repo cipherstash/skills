@@ -85,10 +85,14 @@ class LinksWorkflowTests(unittest.TestCase):
         self.assertLess(install, remark, "remark runs before npm ci installs it")
 
     def test_a_broken_link_does_not_skip_the_later_steps(self):
+        # From the validate.py step on, so that a validate.py or Claude Code validator failure skips neither the link
+        # and anchor check, the setup it needs, nor the other validator.
         steps = WORKFLOW["jobs"][JOB]["steps"]
+        validator = next(index for index, step in enumerate(steps) if "scripts/validate.py" in (step.get("run") or ""))
         remark = next(index for index, step in enumerate(steps) if "npx --no-install remark" in (step.get("run") or ""))
-        later = steps[remark + 1:]
-        self.assertTrue(later, "no step runs after the link and anchor check")
+        self.assertLess(validator, remark, "the link and anchor check runs before validate.py")
+        later = steps[validator + 1:]
+        self.assertTrue(steps[remark + 1:], "no step runs after the link and anchor check")
         for step in later:
             with self.subTest(step=language_drift.step_label(step)):
                 # Without a condition, a step after a failed one is skipped, and hides its own failures.

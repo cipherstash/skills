@@ -34,12 +34,12 @@ When the change removes or weakens a check of the TypeScript check suite in CI, 
 
 ## Coverage figure
 
-`checks.md` runs the tests with `--coverage --coverage.provider=v8` into a temporary directory outside the repository. From the text report, quote:
+The review never runs the tests itself, since they need the change's dependencies, so the figure comes from CI's run for the head commit, or from a run the user reports with `vitest run --coverage --coverage.provider=v8`. From its text report, quote:
 
 - the total line coverage, with the packages it covers;
 - each changed file's line, and the uncovered line numbers for a changed function, when that matters to a finding.
 
-A report is still written when tests fail, so the figure stands with the failure noted beside it. If the tests were not run, the coverage figure is a limit: write `not run` and the reason, and quote CI's coverage for the head commit when there is one. Coverage is a figure, not a verdict: a percentage below some target is not a finding.
+A report is still written when tests fail, so the figure stands with the failure noted beside it. With neither a CI run for the head commit nor a run the user reports, the coverage figure is a limit: write `not run` and the reason. Coverage is a figure, not a verdict: a percentage below some target is not a finding.
 
 ## Tests that cannot fail
 

@@ -30,7 +30,7 @@ Read `pnpm-lock.yaml` at the base and the head with `git show`, as text. Compare
 
 ## Known vulnerabilities
 
-osv-scanner checks every lockfile against the OSV database, which it reads over the network from `osv.dev`. `checks.md` runs it only when the user allows the network. Otherwise record it as not run, with the command the user can run: `osv-scanner scan source -r .`. Quote CI's osv-scanner result for the head commit when there is one.
+osv-scanner checks every lockfile against the OSV database, which it reads over the network from `osv.dev`. `checks.md` runs it only when the user allows the network. Otherwise record it as not run, with the command `checks.md` gives for it. Quote CI's osv-scanner result for the head commit when there is one.
 
 When it runs, report each vulnerability in a package the change adds or moves to an affected version as a finding, with its ID, the package and version, and the fixed version. Vulnerabilities in packages the change does not touch go under the checks as context: they are not caused by the change. Without osv-scanner, review a change that adds or updates a dependency by reading: name the package and version, and say the vulnerability check is a limit.
 

@@ -197,7 +197,7 @@ The validator checks this repository's packaging contract, skill metadata, refer
 
 ## Content checks
 
-Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The 1,024-character description limit already runs in `scripts/validate.py`.
+Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The agent instructions check, the 1,024-character description limit, and the description total already run in `scripts/validate.py`.
 
 - **Links and anchors**: every relative link and `#anchor` in every tracked Markdown file resolves.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys.

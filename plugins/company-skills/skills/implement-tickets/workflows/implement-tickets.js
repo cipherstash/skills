@@ -514,7 +514,9 @@ ${RULES}
 2. Run \`company-skills:review-fix\` with the handoff file's path as its only argument. It reads that file's
    JSON array of findings, checks out the PR's head branch \`${o.branch}\`, and ends with verified fixes
    in the working tree and its checks passing.
-3. Then commit and push the fixes with \`company-skills:authoring-pull-requests\`, to \`${o.branch}\` only.
+3. Then commit and push the fixes with \`company-skills:authoring-pull-requests\`, to \`${o.branch}\` only,
+   with two changes for a stack: its <base> is \`${o.base}\` for the signature range, and you never
+   re-sign the branch by rebase (if a commit needs a new signature, record a deviation instead).
    Do not reply to or resolve threads.
 Findings for the handoff file:
 ${JSON.stringify(pending, null, 2)}`, {

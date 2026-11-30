@@ -254,6 +254,20 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertLess(fix_at, ship_at, "commit and push follow review-fix")
         self.assertIn("to `feat/2` only", text)
 
+    def test_fix_step_keeps_the_stack_overrides_of_the_pr_step(self):
+        # authoring-pull-requests takes <base> from the default branch and re-signs by rebase;
+        # on a stacked branch both would rewrite the lower branches' commits.
+        finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",
+                   "evidence": "e", "source": "review"}
+        review = {"reviewedSha": "b3", "skillsUsed": [], "findings": [finding], "limits": [],
+                  "decisions": [], "deviations": []}
+        r = run([ticket(2), ticket(3, [2])], overrides={"review #3": review})
+        self.assertIsNone(r["error"])
+        text = " ".join(prompt(r, "fix #3 r1").split())
+        self.assertIn("its <base> is `feat/2` for the signature range", text)
+        self.assertIn("never re-sign the branch by rebase", text)
+        self.assertIn("record a deviation instead", text)
+
     def test_fix_step_grants_review_fix_nothing_by_hand(self):
         # review-fix checks out the PR branch and verifies red first on its own (ADR 0013).
         text = self.fix_prompt()

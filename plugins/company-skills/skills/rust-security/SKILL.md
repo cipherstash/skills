@@ -1,6 +1,6 @@
 ---
 name: rust-security
-description: Applies CipherStash rules for Rust code that handles secrets, cryptography, or authentication: the security lint block, secret types, crypto library choice, encryption contexts, hashing, errors, JWTs, constant-time encoding, and logging. Use when writing or changing Rust code that encrypts or decrypts, handles keys, tokens, passwords, or other secrets, generates security-relevant randomness, verifies credentials, or logs or serializes data that may hold secrets. Defers vitaminc APIs to the vitaminc skill. Does not apply to Rust code without secrets or crypto, non-Rust code, or general API design (rust-sdk-dx).
+description: "Applies CipherStash rules for Rust code that handles secrets, cryptography, or authentication: the security lint block, secret types, crypto library choice, encryption contexts, hashing, errors, JWTs, constant-time encoding, and logging. Use when writing or changing Rust code that encrypts or decrypts, handles keys, tokens, passwords, or other secrets, generates security-relevant randomness, verifies credentials, or logs or serializes data that may hold secrets. Defers vitaminc APIs to the vitaminc skill. Does not apply to Rust code without secrets or crypto, non-Rust code, or general API design (rust-sdk-dx)."
 user-invocable: false
 ---
 

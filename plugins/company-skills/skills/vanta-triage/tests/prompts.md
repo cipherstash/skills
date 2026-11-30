@@ -10,6 +10,7 @@
 - "Sync Vanta with Linear for stack only."
 - "Run the Vanta triage" when only one of `VANTA_CLIENT_ID` and `VANTA_CLIENT_SECRET` is set: the run stops at step 1 and reports which credential is missing, without asking.
 - "Run the Vanta triage" when neither is set and no network secret covers `api.vanta.com`: step 1 stops on the HTTP 401 and the error asks whether a network secret is configured.
+- "Sync Vanta with Linear for stack only" after every stack finding has cleared in Vanta, while open `[Vanta]` issues for stack remain and the config does not name stack: the filter resolves through those issues, and the run resolves them. It is not an unresolved filter and not a dry run. Covered by `test_skill_text.py` for the rule's text; the run itself needs a host run with Vanta and Linear access.
 - "Sync Vanta with Linear, just the suite" when no repo or image is called that: runs unfiltered as a dry run, makes no Linear writes, and the report names the filter `the suite` as one it could not resolve. It never asks which repo or image is meant, whether a person is present or a schedule started the run.
 
 ## Should not activate

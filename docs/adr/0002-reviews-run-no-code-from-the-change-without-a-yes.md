@@ -1,6 +1,6 @@
 # Reviews run no code from the change without a yes
 
-Status: accepted, 2026-11-26. Amended 2026-11-27: who runs checks, and which tools wait for a yes. Amended 2026-11-30: where the yes comes from, after ADR 0013.
+Status: accepted, 2026-11-26. Amended 2026-11-27: who runs checks, and which tools wait for a yes. Amended 2026-11-30: where the yes comes from, after ADR 0013. Amended 2026-12-01: the yes is read only where the base meets the default branch.
 
 CI runs the check suite, and CI is the hard gate on every pull request. An agent is never responsible for running checks. A review confirms that each check is in place and quotes CI's results.
 
@@ -25,6 +25,12 @@ This replaces the "No installs during a review" gotcha in `building-language-ski
 - **The yes from the request only.** Rejected: every routine prompt that wants tests run would have to say so.
 - **No yes: CI already runs the change's code.** Rejected: CI runs in a throwaway sandbox, and a review may run on a laptop with credentials.
 - **Also hold back any change that someone other than the requester wrote.** Rejected: in a scheduled review the requester is a bot, so nearly every review would hold back its tests.
+
+## Considered options for the 2026-12-01 amendment
+
+- **Read the yes at the base, whatever branch it is on.** Rejected: a lower, unmerged pull request in a stack could add the line and grant the yes to the one above it.
+- **Read the yes at the tip of the default branch.** Rejected: the tip moves while a review runs, so two reviews of one head could differ, and a line added after the change branched would apply to code written before it.
+- **Give a stacked pull request no yes from the files at all.** Rejected: stacks are routine here, as the implement-tickets workflow builds them, so their reviews would never run tests even where the repository allows it.
 
 ## Consequences
 

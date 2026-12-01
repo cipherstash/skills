@@ -40,7 +40,6 @@ NOT_YET_REACHED = frozenset(
     {
         "aws-service-architecture",
         "golang-practices",
-        "golang-review",
         "implement-tickets",
         "review-fix",
         "run-report",

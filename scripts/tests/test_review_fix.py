@@ -44,6 +44,15 @@ class ReviewFixTest(unittest.TestCase):
         self.assertRegex(self.skill, r"(?i)never stash, reset, or switch branches")
         self.assertNotRegex(self.skill, r"(?i)\bgit (stash|reset)\b")
 
+    def test_stops_on_uncommitted_changes_on_every_run(self):
+        # The clean-tree stop guards every run, not only the branch switch: on the PR head already, or with
+        # findings not about a PR, dirty files would otherwise reach authoring-pull-requests' commit.
+        inputs = self.skill[self.skill.index("## Inputs"):self.skill.index("## Steps")]
+        stop = re.search(r"Every run starts on a clean tree[^.]*\.", inputs)
+        self.assertIsNotNone(stop, "an unconditional clean-tree check in Inputs")
+        self.assertLess(stop.start(), inputs.index("Findings about a pull request"))
+        self.assertNotRegex(inputs, r"(?i)otherwise, with uncommitted changes")
+
     def test_says_which_handoff_file_shape_it_reads(self):
         self.assertIn("handoff file", self.skill)
         self.assertIn("JSON array", self.skill)

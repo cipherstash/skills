@@ -119,6 +119,13 @@ def run(ticket_list, blocker_states=(), overrides=None, review_routine=True, **e
     return json.loads(result.stdout)
 
 
+FINDING = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c", "evidence": "e", "source": "review"}
+
+
+def review_with(finding, sha):
+    return {"reviewedSha": sha, "skillsUsed": [], "findings": [finding], "limits": [], "decisions": [], "deviations": []}
+
+
 def labels(result, prefix):
     return [c["label"] for c in result["calls"] if c["label"].startswith(prefix)]
 
@@ -219,25 +226,25 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(by_ticket(r)[2]["status"], "not audited")
 
     def test_fixes_review_findings_and_audits_them(self):
-        finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",
-                   "evidence": "e", "source": "review"}
-        r = run([ticket(2)], overrides={
-            "review #2": {"reviewedSha": "b2", "skillsUsed": [], "findings": [finding], "limits": [],
-                          "decisions": [], "deviations": []},
-        })
+        r = run([ticket(2)], overrides={"review #2": review_with(FINDING, "b2")})
         self.assertIn('"F1"', prompt(r, "fix #2 r1"))
         self.assertIn('"F1"', prompt(r, "audit #2 r1"))
         self.assertIn("head f2", prompt(r, "wait #2 r1.1"))
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
-    def fix_prompt(self, round_label="fix #2 r1"):
-        finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",
-                   "evidence": "e", "source": "review"}
-        r = run([ticket(2)], overrides={
-            "review #2": {"reviewedSha": "b2", "skillsUsed": [], "findings": [finding], "limits": [],
-                          "decisions": [], "deviations": []},
-        })
-        return " ".join(prompt(r, round_label).split())
+    def fix_prompt(self, tickets=None, ticket_number=2, sha="b2"):
+        tickets = tickets or [ticket(2)]
+        r = run(tickets, overrides={f"review #{ticket_number}": review_with(FINDING, sha)})
+        self.assertIsNone(r["error"])
+        return " ".join(prompt(r, f"fix #{ticket_number} r1").split())
+
+    def test_agents_that_check_out_a_branch_release_it_after_pushing(self):
+        # Each worktree keeps its branch checked out, and git refuses a branch another worktree holds, so the
+        # next agent's checkout of feat/<n> fails unless the agent before it detaches.
+        r = run([ticket(2), ticket(3, [2])], overrides={"review #3": review_with(FINDING, "b3")})
+        for label in ("build #2", "fix #3 r1", "sync stack"):
+            with self.subTest(label=label):
+                self.assertIn("git switch --detach", " ".join(prompt(r, label).split()))
 
     def test_fix_step_passes_findings_to_review_fix_by_handoff_file(self):
         text = self.fix_prompt()
@@ -257,13 +264,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
     def test_fix_step_keeps_the_stack_overrides_of_the_pr_step(self):
         # authoring-pull-requests takes <base> from the default branch and re-signs by rebase;
         # on a stacked branch both would rewrite the lower branches' commits.
-        finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",
-                   "evidence": "e", "source": "review"}
-        review = {"reviewedSha": "b3", "skillsUsed": [], "findings": [finding], "limits": [],
-                  "decisions": [], "deviations": []}
-        r = run([ticket(2), ticket(3, [2])], overrides={"review #3": review})
-        self.assertIsNone(r["error"])
-        text = " ".join(prompt(r, "fix #3 r1").split())
+        text = self.fix_prompt([ticket(2), ticket(3, [2])], ticket_number=3, sha="b3")
         self.assertIn("its <base> is `feat/2` for the signature range", text)
         self.assertIn("never re-sign the branch by rebase", text)
         self.assertIn("record a deviation instead", text)
@@ -275,11 +276,8 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertNotIn("commit rules", text)
 
     def test_an_unpushed_fix_does_not_move_the_head(self):
-        finding = {"id": "F1", "severity": "minor", "location": "a.go:1", "claim": "c",
-                   "evidence": "e", "source": "review"}
         r = run([ticket(2)], overrides={
-            "review #2": {"reviewedSha": "b2", "skillsUsed": [], "findings": [finding], "limits": [],
-                          "decisions": [], "deviations": []},
+            "review #2": review_with(FINDING, "b2"),
             "fix #2 r1": {"headSha": "local", "pushed": False, "fixed": [], "refuted": [],
                           "needsDecision": [], "checks": [], "decisions": [], "deviations": []},
         })

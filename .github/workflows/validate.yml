@@ -36,6 +36,11 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/validate.py | tee -a "$GITHUB_STEP_SUMMARY"
+      # Fetches each pinned git-subdir source and checks it has no nested
+      # plugin.json, which Claude Code refuses, and that each vendored copy
+      # still matches its upstream commit.
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/check_pinned_sources.py
       - if: ${{ !cancelled() }}
         uses: actions/setup-node@v4
         with:

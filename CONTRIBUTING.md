@@ -191,16 +191,19 @@ A name that never shipped in a release needs no alias.
 
 ## Validation
 
-Run the repository validator before opening a pull request. It needs PyYAML, at the version CI installs. Where pip refuses to install into the system Python (an "externally-managed-environment" error), install it in a virtual environment first:
+Run the repository validator before opening a pull request. Use the same PyYAML version as CI. If pip returns an `externally-managed-environment` error, install PyYAML in a virtual environment.
+
+The link tests run the CI link check against a small Git checkout. The tests need Git, Bash 4.4 or later, and the Node tools that `npm ci` installs. If a prerequisite is missing, the test suite skips the link tests locally but fails in CI.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate  # only where pip refuses the system Python
 python3 -m pip install pyyaml==6.0.2
 python3 scripts/validate.py
+npm ci
 python3 -m unittest discover -s scripts/tests
 ```
 
-With Node installed, also run the link and anchor check, as [Content checks](#content-checks) shows.
+Then run the [link and anchor check](#content-checks).
 
 CI runs Claude Code's plugin validator on every pull request, so running it locally is optional. CI runs `claude plugin validate . --strict --json` and `claude plugin validate plugins/company-skills --strict --json` from a pinned Claude Code, and fails unless each exits 0 and prints the validator's JSON report with no directory finding. The validator reports a directory finding, such as a missing icon, as a warning that does not fail the command, so CI reads the report to catch it. The validator needs no credentials. To run it locally, keep `--strict` in both commands. If a command prints prose instead of a validation report, treat it as a failure. Claude Code has sometimes read these commands as a prompt and started a session. That session printed its own answer, not the validator's report.
 
@@ -212,7 +215,7 @@ Content checks are the CI checks over this repository's text and manifests (see 
 
 - **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys. `scripts/validate.py` runs it.
-- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. `main` requires a branch to be up to date before it merges, so the check always sees the latest version. Until that ruleset change is made, merge `main` into such a pull request, and let CI pass, just before merging. `scripts/check_version_bump.py` runs it.
+- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. GitHub requires the `validate` job to pass and the pull request branch to be up to date with `main`. `scripts/check_version_bump.py` runs it.
 - **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`. `scripts/validate.py` runs it.
 - **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total. `scripts/validate.py` runs it.
 - **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`. A step in `.github/workflows/validate.yml` runs it.

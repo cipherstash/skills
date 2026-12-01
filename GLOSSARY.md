@@ -36,6 +36,18 @@ _Avoid_: Chain (for a stack)
 Two or more pull requests where each one's base branch is the branch of the one below, without a GitHub stack. GitHub treats each pull request in a chain on its own. The implement-tickets workflow builds chains.
 _Avoid_: Stack, stacked PRs (for a chain)
 
+**Feature branch**:
+The branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. Its feature PR is the bottom of the spec's stack, and each ticket PR sits on the one below it.
+_Avoid_: Integration branch
+
+**Feature PR**:
+The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket. Merging a ticket PR above it lands both in `main`.
+_Avoid_: Integration PR, main PR, release PR
+
+**Trunk**:
+GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. In this repository a stack's trunk is `main`.
+_Avoid_: Base (for the whole stack; each pull request has its own base)
+
 ## Vanta tracking issues
 
 **Tracking issue**:

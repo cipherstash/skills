@@ -84,7 +84,7 @@ Any other language that already has convention skills needs a decision like this
 
 ### Shared rules for every language
 
-These rules were settled once for every language, in [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md), [ADR 0002](docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md), and [ADR 0003](docs/adr/0003-settle-shared-language-decisions-once.md). The terms are defined under [Language skills](GLOSSARY.md#language-skills) in GLOSSARY.md. Apply them to each language's skills. Do not decide them again in a language's grill or spec. Go's [checks.md](plugins/company-skills/skills/golang-practices/references/checks.md) predates them and does not yet state every case, such as path-filtered triggers. Where it is silent, these rules hold.
+These rules were settled once for every language, in [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md), [ADR 0002](docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md), [ADR 0003](docs/adr/0003-settle-shared-language-decisions-once.md), and [ADR 0006](docs/adr/0006-advisory-checks-report-without-blocking.md). The terms are defined under [Language skills](GLOSSARY.md#language-skills) in GLOSSARY.md. Apply them to each language's skills. Do not decide them again in a language's grill or spec. Go's [checks.md](plugins/company-skills/skills/golang-practices/references/checks.md) predates them and does not yet state every case, such as path-filtered triggers. Where it is silent, these rules hold.
 
 The check suite:
 
@@ -97,6 +97,12 @@ The check suite:
 - A language's review skill may add review areas beyond Go's ten when a suite tool gives evidence for the area and the review fixture can plant a defect in it. The spec records why.
 - Every language's drift test reads the pinned-versions table with one shared parser in `scripts/tests/`. Do not write a parser of your own. #129 adds the parser and moves Go's drift test onto it.
 
+Advisory checks:
+
+- A language may add advisory checks (see [GLOSSARY.md](GLOSSARY.md#language-skills) and [ADR 0006](docs/adr/0006-advisory-checks-report-without-blocking.md)). Its `checks.md` lists each one, with its pinned version and the evidence it gives, in a `## Advisory checks` table of its own, apart from the pinned-versions table. The drift test reads it with the same shared parser, given that heading: `read_pins(checks_md, "Advisory checks")`.
+- An advisory check runs in a CI job of its own, which is not a required status check. Its step keeps the tool's exit status: no `continue-on-error`, no `|| true`, and no other way of ignoring it. A failure then shows as that job's failed check run, and the merge is not blocked.
+- The language's drift test checks that the advisory job runs on `pull_request`, runs each advisory check at its pinned version, and ignores no exit status (the shared `exit_problems`). It also checks that no advisory check runs in the check suite's job.
+
 When a check is in place:
 
 - A check is in place when it meets the **In place** entry in [GLOSSARY.md](GLOSSARY.md#language-skills): a GitHub Actions step that runs on `pull_request`, blocks when it fails, covers every module except fixtures with planted defects, and pins its version. This one definition holds for every language.
@@ -107,6 +113,7 @@ Reviews:
 
 - CI runs the check suite. CI is the hard gate on every pull request. An agent is never responsible for running checks.
 - A review confirms that each check is in place and quotes CI's results for the commit it reviews.
+- A review reads each advisory check's result from its job's check run for the commit it reviews. It reports the result in its report's `## Advisory checks` section, or "missing" when the repository lacks the check. An advisory check is never a finding.
 - An agent may run a tool when the tool gives useful insight or analysis. It fetches only its check suite's own tools, at the versions the practices skill pins, into `.<lang>-review-tools/`, with install scripts turned off. It never installs the change's dependencies. What it cannot see without them is a limit of the review.
 - Each language's skills list their execution surface (see [GLOSSARY.md](GLOSSARY.md#language-skills)). The agent reads tool configuration from the base commit. The change may touch the execution surface. Then the agent runs no tool that would run the change's code, such as its tests or build scripts, until the user says yes. A tool that only reads the code may still run.
 

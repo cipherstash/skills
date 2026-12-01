@@ -32,23 +32,25 @@ REPO = Path(__file__).resolve().parents[2]
 Pin = namedtuple("Pin", "version package")
 
 ROW = re.compile(r"\| *`?([\w.@/-]+)`? *\| *`([^`]+)` *\| *(.*?) *\|")
-# The section heading on a line of its own, so "### Pinned versions" or "## Pinned versions history" never match.
-PINNED_HEADING = re.compile(r"^## Pinned versions[ \t]*$", re.MULTILINE)
 SEPARATOR = re.compile(r"\|( *:?-+:? *\|)+")
 
 
-def read_pins(checks_md):
-    """Return {tool: Pin(version, package)} from the pinned versions table in the checks.md at checks_md.
+def read_pins(checks_md, heading="Pinned versions"):
+    """Return {tool: Pin(version, package)} from the table under `## <heading>` in the checks.md at checks_md.
+
+    The heading defaults to the pinned versions table. A language's `## Advisory checks` table is read by passing that
+    heading. The heading must be on a line of its own, so "### Pinned versions" or "## Pinned versions history" never
+    match.
 
     The package is the first code span in the Package column, or the whole column when it has none. Raises ValueError
     when the section has no table rows, holds a table line that is neither a header, a separator nor a row it can
     read, gives a tool no package, or lists a tool twice, since each would leave a tool's pin unchecked.
     """
     text = checks_md.read_text(encoding="utf-8")
-    heading = PINNED_HEADING.search(text)
-    if not heading:
-        raise ValueError(f"{checks_md} has no ## Pinned versions section")
-    section = text[heading.end():].split("\n## ", 1)[0]
+    match = re.search(rf"^## {re.escape(heading)}[ \t]*$", text, re.MULTILINE)
+    if not match:
+        raise ValueError(f"{checks_md} has no ## {heading} section")
+    section = text[match.end():].split("\n## ", 1)[0]
     lines = [line.strip() for line in section.splitlines()]
     pins = {}
     for index, line in enumerate(lines):
@@ -58,7 +60,7 @@ def read_pins(checks_md):
             continue  # The header row.
         row = ROW.fullmatch(line)
         if not row:
-            raise ValueError(f"{checks_md} has a pinned versions table line it cannot read: {line}")
+            raise ValueError(f"{checks_md} has a {heading} table line it cannot read: {line}")
         tool, version, package = row.groups()
         span = re.search(r"`([^`]+)`", package)
         package = span.group(1) if span else package
@@ -69,7 +71,7 @@ def read_pins(checks_md):
             raise ValueError(f"{checks_md} lists {tool} twice")
         pins[tool] = Pin(version, package)
     if not pins:
-        raise ValueError(f"{checks_md} has no rows in its pinned versions table")
+        raise ValueError(f"{checks_md} has no rows in its {heading} table")
     return pins
 
 

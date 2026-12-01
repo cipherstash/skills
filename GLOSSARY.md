@@ -109,8 +109,12 @@ Bytes that come from outside the process, such as a request body, a file, or a m
 _Avoid_: User input, external data
 
 **In place**:
-A check is in place when it is a GitHub Actions step that runs on `pull_request`, blocks when it fails, covers every module except fixtures with planted defects, and pins its version. Nothing may ignore its exit status: no `continue-on-error`, even when a later step enforces its result; no `|| true`; and no other way, such as a shell without `-e` or a pipe without `pipefail`. A path-filtered trigger counts only alongside a changes job that fails closed. A version is pinned when it is exact, or fixed by a committed lockfile that CI installs frozen or locked. The language runtime floats.
+A check is in place when it is a GitHub Actions step that runs on `pull_request`, blocks when it fails, covers every module except fixtures with planted defects, and pins its version. Nothing may ignore its exit status: no `continue-on-error`, even when a later step enforces its result; no `|| true`; and no other way, such as a shell without `-e` or a pipe without `pipefail`. A path-filtered trigger counts only alongside a changes job that fails closed. A version is pinned when it is exact, or fixed by a committed lockfile that CI installs frozen or locked. The language runtime floats. Each language's `checks.md` says what counts as a module for that language, such as a Go module, or a Python project or script.
 _Avoid_: Enabled, configured, present
+
+**Advisory check**:
+A check that a language's `checks.md` pins and that CI runs on every `pull_request`, in a job of its own that is not a required status check, so it never blocks the merge. The step's exit status is the tool's result, and nothing may ignore it, as for a check suite check. A failure therefore shows as that job's failed check run. A review reads that check run for the commit it reviews, quotes its result as evidence, and judges what the result means. An advisory check is not part of the check suite and does not count toward **In place**. The review reports each advisory check in its report's `## Advisory checks` section: the result, or "missing" when the repository lacks a check that its language's `checks.md` lists. It is never a finding.
+_Avoid_: Optional check, soft gate, non-blocking check
 
 **Execution surface**:
 The files and flags through which a change runs its own code when a tool builds, lints, or tests it, such as Python's `conftest.py`, Rust's `build.rs`, or Go's `-toolexec`. Each language's skills list theirs. When a change touches its execution surface, an agent runs no tool that would run the change's code until the user says yes.

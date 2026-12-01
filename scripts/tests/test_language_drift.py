@@ -45,6 +45,19 @@ class ReadPinsTests(unittest.TestCase):
             },
         )
 
+    def test_reads_the_table_under_the_heading_it_is_given(self):
+        advisory = (
+            "\n## Advisory checks\n\n| Tool | Version | Package | Evidence |\n| --- | --- | --- | --- |\n"
+            "| griffe | `2.4.1` | `griffe` on PyPI | public API changes |\n"
+        )
+        path = self.checks_md(TABLE + advisory)
+        self.assertEqual(language_drift.read_pins(path, "Advisory checks"), {"griffe": Pin("2.4.1", "griffe")})
+        self.assertNotIn("griffe", language_drift.read_pins(path))
+
+    def test_names_the_missing_heading_it_was_given(self):
+        with self.assertRaisesRegex(ValueError, "no ## Advisory checks section"):
+            language_drift.read_pins(self.checks_md(TABLE), "Advisory checks")
+
     def test_ignores_a_deeper_pinned_versions_heading(self):
         text = "# Checks\n\n### Pinned versions\n\n| Tool | Version | Package |\n| --- | --- | --- |\n| old | `0.1.0` | `old` |\n\n" + TABLE.split("# Checks\n\n", 1)[1]
         self.assertNotIn("old", language_drift.read_pins(self.checks_md(text)))

@@ -23,12 +23,12 @@ Rules for writing Python. Apply them to every Python change, and read the refere
 - Annotate every parameter and return type, in source and tests, so `mypy --strict` passes.
 - Write generics in PEP 695 syntax: `def f[T]`, `class C[T]`, `type Alias = ...`. Never `TypeVar`, `Generic`, or `TypeAlias`.
 - Write `X | None` and `list[int]`, not `Optional` or `typing.List`.
-- Take `object`, not `Any`, for a value of unknown type, and narrow it. A type check function returns `TypeIs`, not `bool`.
+- Take `object`, not `Any`, for a value of unknown type, and narrow it. A type check function returns `TypeIs`, not `bool`, or `TypeGuard` when the input's item type is already known.
 - Every `# type: ignore` names its error code and says why.
 
 ### Errors
 
-- Catch the narrowest exception you can handle. No bare `except:`, and `except Exception` only at a boundary.
+- Catch the narrowest exception you can handle. No bare `except:`, and `except Exception` only at a boundary, where it is logged with `logger.exception` or re-raised.
 - Raise a new error inside `except` with `raise ... from error`.
 - Handle an `ExceptionGroup`, including one from `asyncio.TaskGroup`, with `except*`.
 - Never swallow `asyncio.CancelledError`. Catch it only to clean up, then re-raise it.

@@ -80,6 +80,48 @@ class ReviewResolveTest(unittest.TestCase):
         step3 = skill[skill.index("3. **Resolve.**"):skill.index("4. **Reply")]
         self.assertRegex(step3, r"(?i)empty stdout|nothing on stdout")
 
+    def test_steps_1_and_3_say_what_exit_2_means(self):
+        # The script exits 2 on bad usage; an unattended run needs a rule for it.
+        skill = flat((RESOLVE / "SKILL.md").read_text(encoding="utf-8"))
+        step1 = skill[skill.index("1. **A current report.**"):skill.index("2. **Pick the threads.**")]
+        step3 = skill[skill.index("3. **Resolve.**"):skill.index("4. **Reply")]
+        for step in (step1, step3):
+            with self.subTest(step=step[:25]):
+                self.assertRegex(step, r"Exit 2|- 2:")
+
+    def test_a_refuted_entry_with_no_thread_gets_no_reply(self):
+        skill = flat((RESOLVE / "SKILL.md").read_text(encoding="utf-8"))
+        step4 = skill[skill.index("4. **Reply"):skill.index("5. **Report.**")]
+        self.assertRegex(step4, r"(?i)no thread")
+        audit = flat((AUDIT / "SKILL.md").read_text(encoding="utf-8"))
+        refuted = audit[audit.index("- **Refuted**"):audit.index("6. **Next steps.**")]
+        self.assertRegex(refuted, r"(?i)no thread")
+
+    def test_the_reply_posts_a_body_file_with_method_post_first(self):
+        # README's ask rule matches `gh api --method POST ...`, and a file keeps the evidence out of the shell.
+        skill = (RESOLVE / "SKILL.md").read_text(encoding="utf-8")
+        replies = re.findall(r"`gh api [^`]*/replies[^`]*`", skill)
+        self.assertEqual(len(replies), 1, replies)
+        self.assertTrue(replies[0].startswith("`gh api --method POST repos/"), replies[0])
+        self.assertIn("-F body=@", replies[0])
+
+    def test_readme_has_ask_rules_for_resolving(self):
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Bash(python3 *resolve_threads.py*)", readme)
+
+    def test_review_audit_hint_names_the_handoff_file(self):
+        audit = (AUDIT / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn('argument-hint: "<PR number or URL> [handoff file path]"', audit)
+
+    def test_the_graphql_refusal_match_and_url_pattern_match_across_scripts(self):
+        # The three scripts are self-contained copies; a change to one must reach the others.
+        scripts = [AUDIT / "scripts" / "pr_feedback.py", SKILLS / "review-cross-check" / "scripts" / "pr_feedback.py",
+                   RESOLVE / "scripts" / "resolve_threads.py"]
+        for name in ("URL_RE", "GRAPHQL_REFUSED"):
+            lines = {re.search(rf"^{name} = .*$", p.read_text(encoding="utf-8"), re.M)[0] for p in scripts}
+            with self.subTest(name=name):
+                self.assertEqual(len(lines), 1, lines)
+
     def test_review_audit_reports_the_full_head_sha(self):
         # resolve_threads.py compares the report's head with the PR's (F2 on PR #209).
         audit = flat((AUDIT / "SKILL.md").read_text(encoding="utf-8"))

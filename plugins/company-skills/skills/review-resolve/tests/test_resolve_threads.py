@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "resolve_threads.py"
 
 # FAKE_GH_HEAD: the PR's current head. FAKE_GH_PROXY: refuse GraphQL, as Claude Code cloud sessions do.
 # FAKE_GH_FAIL_ID: a thread id whose resolve call fails. FAKE_GH_URL: the PR's URL.
+# FAKE_GH_HOST: an enterprise host; an `api` call without `--hostname <host>` reaches github.com and gets a 404.
 FAKE_GH = textwrap.dedent(
     r'''
     #!/usr/bin/env python3
@@ -29,6 +31,10 @@ FAKE_GH = textwrap.dedent(
     url = os.environ["FAKE_GH_URL"]
     fail_id = os.environ.get("FAKE_GH_FAIL_ID")
     refused = "HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API\n"
+    host = os.environ.get("FAKE_GH_HOST")
+    if host and args[:1] == ["api"] and not any(a == "--hostname" and b == host for a, b in zip(args, args[1:])):
+        sys.stderr.write("HTTP 404: Not Found (github.com)\n")
+        sys.exit(1)
     if args[:2] == ["pr", "view"]:
         if os.environ.get("FAKE_GH_PROXY"):
             sys.stderr.write(refused)
@@ -77,9 +83,10 @@ class ResolveThreadsTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def run_script(self, *args: str, **env: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True,
-                              text=True, env={**self.env, **env})
+    def run_script(self, *args: str, python: str = sys.executable, cwd: str | None = None,
+                   **env: str) -> subprocess.CompletedProcess:
+        return subprocess.run([python, "-I", str(SCRIPT), *args], capture_output=True,
+                              text=True, env={**self.env, **env}, cwd=cwd)
 
     def calls(self) -> list[list[str]]:
         return [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -135,6 +142,35 @@ class ResolveThreadsTest(unittest.TestCase):
         rest = [c for c in self.calls() if c[:1] == ["api"]]
         self.assertTrue(rest)
         self.assertTrue(all(c[c.index("--hostname") + 1] == "git.example.com" for c in rest))
+
+    def test_a_bare_number_on_an_enterprise_clone_passes_hostname_where_graphql_is_refused(self) -> None:
+        clone = Path(self.tmp.name) / "clone"
+        clone.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
+        subprocess.run(["git", "remote", "add", "origin", "git@git.example.com:o/r.git"], cwd=clone, check=True)
+        result = self.run_script("7", "--head", "abc123", "--api", "rest", "101", cwd=str(clone), FAKE_GH_PROXY="1",
+                                 FAKE_GH_URL="https://git.example.com/o/r/pull/7", FAKE_GH_HOST="git.example.com")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rest = [c for c in self.calls() if c[:1] == ["api"]]
+        self.assertEqual(len(rest), 2, "the head read and one resolve")
+        self.assertTrue(all(c[c.index("--hostname") + 1] == "git.example.com" for c in rest))
+
+    def test_thread_ids_follow_the_options_on_every_python_installed(self) -> None:
+        pythons = sorted({p for p in (shutil.which(f"python3.{minor}") for minor in range(9, 14)) if p})
+        if not pythons:
+            self.skipTest("no python3.9 to python3.13 on PATH")
+        for python in pythons:
+            with self.subTest(python=python):
+                self.log.write_text("")
+                result = self.run_script("7", "--head", "abc123", "--api", "graphql", "PRRT_a", python=python)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([r["thread"] for r in json.loads(result.stdout)["results"]], ["PRRT_a"])
+
+    def test_an_id_of_the_other_apis_shape_is_bad_usage_and_calls_nothing(self) -> None:
+        self.assertEqual(self.run_script("7", "--head", "abc123", "--api", "graphql", "PRRT_a", "12345").returncode, 2)
+        self.assertEqual(self.run_script("7", "--head", "abc123", "--api", "rest", "101", "PRRT_a",
+                                         FAKE_GH_PROXY="1").returncode, 2)
+        self.assertEqual(self.calls(), [], "nothing is read or resolved on bad usage")
 
     def test_a_failed_call_is_reported_and_the_rest_still_run(self) -> None:
         result = self.run_script("7", "--head", "abc123", "--api", "graphql", "PRRT_a", "PRRT_bad", "PRRT_c", FAKE_GH_FAIL_ID="PRRT_bad")

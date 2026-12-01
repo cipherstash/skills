@@ -16,7 +16,7 @@ Every source of findings present, merged:
 - **A review-audit report** in this conversation: take its **Unresolved** entries as findings, each sourced by its comment URLs and carrying the audit's evidence into the verify batch. Carry its **Needs decision** entries straight to `needs-decision` with the audit's question, unless the user has since answered it. Skip **Addressed** and **Refuted** entries — the audit has already settled them.
 - **Findings pasted** into the invocation — that is how parallel agents' findings arrive.
 
-Asked to fix a pull request's review feedback with no review-audit report for it in this conversation, run review-audit on that PR first — it changes nothing on the PR — and take its report as above. With no source at all, stop and ask for findings: this skill works a list of findings, and producing that list is a review's job.
+Asked to fix a pull request's review feedback with no review-audit report for it in this conversation, run review-audit on that PR first — it changes nothing on the PR — and take its report as above. With no source at all, stop: report that it needs findings, from a review, a review-audit report, or pasted findings, since this skill works a list of findings and producing that list is a review's job.
 
 Findings about a pull request — a review-audit report, or a review of a PR — are fixed only in a checkout of that PR. review-audit verifies in a temporary worktree it removes, so the user's tree may be on any branch; establish the checkout before step 1:
 

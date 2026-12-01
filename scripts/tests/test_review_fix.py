@@ -51,9 +51,14 @@ class ReviewFixTest(unittest.TestCase):
         self.assertNotRegex(inputs, r"(?i)every run starts on a clean tree")
         self.assertNotRegex(inputs, r"(?i)any output is a stop")
 
-    def test_stops_on_uncommitted_changes_only_before_switching_branches(self):
-        inputs = self.skill[self.skill.index("## Inputs"):self.skill.index("## Steps")]
-        self.assertRegex(inputs, r"(?i)uncommitted changes[^.]*\bstop\b[^.]*`gh pr checkout`|`gh pr checkout`[^.]*uncommitted changes[^.]*\bstop\b")
+    def test_dirty_pr_stop_precedes_accepting_the_current_branch(self):
+        inputs = self.skill.split("The checkout is right", 1)[0]
+        self.assertIn("For every PR-targeted fix, stop if the tree has uncommitted changes", inputs)
+
+    def test_empty_merged_inputs_stop_before_checking_the_worktree(self):
+        inputs = self.skill.split("git status --porcelain", 1)[0]
+        self.assertIn("If the merged inputs contain no findings to verify, stop", inputs)
+        self.assertIn("report any Needs decision entries", inputs)
 
     def test_records_files_already_changed_and_flags_them_in_the_commit_list(self):
         steps = self.skill[self.skill.index("## Steps"):]

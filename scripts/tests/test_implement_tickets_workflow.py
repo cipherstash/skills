@@ -45,8 +45,9 @@ function canned(label, prompt) {
              decisions: [], deviations: [] };
   }
   if (label.startsWith('review')) {
-    return { reviewedSha: 'b' + n, skillsUsed: [], findings: [], limits: [], decisions: [], deviations: [] };
+    return { reviewedSha: 'b' + n, handoffPath: '', skillsUsed: [], findings: [], limits: [], decisions: [], deviations: [] };
   }
+  if (label.startsWith('CI handoff')) return { handoffPath: '/tmp/run/ci.json' };
   if (label.startsWith('fix')) {
     return { headSha: 'f' + n, pushed: true, fixed: [], refuted: [], needsDecision: [], checks: [],
              decisions: [], deviations: [] };
@@ -55,7 +56,7 @@ function canned(label, prompt) {
     return { headSha: 'b' + n, routineReviewLanded: true, ci: 'passed', failingChecks: [], deviations: [] };
   }
   if (label.startsWith('audit')) {
-    return { headSha: 'b' + n, unresolved: [], needsDecision: [], ci: 'passed',
+    return { headSha: 'b' + n, handoffPath: '', unresolved: [], needsDecision: [], ci: 'passed',
              counts: { total: 0, unresolved: 0, addressed: 0, refuted: 0, needsDecision: 0 }, deviations: [] };
   }
   if (label === 'sync stack') return { merges: [], decisions: [], deviations: [] };
@@ -123,7 +124,7 @@ FINDING = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c", 
 
 
 def review_with(finding, sha):
-    return {"reviewedSha": sha, "skillsUsed": [], "findings": [finding], "limits": [], "decisions": [], "deviations": []}
+    return {"handoffPath": "/tmp/run/review.json", "reviewedSha": sha, "skillsUsed": [], "findings": [finding], "limits": [], "decisions": [], "deviations": []}
 
 
 def labels(result, prefix):
@@ -227,8 +228,9 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
 
     def test_fixes_review_findings_and_audits_them(self):
         r = run([ticket(2)], overrides={"review #2": review_with(FINDING, "b2")})
-        self.assertIn('"F1"', prompt(r, "fix #2 r1"))
-        self.assertIn('"F1"', prompt(r, "audit #2 r1"))
+        for label in ("fix #2 r1", "audit #2 r1"):
+            self.assertNotIn('"F1"', prompt(r, label))
+            self.assertIn("/tmp/run/review.json", prompt(r, label))
         self.assertIn("head f2", prompt(r, "wait #2 r1.1"))
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
@@ -266,11 +268,22 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
 
     def test_fix_step_passes_findings_to_review_fix_by_handoff_file(self):
         text = self.fix_prompt()
-        # The agent writes the findings to a handoff file and gives review-fix only its path.
-        self.assertIn("handoff file `review-findings-2-r1.json`", text)
-        self.assertIn("`company-skills:review-fix` with the handoff file's path as its only argument", text)
-        self.assertNotIn("with no arguments", text)
-        self.assertNotIn("already in this prompt", text)
+        self.assertIn("/tmp/run/review.json", text)
+        self.assertIn("`company-skills:review-fix` with", text)
+        audit = {"headSha": "b2", "unresolved": [FINDING], "handoffPath": "/tmp/run/audit.json",
+                 "needsDecision": [], "ci": "passed", "deviations": [],
+                 "counts": {"total": 1, "unresolved": 1, "addressed": 0, "refuted": 0, "needsDecision": 0}}
+        r = run([ticket(2)], overrides={"audit #2 r1": audit})
+        self.assertIn("/tmp/run/audit.json", prompt(r, "fix #2 r2"))
+        self.assertNotIn('"F1"', prompt(r, "fix #2 r2"))
+
+    def test_missing_producer_path_keeps_findings_open(self):
+        review = review_with(FINDING, "b2")
+        review["handoffPath"] = "review.json"
+        r = run([ticket(2)], overrides={"review #2": review})
+        self.assertEqual(labels(r, "fix"), [])
+        self.assertEqual(by_ticket(r)[2]["status"], "open findings")
+        self.assertEqual(by_ticket(r)[2]["openFindings"][0]["id"], FINDING["id"])
 
     def test_fix_step_commits_and_pushes_with_authoring_pull_requests(self):
         text = self.fix_prompt()
@@ -304,7 +317,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
     def test_stops_after_the_last_fix_round_with_findings_open(self):
         open_finding = {"id": "A1", "severity": "major", "location": "a.go:1", "claim": "c",
                         "evidence": "e", "source": "audit"}
-        audit = {"headSha": "b2", "unresolved": [open_finding], "needsDecision": [],
+        audit = {"headSha": "b2", "unresolved": [open_finding], "handoffPath": "/tmp/run/audit.json", "needsDecision": [],
                  "counts": {"total": 1, "unresolved": 1, "addressed": 0, "refuted": 0, "needsDecision": 0},
                  "deviations": []}
         r = run([ticket(2)], overrides={"audit #2 r1": audit, "audit #2 r2": audit}, maxFixRounds=2)
@@ -405,8 +418,8 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
                   "deviations": []}
         r = run([ticket(2)], routine=False, overrides={"audit #2 r1": failed})
         self.assertEqual(labels(r, "fix"), ["fix #2 r2"])
-        self.assertIn('"source": "CI"', prompt(r, "fix #2 r2"))
-        self.assertIn("`review-findings-2-r2.json`", prompt(r, "fix #2 r2"))
+        self.assertIn('"source":"CI"', prompt(r, "CI handoff #2 r1"))
+        self.assertIn("/tmp/run/ci.json", prompt(r, "fix #2 r2"))
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
     def test_ci_that_has_not_passed_is_not_clean(self):

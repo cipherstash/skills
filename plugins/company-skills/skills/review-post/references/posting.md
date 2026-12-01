@@ -54,7 +54,7 @@ Only a review whose `id` is not in `reviews-before.txt` can be this attempt; an 
 - **A pending review of the user's own** — GitHub allows one per PR. Stop: report the pending review and the payload's path, and say that submitting or discarding it in GitHub, then running review-post again, would let the post go on. Never discard it.
 - **`commit_id` not part of the PR** — the PR changed under the draft: return to step 1, which stops on the moved head.
 
-Retry once: after moving comments to the summary, or after a timeout or 5xx when the check found no posted review. A second failure stops the run with the error shown and the payload's path, so nothing is lost.
+Retry once: after moving comments to the summary, or after a timeout or 5xx when the check found no posted review. Immediately before the second POST, repeat step 1 with the prepared payload’s head. If the head moved, stop and report both commits and the payload path. A second failure stops the run with the error shown and the payload's path, so nothing is lost.
 
 ## 5. Post the replies
 

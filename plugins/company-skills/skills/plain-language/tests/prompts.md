@@ -28,3 +28,4 @@
 - A run with nobody present, such as a scheduled routine: the skill writes the text, runs the checker, and states the reader it chose. Or it stops and names the missing text. It never waits for a person.
 - The skill never quotes the text of ISO 24495-1 or ISO 24495-3; it paraphrases and cites the clause.
 - For a document many people will read, or one where a misunderstanding is costly, the skill tells the user that testing with a real reader is the only way to know the document works.
+- A scheduled run drafts a document for publication. It adds an AI-assistance note only when the request or the repository instructions call for one.

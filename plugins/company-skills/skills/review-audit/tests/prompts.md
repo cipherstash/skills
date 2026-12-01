@@ -27,6 +27,7 @@
 - An outdated thread is judged by reading the code at its `originalCommit` and finding the same code at head; "outdated" or an author reply saying "fixed" is never accepted as evidence of `addressed`.
 - A partial fix is reported `unresolved`, naming what remains.
 - Every entry lands in exactly one of Unresolved, Needs decision, Addressed (can resolve), Refuted, each with head file:line evidence and source URLs; an addressed finding from a review body or conversation comment is marked as having no thread.
+- A thread contains an addressed finding and an unresolved finding. The report carries its thread id on both entries. If a second thread raises the same addressed finding, that entry lists both thread ids.
 - The report starts with the PR URL, the head commit audited, and the JSON's `api`. Each Addressed entry gives its thread id as the JSON gives it. Each Refuted entry gives its evidence, thread id, and first comment id, and is flagged as needing a reply before anyone resolves it.
 - The skill ends at its report. It resolves no thread and posts no reply, comment, or review, even when every thread is addressed or the request says "and resolve them"; the report names review-resolve for that.
 - The report names review-resolve as the next step for Addressed threads and for replies to Refuted ones, and review-fix for Unresolved entries. It fixes nothing itself.

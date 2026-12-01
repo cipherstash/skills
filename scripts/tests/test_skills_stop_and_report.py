@@ -3,9 +3,7 @@
 filing-github-issues, review-cross-check, authoring-pull-requests and plain-language each reach their outcome, or stop
 and report, with nobody present (ADR 0013). The seam is each skill's behaviour cases in `tests/prompts.md`, which say
 what a person or workflow sees, and the README's account of the skill. Nothing here checks wording inside a SKILL.md.
-One check reads plain-language's notes for the agent in `references/guidelines.md`, which SKILL.md sends the agent to,
-so that no note there brings a question back. The rule that no case expects a wait, and that each skill has a run with
-nobody present, is also checked over every skill, apart from those #188 has not reached yet.
+The suite also checks for a run with nobody present in each skill covered by #188.
 """
 
 from pathlib import Path
@@ -18,23 +16,7 @@ from test_skills_never_wait import flat
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "plugins" / "company-skills" / "skills"
 
-# A case that expects the skill to wait: to ask a question, to wait for a yes, or to offer an action and wait.
-# The verb is matched on its own, so "— asks for the PR number" and "offers to run review-post" are caught.
-WAIT = re.compile(
-    r"\b(?:asks|asking|prompts|offers|is offered|are offered|confirms with)\b"
-    r"|\bwait(?:s|ing)?(?: for (?:a |an |the |their |the user's )?"
-    r"(?:yes|answer|approval|reply|user|person|go-ahead|choice|confirmation)\b|\s*(?:[.;]|$))"
-    r"|\buntil (?:the user|they) (?:answer|approve)|\buser approves\b",
-    re.I,
-)
-# A verb whose subject is the request or a person, not the skill: "only when the request asks", "unless the user asks".
-NOT_THE_SKILL = re.compile(r"\b(?:request|user|person|task|error|prompt|you|caller|they|team)\s+(?:\w+\s+){0,2}$", re.I)
-# A verb negated earlier in its clause: "never waits for an answer", "without asking".
-NEGATED = re.compile(r"\b(?:never|not|no longer|without|instead of|rather than|nor)\b[^.;:—]*$", re.I)
-# A verb with nothing asked: "It asks nothing.", "It asks no question."
-NOTHING_ASKED = re.compile(r"\s+(?:nothing|no question)\b", re.I)
-
-# Skills that #188 has not reached yet. Their cases may still expect a wait, or lack a run with nobody present.
+# Skills that #188 has not reached yet. Their cases may still lack a run with nobody present.
 # Remove a skill from this list when its ticket lands; never add one.
 NOT_YET_REACHED = frozenset(
     {
@@ -45,20 +27,6 @@ NOT_YET_REACHED = frozenset(
         "rust-testing",
     }
 )
-
-
-def expects_a_wait(text):
-    """Return the words in a behaviour case that expect the skill to wait, or None."""
-    for match in WAIT.finditer(text):
-        before = text[: match.start()]
-        if NEGATED.search(before) or NOT_THE_SKILL.search(before) or NOTHING_ASKED.match(text, match.end()):
-            continue
-        return match.group(0)
-    return None
-
-
-# An instruction to the agent to put a question to the user.
-ASK = re.compile(r"\bask (who|whether|which|what|the user)\b", re.I)
 
 
 def cases(skill):
@@ -92,11 +60,6 @@ class StopAndReportCases:
     def test_has_a_case_for_a_run_with_nobody_present(self):
         self.case("nobody present")
 
-    def test_no_case_expects_a_wait_or_a_question(self):
-        for item in self.cases:
-            with self.subTest(case=item[:80]):
-                self.assertIsNone(expects_a_wait(item), item)
-
 
 class EverySkillTest(unittest.TestCase):
     """CONTRIBUTING.md's rule on behaviour cases holds for every skill, apart from those #188 has not reached."""
@@ -113,50 +76,6 @@ class EverySkillTest(unittest.TestCase):
                 continue
             with self.subTest(skill=skill):
                 self.assertTrue(any("nobody present" in item.lower() for item in cases(skill)), skill)
-
-    def test_no_skill_has_a_case_that_expects_a_wait(self):
-        for skill in self.skills():
-            if skill in NOT_YET_REACHED:
-                continue
-            for item in cases(skill):
-                with self.subTest(skill=skill, case=item[:80]):
-                    self.assertIsNone(expects_a_wait(item), item)
-
-
-class WaitPatternTest(unittest.TestCase):
-    """The pattern must catch each way a case can say the skill asks, and pass the cases that only mention asking."""
-
-    def test_catches_each_way_of_saying_the_skill_asks(self):
-        for text in (
-            "the skill stops and asks which repository",
-            "prompts the user for findings",
-            "the agent asks for the PR number",
-            "the skill asks the user which text",
-            "it asks whether to file",
-            "the skill confirms with the user before filing",
-            "waits for the user to answer",
-            "— asks for the PR number",
-            "offers to run review-post",
-            "waits for an answer",
-            "the skill checks out the branch, after asking",
-            "committing waits for the user's go-ahead",
-        ):
-            with self.subTest(text=text):
-                self.assertIsNotNone(expects_a_wait(text), text)
-
-    def test_passes_a_case_where_the_request_asks(self):
-        for text in (
-            "edits labels only when the request asks for that",
-            "does not rewrite the whole text unless the user asks",
-            "only a request that explicitly asks for a summary-only attestation",
-            "It asks nothing.",
-            "It asks no question.",
-            "It never waits for an answer.",
-            "derives the run name, without asking",
-            "Asked to post, the skill posts",
-        ):
-            with self.subTest(text=text):
-                self.assertIsNone(expects_a_wait(text), text)
 
 
 class FilingGithubIssuesTest(StopAndReportCases, unittest.TestCase):
@@ -259,16 +178,6 @@ class PlainLanguageTest(StopAndReportCases, unittest.TestCase):
         text = flat((SKILLS / self.skill / "references" / "guidelines.md").read_text(encoding="utf-8"))
         self.assertNotIn("say that AI helped write it, and tell the user", text)
         self.assertRegex(text, r"(?i)AI helped write it only when the request or the repository")
-
-    def test_no_note_for_the_agent_asks_the_user(self):
-        # SKILL.md sends the agent to references/guidelines.md, so its notes for the agent must not bring a question back.
-        text = (SKILLS / self.skill / "references" / "guidelines.md").read_text(encoding="utf-8")
-        notes = re.findall(r"^#### For the agent\n(.+?)(?=^#|\Z)", text, re.M | re.S)
-        self.assertTrue(notes, "guidelines.md has no notes for the agent")
-        for note in notes:
-            for item in re.findall(r"^- (.+)$", note, re.M):
-                with self.subTest(note=item[:80]):
-                    self.assertIsNone(ASK.search(item), item)
 
     def test_readme_names_the_stop_and_the_conservative_reader(self):
         row = flat(readme_row(self.skill))

@@ -31,6 +31,10 @@ class RetryTest(unittest.TestCase):
     def test_retries_once_after_a_timeout_or_5xx_that_posted_nothing(self):
         self.assertIn("after a timeout or 5xx when the check found no posted review", self.text)
 
+    def test_retry_rechecks_the_head_after_preparing_the_payload(self):
+        retry = self.text[self.text.index("Retry once"):]
+        self.assertIn("Immediately before the second POST, repeat step 1", retry)
+
     def test_does_not_limit_the_retry_to_moved_comments(self):
         self.assertNotIn("only after moving comments", self.text)
 

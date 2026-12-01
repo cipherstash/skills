@@ -30,6 +30,11 @@ FAKE_GH = textwrap.dedent(
     head = os.environ.get("FAKE_GH_HEAD", "abc123")
     url = os.environ["FAKE_GH_URL"]
     fail_id = os.environ.get("FAKE_GH_FAIL_ID")
+    def state(field, thread):
+        if thread == os.environ.get("FAKE_GH_UNKNOWN_ID"):
+            return {}
+        return {field: thread != os.environ.get("FAKE_GH_OPEN_ID")}
+
     refused = "HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API\n"
     host = os.environ.get("FAKE_GH_HOST")
     if host and args[:1] == ["api"] and not any(a == "--hostname" and b == host for a, b in zip(args, args[1:])):
@@ -49,7 +54,7 @@ FAKE_GH = textwrap.dedent(
         if thread == fail_id:
             sys.stderr.write("GraphQL: Could not resolve to a node with the global id of '%s'\n" % thread)
             sys.exit(1)
-        print(json.dumps({"data": {"resolveReviewThread": {"thread": {"isResolved": True}}}}))
+        print(json.dumps({"data": {"resolveReviewThread": {"thread": state("isResolved", thread)}}}))
         sys.exit(0)
     path = args[-1]
     if path.endswith("/pulls/7"):
@@ -60,7 +65,7 @@ FAKE_GH = textwrap.dedent(
         if thread == fail_id:
             sys.stderr.write("HTTP 404: Not Found\n")
             sys.exit(1)
-        print(json.dumps({"is_resolved": True}))
+        print(json.dumps(state("is_resolved", thread)))
         sys.exit(0)
     sys.stderr.write("HTTP 404: Not Found (%s)\n" % path)
     sys.exit(1)
@@ -171,6 +176,21 @@ class ResolveThreadsTest(unittest.TestCase):
         self.assertEqual(self.run_script("7", "--head", "abc123", "--api", "rest", "101", "PRRT_a",
                                          FAKE_GH_PROXY="1").returncode, 2)
         self.assertEqual(self.calls(), [], "nothing is read or resolved on bad usage")
+
+    def test_explicit_false_fails_the_batch_and_an_absent_state_stays_unknown(self) -> None:
+        for api, threads, env in [
+            ("graphql", ["PRRT_open", "PRRT_missing", "PRRT_done"], {}),
+            ("rest", ["303", "202", "101"], {"FAKE_GH_PROXY": "1"}),
+        ]:
+            with self.subTest(api=api):
+                result = self.run_script("7", "--head", "abc123", "--api", api, *threads, **env,
+                                         FAKE_GH_OPEN_ID=threads[0], FAKE_GH_UNKNOWN_ID=threads[1])
+                self.assertEqual(result.returncode, 1, result.stdout)
+                results = json.loads(result.stdout)["results"]
+                self.assertEqual([r["thread"] for r in results], threads)
+                self.assertEqual([(r["ok"], r["resolved"]) for r in results],
+                                 [(False, False), (True, None), (True, True)])
+                self.assertTrue(results[0]["error"])
 
     def test_a_failed_call_is_reported_and_the_rest_still_run(self) -> None:
         result = self.run_script("7", "--head", "abc123", "--api", "graphql", "PRRT_a", "PRRT_bad", "PRRT_c", FAKE_GH_FAIL_ID="PRRT_bad")

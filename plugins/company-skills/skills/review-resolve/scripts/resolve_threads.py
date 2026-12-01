@@ -37,7 +37,7 @@ Writes to stdout:
   results  one per thread id, in the order given: thread, route
            ("graphql" or "ccr"), ok, resolved (true, false, or null when
            the response did not say: the mutation's isResolved, or the
-           CCR route's is_resolved), error (gh's message, or null)
+           CCR route's is_resolved), error (the reason for failure, or null)
 
 Exits 0 when every call succeeded, 1 when a call failed (the others are
 still made and reported) or the head could not be read, 2 on bad usage,
@@ -144,6 +144,9 @@ def resolve(thread: str, api: str, pull: PullRef) -> dict:
             resolved = dig(out, "is_resolved")
     except GhError as exc:
         return {"thread": thread, "route": route, "ok": False, "resolved": None, "error": str(exc)}
+    if resolved is False:
+        return {"thread": thread, "route": route, "ok": False, "resolved": False,
+                "error": "GitHub reported that the thread is still open"}
     return {"thread": thread, "route": route, "ok": True,
             "resolved": resolved if isinstance(resolved, bool) else None, "error": None}
 

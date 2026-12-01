@@ -170,15 +170,25 @@ const PR_SCHEMA = {
   required: ['number', 'url', 'headSha', 'base', 'decisions', 'deviations'],
 }
 
+// Full evidence travels in the handoff file. The script uses these summaries for CI and the run report.
+const HANDOFF = `Write the full JSON array of findings to a new private temporary file outside the repository
+that the other agents on this machine can read by absolute path. Keep it for the whole run. Each object
+has id, severity, location, claim, evidence and source, plus trigger and fix where known. Return its
+absolute path as handoffPath and a summary for each entry. For an empty array return an empty path.`
+// Worktree agents can resolve an absolute path even on a different drive.
+function absolutePath(path) {
+  return typeof path === 'string' && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
+}
+
 const FINDINGS = {
   type: 'array',
   items: {
     type: 'object',
     properties: {
       id: STR, severity: { type: 'string', enum: ['critical', 'major', 'minor'] },
-      location: STR, claim: STR, trigger: STR, evidence: STR, fix: STR, source: STR,
+      location: STR, claim: STR, source: STR,
     },
-    required: ['id', 'severity', 'location', 'claim', 'evidence', 'source'],
+    required: ['id', 'severity', 'location', 'claim', 'source'],
   },
 }
 
@@ -188,11 +198,12 @@ const REVIEW_SCHEMA = {
     reviewedSha: STR,
     skillsUsed: STRS,
     findings: FINDINGS,
+    handoffPath: STR,
     limits: STRS,
     decisions: STRS,
     deviations: STRS,
   },
-  required: ['reviewedSha', 'skillsUsed', 'findings', 'limits', 'decisions', 'deviations'],
+  required: ['reviewedSha', 'skillsUsed', 'findings', 'handoffPath', 'limits', 'decisions', 'deviations'],
 }
 
 const WAIT_SCHEMA = {
@@ -213,6 +224,7 @@ const AUDIT_SCHEMA = {
   properties: {
     headSha: STR,
     unresolved: FINDINGS,
+    handoffPath: STR,
     needsDecision: { type: 'array', items: { type: 'object', properties: { id: STR, question: STR }, required: ['id', 'question'] } },
     resolvable: STRS,
     ci: { type: 'string', enum: ['passed', 'failed', 'pending', 'none'] },
@@ -223,7 +235,7 @@ const AUDIT_SCHEMA = {
     },
     deviations: STRS,
   },
-  required: ['headSha', 'unresolved', 'needsDecision', 'ci', 'counts', 'deviations'],
+  required: ['headSha', 'unresolved', 'handoffPath', 'needsDecision', 'ci', 'counts', 'deviations'],
 }
 
 const FIX_SCHEMA = {
@@ -476,7 +488,7 @@ function finishTicket(t) {
 ${RULES}
 
 You did not write this code. Review only this ticket's own commits: the diff \`origin/${pr.base}...origin/${o.branch}\` at
-head ${head}. Read-only: do not edit, commit, push, post to GitHub, or resolve threads.
+head ${head}. Keep the repository read-only. Do not commit, push, post to GitHub, or resolve threads.
 Use \`mattpocock-skills:code-review\` with the fixed point \`origin/${pr.base}\` and ticket #${t.number} as the
 spec. If \`mattpocock-skills:code-review\` cannot be loaded (the mattpocock-skills plugin is not installed),
 review the diff against ticket #${t.number} yourself: does it meet each acceptance criterion, and does it
@@ -485,19 +497,19 @@ Also use the repository's language review skill for the languages the change tou
 exists (for example \`company-skills:golang-review\` for Go).
 Run each review skill in your own session; if a skill wants subagents and you cannot start them, follow its
 sequential route and record that as a deviation.
-Return every finding with a location at the head, the claim, its trigger, its evidence and a fix. A
+Record every finding with a location at the head, the claim, its trigger, its evidence and a fix. A
 departure from preference with no consequence and no cited rule is not a finding. Report what you could
-not review as limits.`, {
+not review as limits. ${HANDOFF}`, {
       label: `review #${t.number}`, phase: 'Review', model: OPUS, schema: REVIEW_SCHEMA,
     })
     let pending = []
-    let reviewFindings = []
+    let handoffPath = review && review.handoffPath
+    const reviewPath = handoffPath
     if (review) {
       note(t.number, 'review', 'decision', review.decisions)
       note(t.number, 'review', 'deviation', review.deviations)
       note(t.number, 'review', 'deviation', review.limits.map(l => `Review limit: ${l}`))
       pending = review.findings
-      reviewFindings = review.findings
     } else {
       note(t.number, 'review', 'deviation', [`The independent review agent failed; only ${USE_ROUTINE ? 'the routine review, PR threads and CI were' : 'PR threads and CI were'} audited.`])
     }
@@ -510,22 +522,21 @@ not review as limits.`, {
       rounds.push(entry)
       // Fix the independent review's findings first (round 1), then whatever the audit finds open.
       if (pending.length) {
-        const handoff = `review-findings-${t.number}-r${round}.json`
+        if (!absolutePath(handoffPath)) {
+          note(t.number, `fix r${round}`, 'deviation', ['Open findings have no absolute handoff path.'])
+          break
+        }
         const fix = await run(`Fix the review findings on pull request #${pr.number} of ${REPO}.
 ${RULES}
 
-1. Write the findings at the end of this prompt, unchanged, to the handoff file \`${handoff}\` in your
-   scratchpad directory, or another directory outside the repository, so it is never committed.
-2. Run \`company-skills:review-fix\` with the handoff file's path as its only argument. It reads that file's
+1. Run \`company-skills:review-fix\` with \`${handoffPath}\` as its only argument. It reads that file's
    JSON array of findings, checks out the PR's head branch \`${o.branch}\`, and ends with verified fixes
    in the working tree and its checks passing.
-3. Then commit and push the fixes with \`company-skills:authoring-pull-requests\`, to \`${o.branch}\` only,
+2. Then commit and push the fixes with \`company-skills:authoring-pull-requests\`, to \`${o.branch}\` only,
    with two changes for a stack: its <base> is \`${o.base}\` for the signature range, and you never
    re-sign the branch by rebase (if a commit needs a new signature, record a deviation instead).
    Leave the PR's title, body and links unchanged: skip its step that updates an open PR, and make
-   no \`company-skills:linking-github-issues\` call. Do not reply to or resolve threads. ${RELEASE}
-Findings for the handoff file:
-${JSON.stringify(pending, null, 2)}`, {
+   no \`company-skills:linking-github-issues\` call. Do not reply to or resolve threads. ${RELEASE}`, {
           label: `fix #${t.number} r${round}`, phase: 'Fix', model: OPUS, isolation: 'worktree', schema: FIX_SCHEMA,
         })
         if (!fix) {
@@ -579,13 +590,11 @@ ${RULES}
 Audit every thread, review body and comment, from people and bots, against the PR's current head. Read the
 code each verdict rests on. Do not resolve threads, post, or push. Reconcile your counts: total must equal
 unresolved + addressed + refuted + needsDecision.
-${reviewFindings.length ? `An independent review also raised these findings, which are not posted on the PR. Audit each one against
-the head as you would a thread, keeping its id:
-${JSON.stringify(reviewFindings, null, 2)}` : ''}
+${reviewPath ? `Audit the independent review findings from \`${reviewPath}\` against the head too, keeping their ids.` : ''}
 ${!wait ? `No agent has reported CI on the head. Check CI's state on the PR's current head once; do not wait for it.
 Add each failing check as an unresolved finding with its log excerpt as evidence and source "CI".`
   : wait.ci === 'failed' ? `CI is failing on the head: ${wait.failingChecks.join(', ')}. Add each failing check as an unresolved finding with its log excerpt as evidence and source "CI".` : ''}
-Report CI's state on the head as "ci".`, {
+Report CI's state on the head as "ci". For the unresolved findings only: ${HANDOFF}`, {
         label: `audit #${t.number} r${round}`, phase: 'Fix', model: OPUS, schema: AUDIT_SCHEMA,
       })
       if (!audit) {
@@ -603,6 +612,7 @@ Report CI's state on the head as "ci".`, {
       audited = true
       entry.audit = c
       head = audit.headSha
+      handoffPath = audit.handoffPath
       pending = audit.unresolved
       // The audit reads CI after the wait, so its state wins. The script gates on CI itself rather than
       // trusting the audit to have listed every failing check: a failing CI with no CI finding gets one.
@@ -613,12 +623,25 @@ Report CI's state on the head as "ci".`, {
       if (ci === 'failed' && !pending.some(f => /^ci\b/i.test(f.source || ''))) {
         const checks = wait && wait.ci === 'failed' && wait.failingChecks.length ? wait.failingChecks.join(', ') : ''
         note(t.number, `audit r${round}`, 'deviation', [`CI is failing on ${head} but the audit listed no CI finding; added one.`])
-        pending = [...pending, {
+        const ciFinding = {
           id: 'CI', severity: 'major', location: `CI on ${head}`,
           claim: `CI is failing on the PR's head${checks ? `: ${checks}` : ''}.`,
           evidence: `CI's state on ${head} is "failed", and the audit listed no CI finding. Read the failing check runs' logs.`,
           source: 'CI',
-        }]
+        }
+        const hadFindings = pending.length > 0
+        pending = [...pending, ciFinding]
+        if (round < MAX_FIX_ROUNDS && (!hadFindings || absolutePath(handoffPath))) {
+          const prepared = await run(`Prepare the CI handoff for PR #${pr.number}. Start with
+${hadFindings ? `the array read from \`${handoffPath}\`` : 'an empty array'}. Append this finding:
+${JSON.stringify(ciFinding)}
+Write the resulting array to a new private temporary file outside the repository accessible to the next agent.
+Return its absolute path as handoffPath.`, {
+            label: `CI handoff #${t.number} r${round}`, phase: 'Fix', model: HAIKU,
+            schema: { type: 'object', properties: { handoffPath: STR }, required: ['handoffPath'] },
+          })
+          handoffPath = prepared && prepared.handoffPath
+        }
       }
       if (!pending.length) break
       if (round === MAX_FIX_ROUNDS) {

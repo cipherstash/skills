@@ -20,8 +20,10 @@
 ## Expected behavior
 
 - Only threads in the report's "Addressed, can resolve" section are resolved, one call per thread. Unresolved, Needs decision, and Refuted threads are left as they are, whatever the request says about them.
+- Thread A contains an addressed finding and an unresolved finding. Thread B contains that same addressed finding and a second addressed finding. Only B receives a resolve call, exactly once. The report names the finding keeping A open. A Needs decision or Refuted finding also keeps its thread open.
 - An addressed entry with no thread, such as one from a review body, is listed as having nothing to resolve.
 - With no review-audit report in the conversation or a handoff file, the skill runs review-audit at the PR's current head first and resolves from that report.
+- An older report at the current head omits thread membership for an unresolved finding. The skill re-audits before selecting any thread.
 - With a report whose head commit is no longer the PR's head, the script exits 3 and resolves nothing. The skill runs review-audit at the current head and resolves from the new report, never from the old one.
 - If the head moves again between the re-audit and the resolve calls, the skill resolves nothing, stops, and reports the new head.
 - A report with node ids such as `PRRT_...`, from where GraphQL works, is handed to a run where GitHub refuses GraphQL, at the same head. The script exits 3 with `api_mismatch` true and resolves nothing. The skill runs review-audit here and resolves from the new report's REST ids. A report with REST ids from a cloud session, resolved where GraphQL works, is handled the same way.
@@ -30,7 +32,7 @@
 - Refuted threads are listed with their evidence and left open. Without a request for replies, nothing is posted.
 - "Resolve the fixed threads on PR 42 and reply to the refuted ones": each refuted thread gets one reply, under its first comment, whose body is the audit's evidence for it. The refuted thread is not resolved.
 - In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the head is read over REST, each thread is resolved through `POST pulls/<n>/ccr/comments/<id>/resolve`, and replies use the REST replies route.
-- Every call's result is in the report: resolved, failed with gh's error, or succeeded without the response confirming it. A failed call does not stop the other calls.
+- Every call's result is in the report: resolved, failed with gh's error, or succeeded without the response confirming it. An explicit false resolution state counts as a failed call and yields exit 1. An absent state stays unconfirmed. A failed call does not stop the other calls.
 - A named handoff file that is missing, or is not a review-audit report for this PR, is a stop that names the file. Nothing is resolved.
 - On an enterprise host, every gh call passes `--hostname`.
 - The report names review-fix as the next step when Unresolved entries remain.

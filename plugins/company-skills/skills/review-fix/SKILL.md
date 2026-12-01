@@ -21,12 +21,15 @@ Keep the skill's arguments short: a PR number or a handoff file's path. Argument
 
 Asked to fix a pull request's review feedback with no review-audit report for it in this conversation, run review-audit on that PR first — it changes nothing on the PR — and take its report as above. With no source at all, stop: take no action, and report that the run needs findings, from a review in this conversation, a review-audit report, or a handoff file's path. Producing findings is a review's job, not this skill's.
 
-Before anything else, run `git status --porcelain`, leaving out the handoff file named as the argument: it is the run's input, not a change to commit. Any other line is a file that already carries uncommitted changes. A review of the working tree, such as `/code-review` with no target, finds problems in exactly those files, so they do not stop the run; step 3 records them as the baseline. Never stash, reset, or switch branches over existing work.
+Merge all supplied sources first. If the merged inputs contain no findings to verify, stop and report any Needs decision entries with their questions. An empty JSON array or an audit containing only settled findings needs no checkout or checks.
+
+For a run with findings to verify, run `git status --porcelain`, leaving out the handoff file named as the argument: it is the run's input, not a change to commit. Any other line is a file that already carries uncommitted changes. A review of the working tree, such as `/code-review` with no target, finds problems in exactly those files, so they do not stop the run; step 3 records them as the baseline. Never stash, reset, or switch branches over existing work.
 
 Findings about a pull request — a review-audit report, or a review of a PR — are fixed only in a checkout of that PR. review-audit verifies in a temporary worktree it removes, so the user's tree may be on any branch; establish the checkout before step 1:
 
-- Run `gh pr view <PR> --json headRefName,headRefOid,headRepository,headRepositoryOwner,url`. The checkout is right when the current branch is the PR's head branch and `headRefOid` is `HEAD` or an ancestor of it — local commits on top are kept.
-- Otherwise, with uncommitted changes, stop before `gh pr checkout`: report the changed files, the branch the tree is on, and the PR's head branch, and say that a clean tree lets the run go on. With none, run `gh pr checkout <PR>` without asking. It also sets up a fork's remote, and it fast-forwards a local copy of the head branch that is behind `headRefOid`. A local copy that cannot fast-forward, because it holds commits the PR's head lacks, is a stop: report both commits, and never pass `--force`.
+- Run `gh pr view <PR> --json headRefName,headRefOid,headRepository,headRepositoryOwner,url`. For every PR-targeted fix, stop if the tree has uncommitted changes, including when the current branch is the PR’s head branch. Report the changed files and both branch names, and say that a clean tree lets the run continue.
+- The checkout is right when the current branch is the PR's head branch and `headRefOid` is `HEAD` or an ancestor of it — local commits on top are kept.
+- Otherwise run `gh pr checkout <PR>` without asking. It also sets up a fork's remote, and it fast-forwards a local copy of the head branch that is behind `headRefOid`. A local copy that cannot fast-forward, because it holds commits the PR's head lacks, is a stop: report both commits, and never pass `--force`.
 - Record the PR, its head branch, and the remote it pushes to; the report names them, so the push goes only there. Completion: `HEAD` is the PR's head branch and contains `headRefOid`.
 
 ## Steps

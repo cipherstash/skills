@@ -100,6 +100,7 @@ Every design step posts its result as a comment on the parent ticket, and this r
 
    Run tickets with no dependency between them in parallel when the host has subagents. A ticket is done when the PR body marks each acceptance criterion met. An open criterion needs its reason in the body and a report to the person. Its checks must pass:
    - `python3 scripts/validate.py` and `python3 -m unittest discover -s scripts/tests`;
+   - the link and anchor check, as [Content checks](../../../CONTRIBUTING.md#content-checks) in CONTRIBUTING.md shows;
    - the `tests/` suite of each skill on the branch;
    - with Claude Code installed, `claude plugin validate . --strict`, and `claude plugin validate plugins/company-skills --strict`.
 

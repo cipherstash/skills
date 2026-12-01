@@ -2,7 +2,6 @@
 
 import logging
 import sqlite3
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -12,18 +11,10 @@ from practices.security import (
     Secret,
     add_user,
     blob_id,
-    connect,
     find_user,
     new_token,
     token_matches,
 )
-
-
-@pytest.fixture
-def db() -> Iterator[sqlite3.Connection]:
-    conn = connect(":memory:")
-    yield conn
-    conn.close()
 
 
 def test_a_parameterized_query_treats_input_as_a_value(db: sqlite3.Connection) -> None:
@@ -38,7 +29,7 @@ def test_a_token_has_the_length_asked_for() -> None:
     assert first != second
 
 
-def test_tokens_compare_in_constant_time() -> None:
+def test_a_token_matches_only_itself() -> None:
     token = new_token()
     assert token_matches(token, token)
     assert not token_matches(bytes(32), token)
@@ -60,3 +51,9 @@ def test_a_secret_stays_out_of_repr_str_and_logs(
     for text in (repr(secret), str(secret), f"{secret}", caplog.text):
         assert "hunter2" not in text
     assert secret.reveal() == "hunter2"
+
+
+def test_a_secret_matches_only_its_own_value() -> None:
+    secret = Secret("pässwörd")
+    assert secret.matches("pässwörd")
+    assert not secret.matches("password")

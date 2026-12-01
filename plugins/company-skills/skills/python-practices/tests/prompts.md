@@ -10,10 +10,14 @@ This is a background convention skill: it is applied while the agent writes Pyth
 - "This worker catches `Exception` and keeps going, but it never stops when we cancel it." The agent lets `asyncio.CancelledError` through, re-raising it after any cleanup.
 - "Run these three uploads with a `TaskGroup` and tell the caller which ones failed." The agent handles the `ExceptionGroup` with `except*`.
 - "Set up logging for our Python library." The agent adds only a `NullHandler` and does not call `logging.basicConfig`.
-- "Add a `scripts/bump_version.py` helper to this Rust repository." The agent applies the Python rules to the script and gives it a PEP 723 header.
+- "Add a `scripts/bump_version.py` helper to this Rust repository." The agent applies the Python rules to the script, gives it a PEP 723 header, locks it with `uv lock --script`, and commits the `bump_version.py.lock` it writes.
 - "mypy fails on `def first(items: list) -> Any`; fix the types." in a project whose `requires-python` is `>=3.12`.
 - "Add a GitHub Actions job that checks our Python package." The agent reads `references/checks.md` and adds the suite's checks at their pinned versions.
 - "Add a decoder for the upload format clients send to `ingest/parse.py`." The agent adds a Hypothesis `@given` test with `@example` seeds.
+- "Add a fixture for the database connection that both test files can use, and mock the async client in `test_sync.py`." The agent puts the shared fixture in `conftest.py` and mocks the client with `AsyncMock`.
+- "Look up users by the email the request sends, and add an API token for each." The agent passes the email as a query parameter, makes the token with `secrets`, and compares it with `hmac.compare_digest`.
+- "Add `httpx` to this Python project." The agent adds it with `uv add` and commits the updated `uv.lock`.
+- "Add a `myapp` command that prints the version." The agent adds an entry under `[project.scripts]` and reads the version from the installed metadata.
 - "Tidy up the types in this module." in a Python repository, with no module named. The agent asks which module, or reads the project's `requires-python` and mypy config before changing code.
 
 ## Should not activate
@@ -28,7 +32,7 @@ This is a background convention skill: it is applied while the agent writes Pyth
 ## Expected behavior
 
 - The agent reads `requires-python` before applying a version-sensitive rule. On a project whose floor is 3.12 it imports `TypeIs` from `typing_extensions`, not `typing`, and it skips a rule that needs 3.13 or 3.14 when the floor is below it.
-- The agent reads `references/typing.md` before writing annotations, generics or mypy configuration, and `references/errors.md` before writing exception handling or logging. It reads `references/checks.md` before calling a change done, and before editing a Python CI job. It does not load references for areas the change does not touch.
+- The agent reads the reference for each area the change touches, as the table in `SKILL.md` says, such as `references/typing.md` before writing annotations, `references/testing.md` before writing fixtures or mocks, `references/security.md` before writing SQL or handling a secret, and `references/dependencies.md` before adding a dependency. It reads `references/checks.md` before calling a change done, and before editing a Python CI job. It does not load references for areas the change does not touch.
 - Every function the agent writes, in source and tests, has full annotations and passes `mypy --strict`.
 - Generics use PEP 695 syntax. The agent writes no `TypeVar`, `Generic` or `TypeAlias`.
 - A new error is raised with `raise ... from error` inside `except`. A custom error builds its message in its own `__init__`.

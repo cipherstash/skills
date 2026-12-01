@@ -1,12 +1,15 @@
 """Task groups, timeouts, bounding, locks, cleanup, and task references."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import Protocol
 
 REPLY_SECONDS = 5.0
+
+logger = logging.getLogger(__name__)
 
 
 async def square(item: int) -> int:
@@ -67,19 +70,31 @@ async def transaction[S: Session](session: S) -> AsyncIterator[S]:
         await session.close()
 
 
+class ShutdownError(RuntimeError):
+    """A task was spawned after shutdown started."""
+
+
 class BackgroundTasks:
     def __init__(self) -> None:
         self._tasks: set[asyncio.Task[None]] = set()
+        self._closing = False
 
     def spawn(self, coro: Coroutine[None, None, None]) -> None:
+        if self._closing:
+            coro.close()
+            raise ShutdownError
         task = asyncio.create_task(coro)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
     async def shutdown(self) -> None:
+        self._closing = True
         for task in self._tasks:
             task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        results = await asyncio.gather(*self._tasks, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                logger.error("background task failed", exc_info=result)
 
 
 request_id: ContextVar[str | None] = ContextVar("request_id", default=None)

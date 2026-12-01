@@ -2,7 +2,7 @@
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,15 +13,7 @@ from hypothesis import strategies as st
 from practices.accounts import User, display_name, is_valid_email
 from practices.concurrency import BackgroundTasks
 from practices.frames import FrameError, decode_frame, encode_frame
-from practices.security import add_user, connect, find_user
-
-
-@pytest.fixture
-def db() -> Iterator[sqlite3.Connection]:
-    conn = connect(":memory:")
-    yield conn
-    conn.close()
-
+from practices.security import add_user, find_user
 
 type MakeUser = Callable[[str], User]
 
@@ -35,7 +27,7 @@ def make_user(db: sqlite3.Connection) -> MakeUser:
     return make
 
 
-@pytest.mark.parametrize("name", ["Alice", "Bob"])
+@pytest.mark.parametrize("name", ["Alice", "Bob"], ids=["alice", "bob"])
 def test_a_stored_user_can_be_found(
     db: sqlite3.Connection, make_user: MakeUser, name: str
 ) -> None:

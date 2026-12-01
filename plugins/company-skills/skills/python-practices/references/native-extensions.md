@@ -22,7 +22,7 @@ The Python side follows every other python-practices reference. The Rust side fo
 ## A locked build
 
 - Pin maturin to an exact version in `[build-system] requires`, and in the `dev` dependency group, so the committed `uv.lock` fixes it.
-- In CI, install the locked tools with `uv sync --locked`, then build with build isolation off, such as `uv build --no-build-isolation` or `maturin build` in that environment. Build isolation resolves the backend afresh from the index on every build, so the backend that builds the release would not be the locked one.
+- In CI, install the locked tools as [checks.md](checks.md) says, then build with build isolation off, such as `uv build --no-build-isolation` or `maturin build` in that environment. Build isolation resolves the backend afresh from the index on every build, so the backend that builds the release would not be the locked one.
 - Commit `Cargo.lock`, and build with `--locked`, so the Rust dependencies are fixed too.
 - Building the package runs `build.rs` and procedural macros from the Rust dependency tree. That is part of the Python execution surface, as [checks.md](checks.md#execution-surface) lists.
 

@@ -8,7 +8,7 @@ argument-hint: "[CIP-XXXX ...] [dry run]"
 
 Turn Todo Vanta issues in Linear into verified pull requests. A patch counts only when [scripts/deps.py](scripts/deps.py) shows that no lockfile in the repository still resolves a vulnerable version. The package manager exiting 0 is not enough: a transitive pin or a second lockfile routinely survives a bump.
 
-The run never asks a question, and behaves the same whether a person is present or not. When a decision belongs to a human, it leaves the evidence on the Linear issue and moves on. A request that names a package but neither an issue nor enough to find one (no matching open `[Vanta] Remediate` issue, and the repo or the fix version missing) is reported as **skipped**, with what is missing, and no work starts on it.
+The run never asks a question, and behaves the same whether a person is present or not. When a decision belongs to a human, it leaves the evidence on the Linear issue and moves on. A request that names a package but neither an issue nor enough to find one (no matching open `[Vanta] Remediate` issue, and the repo or the fix version missing) is reported as **skipped**, and no work starts on it. The report names the package, says the search for a matching open `[Vanta] Remediate` issue found none, names what is missing (the repo, the fix version, or both), says no work started, and says that an issue id, or the missing repo or fix version, would let it go on.
 
 ## Start of run
 

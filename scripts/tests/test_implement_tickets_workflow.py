@@ -246,6 +246,24 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertIn("git switch --detach", " ".join(prompt(r, label).split()))
 
+    def test_agents_release_the_branch_whether_or_not_they_pushed(self):
+        # A fix round that pushes nothing (review-fix stopped, or every finding refuted) still checked out the
+        # branch, and an up-to-date branch in the sync is never pushed; both must still detach (PR 239 review).
+        r = run([ticket(2), ticket(3, [2])], overrides={"review #3": review_with(FINDING, "b3")})
+        for label in ("build #2", "fix #3 r1", "sync stack"):
+            with self.subTest(label=label):
+                text = " ".join(prompt(r, label).split())
+                self.assertNotIn("Once the push is done, run `git switch --detach`", text)
+                self.assertNotIn("After each push, run `git switch --detach`", text)
+                self.assertRegex(text, r"pushed or not")
+
+    def test_fix_step_leaves_the_pr_title_body_and_links_alone(self):
+        # authoring-pull-requests rewrites an open PR's title and body when the change alters what they say,
+        # which would drop the stack's body rules the PR step wrote (PR 239 review).
+        text = self.fix_prompt()
+        self.assertIn("Leave the PR's title, body and links unchanged", text)
+        self.assertIn("no `company-skills:linking-github-issues` call", text)
+
     def test_fix_step_passes_findings_to_review_fix_by_handoff_file(self):
         text = self.fix_prompt()
         # The agent writes the findings to a handoff file and gives review-fix only its path.

@@ -66,8 +66,8 @@ const note = (ticket, step, kind, items) => {
 }
 
 // A worktree keeps its branch checked out, and git refuses to check out a branch another worktree holds,
-// so every agent that pushes a branch detaches afterwards, freeing it for the next agent's worktree.
-const RELEASE = `Once the push is done, run \`git switch --detach\` so the branch is free for the next agent's worktree.`
+// so every agent that checks out a branch detaches when its work ends, pushed or not, freeing it for the next agent's worktree.
+const RELEASE = `When your work ends, pushed or not, run \`git switch --detach\` so the branch is free for the next agent's worktree.`
 
 const RULES = `
 Rules for every step of this run:
@@ -522,7 +522,8 @@ ${RULES}
 3. Then commit and push the fixes with \`company-skills:authoring-pull-requests\`, to \`${o.branch}\` only,
    with two changes for a stack: its <base> is \`${o.base}\` for the signature range, and you never
    re-sign the branch by rebase (if a commit needs a new signature, record a deviation instead).
-   Do not reply to or resolve threads. ${RELEASE}
+   Leave the PR's title, body and links unchanged: skip its step that updates an open PR, and make
+   no \`company-skills:linking-github-issues\` call. Do not reply to or resolve threads. ${RELEASE}
 Findings for the handoff file:
 ${JSON.stringify(pending, null, 2)}`, {
           label: `fix #${t.number} r${round}`, phase: 'Fix', model: OPUS, isolation: 'worktree', schema: FIX_SCHEMA,
@@ -670,7 +671,7 @@ ${JSON.stringify(edges, null, 2)}
 For each entry in order, where its base is not \`${BASE}\`: fetch both, merge \`origin/<base>\` into the branch
 (merge, never rebase), keep both sides of any conflict and record it, rerun the checks
 (${plan.checks.map(c => '`' + c + '`').join('; ') || 'the repository checks'}), and push the branch. A branch already
-containing its base is "up to date". Do not touch \`${BASE}\`. After each push, run \`git switch --detach\`, so no branch stays checked out in this worktree.`, {
+containing its base is "up to date". Do not touch \`${BASE}\`. After each branch, pushed or not, run \`git switch --detach\`, so no branch stays checked out in this worktree.`, {
     label: 'sync stack', phase: 'Stack', model: OPUS, isolation: 'worktree', schema: SYNC_SCHEMA,
   })
   if (sync) {

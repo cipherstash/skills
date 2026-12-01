@@ -84,15 +84,23 @@ def triggers(workflow):
     return on
 
 
+# GitHub's default pull_request activity types, and edited, which GitHub sends when a pull request's base changes.
+RETARGET_TYPES = ["opened", "synchronize", "reopened", "edited"]
+# A step with this condition still runs after an earlier step fails, and its own failure fails the job.
+NOT_CANCELLED = "${{ !cancelled() }}"
+
+
 def trigger_problems(workflow, job_name):
     """Return why some pull requests would skip the job named job_name, or [] when every one runs it."""
     problems = []
     on = triggers(workflow)
     if "pull_request" not in on:
         problems.append("the workflow does not run on pull_request")
-    elif on["pull_request"]:
+    elif on["pull_request"] and on["pull_request"] != {"types": RETARGET_TYPES}:
         # A branch or path filter would let some pull requests skip the suite. In place allows a path filter beside a
-        # changes job that fails closed, which this helper cannot check, so it fails every filter.
+        # changes job that fails closed, which this helper cannot check, so it fails every filter. The one filter it
+        # allows is the default activity types plus edited, which runs the job again when a pull request is
+        # retargeted.
         problems.append(f"the pull_request trigger has a filter: {on['pull_request']}")
     job = workflow["jobs"][job_name]
     if "if" in job:
@@ -129,9 +137,12 @@ def exit_problems(workflow, job_name):
             problems.append(f"{owner} sets a default shell")
     for step in job["steps"]:
         label = step_label(step)
-        for key in ("continue-on-error", "if", "shell"):
+        for key in ("continue-on-error", "shell"):
             if key in step:
                 problems.append(f"step {label!r} sets {key}")
+        # Any other condition can skip the step, and a skipped step passes.
+        if "if" in step and step["if"] != NOT_CANCELLED:
+            problems.append(f"step {label!r} runs only if {step['if']}")
         lines = list(shell_lines(step.get("run") or ""))
         pipefail = False
         for index, line in enumerate(lines):

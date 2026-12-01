@@ -246,7 +246,7 @@ The code review skills were renamed in 0.8.0 and their deprecated aliases were r
 
 ## Contribute
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md) to add or change a skill: naming, progressive disclosure, required behavior cases, releases, and the validation commands to run. Pull requests run `python3 scripts/validate.py`, `python3 -m unittest discover -s scripts/tests`, and each skill's `tests/` suite in GitHub Actions; the `claude plugin validate --strict` checks run locally only.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) to add or change a skill: naming, progressive disclosure, required behavior cases, releases, and the validation commands to run. Pull requests run `python3 scripts/validate.py`, the link and anchor check, `python3 -m unittest discover -s scripts/tests`, each skill's `tests/` suite, and `claude plugin validate --strict` on the marketplace and the plugin in GitHub Actions.
 
 The `golang-practices` script tests check that every Go block in the skill's references is quoted from a file in its examples module. They also run each benchmark in that module once. A separate job runs the Go check suite, listed in [`references/checks.md`](plugins/company-skills/skills/golang-practices/references/checks.md), over the module.
 

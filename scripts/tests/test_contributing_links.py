@@ -95,6 +95,7 @@ class ContributingLinksTest(unittest.TestCase):
             "docs/adr/0001-one-check-suite-policy-for-every-language.md",
             "docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md",
             "docs/adr/0003-settle-shared-language-decisions-once.md",
+            "docs/adr/0006-advisory-checks-report-without-blocking.md",
             "GLOSSARY.md#language-skills",
         ):
             with self.subTest(target=target):

@@ -113,7 +113,7 @@ A check is in place when it is a GitHub Actions step that runs on `pull_request`
 _Avoid_: Enabled, configured, present
 
 **Advisory check**:
-A check that a language's `checks.md` pins and that CI runs on every `pull_request`, but that never blocks the merge. A review quotes its result as evidence, as it does for a check suite check, and judges what the result means. An advisory check is not part of the check suite. It does not count toward **In place**, and the rules against ignoring an exit status do not apply to it. When a repository lacks an advisory check that its language's `checks.md` lists, the review reports it as one line in its own part of the report, never as a finding.
+A check that a language's `checks.md` pins and that CI runs on every `pull_request`, in a job of its own that is not a required status check, so it never blocks the merge. The step's exit status is the tool's result, and nothing may ignore it, as for a check suite check. A failure therefore shows as that job's failed check run. A review reads that check run for the commit it reviews, quotes its result as evidence, and judges what the result means. An advisory check is not part of the check suite and does not count toward **In place**. The review reports each advisory check in its report's `## Advisory checks` section: the result, or "missing" when the repository lacks a check that its language's `checks.md` lists. It is never a finding.
 _Avoid_: Optional check, soft gate, non-blocking check
 
 **Execution surface**:

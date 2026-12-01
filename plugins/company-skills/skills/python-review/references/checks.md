@@ -186,7 +186,7 @@ An exemption architecture decision record (ADR) in the repository at the base co
    - ruff: `ruff check --exit-zero`, `--fix` in CI, dropping a required family, a broad `per-file-ignores`, or `extend-exclude` over source;
    - mypy: no `--strict`, or `ignore_errors`, `follow_imports = "skip"`, `ignore_missing_imports` for the whole project, or a narrower list of files;
    - pytest: a new `--deselect`, `-k`, `--ignore`, or `-p no:` in its `addopts`, or `--no-cov`;
-   - pip-audit: dropping `--strict`, or adding `--ignore-vuln` outside the rule python-practices names;
+   - pip-audit: dropping `--strict`, or adding `--ignore-vuln`;
    - semgrep: a run without `--error`, or a `.semgrepignore` entry that skips source or tests.
 
    Report each as a `major` finding under testing and coverage, at the line in the workflow or configuration, so the verdict is `REQUEST_CHANGES`.

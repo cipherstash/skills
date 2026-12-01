@@ -68,6 +68,14 @@ def step_using(job, action):
     return matches[0]
 
 
+def step_running(job, text):
+    """Return the one step in job whose run script contains text."""
+    matches = [step for step in WORKFLOW["jobs"][job]["steps"] if text in (step.get("run") or "")]
+    if len(matches) != 1:
+        raise AssertionError(f"want one step in {job} that runs {text}, found {len(matches)}")
+    return matches[0]
+
+
 class PythonCheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
     CHECKS = CHECKS
     JOB = SUITE_JOB
@@ -223,10 +231,13 @@ class PythonAdvisoryChecksWorkflowTests(unittest.TestCase):
         self.assertRegex(
             "\n".join(commands_in(ADVISORY_JOB, ".")),
             rf"(?m)^uvx griffe@{version} check practices --search {EXAMPLES}/src"
-            rf' --against "origin/\$BASE_REF" --format github$',
+            rf' --against "\$AGAINST" --format github$',
         )
-        step = next(step for step in WORKFLOW["jobs"][ADVISORY_JOB]["steps"] if "griffe" in (step.get("run") or ""))
-        self.assertEqual(step["env"]["BASE_REF"], "${{ github.base_ref }}")
+        # The base branch on a pull request; on a push to main, which has none, the commit before the push.
+        self.assertEqual(
+            step_running(ADVISORY_JOB, "griffe")["env"]["AGAINST"],
+            "${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}",
+        )
 
     def test_fetches_the_history_griffe_compares_against(self):
         self.assertEqual(step_using(ADVISORY_JOB, "actions/checkout")["with"]["fetch-depth"], 0)

@@ -240,7 +240,8 @@ jobs:
       # Compares the public API with the pull request's base branch. griffe reads
       # the base from a git worktree of the whole repository, so it runs from the
       # root, with the search path from there.
+      # On a push there is no base branch, so it compares with the commit before the push.
       - name: griffe check
         env:
-          BASE_REF: ${{ github.base_ref }}
-        run: uvx griffe@2.4.1 check practices --search plugins/company-skills/skills/python-practices/examples/src --against "origin/$BASE_REF" --format github
+          AGAINST: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: uvx griffe@2.4.1 check practices --search plugins/company-skills/skills/python-practices/examples/src --against "$AGAINST" --format github

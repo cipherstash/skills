@@ -49,6 +49,7 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 branch = true
+# The src layout. In a flat layout, name the package and the tests instead, or coverage leaves the package out.
 source = ["src", "tests"]
 
 [tool.coverage.report]

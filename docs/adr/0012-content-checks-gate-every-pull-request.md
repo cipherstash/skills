@@ -28,6 +28,8 @@ Two checks are left for later issues. One checks that the scripts a skill names 
 
 The plugin includes its tests, so even a change to those tests requires a version bump. Two pull requests cannot merge with the same version. Pull request checks do not run again when another change merges into `main`. The up-to-date rule requires the remaining pull request to merge in `main`. If that pull request still uses the same version, the check fails until the author bumps it again.
 
-If a new check finds a problem on its first run, fix the problem in the pull request that adds the check. That pull request takes the next version that no open pull request has claimed.
+Every pull request into `main` must update its branch if another pull request merges first, even if neither changes the plugin.
+
+Under the no-baseline rule, the pull request that adds a check must fix any problem the check finds on its first run. That pull request takes the next version that no open pull request has claimed.
 
 CI installs Node and two more pinned tools, remark-validate-links with its plugins and Claude Code, and each pin needs moving from time to time. The link and anchor check does not check raw HTML links, such as `<a href>`. The repository has none today. A skill that uses a Claude Code key cannot be uploaded to claude.ai as a standalone skill without removing that key first.

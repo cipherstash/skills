@@ -28,6 +28,7 @@ LINK_CHECK_STEP = re.compile(r"setup-node|\bnpm\b|\bnpx\b|\bremark\b|ls-files")
 # A repository that is not this one: remark-validate-links then reads no Git remote, and leaves every
 # https://github.com/cipherstash/skills/blob/<ref>/... link alone instead of resolving it against the working tree.
 VALIDATE_LINKS = "--use 'remark-validate-links=repository:\"none/none\"'"
+REMARK_COMMAND = r"\bnpx --no-install remark\b"
 REMARK_ARGS = re.compile(r"npx --no-install remark\b.*?(?= \"\$)")
 CONTRIBUTING = REPO / "CONTRIBUTING.md"
 MANIFEST = json.loads((REPO / "package.json").read_text(encoding="utf-8"))
@@ -42,6 +43,27 @@ def commands():
 def index_of(pattern):
     """Return the index of the first command line of the validate job that matches pattern, or None."""
     return next((index for index, line in enumerate(commands()) if re.search(pattern, line)), None)
+
+
+def find_step(pattern, command):
+    """Return the required step's index and definition, or fail with its command."""
+    steps = WORKFLOW["jobs"][JOB]["steps"]
+    index = next(
+        (index for index, step in enumerate(steps) if re.search(pattern, step.get("run") or "")),
+        None,
+    )
+    if index is None:
+        raise AssertionError(f"no step runs {command}")
+    return index, steps[index]
+
+
+def fixture_environment():
+    # Git hooks can point at the caller's checkout, and Bash startup files or functions can replace commands.
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("GIT_", "BASH_FUNC_")) and key not in {"BASH_ENV", "ENV"}
+    }
 
 
 class LinksWorkflowTests(unittest.TestCase):
@@ -76,7 +98,7 @@ class LinksWorkflowTests(unittest.TestCase):
         )
 
     def test_runs_remark_validate_links_with_frail_after_the_install(self):
-        remark = index_of(r"\bnpx --no-install remark\b")
+        remark = index_of(REMARK_COMMAND)
         self.assertIsNotNone(remark, f"no step runs the installed remark-cli: {commands()}")
         line = commands()[remark]
         # Without --frail a broken link is only a warning and remark exits 0.
@@ -93,8 +115,8 @@ class LinksWorkflowTests(unittest.TestCase):
         # From the validate.py step on, so that a validate.py or Claude Code validator failure skips neither the link
         # and anchor check, the setup it needs, nor the other validator.
         steps = WORKFLOW["jobs"][JOB]["steps"]
-        validator = next(index for index, step in enumerate(steps) if "scripts/validate.py" in (step.get("run") or ""))
-        remark = next(index for index, step in enumerate(steps) if "npx --no-install remark" in (step.get("run") or ""))
+        validator, _ = find_step(r"scripts/validate\.py\b", "scripts/validate.py")
+        remark, _ = find_step(REMARK_COMMAND, "npx --no-install remark")
         self.assertLess(validator, remark, "the link and anchor check runs before validate.py")
         later = steps[validator + 1:]
         self.assertTrue(steps[remark + 1:], "no step runs after the link and anchor check")
@@ -104,7 +126,7 @@ class LinksWorkflowTests(unittest.TestCase):
                 self.assertIn("!cancelled()", step.get("if") or "")
 
     def test_contributing_gives_the_command_ci_runs(self):
-        remark = index_of(r"\bnpx --no-install remark\b")
+        remark = index_of(REMARK_COMMAND)
         self.assertIsNotNone(remark, f"no step runs the installed remark-cli: {commands()}")
         args = REMARK_ARGS.search(commands()[remark])
         self.assertIsNotNone(args, commands()[remark])
@@ -127,26 +149,30 @@ class LinksBehaviorTests(unittest.TestCase):
     def setUpClass(cls):
         bash = shutil.which("bash")
         has_mapfile = bash and subprocess.run(
-            [bash, "-c", "mapfile -d '' files </dev/null"], capture_output=True, timeout=10
+            [bash, "-c", "mapfile -d '' files </dev/null"],
+            env=fixture_environment(),
+            capture_output=True,
+            timeout=10,
         ).returncode == 0
-        if not (has_mapfile and shutil.which("npx") and (REPO / "node_modules" / ".bin" / "remark").is_file()):
-            message = "Link fixtures need Bash with mapfile and the Node tools from npm ci"
+        if not (
+            has_mapfile
+            and shutil.which("git")
+            and shutil.which("npx")
+            and (REPO / "node_modules" / ".bin" / "remark").is_file()
+        ):
+            message = "Link fixtures need Git, Bash with mapfile, and the Node tools from npm ci"
             if os.environ.get("GITHUB_ACTIONS") == "true":
                 raise AssertionError(message)
             raise unittest.SkipTest(message)
         cls.bash = bash
+        _, step = find_step(REMARK_COMMAND, "npx --no-install remark")
+        cls.link_command = step["run"]
 
     def run_check(self, markdown):
-        step = next(
-            step["run"]
-            for step in WORKFLOW["jobs"][JOB]["steps"]
-            if re.search(r"\bnpx --no-install remark\b", step.get("run", ""))
-        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            # Git hooks can export variables that point at the caller's checkout.
             env = {
-                **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+                **fixture_environment(),
                 "GIT_CONFIG_GLOBAL": os.devnull,
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "RUNNER_TEMP": directory,
@@ -158,10 +184,14 @@ class LinksBehaviorTests(unittest.TestCase):
             (root / ".claude").mkdir()
             (root / ".claude" / "fixture.md").write_text(markdown, encoding="utf-8")
             (root / "untracked.md").write_text("[Missing](missing.md)\n", encoding="utf-8")
-            for args in (["init", "--quiet"], ["add", "--force", "--", "docs/guide.md", ".claude/fixture.md"]):
+            for args in (
+                ["init", "--quiet"],
+                ["remote", "add", "origin", "https://github.com/cipherstash/skills.git"],
+                ["add", "--force", "--", "docs/guide.md", ".claude/fixture.md"],
+            ):
                 subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True, timeout=10)
             return subprocess.run(
-                [self.bash, "-e", "-c", step],
+                [self.bash, "-e", "-c", self.link_command],
                 cwd=root,
                 env=env,
                 capture_output=True,
@@ -189,6 +219,7 @@ class LinksBehaviorTests(unittest.TestCase):
             "[Relative](../docs/guide.md#setup)\n\n"
             "[Root](/docs/guide.md#setup-1)\n\n"
             "[Full GitHub URL](https://github.com/cipherstash/skills/blob/main/missing.md)\n\n"
+            "Note[^n].\n\n[^n]: Details.\n\n"
             "```md\n[Ignore](missing.md)\n```\n"
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

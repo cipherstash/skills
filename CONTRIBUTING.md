@@ -191,16 +191,19 @@ A name that never shipped in a release needs no alias.
 
 ## Validation
 
-Run the repository validator before opening a pull request. It needs PyYAML, at the version CI installs. Where pip refuses to install into the system Python (an "externally-managed-environment" error), install it in a virtual environment first:
+Run the repository validator before opening a pull request. Use the same PyYAML version as CI. If pip returns an `externally-managed-environment` error, install PyYAML in a virtual environment.
+
+The link tests run the CI link check against a small Git checkout. The tests need Git, Bash 4.4 or later, and the Node tools that `npm ci` installs. If a prerequisite is missing, the test suite skips the link tests locally but fails in CI.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate  # only where pip refuses the system Python
 python3 -m pip install pyyaml==6.0.2
 python3 scripts/validate.py
+npm ci
 python3 -m unittest discover -s scripts/tests
 ```
 
-With Node installed, also run the link and anchor check, as [Content checks](#content-checks) shows.
+Then run the [link and anchor check](#content-checks).
 
 CI runs Claude Code's plugin validator on every pull request, so running it locally is optional. CI runs `claude plugin validate . --strict --json` and `claude plugin validate plugins/company-skills --strict --json` from a pinned Claude Code, and fails unless each exits 0 and prints the validator's JSON report with no directory finding. The validator reports a directory finding, such as a missing icon, as a warning that does not fail the command, so CI reads the report to catch it. The validator needs no credentials. To run it locally, keep `--strict` in both commands. If a command prints prose instead of a validation report, treat it as a failure. Claude Code has sometimes read these commands as a prompt and started a session. That session printed its own answer, not the validator's report.
 
@@ -223,7 +226,5 @@ The link and anchor check runs remark-validate-links at the versions in `package
 npm ci
 git ls-files -z -- '*.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
-
-The repository tests run the CI link check against a small Git checkout. Run `npm ci` first to include these tests locally. The tests need Bash 4.4 or later.
 
 Each problem is one line under the file's name, giving the line and column of the link, then the message. `Cannot find file` means the link's file does not exist. `Cannot find heading for` means no heading in that file makes the anchor. Anchors follow GitHub's rules: lowercase, punctuation dropped, spaces turned into hyphens, and `-1`, `-2` added to repeated headings. The tool calls each problem a `warning`, but `--frail` makes any warning fail the check. Fix the link. Do not rename a heading to suit the tool.

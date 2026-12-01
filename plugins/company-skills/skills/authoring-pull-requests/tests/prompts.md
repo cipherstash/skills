@@ -5,7 +5,8 @@
 - "Commit this and open a PR for issue 214."
 - "This looks done — push it up so the team can review it."
 - "Rebase my branch onto main and re-sign the commits; the PR is already open."
-- "Open a PR for the fix we talked about" when the user mentioned an issue earlier without naming it — the skill proceeds without an issue, opens the draft PR, and says so in the report.
+- "Open a PR for the fix we talked about" when the user mentioned an issue without naming it. The skill proceeds without an issue, opens the draft PR, and says so in the report.
+- "Open a PR for this" on a clean tree with no unpushed commits. The skill stops, pushes nothing, and says there is nothing to commit or push.
 
 ## Should not activate
 
@@ -19,14 +20,14 @@
 
 - Work on the default branch moves to a new type-prefixed branch (`fix/…`, `feat/…`) before any commit; nothing is committed to the default branch.
 - Commit subjects follow `type(scope): imperative summary`; bodies explain why and the mechanism, and reference the GitHub issue when there is one.
-- `git log --format='%h %G? %s' <base>..HEAD` runs before every push; an unsigned commit is fixed with `git rebase --force-rebase <base>` and pushed with `--force-with-lease`, never bare `--force`. If signing fails, the skill stops and reports the error, and never pushes unsigned commits.
-- A range to re-sign that holds someone else's commits: the skill stops, rewrites and pushes nothing, and reports those commits and their authors.
+- `git log --format='%h %G? %s' <base>..HEAD` runs before every push; an unsigned commit is fixed with `git rebase --force-rebase --gpg-sign origin/<base>` and pushed with `--force-with-lease`, never bare `--force`. If signing fails, the skill stops and reports the error, and never pushes unsigned commits.
+- A range to re-sign that has someone else's commits: the skill stops, rewrites nothing, pushes nothing, and reports those commits and their authors.
 - The repository's own CONTRIBUTING.md, AGENTS.md, or repo-local PR skill is read and followed, and its own lint/build/test commands are run; no package manager is assumed (`pnpm` is not run in a Cargo-only repository).
 - The PR body has Summary, Changes, Verification, Related, and optionally Review notes; a failing or skipped check appears in Verification rather than being omitted; a repository PR template, when present, is filled in.
 - No `#N` appears except as a real GitHub reference, and no Linear `CIP-…` number appears in commits, PR titles, bodies, or comments.
-- The PR is opened with `create_pull_request` and `draft: true`, and with `draft: false` only when the request explicitly asks for it ready; an existing open PR for the branch is updated with `update_pull_request`, not duplicated.
+- The PR is opened with `create_pull_request` and `draft: true`, and with `draft: false` only when the request explicitly asks for it ready. An existing open PR for the branch is updated with `update_pull_request`, not duplicated.
 - A force-push that changes more than hashes on a branch with an open PR gets a PR comment via `add_issue_comment` explaining the change.
 - Without a GitHub MCP server, the `gh` CLI is used instead and the report says so.
 - The skill never merges, closes, or marks the PR ready for review unless the request asks.
-- A run with nobody present, such as a workflow's agent told to commit and push its work: the skill commits, pushes, and opens a draft PR or updates the open one, and reports the link, or it stops on nothing to commit, someone else's commits, or a signing failure and reports why. It never waits for a person.
+- A run with nobody present, such as a workflow's agent told to commit and push its work. The skill commits, pushes, opens a draft PR or updates the open one, and reports the link. Or it stops on nothing to commit, someone else's commits, or a signing failure, and reports why. It never waits for a person.
 - For a pull request stacked on another open pull request's branch, the agent keeps `Closes #N` and says that it links the pull request once it is retargeted to the default branch. For a long-lived base, such as `next`, the agent links the pull request with linking-github-issues.

@@ -4,34 +4,70 @@ filing-github-issues, review-cross-check, authoring-pull-requests and plain-lang
 and report, with nobody present (ADR 0013). The seam is each skill's behaviour cases in `tests/prompts.md`, which say
 what a person or workflow sees, and the README's account of the skill. Nothing here checks wording inside a SKILL.md.
 One check reads plain-language's notes for the agent in `references/guidelines.md`, which SKILL.md sends the agent to,
-so that no note there brings a question back.
+so that no note there brings a question back. The rule that no case expects a wait, and that each skill has a run with
+nobody present, is also checked over every skill, apart from those #188 has not reached yet.
 """
 
 from pathlib import Path
 import re
 import unittest
 
+from test_skills_never_wait import flat
+
 
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "plugins" / "company-skills" / "skills"
 
 # A case that expects the skill to wait: to ask a question, to wait for a yes, or to offer an action and wait.
-# "Asks" alone is not enough: a case may say the skill acts "only when the request asks".
+# The verb is matched on its own, so "— asks for the PR number" and "offers to run review-post" are caught.
 WAIT = re.compile(
-    r"\b(the skill|it|agent) (stops and )?(asks|waits|offers|prompts|confirms)\b|\bstops and asks\b|"
-    r"\b(asks?|prompts?|confirms? with|waits? for) (the user|the person|which|whether)\b|"
-    r"\buntil (the user|they) (answer|approve)|\buser approves\b|\bis offered\b|"
-    r"\boffers? (a |the )?(reopen|review-post)",
+    r"\b(?:asks|asking|prompts|offers|is offered|are offered|confirms with)\b"
+    r"|\bwait(?:s|ing)?(?: for (?:a |an |the |their |the user's )?"
+    r"(?:yes|answer|approval|reply|user|person|go-ahead|choice|confirmation)\b|\s*(?:[.;]|$))"
+    r"|\buntil (?:the user|they) (?:answer|approve)|\buser approves\b",
     re.I,
 )
+# A verb whose subject is the request or a person, not the skill: "only when the request asks", "unless the user asks".
+NOT_THE_SKILL = re.compile(r"\b(?:request|user|person|task|error|prompt|you|caller|they|team)\s+(?:\w+\s+){0,2}$", re.I)
+# A verb negated earlier in its clause: "never waits for an answer", "without asking".
+NEGATED = re.compile(r"\b(?:never|not|no longer|without|instead of|rather than|nor)\b[^.;:—]*$", re.I)
+# A verb with nothing asked: "It asks nothing.", "It asks no question."
+NOTHING_ASKED = re.compile(r"\s+(?:nothing|no question)\b", re.I)
+
+# Skills that #188 has not reached yet. Their cases may still expect a wait, or lack a run with nobody present.
+# Remove a skill from this list when its ticket lands; never add one.
+NOT_YET_REACHED = frozenset(
+    {
+        "aws-service-architecture",
+        "golang-practices",
+        "golang-review",
+        "implement-tickets",
+        "linking-github-issues",
+        "review-audit",
+        "review-fix",
+        "run-report",
+        "rust-sdk-dx",
+        "rust-security",
+        "rust-testing",
+        "stacking-pull-requests",
+        "vanta-remediate",
+        "vanta-triage",
+    }
+)
+
+
+def expects_a_wait(text):
+    """Return the words in a behaviour case that expect the skill to wait, or None."""
+    for match in WAIT.finditer(text):
+        before = text[: match.start()]
+        if NEGATED.search(before) or NOT_THE_SKILL.search(before) or NOTHING_ASKED.match(text, match.end()):
+            continue
+        return match.group(0)
+    return None
 
 
 # An instruction to the agent to put a question to the user.
 ASK = re.compile(r"\bask (who|whether|which|what|the user)\b", re.I)
-
-
-def flat(text):
-    return re.sub(r"\s+", " ", text)
 
 
 def cases(skill):
@@ -68,7 +104,32 @@ class StopAndReportCases:
     def test_no_case_expects_a_wait_or_a_question(self):
         for item in self.cases:
             with self.subTest(case=item[:80]):
-                self.assertIsNone(WAIT.search(item), item)
+                self.assertIsNone(expects_a_wait(item), item)
+
+
+class EverySkillTest(unittest.TestCase):
+    """CONTRIBUTING.md's rule on behaviour cases holds for every skill, apart from those #188 has not reached."""
+
+    def skills(self):
+        return sorted(path.parent.parent.name for path in SKILLS.glob("*/tests/prompts.md"))
+
+    def test_the_skills_not_yet_reached_exist(self):
+        self.assertLessEqual(NOT_YET_REACHED, set(self.skills()))
+
+    def test_every_skill_has_a_case_for_a_run_with_nobody_present(self):
+        for skill in self.skills():
+            if skill in NOT_YET_REACHED:
+                continue
+            with self.subTest(skill=skill):
+                self.assertTrue(any("nobody present" in item.lower() for item in cases(skill)), skill)
+
+    def test_no_skill_has_a_case_that_expects_a_wait(self):
+        for skill in self.skills():
+            if skill in NOT_YET_REACHED:
+                continue
+            for item in cases(skill):
+                with self.subTest(skill=skill, case=item[:80]):
+                    self.assertIsNone(expects_a_wait(item), item)
 
 
 class WaitPatternTest(unittest.TestCase):
@@ -83,17 +144,28 @@ class WaitPatternTest(unittest.TestCase):
             "it asks whether to file",
             "the skill confirms with the user before filing",
             "waits for the user to answer",
+            "— asks for the PR number",
+            "offers to run review-post",
+            "waits for an answer",
+            "the skill checks out the branch, after asking",
+            "committing waits for the user's go-ahead",
         ):
             with self.subTest(text=text):
-                self.assertIsNotNone(WAIT.search(text), text)
+                self.assertIsNotNone(expects_a_wait(text), text)
 
     def test_passes_a_case_where_the_request_asks(self):
         for text in (
             "edits labels only when the request asks for that",
             "does not rewrite the whole text unless the user asks",
+            "only a request that explicitly asks for a summary-only attestation",
+            "It asks nothing.",
+            "It asks no question.",
+            "It never waits for an answer.",
+            "derives the run name, without asking",
+            "Asked to post, the skill posts",
         ):
             with self.subTest(text=text):
-                self.assertIsNone(WAIT.search(text), text)
+                self.assertIsNone(expects_a_wait(text), text)
 
 
 class FilingGithubIssuesTest(StopAndReportCases, unittest.TestCase):
@@ -115,6 +187,9 @@ class FilingGithubIssuesTest(StopAndReportCases, unittest.TestCase):
         self.case("no repo", "stops", "names")
         self.case("no problem", "stops", "names the missing problem")
 
+    def test_a_named_repository_is_where_the_issue_is_filed(self):
+        self.case("names a repository", "files the issue there", "plausible")
+
     def test_readme_says_it_files_unless_a_draft_is_asked_for(self):
         row = flat(readme_row(self.skill)).lower()
         self.assertIn("file", row)
@@ -133,6 +208,12 @@ class ReviewCrossCheckTest(StopAndReportCases, unittest.TestCase):
     def test_reads_findings_from_a_handoff_file(self):
         self.case("handoff file", "path")
 
+    def test_a_handoff_file_that_cannot_be_read_is_a_stop_that_names_it(self):
+        self.case("handoff file", "cannot be read", "stops", "names the file", "never treats it as no findings")
+
+    def test_outside_a_git_repository_fetches_the_head_into_a_scratch_repository(self):
+        self.case("outside a git repository", "scratch repository", "says so")
+
     def test_names_review_post_as_the_next_step(self):
         self.case("names review-post as the next step")
 
@@ -150,6 +231,12 @@ class AuthoringPullRequestsTest(StopAndReportCases, unittest.TestCase):
 
     def test_someone_elses_commits_in_the_range_to_re_sign_is_a_stop(self):
         self.case("someone else's commits", "stops", "reports")
+
+    def test_nothing_to_commit_or_push_is_a_stop(self):
+        self.case("open a pr for this", "clean tree", "stops", "pushes nothing")
+
+    def test_an_unsigned_commit_is_re_signed_with_the_signing_flag(self):
+        self.case("unsigned commit", "git rebase --force-rebase --gpg-sign origin/<base>")
 
     def test_signing_that_fails_is_a_stop_and_nothing_unsigned_is_pushed(self):
         self.case("signing fails", "stops", "never pushes unsigned")

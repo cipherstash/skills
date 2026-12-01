@@ -16,7 +16,7 @@ Turn finished work into a branch, signed commits, and a draft pull request a rev
 
 If there is nothing to commit and no unpushed commits, stop and say so.
 
-Invoking this skill is the request to commit, push, and open or update the pull request. The skill never waits for a person. Some steps would lose work or push unsigned commits. Instead of those, the skill stops: it takes no further action, and reports what it found, what it did, and what would let it go on.
+Invoking this skill is the request to commit, push, and open or update the pull request. The skill never waits for a person. Some steps would lose work or push unsigned commits. Instead of those, the skill stops. It takes no further action, and reports what it found, what it did, and what would let it go on.
 
 ## Tools
 

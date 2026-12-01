@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Validate repository manifests and Agent Skills without third-party packages."""
+"""Validate repository manifests and Agent Skills.
+
+Needs PyYAML, which CI installs, to read SKILL.md frontmatter as the hosts do.
+"""
 
 from __future__ import annotations
 
 import fnmatch
+import functools
 import json
 import re
 import sys
@@ -11,16 +15,53 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins" / "company-skills"
+# The plugin and its three manifests, as paths from the repository root. scripts/check_version_bump.py and the tests
+# import these, so adding or moving a manifest is one edit here.
+PLUGIN_PATH = "plugins/company-skills"
+MANIFESTS = (
+    f"{PLUGIN_PATH}/plugin.json",
+    f"{PLUGIN_PATH}/.codex-plugin/plugin.json",
+    f"{PLUGIN_PATH}/.claude-plugin/plugin.json",
+)
+PLUGIN = ROOT / PLUGIN_PATH
 SKILLS = PLUGIN / "skills"
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+# The grammar from semver.org's specification, version 2.0.0, shared with scripts/check_version_bump.py so a version
+# this validator accepts is one the version bump check can compare. [0-9], not \d, which matches any Unicode digit.
+SEMVER_NUMBER = r"(?:0|[1-9][0-9]*)"
+SEMVER_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
+SEMVER = re.compile(
+    rf"({SEMVER_NUMBER})\.({SEMVER_NUMBER})\.({SEMVER_NUMBER})"
+    rf"(?:-({SEMVER_IDENTIFIER}(?:\.{SEMVER_IDENTIFIER})*))?"
+    r"(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?"
+)
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 LINK_RE =re.compile(r"\[[^]]*]\(([^)]+)\)")
 REQUIRED_CASES = ("Should activate", "Should not activate", "Expected behavior")
 RESERVED_WORDS = ("anthropic", "claude")
 XML_TAG_RE = re.compile(r"<[^>]+>")
+# A frontmatter delimiter: three dashes at the start of the line. An indented
+# --- is content, such as a line of a block-scalar description.
+DELIMITER_RE = re.compile(r"---[ \t]*")
 errors: list[str] = []
+
+# The only keys a published SKILL.md's frontmatter may use, as ADR 0012
+# decides (docs/adr/0012-content-checks-gate-every-pull-request.md): the
+# portable Agent Skills keys, then the Claude Code keys company-skills uses.
+# Adding a key here is a reviewed change.
+ALLOWED_FRONTMATTER_KEYS = frozenset(
+    {
+        "name",
+        "description",
+        "license",
+        "compatibility",
+        "metadata",
+        "allowed-tools",
+        "argument-hint",
+        "user-invocable",
+        "disable-model-invocation",
+    }
+)
 
 # Plugins each catalog lists beside company-skills, for users to install by
 # name. company-skills must not declare them as dependencies: Claude Code
@@ -49,6 +90,12 @@ FALLBACK_RE = re.compile(r"cannot be loaded|is not installed|is not available|is
 FALLBACK_LINES = 3
 REFERENCE_SUFFIXES = (".md", ".js", ".yaml", ".yml", ".py", ".json", ".sh", ".toml")
 
+# The agent-instruction rules from ADR 0012 (docs/adr/0012-content-checks-gate-every-pull-request.md).
+# 200 lines is the size Claude Code's guidance gives for an instruction file.
+AGENTS_MAX_LINES = 200
+# CLAUDE.md holds only this import, so every Claude Code version reads AGENTS.md.
+CLAUDE_IMPORT = "@AGENTS.md"
+
 def fail(path: Path, message: str) -> None:
     errors.append(f"{path.relative_to(ROOT)}: {message}")
 
@@ -65,33 +112,145 @@ def load_json(path: Path) -> dict:
     return value
 
 
-def scalar(value: str) -> str:
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-        return value[1:-1]
-    return value
-
-
-def parse_frontmatter(path: Path, text: str) -> dict[str, str]:
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        fail(path, "must start with YAML frontmatter")
-        return {}
+@functools.cache
+def require_yaml():
+    """Import PyYAML on first use, so scripts/check_version_bump.py, which imports this module's constants and reads
+    no YAML, runs without it."""
     try:
-        end = next(index for index, line in enumerate(lines[1:], 1) if line.strip() == "---")
+        import yaml
+    except ImportError:
+        sys.exit(
+            "scripts/validate.py needs PyYAML. Install the version CI uses, in a virtual environment if pip refuses:\n"
+            "  python3 -m pip install pyyaml==6.0.2"
+        )
+    return yaml
+
+
+class DuplicateKeyError(Exception):
+    def __init__(self, key: object) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+class MergeKeyError(Exception):
+    pass
+
+
+class YAML11BooleanError(Exception):
+    def __init__(self, value: str) -> None:
+        super().__init__(value)
+        self.value = value
+
+
+@functools.cache
+def frontmatter_loader():
+    """PyYAML's safe loader, except that a repeated key in any mapping is an
+    error: PyYAML keeps the last value, and a host may keep another. A merge
+    key (<<) is an error too: PyYAML merges it as YAML 1.1 does, but a YAML 1.2
+    host reads it as a key named <<, so the two would see different keys."""
+    yaml = require_yaml()
+
+    class FrontmatterLoader(yaml.SafeLoader):
+        def construct_mapping(self, node, deep=False):
+            seen = set()
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    raise MergeKeyError()
+                key = self.construct_object(key_node, deep=deep)
+                try:
+                    duplicate = key in seen
+                except TypeError:
+                    continue  # unhashable: the base constructor reports it
+                if duplicate:
+                    raise DuplicateKeyError(key)
+                seen.add(key)
+            return super().construct_mapping(node, deep=deep)
+
+        def construct_yaml_bool(self, node):
+            """Reject yes, no, on and off: PyYAML reads them as booleans, as YAML
+            1.1 does, but a YAML 1.2 host reads them as strings."""
+            value = self.construct_scalar(node)
+            if value.lower() not in ("true", "false"):
+                raise YAML11BooleanError(value)
+            return super().construct_yaml_bool(node)
+
+    FrontmatterLoader.add_constructor("tag:yaml.org,2002:bool", FrontmatterLoader.construct_yaml_bool)
+    return FrontmatterLoader
+
+
+# Spaces or tabs, then #: what ends a plain scalar and starts a YAML comment on the same line.
+TRAILING_COMMENT_RE = re.compile(r"[ \t]+#")
+
+
+def keys_cut_by_comments(source: str) -> list[str]:
+    """The keys, as dotted paths such as metadata.author, whose unquoted value is followed by a YAML comment on the
+    same line, which silently cuts the value short at the first ' #'."""
+    yaml = require_yaml()
+    try:
+        root = yaml.compose(source, Loader=frontmatter_loader())
+    except yaml.YAMLError:
+        return []
+    found = []
+
+    def walk(node, path: str) -> None:
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                name = key.value if isinstance(key, yaml.ScalarNode) else "?"
+                walk(value, f"{path}.{name}" if path else name)
+        elif isinstance(node, yaml.SequenceNode):
+            for index, item in enumerate(node.value):
+                walk(item, f"{path}[{index}]")
+        elif isinstance(node, yaml.ScalarNode) and node.style is None and path:
+            # The mark's index is into the source itself, so no line splitting can disagree with PyYAML's.
+            if TRAILING_COMMENT_RE.match(source, node.end_mark.index):
+                found.append(path)
+
+    walk(root, "")
+    return found
+
+
+def parse_frontmatter(path: Path, text: str) -> dict | None:
+    """Return the SKILL.md frontmatter as parsed YAML, or None after reporting why it cannot be read."""
+    yaml = require_yaml()
+    # Split on the file's own line endings only: read_text has already turned CRLF and CR into LF, and
+    # str.splitlines() would also break at characters such as a vertical tab, which PyYAML rejects.
+    lines = text.split("\n")
+    if not DELIMITER_RE.fullmatch(lines[0]):
+        fail(path, "must start with YAML frontmatter")
+        return None
+    try:
+        end = next(index for index, line in enumerate(lines[1:], 1) if DELIMITER_RE.fullmatch(line))
     except StopIteration:
         fail(path, "frontmatter has no closing ---")
-        return {}
-
-    fields: dict[str, str] = {}
-    for line in lines[1:end]:
-        if not line.strip() or line.startswith((" ", "\t")):
-            continue
-        match = re.match(r"^([A-Za-z0-9_-]+):\s*(.+)$", line)
-        if match:
-            fields[match.group(1)] = scalar(match.group(2))
+        return None
     if not "\n".join(lines[end + 1 :]).strip():
         fail(path, "instruction body must not be empty")
+    try:
+        # The blank first line stands in for the opening ---, so the line
+        # numbers in a YAML error are SKILL.md's own.
+        source = "\n".join([""] + lines[1:end])
+        fields = yaml.load(source, Loader=frontmatter_loader())
+    except DuplicateKeyError as exc:
+        fail(path, f"frontmatter key {exc.key!r} is duplicated")
+        return None
+    except MergeKeyError:
+        fail(path, "frontmatter must not use YAML merge keys (<<)")
+        return None
+    except YAML11BooleanError as exc:
+        fail(
+            path,
+            f"frontmatter value {exc.value!r} is a YAML 1.1 boolean, which a YAML 1.2 host reads as a string; "
+            "write true or false, or quote it",
+        )
+        return None
+    except yaml.YAMLError as exc:
+        fail(path, f"frontmatter is not valid YAML: {' '.join(str(exc).split())}")
+        return None
+    if not isinstance(fields, dict):
+        fail(path, "frontmatter must be a YAML mapping")
+        return None
+    for key in keys_cut_by_comments(source):
+        fail(path, f"frontmatter {key} is cut short by a YAML comment (' #'); put the value in double quotes")
     return fields
 
 
@@ -121,14 +280,14 @@ def git_subdir_pins(entries: list) -> dict[str, tuple]:
 
 
 def validate_manifests() -> None:
-    portable_path = PLUGIN / "plugin.json"
+    portable_path = ROOT / MANIFESTS[0]
     portable = load_json(portable_path)
     expected_schema = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
     if portable.get("$schema") != expected_schema:
         fail(portable_path, f"$schema must be {expected_schema}")
     if portable.get("name") != PLUGIN.name:
         fail(portable_path, "name must match the plugin directory")
-    if not SEMVER_RE.fullmatch(str(portable.get("version", ""))):
+    if not SEMVER.fullmatch(str(portable.get("version", ""))):
         fail(portable_path, "version must be semantic versioning")
     expected_license = "MIT AND Apache-2.0 AND OGL-UK-3.0"
     if portable.get("license") != expected_license:
@@ -143,13 +302,13 @@ def validate_manifests() -> None:
     if not isinstance(portable.get("description"), str) or not portable["description"].strip():
         fail(portable_path, "description is required")
 
-    for relative in (".codex-plugin/plugin.json", ".claude-plugin/plugin.json"):
-        path = PLUGIN / relative
+    for relative in MANIFESTS[1:]:
+        path = ROOT / relative
         manifest = load_json(path)
         for field in ("name", "version", "description", "license", "author"):
             if manifest.get(field) != portable.get(field):
                 fail(path, f"{field} must match plugin.json")
-        if relative == ".codex-plugin/plugin.json" and manifest.get("skills") != "./skills/":
+        if relative == MANIFESTS[1] and manifest.get("skills") != "./skills/":
             fail(path, "skills must be ./skills/ (relative to the plugin root)")
 
     if not SKILLS.is_dir():
@@ -218,7 +377,7 @@ def validate_manifests() -> None:
     ):
         fail(claude_market_path, "must publish ./plugins/company-skills")
 
-    for manifest_path in (PLUGIN / "plugin.json", PLUGIN / ".codex-plugin" / "plugin.json", PLUGIN / ".claude-plugin" / "plugin.json"):
+    for manifest_path in (ROOT / path for path in MANIFESTS):
         if "dependencies" in load_json(manifest_path):
             fail(
                 manifest_path,
@@ -249,6 +408,41 @@ def validate_manifests() -> None:
             fail(claude_market_path, f"{name}: git-subdir pin must match in both marketplace catalogs")
 
 
+def count_lines(text: str) -> int:
+    """Count lines as editors and `wc -l` do: break on LF only, not on str.splitlines()'s other breaks."""
+    return text.count("\n") + (bool(text) and not text.endswith("\n"))
+
+
+def validate_agent_instructions() -> None:
+    """AGENTS.md stays small enough for agents to follow, and CLAUDE.md only imports it."""
+    claude = ROOT / "CLAUDE.md"
+    # A symlink breaks on Windows checkouts, and Claude's Edit and Write tools refuse to write through one.
+    if claude.is_symlink():
+        fail(claude, "must be a regular file, not a symlink")
+    elif not claude.exists():
+        fail(claude, f"is required, holding only the {CLAUDE_IMPORT} import")
+    elif not claude.is_file():
+        fail(claude, "must be a regular file")
+    # The one line, with at most one line ending (LF, or CRLF on a Windows checkout).
+    elif claude.read_bytes().decode("utf-8", "replace") not in (
+        CLAUDE_IMPORT,
+        CLAUDE_IMPORT + "\n",
+        CLAUDE_IMPORT + "\r\n",
+    ):
+        fail(claude, f"must hold only the {CLAUDE_IMPORT} import, so that AGENTS.md stays the one source of guidance")
+    agents = ROOT / "AGENTS.md"
+    if not agents.is_file():
+        fail(agents, "is required")
+        return
+    try:
+        lines = count_lines(agents.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        fail(agents, "must be valid UTF-8")
+        return
+    if lines > AGENTS_MAX_LINES:
+        fail(agents, f"must stay at or below {AGENTS_MAX_LINES} lines (has {lines})")
+
+
 def validate_cases(skill: Path) -> None:
     path = skill / "tests" / "prompts.md"
     if not path.is_file():
@@ -266,26 +460,60 @@ def validate_cases(skill: Path) -> None:
             fail(path, f"'## {heading}' needs at least one case")
 
 
-def validate_skill(skill: Path) -> None:
+def validate_frontmatter(path: Path, fields: dict, directory: str) -> None:
+    allowed = ", ".join(sorted(ALLOWED_FRONTMATTER_KEYS))
+    for key in sorted((key for key in fields if key not in ALLOWED_FRONTMATTER_KEYS), key=str):
+        fail(path, f"frontmatter key {key!r} is not allowed; the allowed keys are {allowed} (ADR 0012)")
+    for key in ("user-invocable", "disable-model-invocation"):
+        if key in fields and not isinstance(fields[key], bool):
+            fail(path, f"frontmatter {key} must be true or false")
+    for key in ("license", "compatibility", "allowed-tools", "argument-hint"):
+        if key in fields and not isinstance(fields[key], str):
+            fail(path, f"frontmatter {key} must be a string")
+    metadata = fields.get("metadata")
+    if "metadata" in fields and not (
+        isinstance(metadata, dict)
+        and all(isinstance(key, str) and isinstance(value, str) for key, value in metadata.items())
+    ):
+        fail(path, "frontmatter metadata must be a mapping of strings to strings")
+    name = fields.get("name")
+    description = fields.get("description")
+    if "name" not in fields:
+        fail(path, "frontmatter name is missing")
+    elif not isinstance(name, str):
+        fail(path, "frontmatter name must be a string")
+    else:
+        if name != directory:
+            fail(path, "frontmatter name must match the directory")
+        if not 1 <= len(name) <= 64 or not NAME_RE.fullmatch(name):
+            fail(path, "name must be 1-64 lowercase letters, digits, and single hyphens")
+        if any(word in name for word in RESERVED_WORDS):
+            fail(path, "name must not contain reserved words: " + ", ".join(RESERVED_WORDS))
+    if "description" not in fields:
+        fail(path, "frontmatter description is missing")
+    elif not isinstance(description, str):
+        fail(path, "frontmatter description must be a string")
+    elif not 1 <= len(description) <= 1024:
+        fail(path, "description must be 1-1024 characters")
+    elif not description.strip():
+        fail(path, "description must not be blank")
+    if any(isinstance(value, str) and XML_TAG_RE.search(value) for value in (name, description)):
+        fail(path, "name and description must not contain XML tags")
+
+
+def validate_skill(skill: Path) -> str:
+    """Validate one skill and return its description, or "" when it has none."""
     path = skill / "SKILL.md"
     if not path.is_file():
         fail(path, "is required")
-        return
+        return ""
     text = path.read_text(encoding="utf-8")
     fields = parse_frontmatter(path, text)
-    name = fields.get("name", "")
-    description = fields.get("description", "")
-    if name != skill.name:
-        fail(path, "frontmatter name must match the directory")
-    if not 1 <= len(name) <= 64 or not NAME_RE.fullmatch(name):
-        fail(path, "name must be 1-64 lowercase letters, digits, and single hyphens")
-    if any(word in name for word in RESERVED_WORDS):
-        fail(path, "name must not contain reserved words: " + ", ".join(RESERVED_WORDS))
-    if not 1 <= len(description) <= 1024:
-        fail(path, "description must be 1-1024 characters")
-    if XML_TAG_RE.search(name) or XML_TAG_RE.search(description):
-        fail(path, "name and description must not contain XML tags")
-    if len(text.splitlines()) > 500:
+    if fields is not None:
+        validate_frontmatter(path, fields, skill.name)
+    description = fields.get("description") if fields is not None else None
+    description = description if isinstance(description, str) else ""
+    if count_lines(text) > 500:
         fail(path, "SKILL.md must stay at or below 500 lines")
     if "[TODO:" in text:
         fail(path, "contains an unfinished scaffold placeholder")
@@ -298,11 +526,11 @@ def validate_skill(skill: Path) -> None:
         try:
             resolved.relative_to(skill.resolve())
         except ValueError:
+            # A skill's paths resolve from its own directory, and other skills are invoked by name. Whether a
+            # target exists is the link and anchor check's decision (ADR 0012).
             fail(path, f"reference escapes the skill directory: {target}")
-            continue
-        if not resolved.exists():
-            fail(path, f"reference does not exist: {target}")
     validate_cases(skill)
+    return description
 
 
 def is_plugin_namespace(name: str) -> bool:
@@ -362,24 +590,29 @@ def validate_skill_references(skills: list[Path]) -> None:
 
 
 def main() -> int:
+    require_yaml()
     errors.clear()
     validate_manifests()
+    validate_agent_instructions()
     skills = (
         sorted(path for path in SKILLS.iterdir() if path.is_dir() and not path.name.startswith("."))
         if SKILLS.is_dir() else []
     )
     if SKILLS.is_dir() and not skills:
         fail(SKILLS, "must contain at least one skill")
-    for skill in skills:
-        validate_skill(skill)
+    # Every description loads at the start of every session. ADR 0012 reports the
+    # total, which CI writes to the job summary, with no threshold.
+    total = sum(len(validate_skill(skill)) for skill in skills)
     validate_skill_references(skills)
+    count = len(skills)
+    skill_count = f"{count} skill{'s' if count != 1 else ''}"
+    print(f"Description total: {total} characters across {skill_count}.")
     if errors:
         print("Validation failed:", file=sys.stderr)
         for error in errors:
             print(f"- {error}", file=sys.stderr)
         return 1
-    count = len(skills)
-    print(f"Validation passed ({count} skill{'s' if count != 1 else ''}).")
+    print(f"Validation passed ({skill_count}).")
     return 0
 
 

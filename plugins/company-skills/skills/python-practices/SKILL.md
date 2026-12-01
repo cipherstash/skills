@@ -15,7 +15,7 @@ Rules for writing Python. Apply them to every Python change, and read the refere
 - Read `requires-python` in the project's `pyproject.toml`, or in a script's PEP 723 header, before applying a version-sensitive rule. The references target Python 3.12 and name the version of any rule that needs a later one. Skip a rule above the project's lowest supported version.
 - If the repository's own guidance differs from these rules, follow the repository. Say that you did.
 - The Python check suite in [references/checks.md](references/checks.md) lists the checks CI runs on every pull request. Before calling a change done, run any suite tool that helps you get it right. CI is the gate.
-- Format with `ruff format`. Lint with `ruff check`.
+- Format and lint with ruff, as [references/checks.md](references/checks.md) lists.
 - A script with no `pyproject.toml` gets a PEP 723 header, so the suite can check it.
 
 ### Typing
@@ -47,7 +47,7 @@ Rules for writing Python. Apply them to every Python change, and read the refere
 
 ### Async and threads
 
-- Run concurrent tasks in an `asyncio.TaskGroup`, not `gather`. Put deadlines on waits with `asyncio.timeout`.
+- Run concurrent tasks in an `asyncio.TaskGroup`. Use `asyncio.gather(..., return_exceptions=True)` only when every task must run to the end, and check each result. Put deadlines on waits with `asyncio.timeout`.
 - Keep a reference to every task until it is done.
 - Keep no mutable state at module level. Guard state shared between threads with a lock, even under the GIL.
 
@@ -56,7 +56,7 @@ Rules for writing Python. Apply them to every Python change, and read the refere
 - Model records as frozen dataclasses. A mutable field default goes through `field(default_factory=...)`.
 - Pass values to SQL as parameters. Make tokens with `secrets` and an explicit length, and compare them with `hmac.compare_digest`. Run programs with an argument list and no shell.
 - Never load untrusted input with `pickle` or `yaml.load`, or pass it to `eval`. Keep secrets out of `repr` and logs.
-- Manage dependencies with uv. Commit `uv.lock`, and install it in CI with `uv sync --locked`.
+- Manage dependencies with uv. Commit `uv.lock`, and have CI install from it as [references/checks.md](references/checks.md) says.
 
 ## References
 

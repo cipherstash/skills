@@ -10,7 +10,7 @@ from practices.models import Point, ShoppingCart, Status, read_all
 
 def test_a_frozen_dataclass_cannot_change() -> None:
     point = Point(3.0, 4.0)
-    with pytest.raises(dataclasses.FrozenInstanceError):
+    with pytest.raises(dataclasses.FrozenInstanceError, match="'x'"):
         point.x = 1.0  # type: ignore[misc]  # The assignment is the error under test.
     assert point.distance(Point(0.0, 0.0)) == 5.0
 
@@ -37,5 +37,5 @@ def test_exit_stack_reads_every_file(tmp_path: Path) -> None:
 def test_exit_stack_raises_when_a_file_is_missing(tmp_path: Path) -> None:
     present = tmp_path / "present.txt"
     present.write_text("here", encoding="utf-8")
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError, match=r"missing\.txt"):
         read_all([present, tmp_path / "missing.txt"])

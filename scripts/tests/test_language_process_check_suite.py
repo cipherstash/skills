@@ -21,7 +21,7 @@ GOTCHAS = (SKILL_DIR / "references/gotchas.md").read_text(encoding="utf-8")
 TICKETS = (SKILL_DIR / "references/tickets.md").read_text(encoding="utf-8")
 
 
-YES_RULE = "without a yes from the request or from `AGENTS.md` or `CLAUDE.md` at the base commit"
+YES_RULE = "without a yes from the request or from `AGENTS.md` or `CLAUDE.md` at the base commit, read on the default branch"
 # Wordings of the old rule, where a review waited for the user or asked them. ADR 0013 rules out each one.
 WAITING_PHRASES = ("until the user says yes", "when the user says yes", "the user opts in", "ask the user", "asks the user")
 
@@ -65,15 +65,15 @@ class WhereTheYesComesFromTest(unittest.TestCase):
                     self.assertNotIn(phrase, re.sub(r"\s+", " ", text))
 
     def test_the_untrusted_change_gotcha_takes_the_yes_from_the_request_or_the_base(self):
-        self.assertIn("only with a yes from the request or from `AGENTS.md` or `CLAUDE.md` at the base commit",
+        self.assertIn("only with a yes from the request or from `AGENTS.md` or `CLAUDE.md` at the base commit, read on the default branch",
                       gotcha("The change is untrusted."))
 
-    def test_the_gotchas_do_not_claim_golang_review_already_follows_the_amendment(self):
-        # golang-review still asks the user before running another author's tests until ticket #192 changes it, so a
-        # new review skill copied from it must not copy that question.
+    def test_the_gotchas_no_longer_carve_out_golang_review(self):
+        # #192 made golang-review take the yes from the request or the base commit, so the gotcha no longer warns
+        # against copying a wait.
         text = gotcha("Reviews fetch only the suite's tools.")
-        self.assertNotIn("already follows it", text)
-        self.assertIn("#192", text)
+        self.assertNotIn("#192", text)
+        self.assertNotIn("Do not copy that wait", text)
 
     def test_design_and_ticket_three_say_where_the_yes_comes_from(self):
         for name, text in (("SKILL.md", SKILL), ("ticket 3", proves(3))):

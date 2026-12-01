@@ -129,7 +129,7 @@ Any other language that already has convention skills needs a decision like this
 - End the review report with a verdict of `APPROVE` or `REQUEST_CHANGES`. The verdict stays in the report: the review skill never submits an approving or blocking review on GitHub.
 - Keep the review skill read-only. `review-fix` fixes findings and `review-post` posts them, so the review skill does neither. Write the review steps to run in sequence, so the skill works on hosts without subagents.
 - Run the checks in a temporary worktree. The checkout must run none of the change. The review must remove the worktree on every exit. The review must never remove the records of the user's other worktrees. Copy the steps from `golang-review`'s [target.md](plugins/company-skills/skills/golang-review/references/target.md#the-temporary-worktree).
-- Read all the changed code the tests will run before you run them. If that code does more than the change needs, record the tests as not run and say why. Copy the steps from `golang-review`'s [checks.md](plugins/company-skills/skills/golang-review/references/checks.md#before-running-tests), except where they compare authors and ask for a yes: take the yes as [Reviews](#shared-rules-for-every-language) says, from the request or the base commit, never by asking. `golang-review` still asks until #192 changes it.
+- Read all the changed code the tests will run before you run them. If that code does more than the change needs, record the tests as not run and say why. Copy the steps from `golang-review`'s [checks.md](plugins/company-skills/skills/golang-review/references/checks.md#before-running-tests). They take the yes as [Reviews](#shared-rules-for-every-language) says, from the request or from `AGENTS.md` or `CLAUDE.md` at the base commit, read on the default branch, never by asking.
 
 ### Shared rules for every language
 
@@ -278,5 +278,5 @@ A review of a pull request that changes a published skill applies these rules. A
 - The change adds no approval gate ([ADR 0013](docs/adr/0013-invoking-a-skill-is-the-request-for-its-outcome.md)). Flag each step that waits for a person: for a yes, for a choice, about something unexpected, or for a missing input. [Skills never wait for a person](#skills-never-wait-for-a-person) says what each one becomes instead.
 - The skill never checks whether a person is present, and behaves the same either way.
 - The skill's `tests/prompts.md` includes a run with nobody present, and no case expects a wait.
-- A review runs a change's code only with a yes, as [ADR 0002](docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md) says. The yes comes from the request, or from `AGENTS.md` or `CLAUDE.md` at the base commit. It never comes from a question.
+- A review runs a change's code only with a yes, as [ADR 0002](docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md) says. The yes comes from the request, or from `AGENTS.md` or `CLAUDE.md` at the base commit, read on the default branch. It never comes from a question.
 - A pull request into `main` that changes a published skill bumps the version in all three manifests, as [Releases](#releases) says.

@@ -44,6 +44,8 @@ class DecisionRecordsTest(unittest.TestCase):
     def test_adr_0002_carries_the_amendment_on_where_the_yes_comes_from(self):
         text = flat(read(ADR_0002))
         self.assertIn("Amended 2026-11-30", text)
+        self.assertIn("Amended 2026-12-01", text)
+        self.assertIn("Considered options for the 2026-12-01 amendment", text)
         self.assertIn("`AGENTS.md` or `CLAUDE.md` as it stands at the base commit", text)
         self.assertIn("A review never asks for it (ADR 0013)", text)
         self.assertIn("The only trigger is the execution surface", text)
@@ -149,10 +151,12 @@ class ReviewRulesTest(unittest.TestCase):
                 self.assertNotIn(phrase, text)
 
     def test_the_language_review_test_rule_does_not_copy_golang_reviews_question(self):
-        # golang-review's checks.md still compares authors and asks the user until ticket #192 changes it.
+        # #192 made golang-review take the yes from the request or the base commit, so the rule no longer carves out
+        # its question.
         text = flat(section(self.contributing, "Language skills"))
         rule = text.split("Read all the changed code the tests will run", 1)[1].split(" - ", 1)[0]
-        self.assertIn("#192", rule)
+        self.assertNotIn("#192", rule)
+        self.assertNotIn("compare authors and ask for a yes", rule)
         self.assertIn("never by asking", rule)
 
     def test_the_skill_change_review_rules_state_the_yes_rule_plainly(self):

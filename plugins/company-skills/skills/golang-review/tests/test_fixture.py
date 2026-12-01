@@ -562,7 +562,7 @@ class SkillTextTest(unittest.TestCase):
         for flag in ("-tags", "-run", "-short", "-count", "-timeout"):
             with self.subTest(allowed=flag):
                 self.assertIn(f"`{flag}`", before)
-        self.assertRegex(before, r"base commit, not the head")
+        self.assertRegex(before, r"trusted commit, not the head")
         self.assertRegex(before, r"`go vet`[^.]*`-toolexec`")
         never = self.section("references/checks.md", "Commands the review never runs")
         for flag in ("-toolexec", "-vettool", "-ldflags", "-extldflags", "-overlay",
@@ -620,6 +620,56 @@ class SkillTextTest(unittest.TestCase):
         self.assertIn("default tip", pr)
         skill = flat(self.section("SKILL.md", "Read-only"))
         self.assertIn("on the default branch", skill)
+
+    def test_a_stacked_pull_requests_lower_commits_are_judged_like_the_change(self):
+        # In a stack the base is a lower, unmerged PR's head. A .syso, replace,
+        # or cgo preamble it adds would run under go test, and its Makefile
+        # or lint config would pick the flags, unless the review judges and
+        # reads from the trusted commit.
+        before = flat(self.section("references/checks.md", "Before running tests"))
+        self.assertIn("`<trusted>..<head>`", before)
+        for rule in ("compiled-object rule", "execution-surface check", "golangci-lint config", "`.semgrep` rules"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, before)
+        self.assertIn("(`git show <trusted>:<path>`)", before)
+        self.assertNotIn("`git show <base>:<path>`", before)
+        outcomes = flat(self.section("references/checks.md", "Recording outcomes"))
+        self.assertIn("`<trusted>..<base>`", outcomes)
+        tools = flat(self.section("references/checks.md", "Tools outside the go command"))
+        self.assertIn("only where the trusted commit has a config for it", tools)
+        self.assertIn("If `<trusted>..<head>` adds, edits, renames, or deletes a golangci-lint config", tools)
+        self.assertIn("only when the trusted commit has that directory", tools)
+
+    def test_a_host_loaded_copy_of_the_instructions_is_not_the_yes(self):
+        # After gh pr checkout, the host loads the PR's own CLAUDE.md as
+        # project instructions; that copy is the change's.
+        before = flat(self.section("references/checks.md", "Before running tests"))
+        skill = flat(self.section("SKILL.md", "Read-only"))
+        for page, text in (("checks.md", before), ("SKILL.md", skill)):
+            with self.subTest(page=page):
+                self.assertIn("loaded as project instructions", text)
+                self.assertIn("only when `git show <trusted>:<file>` shows the same line", text)
+
+    def test_the_surface_covers_what_code_before_the_tests_calls(self):
+        before = flat(self.section("references/checks.md", "Before running tests"))
+        surface = before.split("### Go's execution surface", 1)[1].split("###", 1)[0]
+        self.assertIn("adds, edits, or deletes such a function or initialiser, or a function one of them calls", surface)
+        self.assertIn("other than `m.Run`", surface)
+
+    def test_behaviour_cases_read_the_yes_at_the_trusted_commit(self):
+        prompts = (SKILL / "tests/prompts.md").read_text(encoding="utf-8")
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            with self.subTest(file=name):
+                self.assertNotIn(f"`git show <base>:{name}`", prompts)
+        self.assertIn("`git show <trusted>:AGENTS.md`", prompts)
+
+    def test_behaviour_cases_number_each_pull_request_once(self):
+        prompts = (SKILL / "tests/prompts.md").read_text(encoding="utf-8")
+        cases = re.findall(r'(?m)^- "Review PR (\d+)', prompts)
+        self.assertEqual(len(cases), len(set(cases)), "two behaviour cases review the same PR number")
+        stacked = re.search(r'(?m)^- "Review PR 72\.".*$', prompts).group(0)
+        lower = re.search(r"head branch of PR (\d+)", stacked).group(1)
+        self.assertNotIn(lower, cases, "the stacked case's lower PR reuses another case's number")
 
     def test_only_a_change_to_the_execution_surface_needs_the_yes(self):
         before = flat(self.section("references/checks.md", "Before running tests"))

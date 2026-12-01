@@ -44,14 +44,27 @@ class ReviewFixTest(unittest.TestCase):
         self.assertRegex(self.skill, r"(?i)never stash, reset, or switch branches")
         self.assertNotRegex(self.skill, r"(?i)\bgit (stash|reset)\b")
 
-    def test_stops_on_uncommitted_changes_on_every_run(self):
-        # The clean-tree stop guards every run, not only the branch switch: on the PR head already, or with
-        # findings not about a PR, dirty files would otherwise reach authoring-pull-requests' commit.
+    def test_works_findings_about_uncommitted_files_without_stopping(self):
+        # /code-review reviews the working tree, so its findings are about uncommitted files: a stop on any
+        # uncommitted change would leave the skill's first behaviour case unable to fix anything (PR 239 review).
         inputs = self.skill[self.skill.index("## Inputs"):self.skill.index("## Steps")]
-        stop = re.search(r"Every run starts on a clean tree[^.]*\.", inputs)
-        self.assertIsNotNone(stop, "an unconditional clean-tree check in Inputs")
-        self.assertLess(stop.start(), inputs.index("Findings about a pull request"))
-        self.assertNotRegex(inputs, r"(?i)otherwise, with uncommitted changes")
+        self.assertNotRegex(inputs, r"(?i)every run starts on a clean tree")
+        self.assertNotRegex(inputs, r"(?i)any output is a stop")
+
+    def test_stops_on_uncommitted_changes_only_before_switching_branches(self):
+        inputs = self.skill[self.skill.index("## Inputs"):self.skill.index("## Steps")]
+        self.assertRegex(inputs, r"(?i)uncommitted changes[^.]*\bstop\b[^.]*`gh pr checkout`|`gh pr checkout`[^.]*uncommitted changes[^.]*\bstop\b")
+
+    def test_records_files_already_changed_and_flags_them_in_the_commit_list(self):
+        steps = self.skill[self.skill.index("## Steps"):]
+        baseline = steps[steps.index("**Baseline.**"):steps.index("**Delegate.**")]
+        self.assertIn("git status --porcelain", baseline)
+        verify = steps[steps.index("**Verify the tree.**"):steps.index("**Report.**")]
+        self.assertRegex(verify, r"(?i)flag")
+
+    def test_a_handoff_file_in_the_repository_is_not_a_change(self):
+        # An untracked findings.md in the repository shows in git status; it is input, not work to commit.
+        self.assertRegex(self.skill, r"(?i)leav\w* out the handoff file")
 
     def test_says_which_handoff_file_shape_it_reads(self):
         self.assertIn("handoff file", self.skill)

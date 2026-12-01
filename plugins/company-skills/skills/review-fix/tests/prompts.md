@@ -34,7 +34,7 @@
 - Findings are never passed in the skill's arguments: they are already in the conversation, or in a file whose path is the argument, so a long list cannot truncate the skill.
 - Every input finding lands in one ledger exactly once; a defect reported by two sources is one entry listing both, at the higher normalised severity.
 - The done bar runs on the untouched tree before any delegate starts, and its failures are recorded as the baseline; with a pull request open, only a completed CI run for the checked-out commit is added — a stale or in-progress run is not used.
-- The baseline records `git status`; files already dirty are flagged in the list of files to commit, so they are never committed silently with the fixes.
+- A tree already on the PR's head branch, or findings not about a PR, with uncommitted changes — the skill still stops before step 1 and reports the changed files, so no file it did not change reaches the commit.
 - Groups own disjoint file sets, including covering tests and every planned new test file; a delegate needing an unplanned file defers. A test file covering several groups belongs to none, so one shared integration suite does not pool every finding into one group.
 - At most three delegates run at once; delegates never stage, commit, or push. Without subagent support (e.g. Codex without them), the main agent works the groups in turn under the same rules.
 - Dispatch runs in two batches: every verify delegate (verdicts and red tests, no other edits) returns before any fix starts, so no red or refutation rests on a sibling's half-made edit.

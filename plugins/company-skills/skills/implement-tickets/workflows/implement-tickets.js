@@ -65,6 +65,10 @@ const note = (ticket, step, kind, items) => {
   for (const text of items || []) ledger.push({ ticket, step, kind, text })
 }
 
+// A worktree keeps its branch checked out, and git refuses to check out a branch another worktree holds,
+// so every agent that pushes a branch detaches afterwards, freeing it for the next agent's worktree.
+const RELEASE = `Once the push is done, run \`git switch --detach\` so the branch is free for the next agent's worktree.`
+
 const RULES = `
 Rules for every step of this run:
 - Follow the repository's AGENTS.md, CONTRIBUTING.md and any CLAUDE.md, and the spec and ticket.
@@ -412,6 +416,7 @@ How to work (this is the mattpocock-skills:implement procedure, which agents can
 4. Run these checks and record each real result: ${plan.checks.map(c => '`' + c + '`').join('; ') || 'the checks AGENTS.md and CONTRIBUTING.md name'}.
 5. Commit to your branch with the \`company-skills:authoring-pull-requests\` rules for commits
    (signed, conventional messages). Push the branch to origin. Do not open the PR; the next agent does.
+   ${RELEASE}
 
 Mark each acceptance criterion met or not met, with its evidence. If you cannot make progress, return
 status "blocked" with the reason; still push any commits worth keeping.`, {
@@ -517,7 +522,7 @@ ${RULES}
 3. Then commit and push the fixes with \`company-skills:authoring-pull-requests\`, to \`${o.branch}\` only,
    with two changes for a stack: its <base> is \`${o.base}\` for the signature range, and you never
    re-sign the branch by rebase (if a commit needs a new signature, record a deviation instead).
-   Do not reply to or resolve threads.
+   Do not reply to or resolve threads. ${RELEASE}
 Findings for the handoff file:
 ${JSON.stringify(pending, null, 2)}`, {
           label: `fix #${t.number} r${round}`, phase: 'Fix', model: OPUS, isolation: 'worktree', schema: FIX_SCHEMA,
@@ -665,7 +670,7 @@ ${JSON.stringify(edges, null, 2)}
 For each entry in order, where its base is not \`${BASE}\`: fetch both, merge \`origin/<base>\` into the branch
 (merge, never rebase), keep both sides of any conflict and record it, rerun the checks
 (${plan.checks.map(c => '`' + c + '`').join('; ') || 'the repository checks'}), and push the branch. A branch already
-containing its base is "up to date". Do not touch \`${BASE}\`.`, {
+containing its base is "up to date". Do not touch \`${BASE}\`. After each push, run \`git switch --detach\`, so no branch stays checked out in this worktree.`, {
     label: 'sync stack', phase: 'Stack', model: OPUS, isolation: 'worktree', schema: SYNC_SCHEMA,
   })
   if (sync) {

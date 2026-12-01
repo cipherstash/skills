@@ -42,13 +42,10 @@ NOT_YET_REACHED = frozenset(
         "golang-practices",
         "implement-tickets",
         "review-fix",
-        "run-report",
         "rust-sdk-dx",
         "rust-security",
         "rust-testing",
         "stacking-pull-requests",
-        "vanta-remediate",
-        "vanta-triage",
     }
 )
 

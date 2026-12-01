@@ -29,19 +29,15 @@ _Avoid_: Control plane service (no separate service exists or is planned)
 ## Pull requests
 
 **Stack**:
-Two or more pull requests that GitHub links as one stack, created with GitHub's gh-stack extension. GitHub shows a stack map on each one, merges a pull request together with every one below it, and rebases the rest after a merge. The stacking-pull-requests skill builds stacks.
-_Avoid_: Chain (for a stack)
-
-**Chain**:
-Two or more pull requests where each one's base branch is the branch of the one below, without a GitHub stack. GitHub treats each pull request in a chain on its own. The implement-tickets workflow builds chains.
-_Avoid_: Stack, stacked PRs (for a chain)
+Two or more pull requests that GitHub links in one line as one stack, created with GitHub's gh-stack extension or GitHub's REST API. GitHub shows a stack map on each one, merges a pull request together with every one below it, and rebases the rest after a merge. The stacking-pull-requests skill builds stacks.
+_Avoid_: Chain. Setting each pull request's base to the branch below it, without a GitHub stack, is not a stack, and nothing here builds one.
 
 **Feature branch**:
 The branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. Its feature PR is the bottom of the spec's stack, and each ticket PR sits on the one below it.
 _Avoid_: Integration branch
 
 **Feature PR**:
-The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket. Merging a ticket PR above it lands both in `main`.
+The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket, such as the version bump. Merging a ticket PR above it lands both in `main`.
 _Avoid_: Integration PR, main PR, release PR
 
 **Trunk**:

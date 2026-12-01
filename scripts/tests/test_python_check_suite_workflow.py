@@ -3,7 +3,7 @@
 The suite and its pinned versions are listed in python-practices' references/checks.md. These tests check that each
 suite check is in place over the python-practices examples project, and that each pinned version matches that list.
 The checks every language shares come from language_drift.DriftTests; the rest are Python's own, including the
-griffe advisory check, which runs on every pull request but never blocks.
+griffe advisory check, which runs on every pull request in a job of its own and never blocks.
 """
 
 import os
@@ -32,20 +32,8 @@ LOCKED_TOOLS = ("ruff", "mypy", "pytest", "pytest-cov", "hypothesis", "pip-audit
 
 
 def advisory_pins():
-    """Return {tool: Pin} from checks.md's ## Advisory checks table, read with the shared parser.
-
-    The shared parser reads only the ## Pinned versions section, so the advisory table is handed to it under that
-    heading, in a file of its own. The parser itself does not change.
-    """
-    text = CHECKS.read_text(encoding="utf-8")
-    heading = re.search(r"^## Advisory checks[ \t]*$", text, re.MULTILINE)
-    if not heading:
-        raise AssertionError(f"{CHECKS} has no ## Advisory checks section")
-    section = text[heading.end():].split("\n## ", 1)[0]
-    with tempfile.TemporaryDirectory() as scratch:
-        path = Path(scratch, "checks.md")
-        path.write_text("## Pinned versions\n" + section, encoding="utf-8")
-        return language_drift.read_pins(path)
+    """Return {tool: Pin} from checks.md's ## Advisory checks table, read with the shared parser."""
+    return language_drift.read_pins(CHECKS, "Advisory checks")
 
 
 def python_projects(root):
@@ -213,7 +201,7 @@ class PythonCheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase
 
 
 class PythonAdvisoryChecksWorkflowTests(unittest.TestCase):
-    """The griffe advisory check runs on every pull request at its pinned version. It is not checked for blocking."""
+    """The griffe advisory check runs on every pull request at its pinned version, in a job of its own."""
 
     @classmethod
     def setUpClass(cls):
@@ -246,10 +234,12 @@ class PythonAdvisoryChecksWorkflowTests(unittest.TestCase):
     def test_installs_uv_at_the_suite_pin(self):
         self.assertEqual(step_using(ADVISORY_JOB, "astral-sh/setup-uv")["with"]["version"], PINS["uv"])
 
-    def test_never_blocks_the_merge(self):
-        # An advisory check reports without blocking (ADR 0006), so it stays out of the suite job.
-        step = next(step for step in WORKFLOW["jobs"][ADVISORY_JOB]["steps"] if "griffe" in (step.get("run") or ""))
-        self.assertIs(step["continue-on-error"], True)
+    def test_keeps_the_exit_status(self):
+        # ADR 0006: a failure shows as the advisory job's failed check run, so nothing may ignore the exit status.
+        self.assertEqual(language_drift.exit_problems(WORKFLOW, ADVISORY_JOB), [])
+
+    def test_stays_out_of_the_suite_job(self):
+        # The suite job is the required check, so an advisory check there would block the merge.
         self.assertNotIn("griffe", yaml.safe_dump(WORKFLOW["jobs"][SUITE_JOB]))
 
 

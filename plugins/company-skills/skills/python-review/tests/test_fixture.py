@@ -25,6 +25,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+import yaml
+
 SKILL = Path(__file__).resolve().parents[1]
 PRACTICES = SKILL.parent / "python-practices"
 GOLANG_REVIEW = SKILL.parent / "golang-review"
@@ -61,7 +63,7 @@ def frontmatter(text):
     match = re.match(r"(?s)^---\n(.*?)\n---\n", text)
     if not match:
         raise AssertionError("SKILL.md has no frontmatter")
-    return dict(re.findall(r"(?m)^([a-z-]+): (.*)$", match.group(1)))
+    return yaml.safe_load(match.group(1))
 
 
 def areas_table():

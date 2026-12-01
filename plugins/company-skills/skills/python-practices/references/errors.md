@@ -4,7 +4,7 @@ This reference targets Python 3.12. Read the project's `requires-python` first. 
 
 ## Rules
 
-- Catch the narrowest exception that you can handle, at the place that can handle it. Never write a bare `except:`. Catch `Exception` only at a boundary, such as a request handler or a worker loop, and log or re-raise there. ruff's `BLE001` flags the rest.
+- Catch the narrowest exception that you can handle, at the place that can handle it. Never write a bare `except:`. Catch `Exception` only at a boundary, such as a request handler or a worker loop. There, log it with `logger.exception` (or a log call with `exc_info=True`) or re-raise it. ruff's `BLE001` flags any other handler.
 - Inside `except`, raise a new error with `raise NewError(...) from error`, so the cause stays in the traceback. ruff's `B904` flags a raise without `from`. Use `from None` only when the cause would mislead the reader.
 - Re-raise the same error with a bare `raise`, not `raise error`.
 - Define an error class for each failure that callers handle differently, and give a library one base class for the rest. Build the message in the class's `__init__`, from the values passed in, as ruff's `TRY003` asks.

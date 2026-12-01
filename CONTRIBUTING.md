@@ -212,7 +212,7 @@ Content checks are the CI checks over this repository's text and manifests (see 
 
 - **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys. `scripts/validate.py` runs it.
-- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. `main` requires a branch to be up to date before it merges, so the check always sees the latest version. Until that ruleset change is made, merge `main` into such a pull request, and let CI pass, just before merging. `scripts/check_version_bump.py` runs it.
+- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. GitHub requires the `validate` job to pass and the pull request branch to be up to date with `main`. `scripts/check_version_bump.py` runs it.
 - **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`. `scripts/validate.py` runs it.
 - **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total. `scripts/validate.py` runs it.
 - **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`. A step in `.github/workflows/validate.yml` runs it.
@@ -223,5 +223,7 @@ The link and anchor check runs remark-validate-links at the versions in `package
 npm ci
 git ls-files -z -- '*.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
+
+The repository tests run the CI link check against a small Git checkout. Run `npm ci` first to include these tests locally. The tests need Bash 4.4 or later.
 
 Each problem is one line under the file's name, giving the line and column of the link, then the message. `Cannot find file` means the link's file does not exist. `Cannot find heading for` means no heading in that file makes the anchor. Anchors follow GitHub's rules: lowercase, punctuation dropped, spaces turned into hyphens, and `-1`, `-2` added to repeated headings. The tool calls each problem a `warning`, but `--frail` makes any warning fail the check. Fix the link. Do not rename a heading to suit the tool.

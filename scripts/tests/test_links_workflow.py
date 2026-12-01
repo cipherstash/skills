@@ -1,12 +1,17 @@
-"""Tests that the link and anchor check is in place in .github/workflows/validate.yml.
+"""Test the link and anchor check in .github/workflows/validate.yml.
 
 ADR 0012 decides the check: remark-validate-links, run through remark-cli with remark-frontmatter and remark-gfm and
 with --frail, over every tracked Markdown file. A package-lock.json pins all four packages, and CI installs them with
-npm ci. CI running the check on this repository tests what it finds; these tests check that it stays in place.
+npm ci. The fixture tests run the workflow step against a small Git checkout.
 """
 
 import json
+import os
+from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -115,6 +120,78 @@ class LinksWorkflowTests(unittest.TestCase):
     def test_node_modules_is_not_tracked(self):
         ignored = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("node_modules/", ignored)
+
+
+class LinksBehaviorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        bash = shutil.which("bash")
+        has_mapfile = bash and subprocess.run(
+            [bash, "-c", "mapfile -d '' files </dev/null"], capture_output=True, timeout=10
+        ).returncode == 0
+        if not (has_mapfile and shutil.which("npx") and (REPO / "node_modules" / ".bin" / "remark").is_file()):
+            message = "Link fixtures need Bash with mapfile and the Node tools from npm ci"
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                raise AssertionError(message)
+            raise unittest.SkipTest(message)
+        cls.bash = bash
+
+    def run_check(self, markdown):
+        step = next(
+            step["run"]
+            for step in WORKFLOW["jobs"][JOB]["steps"]
+            if re.search(r"\bnpx --no-install remark\b", step.get("run", ""))
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Git hooks can export variables that point at the caller's checkout.
+            env = {
+                **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "RUNNER_TEMP": directory,
+                "npm_config_loglevel": "error",
+            }
+            (root / "node_modules").symlink_to(REPO / "node_modules", target_is_directory=True)
+            (root / "docs").mkdir()
+            (root / "docs" / "guide.md").write_text("# Setup\n\n## Setup\n", encoding="utf-8")
+            (root / ".claude").mkdir()
+            (root / ".claude" / "fixture.md").write_text(markdown, encoding="utf-8")
+            (root / "untracked.md").write_text("[Missing](missing.md)\n", encoding="utf-8")
+            for args in (["init", "--quiet"], ["add", "--force", "--", "docs/guide.md", ".claude/fixture.md"]):
+                subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True, timeout=10)
+            return subprocess.run(
+                [self.bash, "-e", "-c", step],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+    def test_broken_links_in_hidden_tracked_markdown_fail(self):
+        for target, diagnostic in (
+            ("../docs/missing.md", "Cannot find file"),
+            ("/docs/missing.md#setup", "Cannot find file"),
+            ("../docs/guide.md#missing", "Cannot find heading for"),
+            ("/docs/guide.md#missing", "Cannot find heading for"),
+        ):
+            with self.subTest(target=target):
+                result = self.run_check(f"[Guide]({target})\n")
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 1, output)
+                self.assertIn(".claude/fixture.md", output)
+                self.assertIn(diagnostic, output)
+
+    def test_valid_links_pass_and_out_of_scope_links_are_ignored(self):
+        result = self.run_check(
+            '---\ndescription: "[Ignore](missing.md)"\n---\n\n'
+            "[Relative](../docs/guide.md#setup)\n\n"
+            "[Root](/docs/guide.md#setup-1)\n\n"
+            "[Full GitHub URL](https://github.com/cipherstash/skills/blob/main/missing.md)\n\n"
+            "```md\n[Ignore](missing.md)\n```\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ This reference targets Python 3.12. Read the project's `requires-python` first. 
 - Declare runtime dependencies in `[project] dependencies`, with the lowest version your code needs, such as `"httpx>=0.28"`. A library pins no upper bound unless a release is known to break it, so applications can still resolve it with their other dependencies.
 - Put tools and test-only packages in a dependency group under `[dependency-groups]`, not in `[project.optional-dependencies]`. Groups are never published. The `dev` group, which uv installs by default, holds the check suite's tools at exact versions, as the template [assets/pyproject-checks.toml](../assets/pyproject-checks.toml) shows. An optional dependency is for users: an extra feature they ask for, such as `pip install pkg[cli]`.
 - Commit `uv.lock`, for a library as well as an application. It fixes every package, direct and indirect, at one version with its hashes.
-- In CI, install with `uv sync --locked`. It fails when `uv.lock` does not match `pyproject.toml`, instead of locking again. Pass `--no-sync` to each later `uv run`, so it installs nothing new.
+- In CI, install from `uv.lock` without locking again, with the commands [checks.md](checks.md) gives. The install fails when `uv.lock` does not match `pyproject.toml`, and no later step installs anything new.
 - Change `uv.lock` only through uv: `uv lock` after editing `pyproject.toml`, and `uv lock --upgrade-package <package>` to move one package. Review the lockfile diff: a new package, or a version that went down, needs a reason.
 - Set `requires-python` to the lowest Python version you test and support, as `">=3.12"`. Raising it is a breaking change for users on the old version. Set mypy's `python_version` to the same version.
 - `.python-version` names the interpreter uv uses for local work. It does not change `requires-python`.
@@ -18,7 +18,7 @@ This reference targets Python 3.12. Read the project's `requires-python` first. 
 
 ## Scripts
 
-A single-file script with no `pyproject.toml` carries its own metadata in a PEP 723 header, so uv can run it and the suite can check it. Add a dependency to it with `uv add --script <file> <package>`, and lock it with `uv lock --script <file>`, which writes `<file>.lock` next to it. Commit that lockfile too. Run the script with `uv run <file>`. From [`count_lines.py`](../examples/src/practices/count_lines.py):
+A single-file script with no `pyproject.toml` carries its own metadata in a PEP 723 header, so uv can run it and the suite can check it. Add a dependency to it with `uv add --script <file> <package>`, and lock it with `uv lock --script <file>`, which writes `<file>.lock` next to it. Commit that lockfile too. Run the script with `uv run <file>`. The example sits in the examples package only so that the suite's mypy run covers it, and the package's wheel ships it. Keep a real script out of any package. From [`count_lines.py`](../examples/src/practices/count_lines.py):
 
 ```python
 # /// script

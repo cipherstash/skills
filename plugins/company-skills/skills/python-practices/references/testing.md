@@ -16,15 +16,15 @@ This reference targets Python 3.12. Read the project's `requires-python` first. 
 - Write tests with pytest, as plain functions named `test_<behaviour>`. Use `assert`, not `self.assertEqual`. Tests may ignore ruff's `S101`, `S105` and `S106`, and nothing else.
 - Annotate every test, fixture and helper, so `mypy --strict` passes over the tests as it does over the source. A fixture's return type is what the test receives: `Iterator[T]` for a fixture that yields, and the value's type otherwise.
 - Test behaviour through the public interface. Mock only what crosses a process boundary, such as a network client or a clock. Patch a name where the code under test looks it up, not where it is defined.
-- Use `pytest.raises(Error, match=...)` for an expected error, and keep the block to the one call that raises.
+- Use `pytest.raises(Error, match=...)` for an expected error, with `match` on the part of the message that names the cause. Leave out `match` only when the error has no message, such as a bare `TimeoutError`. Keep the block to the one call that raises.
 - Use `tmp_path` for files, `monkeypatch` for environment variables and module attributes, and `caplog` for log lines. Never write outside `tmp_path`.
 - Register every custom marker under `markers` in `[tool.pytest.ini_options]`. `--strict-markers` fails a test with a marker that is not registered.
-- Coverage is reported with `pytest --cov --cov-branch`, with no threshold. Read the missed lines and branches. Do not add a test only to raise the number.
+- Coverage is reported with no threshold, as [checks.md](checks.md) says. Read the missed lines and branches. Do not add a test only to raise the number.
 - A function that parses or decodes untrusted input gets a Hypothesis `@given` test with `@example` seeds. See [Property tests](#property-tests).
 
 ## Fixtures
 
-A fixture that holds a resource yields it, and cleans up after the `yield`. From [`test_testing.py`](../examples/tests/test_testing.py):
+A fixture that holds a resource yields it, and cleans up after the `yield`. Both `test_testing.py` and `test_security.py` use this one, so it is in `conftest.py`. From [`conftest.py`](../examples/tests/conftest.py):
 
 ```python
 @pytest.fixture
@@ -122,7 +122,7 @@ def test_decode_frame_rejects_or_round_trips(data: bytes) -> None:
     assert encode_frame(payload) == data
 ```
 
-Pull request CI runs `pytest --hypothesis-profile=ci`. That built-in profile is derandomized, so each run tries the same inputs, with the default bound of 100 examples. [checks.md](checks.md#untrusted-input) has the details. Do not set `derandomize` or `max_examples` on a single test.
+Pull request CI runs Hypothesis's built-in `ci` profile, with the command [checks.md](checks.md#untrusted-input) gives. That profile is derandomized, so each run tries the same inputs, with the default bound of 100 examples. Do not set `derandomize` or `max_examples` on a single test.
 
 ## Configuration
 

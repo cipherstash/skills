@@ -31,11 +31,11 @@ gh-stack defines these codes in `cmd/utils.go`, checked at the version that SKIL
 | 1 | The command failed, and has already printed the error. | Read the error, then stop and report it. |
 | 2 | The branch is not in a stack. | Run `gh stack init` or `gh stack checkout <target>`. |
 | 3 | A conflict. The meaning depends on the command. | See the next table. |
-| 4 | A GitHub API call failed. | Run `gh auth status`, then try again. |
+| 4 | A GitHub API call failed. | Run `gh auth status`, then try again once. If it fails again, stop and report the error. |
 | 5 | The arguments are not valid. `gh stack merge` also returns 5 for a draft, a closed pull request, or one outside the stack. | Read the error. For a draft, stop and report the drafts. Do not mark a pull request ready unless the request asks. |
 | 6 | gh-stack cannot choose between several stacks or remotes. | Check out a branch that only one stack contains, and pass `--remote origin`. |
 | 7 | A rebase is already in progress. | Run `gh stack rebase --continue` or `gh stack rebase --abort`. |
-| 8 | Another `gh stack` command has taken the lock. | Wait, then try again. Do not delete the lock file. |
+| 8 | Another `gh stack` command has taken the lock. | Wait 30 seconds, then try again, up to three times. Then stop and report it. Do not delete the lock file. |
 | 9 | GitHub refused the Stacks API. | Stop and report it. Do not build a chain by hand. |
 | 10 | A `modify` session is paused. | Run `gh stack modify --abort`. |
 

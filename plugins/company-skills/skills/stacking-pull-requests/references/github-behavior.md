@@ -1,6 +1,6 @@
 # What GitHub does with a stack
 
-Read this when you need to explain a merge, a CI run, or GitHub's rebase to the user.
+Read this when your report needs to explain a merge, a CI run, or GitHub's rebase.
 Read it also when the local record of a stack and GitHub's record disagree.
 The examples come from `cipherstash/stack` and are labelled with their dates.
 Other repositories have their own rules, so check the repository's settings before you rely on an example.
@@ -93,4 +93,4 @@ Nobody had checked these in a run when this skill was written:
 - How does the ruleset setting `require_extra_approval_for_unattributed_changes` treat the rebase that GitHub runs after a merge?
 - After GitHub retargets a stack, does an out-of-date recorded base make `rebase` or `sync` replay commits from `<base>`?
 
-If a run answers one of these questions, tell the user, so that someone can update this skill.
+If a run answers one of these questions, say so in the report, so that someone can update this skill.

@@ -75,3 +75,6 @@ class Secret:
 
     def reveal(self) -> str:
         return self._value
+
+    def matches(self, given: str) -> bool:
+        return hmac.compare_digest(given.encode(), self._value.encode())

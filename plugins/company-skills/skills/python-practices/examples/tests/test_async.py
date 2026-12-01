@@ -11,6 +11,7 @@ from practices.concurrency import (
     BackgroundTasks,
     Counters,
     RateLimiter,
+    ShutdownError,
     first_reply,
     process_batch,
     request_id,
@@ -26,7 +27,7 @@ async def test_a_task_group_returns_every_result_in_order() -> None:
 
 @pytest.mark.asyncio
 async def test_a_task_group_cancels_the_rest_when_one_fails() -> None:
-    with pytest.raises(ExceptionGroup) as caught:
+    with pytest.raises(ExceptionGroup, match="TaskGroup") as caught:
         await process_batch([1, -1, 2])
     assert caught.group_contains(ValueError, match="-1")
 
@@ -80,7 +81,7 @@ async def test_a_transaction_commits_then_closes() -> None:
 @pytest.mark.asyncio
 async def test_a_transaction_rolls_back_on_error_then_closes() -> None:
     session = AsyncMock()
-    with pytest.raises(KeyError):
+    with pytest.raises(KeyError, match="id"):
         async with transaction(session):
             raise KeyError("id")
     session.commit.assert_not_awaited()
@@ -104,20 +105,35 @@ async def test_a_background_task_runs_with_no_other_reference() -> None:
 
 
 @pytest.mark.asyncio
-async def test_shutdown_cancels_what_is_still_running() -> None:
+async def test_shutdown_refuses_a_new_task() -> None:
     tasks = BackgroundTasks()
-    stopped = asyncio.Event()
+    await tasks.shutdown()
 
     async def job() -> None:
-        try:
-            await asyncio.sleep(3600)
-        finally:
-            stopped.set()
+        await asyncio.sleep(0)
+
+    coro = job()
+    with pytest.raises(ShutdownError):
+        tasks.spawn(coro)
+    # A closed coroutine cannot start, so spawn closed it.
+    with pytest.raises(RuntimeError, match="cannot reuse already awaited coroutine"):
+        coro.send(None)
+
+
+@pytest.mark.asyncio
+async def test_shutdown_logs_a_task_error(caplog: pytest.LogCaptureFixture) -> None:
+    tasks = BackgroundTasks()
+
+    async def job() -> None:
+        raise KeyError("lost")
 
     tasks.spawn(job())
     await asyncio.sleep(0)
     await tasks.shutdown()
-    assert stopped.is_set()
+    (record,) = caplog.records
+    assert record.getMessage() == "background task failed"
+    assert record.exc_info is not None
+    assert isinstance(record.exc_info[1], KeyError)
 
 
 @pytest.mark.asyncio

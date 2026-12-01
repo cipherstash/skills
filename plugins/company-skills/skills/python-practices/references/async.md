@@ -4,12 +4,20 @@ This reference targets Python 3.12. Read the project's `requires-python` first. 
 
 ## Rules
 
-- Run concurrent tasks in an `asyncio.TaskGroup`. When one fails, the group cancels the rest and raises an `ExceptionGroup`, which [errors.md](errors.md) handles with `except*`. Use `asyncio.gather` only when every task must run to the end whatever the others do. Then check each result for `BaseException`, since a cancelled task comes back as a `CancelledError` value. Open a resource the tasks share, such as a client, outside the group, so it outlives them. Put a deadline on a wait with `async with asyncio.timeout(...)`. Give an async function no `timeout` parameter, which ruff's `ASYNC109` flags: the caller sets the deadline.
-- Bound concurrency with an `asyncio.Semaphore`. Guard a read-modify-write that spans an `await` with an `asyncio.Lock`. Release what a task holds in `finally` or an async context manager, so a cancelled task still cleans up. Keep a reference to every task you create until it is done. The event loop holds only a weak one, so a task nothing refers to can be destroyed mid-run. Create tasks only inside a running coroutine. Never block the event loop. Run a blocking call with `asyncio.to_thread`. ruff's `ASYNC` rules flag `time.sleep`, blocking HTTP, and `open` in async code. Start a program with one `asyncio.run(main())`. Never create or run an event loop by hand.
+- Run concurrent tasks in an `asyncio.TaskGroup`. When one fails, the group cancels the rest and raises an `ExceptionGroup`, which [errors.md](errors.md) handles with `except*`.
+- Use `asyncio.gather(..., return_exceptions=True)` only when every task must run to the end whatever the others do. Check each result for `BaseException`: a failed task comes back as its exception, and a cancelled one as a `CancelledError`. Without `return_exceptions=True`, `gather` raises the first error and leaves the other tasks running unobserved.
+- Open a resource the tasks share, such as a client, outside the group, so it outlives them.
+- Put a deadline on a wait with `async with asyncio.timeout(...)`. Give an async function no `timeout` parameter, which ruff's `ASYNC109` flags: the caller sets the deadline.
+- Bound concurrency with an `asyncio.Semaphore`. Guard a read-modify-write that spans an `await` with an `asyncio.Lock`.
+- Release what a task holds in `finally` or an async context manager, so a cancelled task still cleans up.
+- Keep a reference to every task you create until it is done. The event loop holds only a weak one, so a task nothing refers to can be destroyed mid-run. Create tasks only inside a running coroutine.
+- Never block the event loop. Run a blocking call with `asyncio.to_thread`. ruff's `ASYNC` rules flag `time.sleep`, blocking HTTP, and `open` in async code.
+- Start a program with one `asyncio.run(main())`. Never create or run an event loop by hand.
 
 ## Examples
 
 A task group returns once every task is done. From [`concurrency.py`](../examples/src/practices/concurrency.py):
+
 ```python
 async def process_batch(items: list[int]) -> list[int]:
     async with asyncio.TaskGroup() as group:
@@ -18,24 +26,15 @@ async def process_batch(items: list[int]) -> list[int]:
 ```
 
 The deadline is a module constant, not a parameter. When it passes, the wait raises the built-in `TimeoutError`. From [`concurrency.py`](../examples/src/practices/concurrency.py):
+
 ```python
 async def first_reply(replies: asyncio.Queue[str]) -> str:
     async with asyncio.timeout(REPLY_SECONDS):
         return await replies.get()
 ```
 
-From [`concurrency.py`](../examples/src/practices/concurrency.py):
-```python
-class RateLimiter:
-    def __init__(self, max_concurrent: int) -> None:
-        self._semaphore = asyncio.Semaphore(max_concurrent)
-
-    async def run[T](self, job: Callable[[], Awaitable[T]]) -> T:
-        async with self._semaphore:
-            return await job()
-```
-
 Without the lock, two tasks read the same count across the `await`, and one update is lost. From [`concurrency.py`](../examples/src/practices/concurrency.py):
+
 ```python
 class Counters:
     def __init__(self) -> None:
@@ -51,6 +50,7 @@ class Counters:
 ```
 
 From [`concurrency.py`](../examples/src/practices/concurrency.py):
+
 ```python
 @asynccontextmanager
 async def transaction[S: Session](session: S) -> AsyncIterator[S]:
@@ -64,21 +64,30 @@ async def transaction[S: Session](session: S) -> AsyncIterator[S]:
         await session.close()
 ```
 
-A task that no group owns goes in a set, and leaves it when it is done. Call `spawn` from inside a coroutine. From [`concurrency.py`](../examples/src/practices/concurrency.py):
+A task that no group owns goes in a set, and leaves it when it is done. Call `spawn` from inside a coroutine. `shutdown` refuses new tasks once it starts, so none outlives it, and logs each task's error, which `gather` would otherwise drop. From [`concurrency.py`](../examples/src/practices/concurrency.py):
+
 ```python
 class BackgroundTasks:
     def __init__(self) -> None:
         self._tasks: set[asyncio.Task[None]] = set()
+        self._closing = False
 
     def spawn(self, coro: Coroutine[None, None, None]) -> None:
+        if self._closing:
+            coro.close()
+            raise ShutdownError
         task = asyncio.create_task(coro)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
     async def shutdown(self) -> None:
+        self._closing = True
         for task in self._tasks:
             task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        results = await asyncio.gather(*self._tasks, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                logger.error("background task failed", exc_info=result)
 ```
 
 ## Threads and free-threading
@@ -88,13 +97,3 @@ Python 3.13 and later have a free-threaded build with no GIL. Write threaded cod
 - Guard state that threads share with a `threading.Lock`. `x += 1`, `d[k] = d.get(k, 0) + 1`, and check-then-set are each several steps.
 - Iterate over a copy of a list or dict that another thread may change. Never share an `asyncio` object between threads. Hand work to a loop with `asyncio.run_coroutine_threadsafe`.
 - An extension module that does not declare free-threading support turns the GIL back on. [native-extensions.md](native-extensions.md) says how to declare it.
-
-From [`concurrency.py`](../examples/src/practices/concurrency.py):
-```python
-request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
-
-
-def tagged(message: str) -> str:
-    rid = request_id.get()
-    return message if rid is None else f"[{rid}] {message}"
-```

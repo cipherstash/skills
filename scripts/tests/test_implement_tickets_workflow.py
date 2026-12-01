@@ -415,7 +415,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
 
     def test_names_the_kind_of_link_when_linking_a_pr_to_its_ticket(self):
         # linking-github-issues stops when a request does not name the kind of link (#191).
-        r = run([ticket(2), ticket(3, [2])])
+        r = run([ticket(2), ticket(3, [2])], base="next")
         upper = " ".join(prompt(r, "pr #3").split())
         self.assertIn("as the pull request that closes ticket #3", upper)
         self.assertIn("`addCloseIssueReferences`", upper)

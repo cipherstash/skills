@@ -182,7 +182,7 @@ Each skill is authored once under `plugins/company-skills/skills/`. The portable
 | Skill | Purpose | Invocation |
 | --- | --- | --- |
 | `review-audit` | Audit existing PR feedback against the PR head | Explicit or automatic |
-| `review-cross-check` | Verify new findings and report which are new against existing PR feedback; reports only and names `review-post` as the next step, and stops when the PR or the findings are missing. Takes findings from the conversation, the request, or a handoff file | Explicit or automatic |
+| `review-cross-check` | Verify new findings and report which are new against existing PR feedback; reports only and names `review-post` as the next step, and stops when the PR or the findings are missing, or a named handoff file cannot be read. Takes findings from the conversation, the request, or a handoff file | Explicit or automatic |
 | `review-post` | Post review findings to a PR as a comment review, with source-tagged inline comments and a review attestation, without waiting for approval | Explicit or automatic |
 | `review-fix` | Verify findings and fix confirmed defects | Explicit or automatic |
 | `run-report` | Log every problem an unattended run hits and publish a run report as a Claude artifact | Explicit or automatic |

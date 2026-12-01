@@ -1,7 +1,7 @@
 ---
 name: review-audit
 description: Audits a pull request's existing review feedback (threads, review bodies, and comments from people and bots) against the PR's head commit, and reports which findings remain unresolved and which can be resolved. It is read-only and changes nothing on the pull request. Use when asked what review feedback is outstanding on a PR, which threads can be resolved, or to audit PR comments against the code. Takes a PR number or URL. Does not resolve threads or reply to them (review-resolve), fix findings (review-fix), run a new review, or cross-check new findings (review-cross-check).
-argument-hint: "<PR number or URL>"
+argument-hint: "<PR number or URL> [handoff file path]"
 ---
 
 # review-audit
@@ -38,7 +38,7 @@ The outcome is the report. This skill only reads: it never resolves a thread, re
    - **Unresolved** — id, severity (original wording), path:line at head, the claim in one line, the evidence it still holds, source URLs.
    - **Needs decision** — the question, and source URLs.
    - **Addressed, can resolve** — id, the evidence (head file:line, and the fixing commit where found), and the thread id to resolve, exactly as the JSON gives it; an entry sourced only from review bodies or conversation comments has no thread and says so.
-   - **Refuted** — the evidence, the thread id, and its first comment's id. Resolving it silently would hide a disagreement, so it stays open until someone replies with the evidence.
+   - **Refuted** — the evidence, the thread id, and its first comment's id; an entry sourced only from review bodies or conversation comments has no thread and says so. Resolving it silently would hide a disagreement, so it stays open until someone replies with the evidence.
 
    Start the report with the PR URL, the head commit audited as the full `pr.headRefOid`, not a short sha, and the JSON's `api`, since the thread ids depend on it. Then the tallies from step 3. Completion: every ledger entry appears in exactly one section, and every in-scope item is traceable to an entry or a tally.
 

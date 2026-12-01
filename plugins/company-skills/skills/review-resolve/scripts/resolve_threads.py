@@ -4,12 +4,14 @@
 Usage: resolve_threads.py <PR number | PR URL> --head <audited commit> --api <graphql | rest> [thread id ...]
 
 Requires the GitHub CLI (`gh`), authenticated for the PR's host. A bare
-number resolves against the repository of the current directory.
+number resolves against the repository of the current directory, on the
+host of its `origin` remote.
 
-Thread ids are the ones review-audit's report gives, from pr_feedback.py:
-  - a GraphQL node id (such as PRRT_kwDO...) is resolved with the
+Thread ids are the ones review-audit's report gives, from pr_feedback.py,
+and all of the shape --api names (any other is bad usage, exit 2):
+  - with --api graphql, a GraphQL node id (such as PRRT_kwDO...) is resolved with the
     resolveReviewThread mutation;
-  - a number, the REST id of the thread's first comment, is resolved
+  - with --api rest, a number, the REST id of the thread's first comment, is resolved
     through the proxy's CCR route
     POST repos/<owner>/<name>/pulls/<number>/ccr/comments/<id>/resolve,
     for where GitHub refuses GraphQL (Claude Code cloud sessions and
@@ -34,7 +36,8 @@ Writes to stdout:
            true when api is not --api; then results is empty
   results  one per thread id, in the order given: thread, route
            ("graphql" or "ccr"), ok, resolved (true, false, or null when
-           the response did not say), error (gh's message, or null)
+           the response did not say: the mutation's isResolved, or the
+           CCR route's is_resolved), error (gh's message, or null)
 
 Exits 0 when every call succeeded, 1 when a call failed (the others are
 still made and reported) or the head could not be read, 2 on bad usage,
@@ -48,9 +51,12 @@ import json
 import re
 import subprocess
 import sys
+from typing import NamedTuple
 
 URL_RE = re.compile(r"^https?://(?P<host>[^/]+)/(?P<owner>[^/]+)/(?P<name>[^/]+)/pull/(?P<number>\d+)")
 GRAPHQL_REFUSED = "GraphQL is not available"
+# The host in an https, ssh://, or scp-style (git@host:owner/name) remote URL.
+REMOTE_HOST_RE = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?(?P<host>[^/:]+)")
 MUTATION = "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
 
 
@@ -78,8 +84,25 @@ def gh(*args: str) -> dict:
         raise GhError(f"gh returned invalid JSON: {exc}") from exc
 
 
+class PullRef(NamedTuple):
+    host: str
+    owner: str
+    name: str
+    number: str
+
+
 def hostname(host: str) -> list[str]:
     return [] if host == "github.com" else ["--hostname", host]
+
+
+def remote_host() -> str:
+    """The host of the current directory's `origin` remote, or github.com when there is none."""
+    try:
+        url = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip()
+    except FileNotFoundError:
+        return "github.com"
+    match = REMOTE_HOST_RE.match(url)
+    return match["host"] if match else "github.com"
 
 
 def current_head(target: str) -> tuple[str, str, str]:
@@ -94,22 +117,31 @@ def current_head(target: str) -> tuple[str, str, str]:
         path = f"repos/{match['owner']}/{match['name']}/pulls/{match['number']}"
         node = gh("api", *hostname(match["host"]), path)
     elif target.isdigit():
-        node = gh("api", f"repos/{{owner}}/{{repo}}/pulls/{target}")
+        node = gh("api", *hostname(remote_host()), f"repos/{{owner}}/{{repo}}/pulls/{target}")
     else:
         raise GhError(f"GitHub GraphQL is unavailable here; pass a PR number or URL, not {target!r}")
     return "rest", node["html_url"], node["head"]["sha"]
 
 
-def resolve(thread: str, host: str, owner: str, name: str, number: str) -> dict:
-    route = "ccr" if thread.isdigit() else "graphql"
+def dig(obj: object, *keys: str) -> object:
+    """obj[k1][k2]..., or None where a level is missing or not an object."""
+    for key in keys:
+        if not isinstance(obj, dict):
+            return None
+        obj = obj.get(key)
+    return obj
+
+
+def resolve(thread: str, api: str, pull: PullRef) -> dict:
+    route = "graphql" if api == "graphql" else "ccr"
     try:
         if route == "graphql":
-            out = gh("api", "graphql", *hostname(host), "-f", f"query={MUTATION}", "-f", f"id={thread}")
-            resolved = (((out.get("data") or {}).get("resolveReviewThread") or {}).get("thread") or {}).get("isResolved")
+            out = gh("api", "graphql", *hostname(pull.host), "-f", f"query={MUTATION}", "-f", f"id={thread}")
+            resolved = dig(out, "data", "resolveReviewThread", "thread", "isResolved")
         else:
-            out = gh("api", *hostname(host), "-X", "POST",
-                     f"repos/{owner}/{name}/pulls/{number}/ccr/comments/{thread}/resolve")
-            resolved = next((out[k] for k in ("is_resolved", "isResolved", "resolved") if isinstance(out, dict) and k in out), None)
+            out = gh("api", *hostname(pull.host), "-X", "POST",
+                     f"repos/{pull.owner}/{pull.name}/pulls/{pull.number}/ccr/comments/{thread}/resolve")
+            resolved = dig(out, "is_resolved")
     except GhError as exc:
         return {"thread": thread, "route": route, "ok": False, "resolved": None, "error": str(exc)}
     return {"thread": thread, "route": route, "ok": True,
@@ -130,9 +162,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--api", required=True, choices=("graphql", "rest"))
     parser.add_argument("threads", nargs="*")
     try:
-        args = parser.parse_args(argv[1:])
+        # Intermixed, so thread ids may follow --head and --api before Python 3.13 too.
+        args = parser.parse_intermixed_args(argv[1:])
     except SystemExit as exc:
         return 0 if exc.code == 0 else 2
+    wrong_shape = [t for t in args.threads if t.isdigit() != (args.api == "rest")]
+    if wrong_shape:
+        expected = "REST comment ids (numbers)" if args.api == "rest" else "GraphQL node ids"
+        print(f"resolve_threads: --api {args.api} takes {expected}, not {', '.join(wrong_shape)}", file=sys.stderr)
+        return 2
     try:
         api, url, head = current_head(args.pr)
     except (GhError, KeyError, TypeError) as exc:
@@ -144,8 +182,8 @@ def main(argv: list[str]) -> int:
         return 1
     stale = not head_matches(head, args.head)
     api_mismatch = api != args.api
-    results = [] if stale or api_mismatch else [
-        resolve(t, match["host"], match["owner"], match["name"], match["number"]) for t in args.threads]
+    pull = PullRef(match["host"], match["owner"], match["name"], match["number"])
+    results = [] if stale or api_mismatch else [resolve(t, api, pull) for t in args.threads]
     json.dump({"pr": url, "api": api, "head": head, "stale": stale, "api_mismatch": api_mismatch,
                "results": results}, sys.stdout, indent=2)
     print()

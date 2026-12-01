@@ -1,6 +1,6 @@
 ---
 name: vanta-remediate
-description: Patches dependency vulnerabilities tracked by Vanta Linear issues: bumps every vulnerable lockfile entry, verifies the fix, opens a GitHub PR, and moves the issue to In Review; also assesses container OS-package issues on request. Use when asked to fix or open PRs for Vanta or Dependabot vulnerability findings, work a CIP Remediate issue, or run the scheduled Vanta remediation. Does not query Vanta or file issues (vanta-triage), review PRs, fix AWS configuration findings, or perform feature upgrades.
+description: "Patches dependency vulnerabilities tracked by Vanta Linear issues: bumps every vulnerable lockfile entry, verifies the fix, opens a GitHub PR, and moves the issue to In Review; also assesses container OS-package issues on request. Use when asked to fix or open PRs for Vanta or Dependabot vulnerability findings, work a CIP Remediate issue, or run the scheduled Vanta remediation. Does not query Vanta or file issues (vanta-triage), review PRs, fix AWS configuration findings, or perform feature upgrades."
 argument-hint: "[CIP-XXXX ...] [dry run]"
 ---
 

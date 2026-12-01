@@ -18,7 +18,7 @@ This reference targets Python 3.12 and mypy 2.4.1. Read the project's `requires-
 - Use `Literal["a", "b"]` for a small fixed set of strings. Write `X | None`, not `Optional[X]`, and the built-in generics `list[int]` and `dict[str, int]`, not `typing.List`. ruff's `UP` rules enforce both.
 - Write generics in PEP 695 syntax: `def f[T](...)`, `class C[K, V]:`, and `type Alias = ...`. Never declare a `TypeVar`, subclass `Generic`, or annotate `TypeAlias`. ruff's `UP040`, `UP046`, and `UP047` fail on them at 3.12.
 - Do not use `Any` where a type is known. Take `object` for a value of unknown type, and narrow it before use. A `cast` needs a comment saying why it is true. Every `# type: ignore` names its error code, as in `# type: ignore[arg-type]`, with a comment saying why. ruff's `PGH003` rejects a bare one.
-- Put an import that only annotations use under `if TYPE_CHECKING:`, as ruff's `TC` rules say. Below 3.14, an annotation that names such an import, or a class not yet defined, is quoted. From 3.14 annotations are evaluated lazily, so the quotes are not needed.
+- Below 3.14, annotations are evaluated when the module loads, so an import that annotations use stays a runtime import, and ruff's `TC` rules leave it alone. Move an import that only annotations use under `if TYPE_CHECKING:` only where annotations are not evaluated at runtime: in a module with `from __future__ import annotations`, or from 3.14. An annotation that names a class not yet defined is quoted below 3.14. From 3.14 annotations are evaluated lazily, so the quotes are not needed.
 - A type parameter default, as in `class Box[T = int]:`, needs 3.13. `typing.ReadOnly` for `TypedDict` keys needs 3.13.
 
 ## Structural types
@@ -117,7 +117,7 @@ class Cache[K, V]:
 
 ## Narrowing
 
-A function that checks a type returns `TypeIs[T]`, not `bool`. A `bool` narrows nothing. `TypeIs` narrows to `T` when it returns true, and away from `T` when it returns false, so it must return true only when the value really is a `T`. `TypeIs` is in `typing` from 3.13. Below that, import it from `typing_extensions`.
+A function that checks a type returns `TypeIs[T]`, not `bool`, or `TypeGuard[T]` when the input's item type is already known, as below. A `bool` narrows nothing. `TypeIs` narrows to `T` when it returns true, and away from `T` when it returns false, so it must return true only when the value really is a `T`. `TypeIs` is in `typing` from 3.13. Below that, import it from `typing_extensions`.
 
 A check of a list's items cannot prove its type when the item type is already known: an empty `list[int]` passes, and mypy then treats the true branch as unreachable and checks nothing in it. So call this guard only on a `list[Any]`, such as decoded JSON. To narrow a list whose item type is known, use `TypeGuard`, which narrows only the true branch. From [`guards.py`](../examples/src/practices/guards.py):
 

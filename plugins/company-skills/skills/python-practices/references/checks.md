@@ -19,7 +19,7 @@ Every tool version is pinned. A repository's CI uses these versions.
 | uv | `0.13.10` | `uv` on PyPI |
 | semgrep | `1.186.0` | `semgrep` on PyPI |
 
-ruff, mypy, pytest, pytest-cov, Hypothesis, and pip-audit are exact versions in the project's `dev` dependency group. A committed `uv.lock` fixes them, and CI installs it with `uv sync --locked`. Later `uv run` commands pass `--no-sync`, so they do not lock again. The workflow pins uv through the `version` input of `astral-sh/setup-uv`. semgrep has one pin for every language. CI installs it with `pip install semgrep==<version>` on a fixed CPython, 3.13, the one the Go job uses, because semgrep can crash on a CPython newer than it supports.
+ruff, mypy, pytest, pytest-cov, Hypothesis, and pip-audit are exact versions in the project's `dev` dependency group. A committed `uv.lock` fixes them, and CI installs it with `uv sync --locked`. Later `uv run` commands pass `--no-sync`, so they do not lock again. The workflow pins uv through the `version` input of `astral-sh/setup-uv`. semgrep has one pin for every language. CI installs it with `pip install semgrep==<version>` on a fixed CPython, 3.13, because semgrep can crash on a CPython newer than it supports.
 
 Start from the template [assets/pyproject-checks.toml](../assets/pyproject-checks.toml). The template has the `dev` group and the ruff, mypy, pytest, and coverage settings.
 
@@ -31,7 +31,7 @@ Two things float by choice. CI runs the project on the latest stable CPython, th
 - **Lint**: `ruff check`. Select at least the rule families `E`, `F`, `W`, `I`, `B`, `UP`, `S`, `SIM`, `RUF`, `PT`, `ASYNC`, `DTZ`, `BLE`, `TRY`, `PTH`, `PGH`, `C4`, `PERF`, `RET`, and `TC`. A project may add families but not drop these. Tests may ignore only `S101`, `S105`, and `S106`. `S` stands in for Go's gosec.
 - **Type check**: `mypy --strict` over the source and the tests. No other type checker counts. Set `python_version` to the lowest version in `requires-python`.
 - **Tests and coverage**: `pytest --cov --cov-branch`. Coverage is reported, with no threshold.
-- **Vulnerabilities**: `uv export --locked --no-emit-project --output-file requirements.txt`, then `pip-audit --strict --disable-pip --requirement requirements.txt`. The export has hashes, so pip-audit installs nothing. Suppressing an advisory that has no fix follows cipherstash/skills#110. Move to `uv audit` once it leaves preview.
+- **Vulnerabilities**: `uv export --locked --no-emit-project --output-file requirements.txt`, then `pip-audit --strict --disable-pip --requirement requirements.txt`. The export has hashes, so pip-audit installs nothing. Fix each finding by moving the package to a version with the fix.
 - **SAST**: semgrep, from the repository root, with `p/python` plus the repository's own rules in `.semgrep/` when that directory exists, and `--error`. A root `.semgrepignore` replaces semgrep's default list. That list skips test directories. Leave the test entries out of it, so semgrep scans the tests too.
 
 ## Untrusted input
@@ -64,7 +64,7 @@ These Python changes also weaken a check, and do not count:
 - `ruff check --exit-zero`, `--fix` in CI, dropping a required family, a broad `per-file-ignores`, or `extend-exclude` over source;
 - mypy without `--strict`, or with `ignore_errors`, `follow_imports = "skip"`, `ignore_missing_imports` for the whole project, or a narrower list of files;
 - a new `--deselect`, `-k`, `--ignore`, or `-p no:` in pytest's `addopts`, or `--no-cov`;
-- dropping `--strict` from pip-audit, or adding `--ignore-vuln` outside #110's rule;
+- dropping `--strict` from pip-audit, or adding `--ignore-vuln`;
 - a semgrep run without `--error`, or a `.semgrepignore` entry that skips source or tests.
 
 ## Execution surface
@@ -84,13 +84,13 @@ ruff, semgrep, pip-audit on an exported lockfile, and griffe only read code.
 
 ## Advisory checks
 
-An advisory check runs on every pull request and reports, but never blocks the merge. It is not part of the suite.
+An advisory check runs on every pull request and reports, but never blocks the merge. It is not part of the suite. It runs in a CI job of its own that is not a required status check, and nothing ignores its exit status, so a failure shows as that job's failed check run.
 
 | Tool | Version | Package | Evidence |
 | --- | --- | --- | --- |
 | griffe | `2.4.1` | `griffe` on PyPI | `griffe check <package> --search src --against origin/<base branch>` lists public API changes that can break users |
 
-Run it with `uvx griffe@2.4.1`, from a checkout with the base branch's history (`fetch-depth: 0`), on a step with `continue-on-error: true`.
+Run it with `uvx griffe@2.4.1`, from a checkout with the base branch's history (`fetch-depth: 0`), in that job. The step takes no `continue-on-error`, `|| true`, or other way of ignoring the exit status. On a pull request it compares with the base branch, and on a push with the commit before the push.
 
 ## Exemptions
 

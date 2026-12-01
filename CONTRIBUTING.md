@@ -2,7 +2,7 @@
 
 Add skills under `plugins/company-skills/skills/<skill-name>/`. The directory is the single source published to Codex and Claude Code.
 
-A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. AGENTS.md points to it, so Codex can follow it too.
+A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. Of the [content checks](#content-checks), only the link and anchor check covers it. The frontmatter, description, and version bump checks do not. AGENTS.md points to it, so Codex can follow it too.
 
 A multi-agent workflow script runs in Claude Code only, through the Workflow tool. To publish one, ship it inside the skill that starts it, as `<skill>/workflows/<name>.js`, and have the skill pass the Workflow tool `scriptPath: ${CLAUDE_SKILL_DIR}/workflows/<name>.js`. Claude Code fills in `${CLAUDE_SKILL_DIR}` with the installed skill's directory, so the script is found in any project. Never resolve it from the working directory or its git checkout, which is the user's project. A workflow that only works on this repository may stay unpublished in `.claude/workflows/`.
 
@@ -28,7 +28,7 @@ Write the instructions the agent should follow.
 - Give each skill one recognizable user goal. Split workflows with different triggers, inputs, or success criteria.
 - Name the directory and frontmatter `name` identically. Use 1–64 lowercase ASCII letters, digits, and single hyphens, with no leading or trailing hyphen. Do not use the reserved words `anthropic` or `claude`. Prefer a specific gerund or noun phrase (`processing-pdfs`, `pdf-processing`) over vague names such as `helper` or `utils`.
 - Group related skills under a shared domain prefix followed by a verb or topic: `rust-testing`, `vanta-triage`, `review-fix`. Group by what the skills are about, not where they run — the `review-` skills are about a code review's findings, and one of them works without a pull request, so they are not `pr-`. A review skill for one language is about that language, so it takes the language prefix, such as `golang-review` (see [Language skills](#language-skills)). Choose verbs for what the skill actually does: `review-fix` fixes findings, and does not reply to or resolve threads, so it is not "address".
-- Write a non-empty `description` of at most 1,024 characters, in the third person and without XML tags, that says what the skill does and when it should activate. Include a boundary when a nearby request should not activate it.
+- Write a non-empty `description` of at most 1,024 characters, in the third person and without XML tags, that says what the skill does and when it should activate. Include a boundary when a nearby request should not activate it. The frontmatter is YAML, so write a new description in double quotes and put a backslash before any `"` or `\` inside it. Without quotes, a `: ` in the description is a YAML error and a ` #` starts a comment that cuts the description short. Quote any other frontmatter string value that holds a ` #`, top-level or nested such as `metadata.author`, the same way. The validator fails a value that a ` #` comment cuts short.
 - Write imperative steps with explicit inputs, outputs, decision points, and stopping conditions. Preserve explicit user instructions and authorization boundaries.
 - Keep `SKILL.md` concise—preferably below 500 lines—and move branch-specific detail into focused files under `references/`. Link each reference directly from `SKILL.md`, keep references one level deep, and state when to read each one. Start any reference longer than 100 lines with a table of contents. Use forward-slash relative paths.
 - Add `scripts/` only for deterministic or repeated mechanics. Document inputs, outputs, dependencies, and failure behavior, then execute tests for every changed script.
@@ -84,7 +84,7 @@ Any other language that already has convention skills needs a decision like this
 
 ### Shared rules for every language
 
-These rules were settled once for every language, in [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md), [ADR 0002](docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md), and [ADR 0003](docs/adr/0003-settle-shared-language-decisions-once.md). The terms are defined under [Language skills](GLOSSARY.md#language-skills) in GLOSSARY.md. Apply them to each language's skills. Do not decide them again in a language's grill or spec. Go's [checks.md](plugins/company-skills/skills/golang-practices/references/checks.md) predates them and does not yet state every case, such as path-filtered triggers. Where it is silent, these rules hold.
+These rules were settled once for every language, in [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md), [ADR 0002](docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md), [ADR 0003](docs/adr/0003-settle-shared-language-decisions-once.md), and [ADR 0006](docs/adr/0006-advisory-checks-report-without-blocking.md). The terms are defined under [Language skills](GLOSSARY.md#language-skills) in GLOSSARY.md. Apply them to each language's skills. Do not decide them again in a language's grill or spec. Go's [checks.md](plugins/company-skills/skills/golang-practices/references/checks.md) predates them and does not yet state every case, such as path-filtered triggers. Where it is silent, these rules hold.
 
 The check suite:
 
@@ -96,7 +96,12 @@ The check suite:
 - Each reference states the minimum language version it targets. CI floats the latest stable or LTS release.
 - A language's review skill may add review areas beyond Go's ten when a suite tool gives evidence for the area and the review fixture can plant a defect in it. The spec records why.
 - Every language's drift test reads the pinned-versions table with one shared parser in `scripts/tests/`. Do not write a parser of your own. #129 adds the parser and moves Go's drift test onto it.
-- A language may add advisory checks (see [GLOSSARY.md](GLOSSARY.md#language-skills) and [ADR 0006](docs/adr/0006-advisory-checks-report-without-blocking.md)). Its `checks.md` lists each one, with its pinned version and the evidence it gives, in a `## Advisory checks` table of its own, apart from the pinned-versions table that the shared drift parser reads. The language's own drift test checks that each advisory check runs on `pull_request` at its pinned version. It does not check that the step blocks.
+
+Advisory checks:
+
+- A language may add advisory checks (see [GLOSSARY.md](GLOSSARY.md#language-skills) and [ADR 0006](docs/adr/0006-advisory-checks-report-without-blocking.md)). Its `checks.md` lists each one, with its pinned version and the evidence it gives, in a `## Advisory checks` table of its own, apart from the pinned-versions table. The drift test reads it with the same shared parser, given that heading: `read_pins(checks_md, "Advisory checks")`.
+- An advisory check runs in a CI job of its own, which is not a required status check. Its step keeps the tool's exit status: no `continue-on-error`, no `|| true`, and no other way of ignoring it. A failure then shows as that job's failed check run, and the merge is not blocked.
+- The language's drift test checks that the advisory job runs on `pull_request`, runs each advisory check at its pinned version, and ignores no exit status (the shared `exit_problems`). It also checks that no advisory check runs in the check suite's job.
 
 When a check is in place:
 
@@ -108,6 +113,7 @@ Reviews:
 
 - CI runs the check suite. CI is the hard gate on every pull request. An agent is never responsible for running checks.
 - A review confirms that each check is in place and quotes CI's results for the commit it reviews.
+- A review reads each advisory check's result from its job's check run for the commit it reviews. It reports the result in its report's `## Advisory checks` section, or "missing" when the repository lacks the check. An advisory check is never a finding.
 - An agent may run a tool when the tool gives useful insight or analysis. It fetches only its check suite's own tools, at the versions the practices skill pins, into `.<lang>-review-tools/`, with install scripts turned off. It never installs the change's dependencies. What it cannot see without them is a limit of the review.
 - Each language's skills list their execution surface (see [GLOSSARY.md](GLOSSARY.md#language-skills)). The agent reads tool configuration from the base commit. The change may touch the execution surface. Then the agent runs no tool that would run the change's code, such as its tests or build scripts, until the user says yes. A tool that only reads the code may still run.
 
@@ -168,7 +174,7 @@ Install and refresh the plugin using the [README's Codex instructions](README.md
 
 ## Releases
 
-Installed copies are cached by plugin version, so users receive a change only when the version changes. For every pull request into `main` that changes anything under `plugins/company-skills/`, tests included, bump `version` in all three manifests together (see [Content checks](#content-checks)): `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ.
+Installed copies are cached by plugin version, so users receive a change only when the version changes. For every pull request into `main` that changes anything under `plugins/company-skills/`, tests included, bump `version` in all three manifests together (see [Content checks](#content-checks)): `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ. CI enforces the bump: on a pull request into `main`, `scripts/check_version_bump.py` compares the three manifests with `main`'s version as semantic versions, so 0.10.0 is above 0.9.0. CI fails when the plugin changed and any manifest is not above `main`'s version, and the message names both versions. Pull requests into other branches are not checked, and there is no opt-out. To run the check yourself, fetch `main` into `origin/main`, which the check reads first, with `git fetch origin +refs/heads/main:refs/remotes/origin/main`, then run `python3 scripts/check_version_bump.py main`. The explicit refspec updates `origin/main` even in a single-branch clone or one with a custom fetch refspec, where `git fetch origin main` would leave it stale.
 
 Keep all three manifests aligned on identity as well. The Codex compatibility manifest must publish `./skills/`. Both marketplace catalogs must point to `./plugins/company-skills` relative to the repository root. Keep Codex marketplace policies and its display name populated. Update the README's skill list when adding or removing a workflow.
 
@@ -185,24 +191,37 @@ A name that never shipped in a release needs no alias.
 
 ## Validation
 
-Run the repository validator before opening a pull request:
+Run the repository validator before opening a pull request. It needs PyYAML, at the version CI installs. Where pip refuses to install into the system Python (an "externally-managed-environment" error), install it in a virtual environment first:
 
 ```sh
+python3 -m venv .venv && . .venv/bin/activate  # only where pip refuses the system Python
+python3 -m pip install pyyaml==6.0.2
 python3 scripts/validate.py
 python3 -m unittest discover -s scripts/tests
 ```
 
-With Claude Code installed, also run `claude plugin validate . --strict` and `claude plugin validate plugins/company-skills --strict`. Keep `--strict` in both commands. If a command prints prose instead of a validation report, treat it as a failure. Claude Code has sometimes read these commands as a prompt and started a session. That session printed its own answer, not the validator's report.
+With Node installed, also run the link and anchor check, as [Content checks](#content-checks) shows.
 
-The validator checks this repository's packaging contract, skill metadata, reference paths, size limits, and the behavior-case structure. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
+CI runs Claude Code's plugin validator on every pull request, so running it locally is optional. CI runs `claude plugin validate . --strict --json` and `claude plugin validate plugins/company-skills --strict --json` from a pinned Claude Code, and fails unless each exits 0 and prints the validator's JSON report with no directory finding. The validator reports a directory finding, such as a missing icon, as a warning that does not fail the command, so CI reads the report to catch it. The validator needs no credentials. To run it locally, keep `--strict` in both commands. If a command prints prose instead of a validation report, treat it as a failure. Claude Code has sometimes read these commands as a prompt and started a session. That session printed its own answer, not the validator's report.
+
+The validator checks this repository's packaging contract, skill metadata, size limits, and the behavior-case structure. It rejects a reference path in `SKILL.md` that leaves the skill directory. Whether a link's target exists is the link and anchor check's decision. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
 
 ## Content checks
 
-Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Tickets #182 to #186 build them, and a check runs only once its ticket lands. The 1,024-character description limit already runs in `scripts/validate.py`.
+Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Each check below names the tool that runs it.
 
-- **Links and anchors**: every relative link and `#anchor` in every tracked Markdown file resolves.
-- **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys.
-- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. `main` requires a branch to be up to date before it merges, so the check always sees the latest version. Until that ruleset change is made, merge `main` into such a pull request, and let CI pass, just before merging.
-- **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`.
-- **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total.
-- **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`.
+- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
+- **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys. `scripts/validate.py` runs it.
+- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. `main` requires a branch to be up to date before it merges, so the check always sees the latest version. Until that ruleset change is made, merge `main` into such a pull request, and let CI pass, just before merging. `scripts/check_version_bump.py` runs it.
+- **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`. `scripts/validate.py` runs it.
+- **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total. `scripts/validate.py` runs it.
+- **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`. A step in `.github/workflows/validate.yml` runs it.
+
+The link and anchor check runs remark-validate-links at the versions in `package-lock.json`. It makes no network calls, and it skips links inside code. It checks relative links, and links from the repository root such as `/GLOSSARY.md`, which it resolves against the root of the git checkout. `repository:"none/none"` stops it reading the `origin` remote, so it leaves full `https://github.com/cipherstash/skills/...` links alone and runs in a clone with any remote names. To run it as CI does, with Node installed, from the repository root:
+
+```sh
+npm ci
+git ls-files -z -- '*.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+```
+
+Each problem is one line under the file's name, giving the line and column of the link, then the message. `Cannot find file` means the link's file does not exist. `Cannot find heading for` means no heading in that file makes the anchor. Anchors follow GitHub's rules: lowercase, punctuation dropped, spaces turned into hyphens, and `-1`, `-2` added to repeated headings. The tool calls each problem a `warning`, but `--frail` makes any warning fail the check. Fix the link. Do not rename a heading to suit the tool.

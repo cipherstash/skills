@@ -41,7 +41,6 @@ NOT_YET_REACHED = frozenset(
         "aws-service-architecture",
         "golang-practices",
         "implement-tickets",
-        "review-fix",
         "rust-sdk-dx",
         "rust-security",
         "rust-testing",

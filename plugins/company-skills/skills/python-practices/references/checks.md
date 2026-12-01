@@ -84,13 +84,13 @@ ruff, semgrep, pip-audit on an exported lockfile, and griffe only read code.
 
 ## Advisory checks
 
-An advisory check runs on every pull request and reports, but never blocks the merge. It is not part of the suite.
+An advisory check runs on every pull request and reports, but never blocks the merge. It is not part of the suite. It runs in a CI job of its own that is not a required status check, and nothing ignores its exit status, so a failure shows as that job's failed check run.
 
 | Tool | Version | Package | Evidence |
 | --- | --- | --- | --- |
 | griffe | `2.4.1` | `griffe` on PyPI | `griffe check <package> --search src --against origin/<base branch>` lists public API changes that can break users |
 
-Run it with `uvx griffe@2.4.1`, from a checkout with the base branch's history (`fetch-depth: 0`), on a step with `continue-on-error: true`.
+Run it with `uvx griffe@2.4.1`, from a checkout with the base branch's history (`fetch-depth: 0`), in that job. The step takes no `continue-on-error`, `|| true`, or other way of ignoring the exit status.
 
 ## Exemptions
 

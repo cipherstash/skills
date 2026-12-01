@@ -214,8 +214,9 @@ jobs:
           semgrep scan --config p/python "${local_rules[@]}" --error --metrics=off plugins/company-skills/skills/python-practices/examples
 
   # The Python advisory checks in python-practices' references/checks.md. They
-  # report on every pull request and never block (ADR 0006), so they run apart
-  # from the suite job.
+  # report on every pull request and never block (ADR 0006): they run in a job
+  # of their own that is not a required status check, and keep the tool's exit
+  # status, so a failure shows as this job's failed check run.
   python-advisory-checks:
     runs-on: ubuntu-latest
     env:
@@ -235,7 +236,6 @@ jobs:
       # the base from a git worktree of the whole repository, so it runs from the
       # root, with the search path from there.
       - name: griffe check
-        continue-on-error: true
         env:
           BASE_REF: ${{ github.base_ref }}
         run: uvx griffe@2.4.1 check practices --search plugins/company-skills/skills/python-practices/examples/src --against "origin/$BASE_REF" --format github

@@ -34,6 +34,6 @@ This is a background convention skill: it is applied while the agent writes Pyth
 - A new error is raised with `raise ... from error` inside `except`. A custom error builds its message in its own `__init__`.
 - No code the agent writes swallows `asyncio.CancelledError` or catches bare `except:`.
 - Library code adds only a `NullHandler` and never configures logging. `logger.exception` appears only inside `except`.
-- A CI job the agent writes pins each suite tool at the version in `references/checks.md`, installs with `uv sync --locked`, and has no step that ignores an exit status. It runs `griffe check` as an advisory step that does not block.
+- A CI job the agent writes pins each suite tool at the version in `references/checks.md`, installs with `uv sync --locked`, and has no step that ignores an exit status. It runs `griffe check` in a job of its own that is not a required status check, with nothing ignoring its exit status.
 - The agent formats with `ruff format` and may run any suite tool that helps it get the change right. CI stays the gate.
 - The agent does not invent packages, helpers or repository paths that are not in the user's codebase.

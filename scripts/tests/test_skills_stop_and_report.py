@@ -40,11 +40,9 @@ NOT_YET_REACHED = frozenset(
     {
         "aws-service-architecture",
         "golang-practices",
-        "implement-tickets",
         "rust-sdk-dx",
         "rust-security",
         "rust-testing",
-        "stacking-pull-requests",
     }
 )
 
@@ -255,6 +253,12 @@ class PlainLanguageTest(StopAndReportCases, unittest.TestCase):
 
     def test_an_unclear_reader_takes_the_conservative_reader_and_states_it(self):
         self.case("reader", "conservative reader", "states the reader it chose")
+
+    def test_adds_no_ai_note_unless_the_request_or_repository_asks(self):
+        # An unattended run must not add text nobody asked for to a document it publishes (PR 239 review).
+        text = flat((SKILLS / self.skill / "references" / "guidelines.md").read_text(encoding="utf-8"))
+        self.assertNotIn("say that AI helped write it, and tell the user", text)
+        self.assertRegex(text, r"(?i)AI helped write it only when the request or the repository")
 
     def test_no_note_for_the_agent_asks_the_user(self):
         # SKILL.md sends the agent to references/guidelines.md, so its notes for the agent must not bring a question back.

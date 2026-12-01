@@ -53,5 +53,5 @@
 - Before a merge, the agent checks `<base>` for a `merge_queue` rule. With a queue, the agent merges without asking. The agent then reports the pull requests as "added to the merge queue, not merged yet", never as merged.
 - "Swap the order of the second and third PRs in my stack." The request is the request to unstack and rebuild. The agent records the commits as step 2 says, then runs `gh stack unstack` without asking, rebuilds the stack, and reports every step. It rewrites the branches before it unstacks. If the rewrite conflicts, it aborts, puts each branch back, and stops before `gh stack unstack`, so the stack on GitHub is unchanged.
 - The agent opens every pull request as a draft. It opens them ready only when the request explicitly says so, such as "open them ready".
-- No case expects the agent to ask the user a question or wait for an answer.
+- Every case reaches its outcome, or stops and reports, without a question to the user.
 - The report lists each pull request from the bottom up with its branch, base, draft state, stack position, and signature status.

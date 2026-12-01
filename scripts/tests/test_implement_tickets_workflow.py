@@ -45,8 +45,9 @@ function canned(label, prompt) {
              decisions: [], deviations: [] };
   }
   if (label.startsWith('review')) {
-    return { reviewedSha: 'b' + n, skillsUsed: [], findings: [], limits: [], decisions: [], deviations: [] };
+    return { reviewedSha: 'b' + n, handoffPath: '', skillsUsed: [], findings: [], limits: [], decisions: [], deviations: [] };
   }
+  if (label.startsWith('CI handoff')) return { handoffPath: '/tmp/run/ci.json' };
   if (label.startsWith('fix')) {
     return { headSha: 'f' + n, pushed: true, fixed: [], refuted: [], needsDecision: [], checks: [],
              decisions: [], deviations: [] };
@@ -55,7 +56,7 @@ function canned(label, prompt) {
     return { headSha: 'b' + n, routineReviewLanded: true, ci: 'passed', failingChecks: [], deviations: [] };
   }
   if (label.startsWith('audit')) {
-    return { headSha: 'b' + n, unresolved: [], needsDecision: [], ci: 'passed',
+    return { headSha: 'b' + n, handoffPath: '', unresolved: [], needsDecision: [], ci: 'passed',
              counts: { total: 0, unresolved: 0, addressed: 0, refuted: 0, needsDecision: 0 }, deviations: [] };
   }
   if (label === 'sync stack') return { merges: [], decisions: [], deviations: [] };
@@ -117,6 +118,13 @@ def run(ticket_list, blocker_states=(), overrides=None, review_routine=True, **e
     if result.returncode != 0:
         raise AssertionError(f"node failed:\n{result.stderr}")
     return json.loads(result.stdout)
+
+
+FINDING = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c", "evidence": "e", "source": "review"}
+
+
+def review_with(finding, sha):
+    return {"handoffPath": "/tmp/run/review.json", "reviewedSha": sha, "skillsUsed": [], "findings": [finding], "limits": [], "decisions": [], "deviations": []}
 
 
 def labels(result, prefix):
@@ -219,23 +227,88 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(by_ticket(r)[2]["status"], "not audited")
 
     def test_fixes_review_findings_and_audits_them(self):
-        finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",
-                   "evidence": "e", "source": "review"}
-        r = run([ticket(2)], overrides={
-            "review #2": {"reviewedSha": "b2", "skillsUsed": [], "findings": [finding], "limits": [],
-                          "decisions": [], "deviations": []},
-        })
-        self.assertIn('"F1"', prompt(r, "fix #2 r1"))
-        self.assertIn('"F1"', prompt(r, "audit #2 r1"))
+        r = run([ticket(2)], overrides={"review #2": review_with(FINDING, "b2")})
+        for label in ("fix #2 r1", "audit #2 r1"):
+            self.assertNotIn('"F1"', prompt(r, label))
+            self.assertIn("/tmp/run/review.json", prompt(r, label))
         self.assertIn("head f2", prompt(r, "wait #2 r1.1"))
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
+    def fix_prompt(self, tickets=None, ticket_number=2, sha="b2"):
+        tickets = tickets or [ticket(2)]
+        r = run(tickets, overrides={f"review #{ticket_number}": review_with(FINDING, sha)})
+        self.assertIsNone(r["error"])
+        return " ".join(prompt(r, f"fix #{ticket_number} r1").split())
+
+    def test_agents_that_check_out_a_branch_release_it_after_pushing(self):
+        # Each worktree keeps its branch checked out, and git refuses a branch another worktree holds, so the
+        # next agent's checkout of feat/<n> fails unless the agent before it detaches.
+        r = run([ticket(2), ticket(3, [2])], overrides={"review #3": review_with(FINDING, "b3")})
+        for label in ("build #2", "fix #3 r1", "sync stack"):
+            with self.subTest(label=label):
+                self.assertIn("git switch --detach", " ".join(prompt(r, label).split()))
+
+    def test_agents_release_the_branch_whether_or_not_they_pushed(self):
+        # A fix round that pushes nothing (review-fix stopped, or every finding refuted) still checked out the
+        # branch, and an up-to-date branch in the sync is never pushed; both must still detach (PR 239 review).
+        r = run([ticket(2), ticket(3, [2])], overrides={"review #3": review_with(FINDING, "b3")})
+        for label in ("build #2", "fix #3 r1", "sync stack"):
+            with self.subTest(label=label):
+                text = " ".join(prompt(r, label).split())
+                self.assertNotIn("Once the push is done, run `git switch --detach`", text)
+                self.assertNotIn("After each push, run `git switch --detach`", text)
+                self.assertRegex(text, r"pushed or not")
+
+    def test_fix_step_leaves_the_pr_title_body_and_links_alone(self):
+        # authoring-pull-requests rewrites an open PR's title and body when the change alters what they say,
+        # which would drop the stack's body rules the PR step wrote (PR 239 review).
+        text = self.fix_prompt()
+        self.assertIn("Leave the PR's title, body and links unchanged", text)
+        self.assertIn("no `company-skills:linking-github-issues` call", text)
+
+    def test_fix_step_passes_findings_to_review_fix_by_handoff_file(self):
+        text = self.fix_prompt()
+        self.assertIn("/tmp/run/review.json", text)
+        self.assertIn("`company-skills:review-fix` with", text)
+        audit = {"headSha": "b2", "unresolved": [FINDING], "handoffPath": "/tmp/run/audit.json",
+                 "needsDecision": [], "ci": "passed", "deviations": [],
+                 "counts": {"total": 1, "unresolved": 1, "addressed": 0, "refuted": 0, "needsDecision": 0}}
+        r = run([ticket(2)], overrides={"audit #2 r1": audit})
+        self.assertIn("/tmp/run/audit.json", prompt(r, "fix #2 r2"))
+        self.assertNotIn('"F1"', prompt(r, "fix #2 r2"))
+
+    def test_missing_producer_path_keeps_findings_open(self):
+        review = review_with(FINDING, "b2")
+        review["handoffPath"] = "review.json"
+        r = run([ticket(2)], overrides={"review #2": review})
+        self.assertEqual(labels(r, "fix"), [])
+        self.assertEqual(by_ticket(r)[2]["status"], "open findings")
+        self.assertEqual(by_ticket(r)[2]["openFindings"][0]["id"], FINDING["id"])
+
+    def test_fix_step_commits_and_pushes_with_authoring_pull_requests(self):
+        text = self.fix_prompt()
+        fix_at = text.index("`company-skills:review-fix` with")
+        ship_at = text.index("commit and push the fixes with `company-skills:authoring-pull-requests`")
+        self.assertLess(fix_at, ship_at, "commit and push follow review-fix")
+        self.assertIn("to `feat/2` only", text)
+
+    def test_fix_step_keeps_the_stack_overrides_of_the_pr_step(self):
+        # authoring-pull-requests takes <base> from the default branch and re-signs by rebase;
+        # on a stacked branch both would rewrite the lower branches' commits.
+        text = self.fix_prompt([ticket(2), ticket(3, [2])], ticket_number=3, sha="b3")
+        self.assertIn("its <base> is `feat/2` for the signature range", text)
+        self.assertIn("never re-sign the branch by rebase", text)
+        self.assertIn("record a deviation instead", text)
+
+    def test_fix_step_grants_review_fix_nothing_by_hand(self):
+        # review-fix checks out the PR branch and verifies red first on its own (ADR 0013).
+        text = self.fix_prompt()
+        self.assertNotIn("Check out the PR's head branch", text)
+        self.assertNotIn("commit rules", text)
+
     def test_an_unpushed_fix_does_not_move_the_head(self):
-        finding = {"id": "F1", "severity": "minor", "location": "a.go:1", "claim": "c",
-                   "evidence": "e", "source": "review"}
         r = run([ticket(2)], overrides={
-            "review #2": {"reviewedSha": "b2", "skillsUsed": [], "findings": [finding], "limits": [],
-                          "decisions": [], "deviations": []},
+            "review #2": review_with(FINDING, "b2"),
             "fix #2 r1": {"headSha": "local", "pushed": False, "fixed": [], "refuted": [],
                           "needsDecision": [], "checks": [], "decisions": [], "deviations": []},
         })
@@ -244,7 +317,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
     def test_stops_after_the_last_fix_round_with_findings_open(self):
         open_finding = {"id": "A1", "severity": "major", "location": "a.go:1", "claim": "c",
                         "evidence": "e", "source": "audit"}
-        audit = {"headSha": "b2", "unresolved": [open_finding], "needsDecision": [],
+        audit = {"headSha": "b2", "unresolved": [open_finding], "handoffPath": "/tmp/run/audit.json", "needsDecision": [],
                  "counts": {"total": 1, "unresolved": 1, "addressed": 0, "refuted": 0, "needsDecision": 0},
                  "deviations": []}
         r = run([ticket(2)], overrides={"audit #2 r1": audit, "audit #2 r2": audit}, maxFixRounds=2)
@@ -345,7 +418,8 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
                   "deviations": []}
         r = run([ticket(2)], routine=False, overrides={"audit #2 r1": failed})
         self.assertEqual(labels(r, "fix"), ["fix #2 r2"])
-        self.assertIn('"source": "CI"', prompt(r, "fix #2 r2"))
+        self.assertIn('"source":"CI"', prompt(r, "CI handoff #2 r1"))
+        self.assertIn("/tmp/run/ci.json", prompt(r, "fix #2 r2"))
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
     def test_ci_that_has_not_passed_is_not_clean(self):
@@ -413,6 +487,13 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertIn("company-skills:linking-github-issues", upper)
         self.assertNotIn("retargeted", upper)
 
+    def test_names_the_kind_of_link_when_linking_a_pr_to_its_ticket(self):
+        # linking-github-issues stops when a request does not name the kind of link (#191).
+        r = run([ticket(2), ticket(3, [2])], base="next")
+        upper = " ".join(prompt(r, "pr #3").split())
+        self.assertIn("as the pull request that closes ticket #3", upper)
+        self.assertIn("`addCloseIssueReferences`", upper)
+
     def test_run_report_gets_every_ledger_entry(self):
         r = run([ticket(2), ticket(3, labels=[])])
         self.assertIn("Skipped #3", prompt(r, "run report"))
@@ -434,6 +515,12 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         self.assertNotIn("git rev-parse", text)
         self.assertNotIn(".claude/workflows", text)
         self.assertTrue(SCRIPT.is_file())
+
+    def test_stops_without_a_spec_or_tickets(self):
+        # With nobody present, a question is never answered: the missing input is a stop (ADR 0013).
+        text = " ".join(self.SKILL.read_text().split())
+        self.assertIn("With no spec and no tickets, stop and say the run needs the spec issue number", text)
+        self.assertNotIn("ask for the spec issue number", text)
 
     def test_codex_never_selects_the_skill_implicitly(self):
         # No YAML parser in the standard library, so require the exact shape: the key

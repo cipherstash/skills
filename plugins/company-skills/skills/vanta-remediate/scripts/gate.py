@@ -22,8 +22,9 @@ fix check that checks.py lists, in the same order; the n-th --fix-exit is the n-
   Every claim fails when: the claim and ref kind do not pair; the fix check is missing (no --fix, or
   --fix and --fix-exit counts differ) or any one exits
   anything but 0; the JSON is unreadable, lacks a stable field, or contradicts its exit code; any
-  `unsupported` entry is listed (an unattended run cannot check a file by hand); a residual check
-  is needed (--unfixed-advisory given) but missing, or exits anything but 0 or 1; scope is bad.
+  `unsupported` entry is listed (such a file cannot be checked automatically, and no person
+  overrides the gate); a residual check is needed (--unfixed-advisory given) but missing, or exits
+  anything but 0 or 1; scope is bad.
   A residual exit 1 lets linked and opened pass with must_name_unfixed set to every
   --unfixed-advisory id: the PR body and Linear comment must name each one. It never allows
   already-fixed.
@@ -106,7 +107,7 @@ def check_deps(label: str, data, code: int | None, allowed: set[int], reasons: l
     if data["unsupported"]:
         paths = "; ".join(f"{u.get('path')} ({u.get('reason')})" if isinstance(u, dict) else str(u)
                           for u in data["unsupported"])
-        reasons.append(f"{label}: unsupported entries cannot be checked unattended: {paths}")
+        reasons.append(f"{label}: unsupported entries cannot be checked automatically: {paths}")
         good = False
     if code == 0 and (data["vulnerable"] or not data["ok"] or data["unreadable"]):
         reasons.append(f"{label}: exit 0 contradicts its JSON (vulnerable, ok or unreadable)")

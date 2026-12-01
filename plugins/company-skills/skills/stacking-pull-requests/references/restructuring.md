@@ -42,20 +42,30 @@ A test on 25 November 2026 ran this sequence on a stack of three branches, with 
 Every commit ended up signed.
 Each branch still started from the top commit of the branch below it.
 The changes in each branch stayed the same.
-After you run it, check every commit's signature and each pull request's diff, and report the result to the user.
+After you run it, check every commit's signature and each pull request's diff, and report the result.
 
 ## Reorder, rename, or remove a branch
 
 `gh stack` has no command that reorders a stack without a full-screen view.
-`gh stack unstack` removes the stack on GitHub, so ask the user before step 1.
-`gh stack submit` force-pushes the rewritten branches in step 4.
-So record the commits as step 2 of SKILL.md says before step 1.
+A request to reorder, rename, or remove a branch is the request to unstack and rebuild. Do not ask first.
+`gh stack unstack` removes the stack on GitHub, and `gh stack submit` force-pushes the rewritten branches in step 5.
+So rewrite the branches on your machine before you unstack: a rewrite that fails then leaves the stack on GitHub as it was.
 
-1. Run `gh stack unstack`. The command removes the stack on GitHub and the local record. The branches and pull requests stay.
-2. Change the branches with git. Put the commits in the new order first.
-3. Run `gh stack init --base <base> <branches from the bottom up>`.
-4. Run the checks in step 2 of SKILL.md again. Then run `gh stack submit --auto --remote origin` to push the branches and link the pull requests again.
-5. Check each pull request with `gh api repos/{owner}/{repo}/pulls/<number> --jq .stack`.
+Before step 1, record the commits as step 2 of SKILL.md says.
+Record also each branch's local commit with `git rev-parse <branch>`, so that step 2 can put it back.
+The rewrite signs the commits it copies with the user's key.
+So check that every commit that the rewrite will copy is the user's or yours, as authoring-pull-requests says.
+`git log --format='%h %an <%ae> %s' origin/<base>..<top branch>` lists them.
+If any is someone else's, stop before step 1, and report each of those commits with its author.
+A request that explicitly says to re-sign them would let the run go on.
+Report every step you ran.
+
+1. Change the branches with git. Put the commits in the new order first.
+2. If the rewrite conflicts, run `git rebase --abort` or `git cherry-pick --abort`. For each branch you changed, run `git switch <branch> && git reset --keep <its recorded local commit>`. Then stop before `gh stack unstack`. Report the branch, the commits, and the files that conflict. Nothing on GitHub has changed.
+3. Run `gh stack unstack`. The command removes the stack on GitHub and the local record. The branches and pull requests stay.
+4. Run `gh stack init --base <base> <branches from the bottom up>`.
+5. Run the checks in step 2 of SKILL.md again. Then run `gh stack submit --auto --remote origin` to push the branches and link the pull requests again.
+6. Check each pull request with `gh api repos/{owner}/{repo}/pulls/<number> --jq .stack`.
 
 GitHub keeps merged and queued pull requests in their stack.
 `unstack` cannot remove them.

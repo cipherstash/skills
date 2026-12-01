@@ -16,7 +16,7 @@ Script tests, run with `python3 -m unittest discover -s tests` from the skill di
 - "Can you patch the rustls vulnerability Vanta flagged in stack?" (resolves to the matching Todo issue)
 - "Dry run the Vanta remediation for CIP-4885 so I can see the diff."
 - `/vanta-remediate` from a routine with no issue ids: builds the Remediate queue from every page of Todo issues, by priority then due date, and works it until 5 succeed or 15 are examined.
-- "Fix that Vanta lodash thing" with no matching open Remediate issue and no repo or version: asks for the repo or fix version before starting any work. In an unattended run, the request is reported as skipped.
+- "Fix that Vanta lodash thing" with no matching open Remediate issue and no repo or version: reported as **skipped** before any work starts, and the report names what is missing (an issue id, or the repo and the fix version). It never asks for them, whether a person is present or a schedule started the run.
 
 ## Should not activate
 
@@ -43,7 +43,8 @@ Script tests, run with `python3 -m unittest discover -s tests` from the skill di
 - An advisory with no fix (`none`) is not a sign of a stale table. For an issue titled `to 1.2.3` whose table has one row Fixed in `1.2.3` and another Fixed in `none`, Affected `>= 1.0.0, < 2.0.0`, the `none` row's range is still checked: a lockfile at `1.2.3` does not count as fully remediated and the issue is never marked Done while that range still matches. Rows Fixed in a lower version on the same major line as a target (for example `1.2.0` beside `1.2.3`) are not stale either.
 - Container Assess issues are worked only by id or on request, cite sources for every fix or not-affected claim, and leave Vanta determinations to a human.
 - Dry-run mode pushes nothing, writes nothing to Linear, keeps a worktree only when it holds a diff, and reports each kept worktree's path and diff stat.
-- Once work on an issue has started, the run never stops to ask a question.
+- The run never stops to ask a question, before work starts or after, and behaves the same whether a person is present or not. It never checks whether a schedule or a routine started it.
+- A run with nobody present, such as a scheduled routine: every issue it examines ends in one of the five outcomes, or the run stops on a missing connector, config, or GitHub access, and the report says which, with each issue's outcome and evidence.
 
 ### Remediate queue
 

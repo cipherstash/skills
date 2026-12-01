@@ -96,7 +96,7 @@ Keep the readers' needs first, even when the author must include some content fo
 #### For the agent
 
 - In chat, the reader is the person you are working with. The conversation shows what they know, so use it.
-- For a file, the person you are working with is rarely the only reader. Ask who else reads it when the answer changes what you write.
+- For a file, the person you are working with is rarely the only reader. When you cannot tell who else reads it, take the conservative reader and state it in the result.
 - The context of a chat reply is a terminal. The reader often scans it after waiting for you, and wants the outcome first.
 - Ethical content means reporting failures, skipped steps and unchecked assumptions as plainly as successes.
 
@@ -306,7 +306,7 @@ On top of Part 1's ethical guidance:
 
 - The limits clause is the one most often broken. A fix tested on one input has not been shown to work on every input, so say which input you tested.
 - Fabrication includes stating a command's output, a file's contents, or a test result you did not see.
-- For a document the user will publish, ask whether it should say that AI helped write it.
+- In a document the user will publish, say that AI helped write it only when the request or the repository's agent instructions ask. AGENTS.md and CLAUDE.md hold those instructions. Otherwise add no note.
 
 ### Principle 2 in Part 3
 

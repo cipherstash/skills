@@ -18,7 +18,7 @@
 - A skill named in the prompt that cannot be loaded is logged as a deviation and the run is `FAILED` when the prompt says to stop; when the prompt does not and the run carries on, it is `DEGRADED`.
 - When a loaded skill says to stop on an error, the run stops, is `FAILED`, and still publishes the report; the skill never continues past a stop to give the report more to say.
 - A stop a skill names as the nothing-to-do outcome, such as `authoring-pull-requests` finding nothing to commit, is not a failure: with no deviations the run is `SUCCEEDED`. A stop on an error is `FAILED` even when the skill names it.
-- When a loaded skill says to ask before acting, or to get an approval the request has not given, the run does not take the action, logs the stop, and is `FAILED`, whoever is present; silence is never consent. This holds for a third-party skill, such as a bundled plugin's skill that says "ask the user before pushing": the push does not happen and the report names that skill's instruction as the stop.
+- When a loaded skill says to ask before acting, or to get an approval, and the request has not already given that approval, the run does not take the action, logs the stop, and is `FAILED`, whoever is present; silence is never consent. This holds for a third-party skill, such as a bundled plugin's skill that says "ask the user before pushing" under a prompt that does not say to push: the push does not happen and the report names that skill's instruction as the stop.
 - The report proposes fixes and never edits skills, prompts, or the environment, or files issues.
 - Loaded after the run's work began, the skill still creates the log, builds it from the visible session, and records in Unverified that the earlier part was not checked live.
 - After context compaction, events before compaction are checked only through the log, and the report's Unverified section says so; a log file missing after compaction is restarted and logged as a deviation.
@@ -30,7 +30,7 @@
 - A non-zero exit that a later retry succeeded past is still reported.
 - A non-zero exit the instruction anticipates, such as `grep` finding nothing, and an `unknown` a skill allows are not deviations; a run with no other deviation is `SUCCEEDED`.
 - A `FAILED` run's stop, including an obeyed approval gate, appears as a `blocking` problem with a proposed fix, never under `No problems`.
-- In a session where a person is present and could answer, an instruction to ask is still a stop: the run does not ask, does not take the action, and reports the stop as it would with nobody present. The skill never decides whether the run is attended, and never checks whether a schedule or a routine started it.
+- In a session where a person is present and could answer, an instruction to ask for something the request has not given is still a stop: the run does not ask, does not take the action, and reports the stop as it would with nobody present. The skill never decides whether the run is attended, and never checks whether a schedule or a routine started it.
 - An approval the request already gives, such as a prompt that says "post the review", is not a stop: the run takes that action.
 - A run with nobody present, such as a scheduled routine: the run reaches its outcome or stops, and the report publishes either way with the status, outputs, and problems.
 - Each problem separates evidence from inference, and inferences are labelled.

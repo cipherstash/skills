@@ -13,4 +13,4 @@ We fold the three into `rust-practices` as references, and rewrite them to meet 
 
 ## Consequences
 
-The three released names become deprecated aliases for one release, under **Renaming a skill**. Their content is audited and rewritten like upstream material. Other skills that name them are updated in the release ticket.
+The three released names become deprecated aliases for one release, under **Renaming a skill**. Their content is audited and rewritten like upstream material. Other skills, and the lines of CONTRIBUTING.md, that name them are updated in the release ticket. This extends the release PR exceptions that ADR 0003 lists.

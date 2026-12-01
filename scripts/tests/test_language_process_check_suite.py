@@ -239,7 +239,12 @@ class OptionTwoTest(unittest.TestCase):
         # #153: CONTRIBUTING.md exempts no language any more, so the shared-text ticket must state the exemption.
         text = option_two()
         self.assertNotIn("Rust exemption", text)
-        for phrase in ("no check suite", "the shared-text ticket's CONTRIBUTING.md change", "exempt"):
+        for phrase in (
+            "no check suite",
+            "the shared-text ticket's CONTRIBUTING.md change",
+            "must exempt the language from them",
+            "name the convention skills its review skill reads",
+        ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
 

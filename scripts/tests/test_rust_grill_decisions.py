@@ -51,12 +51,13 @@ class AdrTest(unittest.TestCase):
     def test_adr_0008_puts_every_dependency_change_on_the_execution_surface(self):
         self.assert_adr(ADR_0008, "Rust reviews ask before building any dependency change", (
             "any added or changed dependency in `Cargo.toml` or `Cargo.lock`",
-            "Compiles run offline.",
+            "Compiles run offline,",
             "never with `cargo install`",
             "**Trust dependencies once they are in the lockfile.** Rejected",
             "Every Dependabot PR asks before clippy or tests run.",
-            "runs them with the compiler pinned: it sets `RUSTC`, `RUSTUP_TOOLCHAIN`, and an empty `RUSTC_WRAPPER` "
-            "and `RUSTC_WORKSPACE_WRAPPER`",
+            "a crate that is not already cached is a limit of the review",
+            "it sets `RUSTUP_TOOLCHAIN` to its own pinned toolchain, sets `RUSTC`, and leaves `RUSTC_WRAPPER` and "
+            "`RUSTC_WORKSPACE_WRAPPER` empty",
         ))
 
     def test_adr_0009_gives_rusts_suite_conditional_checks(self):
@@ -101,7 +102,7 @@ class ContributingTest(unittest.TestCase):
         self.assertIn(
             "A language that already has convention skills needs a grill decision on what happens to them before you "
             "build its skills. "
-            "Rust folded its three into `rust-practices` ([ADR 0007](" + ADR_0007 + ")).",
+            "Rust's grill decided to fold its three into `rust-practices` ([ADR 0007](" + ADR_0007 + ")).",
             self.language_skills,
         )
         self.assertIn(ADR_0007, set(relative_links(self.language_skills)))
@@ -119,11 +120,6 @@ class ContributingTest(unittest.TestCase):
         self.assertNotIn("Two exceptions", pull_requests)
         self.assertNotIn("\n- When a language's skills replace released convention skills", pull_requests)
 
-
-class TicketsTest(unittest.TestCase):
-    def test_option_two_no_longer_cites_the_rust_exemption(self):
-        text = read(TICKETS)
-        self.assertNotIn("Rust exemption", text)
 
 
 if __name__ == "__main__":

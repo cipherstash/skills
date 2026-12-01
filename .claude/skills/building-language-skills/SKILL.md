@@ -47,7 +47,7 @@ Every design step posts its result as a comment on the parent ticket, and this r
    - Check it against CONTRIBUTING.md **Language skills** and the ADRs in `docs/adr/`. If they settle it, mark it settled and cite the rule or ADR.
    - Otherwise, search the open issues for a ticket on it, as `filing-github-issues` does, and link the match. With no match, file the question as its own ticket. It never goes to this language's grill.
 
-   If the language already has convention skills in `plugins/company-skills/skills/`, list one more language-only decision. Either add a `<lang>-practices` skill beside them, or build no practices skill and have `<lang>-review` read them as they are. For Rust this is #63's open question. Answer no open decision yourself: step 4 takes the language-only ones to the person. Done when:
+   If the language already has convention skills in `plugins/company-skills/skills/`, list one more language-only decision. Either fold them into a new `<lang>-practices` skill as references, add a `<lang>-practices` skill beside them, or build no practices skill and have `<lang>-review` read them as they are. Rust chose the fold ([ADR 0007](../../../docs/adr/0007-fold-the-rust-convention-skills-into-rust-practices.md)), which makes the old names deprecated aliases and gives the release ticket their alias and reference work. Answer no open decision yourself: step 4 takes the language-only ones to the person. Done when:
    - the report is posted as a comment on the parent ticket;
    - each shared question that the rules and ADRs do not settle has its own ticket;
    - the comment lists the shared tickets this step filed or linked.

@@ -1,4 +1,4 @@
-"""Tests that the Rust grill's decisions are recorded in the shared text, as ticket #153 drafted them.
+"""Tests that the Rust grill's decisions are recorded in the shared text, from ticket #153's drafts as reviewed in #168.
 
 The Rust grill folded `rust-sdk-dx`, `rust-security` and `rust-testing` into `rust-practices` (ADR 0007), widened
 Rust's execution surface to any dependency change (ADR 0008), and gave Rust's check suite conditional checks
@@ -32,7 +32,7 @@ class AdrTest(unittest.TestCase):
         file = REPO / path
         self.assertTrue(file.exists(), f"{path} does not exist")
         text = read(file)
-        self.assertTrue(text.startswith(f"# {title}\n\nStatus: accepted, 2026-11-27\n"), text[:200])
+        self.assertTrue(text.startswith(f"# {title}\n\nStatus: accepted, 2026-11-27"), text[:200])
         for heading in ("## Considered options", "## Consequences"):
             with self.subTest(heading=heading):
                 self.assertIn(f"\n{heading}\n", text)
@@ -55,6 +55,8 @@ class AdrTest(unittest.TestCase):
             "never with `cargo install`",
             "**Trust dependencies once they are in the lockfile.** Rejected",
             "Every Dependabot PR asks before clippy or tests run.",
+            "runs them with the compiler pinned: it sets `RUSTC`, `RUSTUP_TOOLCHAIN`, and an empty `RUSTC_WRAPPER` "
+            "and `RUSTC_WORKSPACE_WRAPPER`",
         ))
 
     def test_adr_0009_gives_rusts_suite_conditional_checks(self):
@@ -77,7 +79,9 @@ class GlossaryTest(unittest.TestCase):
             "**Conditional check**:\n"
             "A check in a language's check suite that applies only to a module or crate with a named property, such as "
             "Rust's Miri for crates that contain `unsafe`. Where the property holds, the check must be in place like "
-            "any other, covering each module or crate that has the property.\n"
+            "any other, covering each module or crate that has the property. Only Rust's suite has conditional checks "
+            "([ADR 0009](docs/adr/0009-rust-check-suite-has-conditional-checks.md)). Another language adds them through "
+            "its own ADR.\n"
             "_Avoid_: Optional check, tier 2\n",
             body,
         )
@@ -108,8 +112,8 @@ class ContributingTest(unittest.TestCase):
             "Three exceptions: the main PR bumps the version, as [Releases](#releases) says, after merging `main`; the "
             "release ticket PR updates the catalogs, the company-skills dependencies, and the README, as [Taking in "
             "upstream material](#taking-in-upstream-material) says; and when a language's skills replace released "
-            "convention skills, the release ticket PR may also update other skills that name them, as Rust's does for "
-            "`aws-service-architecture` and `review-post`.\n",
+            "convention skills, the release ticket PR may also update other skills, and the lines of this "
+            "file, that name them.\n",
             pull_requests,
         )
         self.assertNotIn("Two exceptions", pull_requests)

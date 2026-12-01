@@ -14,4 +14,4 @@ So Rust's execution surface includes any added or changed dependency in `Cargo.t
 
 ## Consequences
 
-Every Dependabot PR asks before clippy or tests run. Read-only tools (rustfmt, cargo-deny, cargo-shear, semgrep) still give evidence without asking.
+Every Dependabot PR asks before clippy or tests run. Read-only tools (rustfmt, cargo-deny, cargo-shear, semgrep) still give evidence without asking. cargo-deny and cargo-shear call `cargo metadata`, which runs the compiler or wrapper that `.cargo/config.toml` names, so `rust-review` runs them with the compiler pinned: it sets `RUSTC`, `RUSTUP_TOOLCHAIN`, and an empty `RUSTC_WRAPPER` and `RUSTC_WORKSPACE_WRAPPER`, so that a changed `.cargo/config.toml` or `rust-toolchain.toml` cannot choose what runs.

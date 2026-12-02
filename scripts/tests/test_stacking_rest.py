@@ -5,36 +5,26 @@ GitHub stack, not only set each pull request's base. These tests read the skill'
 test_stacking_never_waits.py does.
 """
 
-from pathlib import Path
 import re
 import unittest
 
 from test_contributing_links import section
+from test_skills_never_wait import REPO, flat, read
 
 
-REPO = Path(__file__).resolve().parents[2]
-SKILL_DIR = REPO / "plugins/company-skills/skills/stacking-pull-requests"
-
-
-def flat(text):
-    """Join a Markdown text's lines, so a phrase that wraps still matches."""
-    return re.sub(r"\s+", " ", text)
-
-
-def read(path):
-    return path.read_text(encoding="utf-8")
+SKILL_DIR = "plugins/company-skills/skills/stacking-pull-requests"
 
 
 def rest():
-    return flat(read(SKILL_DIR / "references/rest.md"))
+    return flat(read(f"{SKILL_DIR}/references/rest.md"))
 
 
 def skill():
-    return flat(read(SKILL_DIR / "SKILL.md"))
+    return flat(read(f"{SKILL_DIR}/SKILL.md"))
 
 
 def description():
-    return re.search(r"^description: (.*)$", read(SKILL_DIR / "SKILL.md"), re.M).group(1)
+    return re.search(r"^description: (.*)$", read(f"{SKILL_DIR}/SKILL.md"), re.M).group(1)
 
 
 class RestCallsTest(unittest.TestCase):
@@ -83,19 +73,20 @@ class ChoosingTest(unittest.TestCase):
         self.assertIn("Otherwise use GitHub's REST API", text)
 
     def test_checks_graphql_before_installing(self):
-        text = flat(section(read(SKILL_DIR / "SKILL.md"), "1. Check the tools"))
+        text = flat(section(read(f"{SKILL_DIR}/SKILL.md"), "1. Check the tools"))
         self.assertLess(text.index("gh api graphql"), text.index("gh extension install github/gh-stack"))
 
 
 class NoChainTest(unittest.TestCase):
     def test_no_boundary_excludes_implement_tickets(self):
         self.assertNotIn("implement-tickets", description())
-        self.assertNotIn("implement-tickets", flat(section(read(SKILL_DIR / "SKILL.md"), "Boundaries")))
+        self.assertNotIn("implement-tickets", flat(section(read(f"{SKILL_DIR}/SKILL.md"), "Boundaries")))
 
     def test_the_skill_never_says_chain(self):
-        for path in SKILL_DIR.rglob("*.md"):
+        root = REPO
+        for path in (root / SKILL_DIR).rglob("*.md"):
             with self.subTest(path=path.name):
-                self.assertNotRegex(read(path), r"(?i)\bchains?\b")
+                self.assertNotRegex(read(path.relative_to(root)), r"(?i)\bchains?\b")
 
     def test_uses_the_glossary_terms(self):
         text = skill()
@@ -105,21 +96,21 @@ class NoChainTest(unittest.TestCase):
 
 
 def rest_section(heading):
-    return flat(section(read(SKILL_DIR / "references/rest.md"), heading))
+    return flat(section(read(f"{SKILL_DIR}/references/rest.md"), heading))
 
 
 def skill_section(heading):
-    return flat(section(read(SKILL_DIR / "SKILL.md"), heading))
+    return flat(section(read(f"{SKILL_DIR}/SKILL.md"), heading))
 
 
-class ReviewFindingsTest(unittest.TestCase):
-    """Regression tests for the review findings on pull request #256."""
+class RestPathSafetyTest(unittest.TestCase):
+    """The REST path stops before it changes anything it cannot put back, and reports what it changed."""
 
     def test_every_stack_is_read_before_any_base_changes(self):
         # A pull request already in a stack stops the run before any change, so every pull request's stack is read
         # in an item of its own, before the item that changes bases and merges branches.
         text = rest_section("Create a stack")
-        read_all = text.index("Before you change anything, read every pull request's base, head, and stack")
+        read_all = text.index("before you change anything, read every pull request's base, head, and stack")
         self.assertLess(read_all, text.index("If `stack` is not `null`"))
         self.assertLess(text.index("If `stack` is not `null`"),
                         text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base="))
@@ -146,9 +137,40 @@ class ReviewFindingsTest(unittest.TestCase):
         self.assertIn("into the default branch", text)
 
 
+    def test_a_refused_push_onto_a_rewritten_branch_stops_before_merging(self):
+        text = rest_section("What changes without `gh stack`")
+        self.assertIn("git merge-base --is-ancestor origin/<branch>@{1} origin/<branch>", text)
+        self.assertIn("so stop before any merge", text)
+        self.assertLess(text.index("--is-ancestor origin/<branch>@{1}"), text.index("git merge --no-edit origin/<branch>"))
+
+    def test_existing_pull_requests_keep_their_trunk(self):
+        self.assertIn("the trunk is the bottom one's current base, not the default branch", rest_section("Create a stack"))
+        self.assertIn("For pull requests that exist but are not in a stack, it is the bottom one's current base",
+                      skill_section("Inputs"))
+
+    def test_every_pair_is_checked_before_the_first_base_change(self):
+        text = rest_section("Create a stack")
+        self.assertLess(text.index("First check every pair"),
+                        text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base="))
+        self.assertNotIn("Nothing has changed on GitHub", text)
+        self.assertIn("report every base you changed and merge you pushed in item 4", text)
+
+    def test_remote_branches_are_fetched_before_they_are_read(self):
+        self.assertIn("3. Run `git fetch origin`", rest_section("Create a stack"))
+        self.assertIn("Run `git fetch origin`", rest_section("Update the stack after a change lower down"))
+
+    def test_only_a_removal_from_the_top_unstacks(self):
+        text = rest_section("Unstack")
+        self.assertNotIn("A request to reorder, rename, or remove a pull request is the request to unstack", text)
+        self.assertIn("remove pull requests from the top of the stack is the request to unstack", text)
+
+    def test_merge_report_says_one_press_can_stop_partway(self):
+        self.assertIn("unless a required check fails partway or a merge queue splits them", rest_section("Merge"))
+
+
 class BehaviorCasesTest(unittest.TestCase):
     def setUp(self):
-        self.cases = flat(read(SKILL_DIR / "tests/prompts.md"))
+        self.cases = flat(read(f"{SKILL_DIR}/tests/prompts.md"))
 
     def test_a_cloud_thread_stacks_over_rest(self):
         self.assertIn("A cloud thread, where `gh api graphql` is refused", self.cases)

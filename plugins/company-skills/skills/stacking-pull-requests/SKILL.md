@@ -73,7 +73,7 @@ Where an action loses nothing, take it and report it.
 - **The work**: the change to split, or the branches that already exist, in order from the bottom. With no branches named and no change to split, stop and report that you need the branches, in order from the bottom.
 - **An existing stack**, if any: a stack number, pull request number, or branch.
 - **Draft or ready**: draft, unless the request explicitly says to open or mark the pull requests ready.
-- **The trunk**: the branch the bottom pull request targets. For an existing stack, it is the bottom pull request's base. For a new stack, it is a branch the request calls the base, target, or trunk, such as "stack these with feat/42-parser as the base". A branch to be stacked is never the trunk. With none named, it is the default branch.
+- **The trunk**: the branch the bottom pull request targets. For an existing stack, it is the bottom pull request's base. For pull requests that exist but are not in a stack, it is the bottom one's current base, unless the request names a trunk. For a new stack, it is a branch the request calls the base, target, or trunk, such as "stack these with feat/42-parser as the base". A branch to be stacked is never the trunk. With none named, it is the default branch.
 - **Merge method**: from the request, or from the repository's checklist. With neither, the only method the repository allows. When it allows more than one, stop before the merge and report the allowed methods, as step 9 says. Needed only to merge.
 - **Signatures after GitHub's rebase**: keep GitHub's commits. Re-sign with the user's key only when the request, the project's `AGENTS.md`, or its `CLAUDE.md` says so.
 

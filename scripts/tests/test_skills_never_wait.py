@@ -113,7 +113,8 @@ class WantedApprovalTest(unittest.TestCase):
         # authoring-pull-requests opens a pull request with the GitHub MCP server's create_pull_request tool, and falls
         # back to gh pr create; stacking-pull-requests' gh stack submit --auto can open them too.
         example = self.text.split("```json", 1)[1].split("```", 1)[0]
-        for rule in ('"Bash(gh pr create *)"', '"Bash(gh stack submit *)"', '"mcp__github__create_pull_request"'):
+        for rule in ('"Bash(gh pr create *)"', '"Bash(gh stack submit *)"',
+                     '"Bash(gh api --method POST repos/{owner}/{repo}/pulls *)"', '"mcp__github__create_pull_request"'):
             with self.subTest(rule=rule):
                 self.assertIn(rule, example)
         self.assertNotIn("before every pull request it opens", self.text)
@@ -121,6 +122,7 @@ class WantedApprovalTest(unittest.TestCase):
 
     def test_the_codex_example_says_it_covers_shell_commands_only(self):
         self.assertIn('prefix_rule( pattern = ["gh", "stack", "submit"], decision = "prompt",', self.text)
+        self.assertIn('prefix_rule( pattern = ["gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls"],', self.text)
         self.assertIn("covers shell commands only", self.text)
 
 

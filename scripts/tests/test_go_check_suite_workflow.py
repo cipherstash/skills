@@ -27,6 +27,18 @@ STEPS = SUITE["steps"]
 PINS = {tool: pin.version for tool, pin in language_drift.read_pins(PRACTICES / "references/checks.md").items()}
 
 
+def in_another_checkout(path):
+    """Return whether path sits below a directory, inside REPO, that holds its own .git.
+
+    Such a directory is a nested checkout, such as an agent's git worktree under .claude/worktrees/, and its
+    files are not part of this repository.
+    """
+    for parent in path.relative_to(REPO).parents:
+        if parent != Path(".") and (REPO / parent / ".git").exists():
+            return True
+    return False
+
+
 def semgrep_ignored(patterns, paths):
     """Return the paths that a .semgrepignore holding patterns skips, matched with git's .gitignore rules."""
     with tempfile.TemporaryDirectory() as scratch:
@@ -95,7 +107,9 @@ class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
         modules = {
             path.parent.relative_to(REPO).as_posix()
             for path in REPO.rglob("go.mod")
-            if ".git" not in path.relative_to(REPO).parts and not path.is_relative_to(fixtures)
+            if ".git" not in path.relative_to(REPO).parts
+            and not path.is_relative_to(fixtures)
+            and not in_another_checkout(path)
         }
         self.assertEqual(modules, {EXAMPLES})
 

@@ -18,18 +18,21 @@ This skill covers what changes when the pull requests form a stack.
 The commands were checked against gh-stack 0.3.0 on 20 November 2026.
 This is the only place the skill names that version.
 On another version, run `gh stack <command> --help` to check the flags.
+The facts about what GitHub does with a stack were checked against GitHub's documentation and changelog on 2 December 2026.
+The [reference on what GitHub does with a stack](references/github-behavior.md#sources) lists the pages.
 
 ## What a stack is
 
 A stack is an object that GitHub stores.
 The stack links two or more pull requests in a single line.
-The bottom pull request targets the default branch.
+The bottom pull request targets the stack's trunk.
+GitHub's [reference on stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests) says the trunk is the default branch unless you choose another, such as a release branch or a long-lived feature branch.
 Each pull request above it targets the branch of the pull request below it.
 
 When pull requests are in a stack, GitHub:
 
 - shows a stack map on each pull request
-- applies the default branch's rules and checks to every pull request in the stack
+- applies the trunk's rules and checks to every pull request in the stack, whatever branch the trunk is
 - merges a pull request together with every unmerged pull request below it
 - rebases the rest of the stack after the bottom pull request merges
 
@@ -74,7 +77,7 @@ Where an action loses nothing, take it and report it.
 
 1. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it.
 2. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase` and `gh stack sync` run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, `gh stack rebase` also removes signatures from commits it replays. If the command does not print `true`, stop and report it. Do not rebase a stack until commits will be signed.
-3. Find the default branch as authoring-pull-requests says. Call it `<base>` below.
+3. Find the trunk, and call it `<base>` below. For an existing stack, it is the base of the bottom pull request. For a new stack, it is the branch the request names, or else the default branch, found as authoring-pull-requests says.
 
 Run every `gh stack` command with all of its arguments, so that it never opens a prompt or a full-screen view.
 Pass `--remote origin` to `push`, `submit`, `sync`, `rebase`, and `link`.
@@ -198,7 +201,7 @@ This order keeps the titles and bodies that authoring-pull-requests asks for.
 1. Run the checks in step 2.
 2. Push every branch: `gh stack push --remote origin`.
 3. Open each pull request as a draft, from the bottom up, as authoring-pull-requests says, with two changes. Set each pull request's base to the branch below it, and the bottom one's base to `<base>`. In each body, give the pull request's position in the stack, and name the pull requests below and above it.
-   Give every pull request a `Closes #N` line for its issue. The line links the bottom pull request now, because its base is the default branch. It links each pull request above it when that pull request is retargeted to the default branch, as the one below it merges. Make no other linking call, unless the person needs the links sooner: then use the linking-github-issues skill.
+   Give every pull request a `Closes #N` line for its issue. GitHub reads the line only while the pull request targets the default branch. So the line links the bottom pull request now, when the trunk is the default branch. It links a pull request above it only if GitHub retargets that pull request to the default branch, which happens when the pull requests below it merge first. When a merge from higher up lands several pull requests at once, the ones above the bottom are not retargeted first, so their lines may close nothing. Nobody has tested that in a run. After every merge, check each issue as step 9 says. Make no other linking call, unless the person needs the links sooner: then use the linking-github-issues skill.
 4. Link them into a stack: `gh stack submit --auto --remote origin`. `submit` finds the open pull requests and creates the stack on GitHub. `submit` does not change their titles or bodies.
 5. Check that every pull request is in the stack:
 
@@ -236,7 +239,7 @@ If a rebase stops on a conflict, it exits with code 3 and lists the files.
 Fix the files, run `git add`, then run `gh stack rebase --continue`.
 To undo the whole rebase, run `gh stack rebase --abort`.
 
-## 7. Sync when the default branch moves
+## 7. Sync when the trunk moves
 
 Run the checks in step 2, then `gh stack sync --remote origin`.
 `sync` fetches, rebases the whole stack onto `<base>`, and pushes.
@@ -247,8 +250,9 @@ Run the checks in step 2, then `gh stack sync --remote origin`.
 ## 8. After the bottom pull request merges
 
 GitHub retargets the next pull request to `<base>`, rebases the remaining branches, and force-pushes them.
-GitHub marks its rebased commits as verified.
-GitHub's commits are not signed with the user's key, so the signature check in step 2 does not show `G` for them.
+GitHub's changelog says GitHub signs the commits of this rebase when the branch rules require signed commits, or when any of the original commits was signed.
+Otherwise the rebased commits may be unsigned.
+GitHub's commits are never signed with the user's key, so the signature check in step 2 does not show `G` for them.
 That result is expected after GitHub's rebase.
 
 Your local branches still hold the commits from before GitHub's rebase.
@@ -293,14 +297,17 @@ When it asks, use `gh stack merge`, because `gh pr merge` cannot merge a pull re
 gh stack merge <pull request number> --yes --<method>
 ```
 
-- Merging a pull request also merges every unmerged pull request below it. Either all of them merge, or none do.
+- Merging a pull request also merges every unmerged pull request below it. Do not report that all of them merged, or that none did, without checking. GitHub's pages disagree on whether the merge is all or nothing. The [troubleshooting page](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-stacked-pull-requests) says that a failure stops the merge at that pull request, and the ones below it that merged stay merged. With a merge queue, they can land in separate groups.
 - Replace `<method>` with `merge`, `squash`, or `rebase`. Always pass a method. Without one, gh-stack uses the method you used last.
 - Use a method the repository allows. To list the allowed methods, run `gh api repos/{owner}/{repo} --jq '{merge: .allow_merge_commit, squash: .allow_squash_merge, rebase: .allow_rebase_merge}'`. Take the method from the request, or from the repository's checklist. With neither, use the method if only one is allowed, and report it. If more than one is allowed, stop before the merge, and report the allowed methods.
 - `gh stack merge` refuses a draft, and exits with code 5. Stop, and report each draft pull request in the stack. Mark a pull request ready only when the request asks for that.
-- Do not bypass the repository's rules. `gh stack merge --help` says that bypassing merge requirements is not supported for stacks. Stacks do not support auto-merge either.
+- Do not bypass the repository's rules. `gh stack merge --help` says that bypassing merge requirements is not supported for stacks.
+- Turn on auto-merge only when the request asks for it. GitHub's changelog of 6 October 2026 says auto-merge for stacks was rolling out over the following weeks. On 1 December 2026, GitHub's API still refused it for a stacked pull request in `cipherstash/skills`, with "Auto-merge is not supported for stacked pull requests". If GitHub refuses, stop and report the refusal.
 - Before the merge, check whether `<base>` has a merge queue. Run `gh api repos/{owner}/{repo}/rules/branches/<base>`, and look for a rule of type `merge_queue`.
 - With a merge queue, `gh stack merge` adds the stack to the queue, and GitHub merges it later if CI passes. Merge as the request says.
 - After a merge into a queue, report the pull requests as "added to the merge queue, not merged yet". Never report them as merged. To see whether a pull request has merged, run `gh pr view <number> --json state,mergedAt`.
+- After the merge, check each pull request that should have merged, as above, and report each one as merged or not.
+- Then check the issue in each merged pull request's `Closes` line: run `gh api repos/{owner}/{repo}/issues/<N> --jq .state`. Report each issue that is still open, with the pull request that should have closed it.
 
 ## Restructure a stack
 

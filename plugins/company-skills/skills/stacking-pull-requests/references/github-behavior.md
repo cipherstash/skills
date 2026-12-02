@@ -8,11 +8,23 @@ Other repositories have their own rules, so check the repository's settings befo
 ## Setup
 
 GitHub's documentation says that stacked pull requests need no setup.
-GitHub announced the public preview on 30 July 2026.
+GitHub announced the public preview on 30 July 2026, and general availability on 6 October 2026.
 `gh api repos/{owner}/{repo}/stacks` lists a repository's stacks.
 
+## Sources
+
+The facts in this skill about what GitHub does were checked against these pages on 2 December 2026:
+
 - [The gh-stack source code](https://github.com/github/gh-stack)
-- [GitHub's documentation on stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs)
+- [About stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs)
+- [Stacked pull requests reference](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests)
+- [gh stack command reference](https://docs.github.com/en/pull-requests/reference/stacked-prs-cli-commands)
+- [Troubleshooting stacked pull requests](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-stacked-pull-requests)
+- [Optimizing CI for stacked pull requests](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/optimizing-ci-for-stacked-pull-requests)
+- [Linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
+- [GitHub's changelog of 6 October 2026](https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available)
+
+The pages do not always agree. Where they differ, this skill says so instead of choosing one.
 
 ## After the bottom pull request merges
 
@@ -21,6 +33,8 @@ Example: `cipherstash/stack` #1094 merged on 7 October 2026. GitHub then did the
 1. GitHub changed the base of the next pull request, #1095, to `main`.
 2. GitHub deleted the merged branch, because that repository deletes branches after a merge.
 3. GitHub rebased the remaining branches and force-pushed them. GitHub was the committer, and marked the commits as verified.
+
+The changelog of 6 October 2026 says GitHub signs the commits of this rebase only when the branch rules require signed commits, or when any of the original commits was signed.
 
 ## `sync` pushes over GitHub's rebase
 
@@ -32,17 +46,27 @@ The gh-stack v0.3.0 source shows that `sync` replaces GitHub's rebased commits.
 So the lease always passes, and every remaining pull request gets new commits and a new CI run.
 That finding comes from reading the source, not from a run.
 
-## Merge commits from a group merge
+## Merging a group
 
-GitHub's reference page says that a group merge makes one merge commit for each pull request.
-Example: a group merge in `cipherstash/stack` on 8 October 2026 made one merge commit, `6f388478c`, for four pull requests.
-The commit's title names only the top pull request, #1110.
-To get one merge commit for each pull request, merge them one at a time from the bottom.
+The reference page says that a merge with the merge-commit method makes one merge commit for each pull request in the group.
+The changelog of 6 October 2026 says this replaced one merge commit for the whole group.
+No run of this skill has checked it yet.
+
+GitHub's pages disagree on whether a group merge is all or nothing.
+The reference page and the `gh stack` command reference call it a single operation.
+The troubleshooting page says that a failure stops the merge at that pull request, and the pull requests below it that merged stay merged.
+The command reference says that with a merge queue, the pull requests can land in separate groups rather than all at once.
+So after a merge, check each pull request's state before you report it.
 
 ## CI
 
-GitHub runs workflows for every pull request in a stack as if it targeted the default branch.
-So a workflow filtered to pull requests into `main` runs for a pull request in the middle of a stack.
+GitHub evaluates rules, required checks, and workflows for every pull request in a stack against the stack's trunk, which need not be the default branch.
+So a workflow filtered to pull requests into the trunk runs for a pull request in the middle of a stack.
+
+GitHub's page on CI for stacks names two fields for a workflow:
+
+- `github.event.pull_request.base.ref` is the pull request's own base branch, the branch of the pull request below it.
+- `github.event.pull_request.stack.base.ref` is the branch the whole stack targets, such as `main`.
 
 Example: `cipherstash/stack` pull request #1580 was in the middle of a stack.
 That repository's `codeql.yml` and `osv-scanner.yml` workflows start only for pull requests into `main`.
@@ -88,9 +112,14 @@ Step 3 of SKILL.md updates the local `<base>` before `init`, so the record is ri
 Nobody had checked these in a run when this skill was written:
 
 - After the resets in step 8 of SKILL.md, does `gh stack view --json` mark the merged branch as merged, once it has GitHub's data? Does it update the old commit IDs? A test without GitHub showed the merged branch still listed, with old commit IDs.
-- Does the **Rebase stack** button sign commits? GitHub's reference page on stacks says yes. GitHub's page on managing stacks says no.
-- Which branch does `github.base_ref` name for a pull request in the middle of a stack?
+- `github.base_ref` is not named on GitHub's page on CI for stacks. It probably matches `github.event.pull_request.base.ref`, the pull request's own base, but no run has checked it.
+- Does GitHub's API accept auto-merge for a stacked pull request yet? It refused on 1 December 2026, while the changelog said the feature was rolling out.
+- When a merge from higher up lands several pull requests at once, do the `Closes` lines of the pull requests above the bottom close their issues?
 - How does the ruleset setting `require_extra_approval_for_unattributed_changes` treat the rebase that GitHub runs after a merge?
 - After GitHub retargets a stack, does an out-of-date recorded base make `rebase` or `sync` replay commits from `<base>`?
 
 If a run answers one of these questions, say so in the report, so that someone can update this skill.
+
+## Answered questions
+
+- The **Rebase stack** button signs its commits. The reference page says it generates signed commits, and the changelog says GitHub creates signed replacement commits during **Rebase stack**, keeping each commit's author. GitHub signs them on its servers, so they never carry the user's signature. That is why the boundaries in SKILL.md still rule out the button.

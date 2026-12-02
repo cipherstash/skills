@@ -88,7 +88,7 @@ Example: `cipherstash/stack` pull request #1580 was in the middle of a stack.
 That repository's `codeql.yml` and `osv-scanner.yml` workflows start only for pull requests into `main`.
 Both still ran for #1580 on 17 November 2026.
 
-In a hand-built chain, GitHub matches the workflow filter against each pull request's own base branch.
+For pull requests that are not in a stack, GitHub matches the workflow filter against each pull request's own base branch.
 So those workflows do not start for the upper pull requests.
 
 ## `init` records the local `<base>` commit

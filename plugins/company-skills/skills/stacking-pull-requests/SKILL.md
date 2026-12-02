@@ -18,8 +18,8 @@ This skill covers what changes when the pull requests form a stack.
 The commands were checked against gh-stack 0.3.0 on 20 November 2026.
 This is the only place the skill names that version.
 On another version, run `gh stack <command> --help` to check the flags.
-The facts about what GitHub does with a stack were checked against GitHub's documentation and changelog on 2 December 2026.
-The [reference on what GitHub does with a stack](references/github-behavior.md#sources) lists the pages.
+The facts about what GitHub does with a stack come from GitHub's documentation and changelog.
+The [reference on what GitHub does with a stack](references/github-behavior.md#sources) lists the pages and the date they were checked.
 
 ## What a stack is
 
@@ -32,7 +32,7 @@ Each pull request above it targets the branch of the pull request below it.
 When pull requests are in a stack, GitHub:
 
 - shows a stack map on each pull request
-- applies the trunk's rules and checks to every pull request in the stack, whatever branch the trunk is
+- applies the trunk's rules and checks to every pull request in the stack, whatever branch the trunk is, as the [reference](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests) says
 - merges a pull request together with every unmerged pull request below it
 - rebases the rest of the stack after the bottom pull request merges
 
@@ -201,7 +201,14 @@ This order keeps the titles and bodies that authoring-pull-requests asks for.
 1. Run the checks in step 2.
 2. Push every branch: `gh stack push --remote origin`.
 3. Open each pull request as a draft, from the bottom up, as authoring-pull-requests says, with two changes. Set each pull request's base to the branch below it, and the bottom one's base to `<base>`. In each body, give the pull request's position in the stack, and name the pull requests below and above it.
-   Give every pull request a `Closes #N` line for its issue. GitHub reads the line only while the pull request targets the default branch. So the line links the bottom pull request now, when the trunk is the default branch. It links a pull request above it only if GitHub retargets that pull request to the default branch, which happens when the pull requests below it merge first. When a merge from higher up lands several pull requests at once, the ones above the bottom are not retargeted first, so their lines may close nothing. Nobody has tested that in a run. After every merge, check each issue as step 9 says. Make no other linking call, unless the person needs the links sooner: then use the linking-github-issues skill.
+   Give every pull request a `Closes #N` line for its issue.
+   GitHub reads the line only while the pull request targets the default branch, as the [page on linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) says.
+   - When the trunk is the default branch, the line links the bottom pull request now. It links a pull request higher up only when GitHub retargets it to the trunk, after the pull requests below it merge.
+   - A merge from higher up lands several pull requests at once. GitHub does not retarget the ones above the bottom first, so their lines may close nothing. Nobody has tested this in a run.
+   - When the trunk is not the default branch, no line in the stack links. If the trunk has its own pull request into the default branch, put every issue's `Closes` line in that pull request's body too. That merge is the one that lands the work.
+
+   After any pull request in the stack merges, check each issue as step 9 says.
+   Make no other linking call, unless the person needs the links sooner: then use the linking-github-issues skill, which also covers pull requests into a branch that is not the default.
 4. Link them into a stack: `gh stack submit --auto --remote origin`. `submit` finds the open pull requests and creates the stack on GitHub. `submit` does not change their titles or bodies.
 5. Check that every pull request is in the stack:
 
@@ -250,7 +257,7 @@ Run the checks in step 2, then `gh stack sync --remote origin`.
 ## 8. After the bottom pull request merges
 
 GitHub retargets the next pull request to `<base>`, rebases the remaining branches, and force-pushes them.
-GitHub's changelog says GitHub signs the commits of this rebase when the branch rules require signed commits, or when any of the original commits was signed.
+[GitHub's changelog](https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available) says GitHub signs the commits of this rebase when the branch rules require signed commits, or when any of the original commits was signed.
 Otherwise the rebased commits may be unsigned.
 GitHub's commits are never signed with the user's key, so the signature check in step 2 does not show `G` for them.
 That result is expected after GitHub's rebase.
@@ -302,7 +309,7 @@ gh stack merge <pull request number> --yes --<method>
 - Use a method the repository allows. To list the allowed methods, run `gh api repos/{owner}/{repo} --jq '{merge: .allow_merge_commit, squash: .allow_squash_merge, rebase: .allow_rebase_merge}'`. Take the method from the request, or from the repository's checklist. With neither, use the method if only one is allowed, and report it. If more than one is allowed, stop before the merge, and report the allowed methods.
 - `gh stack merge` refuses a draft, and exits with code 5. Stop, and report each draft pull request in the stack. Mark a pull request ready only when the request asks for that.
 - Do not bypass the repository's rules. `gh stack merge --help` says that bypassing merge requirements is not supported for stacks.
-- Turn on auto-merge only when the request asks for it. GitHub's changelog of 6 October 2026 says auto-merge for stacks was rolling out over the following weeks. On 1 December 2026, GitHub's API still refused it for a stacked pull request in `cipherstash/skills`, with "Auto-merge is not supported for stacked pull requests". If GitHub refuses, stop and report the refusal.
+- Turn on auto-merge only when the request asks for it. [GitHub's changelog of 6 October 2026](https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available) says auto-merge for stacks was rolling out over the following weeks, so GitHub may still refuse it. If GitHub refuses, stop and report the refusal.
 - Before the merge, check whether `<base>` has a merge queue. Run `gh api repos/{owner}/{repo}/rules/branches/<base>`, and look for a rule of type `merge_queue`.
 - With a merge queue, `gh stack merge` adds the stack to the queue, and GitHub merges it later if CI passes. Merge as the request says.
 - After a merge into a queue, report the pull requests as "added to the merge queue, not merged yet". Never report them as merged. To see whether a pull request has merged, run `gh pr view <number> --json state,mergedAt`.

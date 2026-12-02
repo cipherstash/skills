@@ -34,7 +34,7 @@ Example: `cipherstash/stack` #1094 merged on 7 October 2026. GitHub then did the
 2. GitHub deleted the merged branch, because that repository deletes branches after a merge.
 3. GitHub rebased the remaining branches and force-pushed them. GitHub was the committer, and marked the commits as verified.
 
-The changelog of 6 October 2026 says GitHub signs the commits of this rebase only when the branch rules require signed commits, or when any of the original commits was signed.
+The changelog of 6 October 2026 says GitHub signs the commits of this rebase when the branch rules require signed commits, or when any of the original commits was signed.
 
 ## `sync` pushes over GitHub's rebase
 
@@ -50,7 +50,10 @@ That finding comes from reading the source, not from a run.
 
 The reference page says that a merge with the merge-commit method makes one merge commit for each pull request in the group.
 The changelog of 6 October 2026 says this replaced one merge commit for the whole group.
-No run of this skill has checked it yet.
+
+A run two days later found the old behaviour. A group merge in `cipherstash/stack` on 8 October 2026 made one merge commit, `6f388478c`, for four pull requests, and its title named only the top pull request, #1110.
+No run since has checked which behaviour holds now.
+To be sure of one merge commit for each pull request, merge them one at a time from the bottom.
 
 GitHub's pages disagree on whether a group merge is all or nothing.
 The reference page and the `gh stack` command reference call it a single operation.
@@ -65,7 +68,7 @@ So a workflow filtered to pull requests into the trunk runs for a pull request i
 
 GitHub's page on CI for stacks names two fields for a workflow:
 
-- `github.event.pull_request.base.ref` is the pull request's own base branch, the branch of the pull request below it.
+- `github.event.pull_request.base.ref` is the pull request's own base branch. In a stack, that is presumably the branch of the pull request below it, though the page does not say so.
 - `github.event.pull_request.stack.base.ref` is the branch the whole stack targets, such as `main`.
 
 Example: `cipherstash/stack` pull request #1580 was in the middle of a stack.
@@ -113,13 +116,13 @@ Nobody had checked these in a run when this skill was written:
 
 - After the resets in step 8 of SKILL.md, does `gh stack view --json` mark the merged branch as merged, once it has GitHub's data? Does it update the old commit IDs? A test without GitHub showed the merged branch still listed, with old commit IDs.
 - `github.base_ref` is not named on GitHub's page on CI for stacks. It probably matches `github.event.pull_request.base.ref`, the pull request's own base, but no run has checked it.
-- Does GitHub's API accept auto-merge for a stacked pull request yet? It refused on 1 December 2026, while the changelog said the feature was rolling out.
+- Does GitHub's API accept auto-merge for a stacked pull request yet? On 1 December 2026 it still refused it for a stacked pull request in `cipherstash/skills`, with "Auto-merge is not supported for stacked pull requests". The changelog of 6 October 2026 said the feature was rolling out.
 - When a merge from higher up lands several pull requests at once, do the `Closes` lines of the pull requests above the bottom close their issues?
 - How does the ruleset setting `require_extra_approval_for_unattributed_changes` treat the rebase that GitHub runs after a merge?
 - After GitHub retargets a stack, does an out-of-date recorded base make `rebase` or `sync` replay commits from `<base>`?
 
 If a run answers one of these questions, say so in the report, so that someone can update this skill.
 
-## Answered questions
+## Settled questions
 
-- The **Rebase stack** button signs its commits. The reference page says it generates signed commits, and the changelog says GitHub creates signed replacement commits during **Rebase stack**, keeping each commit's author. GitHub signs them on its servers, so they never carry the user's signature. That is why the boundaries in SKILL.md still rule out the button.
+- Does the **Rebase stack** button sign its commits? Yes. GitHub's page on managing stacks once said no. The reference page now says the rebase generates signed commits, and the changelog of 6 October 2026 says GitHub creates signed replacement commits during **Rebase stack**, keeping each commit's author. GitHub signs them on its servers, so they never carry the user's signature. That is why the boundaries in SKILL.md still rule out the button.

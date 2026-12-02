@@ -39,7 +39,9 @@ In every shape, each ticket PR sits on the one below it.
 
 This skill builds the stack. It does not create a feature branch or a feature PR, or commit a version bump. Those come from the request or from the workflow that runs it, such as implement-tickets.
 
-To change shape, remove the stack. Then create it again with the new trunk, with or without the feature PR. Use `gh stack unstack`, or the REST unstack call in the [REST reference](references/rest.md). A pull request in a stack cannot change its base. So change the bottom ticket PR's base only while no stack holds it. No branch needs a rewrite.
+To change shape, remove the stack. Then create it again with the new trunk, with or without the feature PR. Use `gh stack unstack`, or the REST unstack call in the [REST reference](references/rest.md).
+A pull request in a stack cannot change its base, so change the bottom ticket PR's base before you create the stack again.
+No branch needs a rewrite.
 
 When pull requests are in a stack, GitHub:
 

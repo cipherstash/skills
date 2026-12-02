@@ -8,6 +8,9 @@ How the workflow builds it:
 
 - **One ticket, no stack.** A spec with one ticket gets one pull request into `main`, which carries the version bump.
 - **Only the feature PR bumps the version.** Ticket PRs never change the plugin manifests. Every pull request in the stack lands in `main`, so one bump per spec is enough, and bumps on ticket PRs conflicted on every sync.
+- **The feature PR opens first.** When the run starts, the workflow creates the feature branch with the version bump as its first commit, since GitHub opens no pull request without changes. It opens the feature PR as a draft before any ticket is built, listing the tickets it will hold. Every ticket branch inherits the bump, so each ticket PR is already above `main`'s version.
+- **Closes lines.** The feature PR closes the spec and every ticket. GitHub links a closing keyword only while a pull request targets the default branch, and a ticket PR merged with the whole stack is never retargeted first. Each ticket PR still keeps its own `Closes #N` and says that the feature PR closes it.
+- **The whole stack merges together.** The person presses Merge on the top pull request once every pull request is reviewed and green, so the stack lands in `main` at once, with one merge commit per pull request. GitHub cannot merge a pull request in the middle on its own. Merging the feature PR alone would release a version with no ticket in it, and a ticket PR retargeted to `main` afterwards would no longer be above `main`'s version. The run report says this.
 - **One line.** A stack is a single line, so tickets that branch in the blocked-by graph are put in order: blockers first, then ticket number. Tickets still build in parallel from their real blocker. The Stack phase then merges each branch into the one above it, in that order, and records any conflict.
 - **REST creates the stack.** One `POST repos/{owner}/{repo}/stacks` call, at the end of the Stack phase, once every base is final. GitHub refuses to change the base of a pull request in a stack, and `gh stack` needs GraphQL, which cloud sessions cannot use. stacking-pull-requests describes this REST path beside `gh stack`, and the workflow points to it.
 - **Fixes move up by merging.** A fixed branch is merged into the one above it. Nothing is rebased or force-pushed, so commits keep our signatures.
@@ -23,4 +26,6 @@ How the workflow builds it:
 - **A bump on every ticket PR.** Rejected: the bumps conflict whenever fixes are merged up the stack.
 - **Build each ticket on the one below it, one at a time.** Rejected: runs take longer, and parallel builds already work.
 - **Create the stack with the first ticket PR and add to it.** Rejected: a base that must change later cannot change once the pull request is in a stack.
+- **Merge one pull request at a time from the bottom.** Rejected: the first merge releases a bump with nothing in it, and later pull requests may need a second bump.
+- **Closes lines only on the feature PR.** Rejected: #224 tells stacked pull requests to keep theirs, and a line that may do nothing costs nothing.
 - **Rebase fixes up the stack.** Rejected: it rewrites pushed branches and needs gh-stack or a force-push.

@@ -29,8 +29,7 @@ The bottom pull request targets the stack's trunk.
 GitHub's [reference on stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests) says the trunk is the default branch unless you choose another, such as a release branch or a long-lived feature branch.
 Each pull request above it targets the branch of the pull request below it.
 
-A spec with more than one ticket has its own stack, as the repository's glossary defines it.
-Its bottom pull request is the feature PR, from the spec's feature branch into `main`, so its trunk is `main`.
+Where a repository builds a spec's tickets on a feature branch, the stack's bottom pull request is the feature PR, from the feature branch into the default branch.
 Each ticket PR sits on the one below it.
 
 When pull requests are in a stack, GitHub:
@@ -88,9 +87,9 @@ Use `gh stack` where it is installed, or installs, and GraphQL works.
 Otherwise use GitHub's REST API, as the [reference on building a stack over REST](references/rest.md) says.
 Both make the same stack on GitHub.
 
-1. Run `gh api graphql -f query='{ viewer { login } }'`. If GitHub refuses it, such as with HTTP 403, use REST. Skip items 2 and 3, and install nothing.
+1. Run `gh api graphql -f query='{ viewer { login } }'`. If GitHub refuses it, such as with HTTP 403, use REST. Skip item 2, and install nothing.
 2. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it. If the install fails, use REST, and report why.
-3. On the `gh stack` path, run `git config --type=bool --get commit.gpgsign`. `gh stack rebase` and `gh stack sync` run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, `gh stack rebase` also removes signatures from commits it replays. If the command does not print `true`, stop and report it. Do not rebase a stack until commits will be signed.
+3. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase` and `gh stack sync` run `git rebase` on your machine, and the REST path runs `git merge`. Git signs the new commits only when this command prints `true`. Without that setting, `gh stack rebase` also removes signatures from commits it replays. If the command does not print `true`, then on the `gh stack` path stop and report it, and do not rebase a stack until commits will be signed. On the REST path, go on, but stop before any `git merge` and report it, because the REST path never rewrites a branch to re-sign a commit.
 4. Find the trunk, as **Inputs** says, and call it `<base>` below. Find the default branch as authoring-pull-requests says.
 
 On the REST path, follow the [REST reference](references/rest.md) in place of the `gh stack` commands in steps 2 to 9.

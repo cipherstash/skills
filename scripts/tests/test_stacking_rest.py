@@ -104,6 +104,48 @@ class NoChainTest(unittest.TestCase):
                 self.assertIn(term, text)
 
 
+def rest_section(heading):
+    return flat(section(read(SKILL_DIR / "references/rest.md"), heading))
+
+
+def skill_section(heading):
+    return flat(section(read(SKILL_DIR / "SKILL.md"), heading))
+
+
+class ReviewFindingsTest(unittest.TestCase):
+    """Regression tests for the review findings on pull request #256."""
+
+    def test_every_stack_is_read_before_any_base_changes(self):
+        # A pull request already in a stack stops the run before any change, so every pull request's stack is read
+        # in an item of its own, before the item that changes bases and merges branches.
+        text = rest_section("Create a stack")
+        read_all = text.index("Before you change anything, read every pull request's base, head, and stack")
+        self.assertLess(read_all, text.index("If `stack` is not `null`"))
+        self.assertLess(text.index("If `stack` is not `null`"),
+                        text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base="))
+        self.assertLess(text.index("Stop before any change"), text.index("Line up the bases"))
+
+    def test_existing_pull_requests_skip_branch_and_pull_request_creation(self):
+        self.assertIn("When the pull requests already exist, skip items 1 and 2", rest_section("Create a stack"))
+
+    def test_the_signing_check_runs_on_the_rest_path(self):
+        text = skill_section("1. Check the tools")
+        self.assertNotIn("Skip items 2 and 3", text)
+        self.assertIn("Skip item 2", text)
+        self.assertIn("stop before any `git merge`", text)
+
+    def test_unstack_handles_409_and_422(self):
+        text = rest_section("Unstack")
+        self.assertIn("GitHub answers 409", text)
+        self.assertIn("On 422 or any other refusal, stop and report GitHub's message", text)
+
+    def test_the_spec_stack_is_not_tied_to_this_repository(self):
+        text = skill_section("What a stack is")
+        self.assertNotIn("into `main`", text)
+        self.assertNotIn("repository's glossary", text)
+        self.assertIn("into the default branch", text)
+
+
 class BehaviorCasesTest(unittest.TestCase):
     def setUp(self):
         self.cases = flat(read(SKILL_DIR / "tests/prompts.md"))

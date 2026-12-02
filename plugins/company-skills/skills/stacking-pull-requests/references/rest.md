@@ -19,10 +19,13 @@ The calls were checked against GitHub's [REST page on stacks](https://docs.githu
 - There is no local record of the stack. Use `git` for the branches, and `gh api` for the pull requests and the stack.
 - Never rebase or force-push a branch that is on GitHub. A change lower down moves up by merging each branch into the one above it.
 - Push with a plain `git push origin <branch>`. Git refuses that push when someone else pushed to the branch, so the push never loses their commits. When Git refuses, run `git fetch origin`, then `git merge --no-edit origin/<branch>` on that branch, and push again. If the merge conflicts, run `git merge --abort` and stop. Report the branch, the commits, and the files that conflict.
+- A `git merge` makes a new commit, and Git signs it only when `commit.gpgsign` is `true`. Item 3 of step 1 of SKILL.md checks that setting on this path too, and stops before any `git merge` when it is not `true`.
 - Before each push, run the signature check in step 2 of SKILL.md.
 - `gh` fills in `{owner}` and `{repo}` from the current clone.
 
 ## Create a stack
+
+When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
 1. Create the branches. Create the first one from `origin/<base>` with `git switch --no-track -c <first branch> origin/<base>`, as step 3 of SKILL.md says, and each branch above it from the branch below. Commit each part of the change on its own branch, then push each branch with `git push -u origin <branch>`.
 2. Open each pull request as a draft, from the bottom up, with the title and body that step 5 of SKILL.md asks for:
@@ -32,13 +35,15 @@ The calls were checked against GitHub's [REST page on stacks](https://docs.githu
    ```
 
    The bottom pull request's base is `<base>`, the trunk.
-3. Line up the bases. Each pull request's base must be the head branch of the pull request below it, and the bottom one's base must be the trunk. GitHub refuses to change the base of a pull request that is in a stack, so set every base before you create the stack. For each pull request, from the bottom up, read its base, its head, and its stack:
+3. Before you change anything, read every pull request's base, head, and stack:
 
    ```bash
    gh api repos/{owner}/{repo}/pulls/<number> --jq '{base: .base.ref, head: .head.ref, stack: .stack}'
    ```
 
-   - If `stack` is not `null`, the pull request is already in a stack. GitHub will not change its base. Stop before any change, and report the pull request and its stack. Unstack it only when the request asks.
+   If `stack` is not `null` for any of them, that pull request is already in a stack, and GitHub will not change its base. Stop before any change, and report the pull request and its stack. Unstack it only when the request asks.
+4. Line up the bases. Each pull request's base must be the head branch of the pull request below it, and the bottom one's base must be the trunk. GitHub refuses to change the base of a pull request that is in a stack, so set every base before you create the stack. For each pull request, from the bottom up, use the base and head that item 3 read:
+
    - If the base is wrong, change it, and report the old base and the new one:
 
      ```bash
@@ -46,7 +51,7 @@ The calls were checked against GitHub's [REST page on stacks](https://docs.githu
      ```
 
    - Check that the branch contains every commit of the branch below it: `git merge-base --is-ancestor origin/<branch below> origin/<branch>`. If it does not, merge the branch below in with `git switch <branch> && git merge --no-edit origin/<branch below>`, then push. If the merge conflicts, run `git merge --abort` and stop before you create the stack. Report the branch and the files that conflict.
-4. Create the stack with one call. List the pull request numbers from the bottom of the stack to the top:
+5. Create the stack with one call. List the pull request numbers from the bottom of the stack to the top:
 
    ```bash
    gh api --method POST repos/{owner}/{repo}/stacks --input - <<'EOF'
@@ -60,12 +65,12 @@ The calls were checked against GitHub's [REST page on stacks](https://docs.githu
    A base that does not match the head below it is one cause.
    On any refusal, stop and report GitHub's message. Nothing has changed on GitHub.
    Setting each base alone does not make a stack, so never report the pull requests as stacked without this call.
-5. Read the stack back, as [Read a stack back](#read-a-stack-back) says.
+6. Read the stack back, as [Read a stack back](#read-a-stack-back) says.
 
 ## Add pull requests to the top
 
 1. Find the stack: `gh api 'repos/{owner}/{repo}/stacks?pull_request=<number of any pull request in it>'`. The stack's `pull_requests` list runs from the bottom up, so the last one is the current top.
-2. Open the new pull requests and line up their bases, as items 2 and 3 above say. The first new pull request's base must be the head branch of the current top.
+2. Open the new pull requests and line up their bases, as items 2 to 4 above say. The first new pull request's base must be the head branch of the current top.
 3. Add them, listed from the current top upward:
 
    ```bash
@@ -116,6 +121,9 @@ gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/unstack
 The call removes every unmerged pull request from the stack.
 GitHub leaves in place any it cannot remove, such as one queued for merge, and answers 200 with what remains.
 When none remains, GitHub dissolves the stack and answers 204.
+GitHub answers 409 when another request is changing the stack. Wait 30 seconds, then try again, up to three times. Then stop and report it.
+GitHub answers 422 when it cannot unstack, such as when every pull request in the stack is locked.
+On 422 or any other refusal, stop and report GitHub's message. Do not create the stack again.
 The branches and pull requests stay.
 
 To remove pull requests from the top, unstack, then create the stack again without them.

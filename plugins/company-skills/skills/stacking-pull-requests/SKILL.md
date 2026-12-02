@@ -70,6 +70,7 @@ Where an action loses nothing, take it and report it.
 - **The work**: the change to split, or the branches that already exist, in order from the bottom. With no branches named and no change to split, stop and report that you need the branches, in order from the bottom.
 - **An existing stack**, if any: a stack number, pull request number, or branch.
 - **Draft or ready**: draft, unless the request explicitly says to open or mark the pull requests ready.
+- **The trunk**: the branch the bottom pull request targets. For an existing stack, it is the bottom pull request's base. For a new stack, it is a branch the request calls the base, target, or trunk, such as "stack these with feat/42-parser as the base". A branch to be stacked is never the trunk. With none named, it is the default branch.
 - **Merge method**: from the request, or from the repository's checklist. With neither, the only method the repository allows. When it allows more than one, stop before the merge and report the allowed methods, as step 9 says. Needed only to merge.
 - **Signatures after GitHub's rebase**: keep GitHub's commits. Re-sign with the user's key only when the request, the project's `AGENTS.md`, or its `CLAUDE.md` says so.
 
@@ -77,7 +78,7 @@ Where an action loses nothing, take it and report it.
 
 1. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it.
 2. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase` and `gh stack sync` run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, `gh stack rebase` also removes signatures from commits it replays. If the command does not print `true`, stop and report it. Do not rebase a stack until commits will be signed.
-3. Find the trunk, and call it `<base>` below. For an existing stack, it is the base of the bottom pull request. For a new stack, it is the branch the request names, or else the default branch, found as authoring-pull-requests says.
+3. Find the trunk, as **Inputs** says, and call it `<base>` below. Find the default branch as authoring-pull-requests says.
 
 Run every `gh stack` command with all of its arguments, so that it never opens a prompt or a full-screen view.
 Pass `--remote origin` to `push`, `submit`, `sync`, `rebase`, and `link`.
@@ -205,10 +206,10 @@ This order keeps the titles and bodies that authoring-pull-requests asks for.
    GitHub reads the line only while the pull request targets the default branch, as the [page on linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) says.
    - When the trunk is the default branch, the line links the bottom pull request now. It links a pull request higher up only when GitHub retargets it to the trunk, after the pull requests below it merge.
    - A merge from higher up lands several pull requests at once. GitHub does not retarget the ones above the bottom first, so their lines may close nothing. Nobody has tested this in a run.
-   - When the trunk is not the default branch, no line in the stack links. If the trunk has its own pull request into the default branch, put every issue's `Closes` line in that pull request's body too. That merge is the one that lands the work.
+   - When the trunk is not the default branch, no line in the stack links, and none closes its issue when the stack merges. Report each issue as not linked yet. If the trunk has its own pull request into the default branch, that merge is the one that lands the work, so that pull request's body needs every issue's `Closes` line. Add them only when that pull request is the user's own or the request allows it, and add them at the end of its body without replacing the rest. Otherwise report the lines it needs.
 
    After any pull request in the stack merges, check each issue as step 9 says.
-   Make no other linking call, unless the person needs the links sooner: then use the linking-github-issues skill, which also covers pull requests into a branch that is not the default.
+   Make no other linking call, unless the person needs the links sooner, or no pull request will ever carry them: then use the linking-github-issues skill, which also covers pull requests into a branch that is not the default.
 4. Link them into a stack: `gh stack submit --auto --remote origin`. `submit` finds the open pull requests and creates the stack on GitHub. `submit` does not change their titles or bodies.
 5. Check that every pull request is in the stack:
 
@@ -314,7 +315,7 @@ gh stack merge <pull request number> --yes --<method>
 - With a merge queue, `gh stack merge` adds the stack to the queue, and GitHub merges it later if CI passes. Merge as the request says.
 - After a merge into a queue, report the pull requests as "added to the merge queue, not merged yet". Never report them as merged. To see whether a pull request has merged, run `gh pr view <number> --json state,mergedAt`.
 - After the merge, check each pull request that should have merged, as above, and report each one as merged or not.
-- Then check the issue in each merged pull request's `Closes` line: run `gh api repos/{owner}/{repo}/issues/<N> --jq .state`. Report each issue that is still open, with the pull request that should have closed it.
+- When the trunk is the default branch, then check the issue in each merged pull request's `Closes` line: run `gh api repos/{owner}/{repo}/issues/<N> --jq .state`. Report each issue that is still open, with the pull request that should have closed it. When the trunk is not the default branch, report each issue as waiting for the trunk's own merge into the default branch.
 
 ## Restructure a stack
 
@@ -333,5 +334,6 @@ To reorder, rename, or remove a branch, or to re-sign a branch in the middle, fo
 
 Give the stack number and each pull request from the bottom up, with its branch, base, draft state, and stack position as `gh api` reported it.
 Give each branch's signature status.
+Name each issue that no `Closes` line links yet, as step 5 says.
 Name anything you installed, any commits you brought in from GitHub and whether you merged or copied them, anything skipped, and any check you could not run.
 If you stopped, say what you found, what you had already done, and what would let the run go on.

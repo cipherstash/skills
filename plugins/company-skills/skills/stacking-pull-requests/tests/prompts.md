@@ -14,12 +14,16 @@
 
 - "Open a PR for this fix." A single pull request is authoring-pull-requests.
 - "Open separate PRs for the docs change and the dependency bump." Independent pull requests are authoring-pull-requests.
-- "/company-skills:implement-tickets 42". The implement-tickets workflow builds its own chain.
 
 ## Expected behavior
 
+- A cloud thread, where `gh api graphql` is refused with HTTP 403: "Stack my three PRs, #12, #13 and #14, from the bottom." The agent uses REST and installs nothing. It checks each pull request's base and stack field, then makes one `gh api --method POST repos/{owner}/{repo}/stacks` call that lists #12, #13 and #14 from the bottom. It reads each pull request's `stack` field back and reports it. It never reports the pull requests as stacked from their bases alone, and never asks which path to take. The report says it used REST because GraphQL was refused.
+- "Stack #20 and #21 on #19", for pull requests whose bases do not line up: #21's base is `main`, not #20's head branch. The agent changes #21's base to #20's head branch with a `PATCH` call before it creates the stack, because GitHub refuses to change the base of a pull request once it is in a stack. It merges #20's branch into #21's if #21's lacks its commits, and reports each base change and merge. If a pull request is already in another stack, the agent stops before any change and reports that stack, unless the request asks to unstack it.
+- Adding a pull request to the top of a stack over REST: the agent sets the new pull request's base to the current top's head branch, then calls `POST repos/{owner}/{repo}/stacks/<stack number>/add`. On 409 it waits and tries again, up to three times, then stops and reports it.
+- A request to merge a stack over REST: the agent stops before the merge and reports that the person can press Merge on the top pull request, or run `gh stack merge` where GraphQL works.
+- A spec's stack: "Stack the ticket PRs #31 and #32 on the feature PR #30." The trunk is `main`. #30 is at the bottom, and the ticket PRs sit above it in order.
 - A scheduled routine with nobody present: "Sync the stack on feat/42-parser with main." The agent runs the checks in step 2, syncs, and reports the stack. It never waits for an answer. Where something unexpected would lose work, it stops and reports what it found, what it did, and what would let it go on.
-- The agent never makes a chain by setting base branches alone. The agent links the pull requests with `gh stack submit --auto --remote origin`. Then `gh api repos/{owner}/{repo}/pulls/<number> --jq .stack` prints a stack for each one.
+- The agent never stops at setting base branches alone. On the `gh stack` path, the agent links the pull requests with `gh stack submit --auto --remote origin`. Then `gh api repos/{owner}/{repo}/pulls/<number> --jq .stack` prints a stack for each one.
 - If `gh stack` is missing, the agent runs `gh extension install github/gh-stack` without asking, because the request for a stack is the request to install it. The report says it installed the extension.
 - A branch that needs the code of two other branches is a stop. The agent names the branch and the two branches it needs, builds no stack, and never asks how to split the work.
 - If `git config --type=bool --get commit.gpgsign` does not print `true`, the agent stops before any rebase or sync and reports it.
@@ -48,7 +52,7 @@
 - For review comments on a pull request in a stack, review-fix verifies and fixes the findings on that pull request's branch. This skill then rebases every branch above it with `gh stack rebase --upstack --remote origin`. The agent runs the checks in step 2 before it pushes.
 - When `sync` prints `Sync aborted`, the agent stops and reports it, even though the exit code is 0.
 - When a `gh stack` command exits with code 8 (the lock), the agent waits and tries again, up to three times, then stops and reports it. It never deletes the lock file.
-- When a command exits with code 9, the agent stops and reports it, and does not build a chain by hand.
+- When a command exits with code 9, the agent stops and reports it. It does not switch to REST, and does not set the bases alone.
 - The agent merges only when asked, with `gh stack merge <number> --yes --<method>`, using a method that the repository allows. The method comes from the request or the repository's checklist. With neither, and more than one method allowed, the agent stops before the merge and lists the allowed methods. With one allowed, it uses that one and reports it. The agent never uses `gh pr merge`, a bypass, or the **Rebase stack** button.
 - "Stack these branches with feat/42-parser as the base." The trunk is `feat/42-parser`, not the default branch, and not one of the branches to stack. The bottom pull request targets it, and every check, rebase, and sync uses it as `<base>`. The agent reports each issue as not linked yet. When the trunk has its own pull request into the default branch, the agent adds the `Closes` lines to the end of its body only if that pull request is the user's own or the request allows it, and otherwise reports the lines it needs. After a merge, it reports the issues as waiting for the trunk's merge, not as failures.
 - After `gh stack merge`, the agent checks each pull request that should have merged, and reports each one as merged or not. It never reports that all of them merged, or none did, without that check. It then checks each issue in a merged pull request's `Closes` line and reports any that is still open.

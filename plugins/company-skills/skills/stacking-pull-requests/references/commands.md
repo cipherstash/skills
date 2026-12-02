@@ -36,7 +36,7 @@ gh-stack defines these codes in `cmd/utils.go`, checked at the version that SKIL
 | 6 | gh-stack cannot choose between several stacks or remotes. | Check out a branch that only one stack contains, and pass `--remote origin`. |
 | 7 | A rebase is already in progress. | Run `gh stack rebase --continue` or `gh stack rebase --abort`. |
 | 8 | Another `gh stack` command has taken the lock. | Wait 30 seconds, then try again, up to three times. Then stop and report it. Do not delete the lock file. |
-| 9 | GitHub refused the Stacks API. | Stop and report it. Do not build a chain by hand. |
+| 9 | GitHub refused the Stacks API. | Stop and report it. Do not switch to REST, which uses the same API, and do not set the bases alone. |
 | 10 | A `modify` session is paused. | Run `gh stack modify --abort`. |
 
 For any code that this table does not list, stop and report it.

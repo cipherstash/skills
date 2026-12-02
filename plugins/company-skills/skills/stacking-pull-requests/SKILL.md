@@ -1,15 +1,15 @@
 ---
 name: stacking-pull-requests
-description: Builds and maintains a GitHub stack of pull requests with GitHub's gh-stack extension, so pull requests that each need the code in the one below are linked, rebased, and merged as one stack. Use when the user asks for a stack, a PR stack, or stacked pull requests; when splitting one change into pull requests that each need the one below; or when updating, syncing, re-signing, restructuring, or merging an existing stack. Not for a single pull request or independent ones (authoring-pull-requests), or for the chain of pull requests that the implement-tickets workflow builds.
+description: Builds and maintains a GitHub stack of pull requests, so pull requests that each need the code in the one below are linked and merged as one stack. Uses GitHub's gh-stack extension where it runs, and GitHub's REST API where it cannot, such as a cloud session that refuses GraphQL. Use when the user asks for a stack, a PR stack, or stacked pull requests; when splitting one change into pull requests that each need the one below; when stacking ticket PRs on a feature PR; or when updating, syncing, re-signing, restructuring, or merging an existing stack. Not for a single pull request or independent ones (authoring-pull-requests).
 ---
 
 # stacking-pull-requests
 
-Build pull requests that depend on each other as a GitHub stack, with GitHub's gh-stack extension.
-The extension adds the `gh stack` command.
-Do not build a chain by hand.
-Setting each pull request's base branch to the branch below it makes a chain, not a stack.
-GitHub treats each pull request in a chain on its own.
+Build pull requests that depend on each other as a GitHub stack.
+The gh-stack extension adds the `gh stack` command.
+Use it where it runs, and GitHub's REST API where it cannot, as step 1 says.
+Setting each pull request's base branch to the branch below it does not make a stack.
+GitHub treats each of those pull requests on its own until a `gh stack` command or a REST call links them.
 
 This skill adds to authoring-pull-requests.
 Use that skill's rules for branch names, commit messages, signed commits, the repository's checks, and each pull request's title and body.
@@ -28,6 +28,10 @@ The stack links two or more pull requests in a single line.
 The bottom pull request targets the stack's trunk.
 GitHub's [reference on stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests) says the trunk is the default branch unless you choose another, such as a release branch or a long-lived feature branch.
 Each pull request above it targets the branch of the pull request below it.
+
+A spec with more than one ticket has its own stack, as the repository's glossary defines it.
+Its bottom pull request is the feature PR, from the spec's feature branch into `main`, so its trunk is `main`.
+Each ticket PR sits on the one below it.
 
 When pull requests are in a stack, GitHub:
 
@@ -76,9 +80,21 @@ Where an action loses nothing, take it and report it.
 
 ## 1. Check the tools
 
-1. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it.
-2. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase` and `gh stack sync` run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, `gh stack rebase` also removes signatures from commits it replays. If the command does not print `true`, stop and report it. Do not rebase a stack until commits will be signed.
-3. Find the trunk, as **Inputs** says, and call it `<base>` below. Find the default branch as authoring-pull-requests says.
+`gh stack submit` and `gh stack merge` need GitHub's GraphQL API.
+In gh-stack 0.3.0, `submit` finds and opens pull requests with GraphQL, and `merge` reads the repository's merge settings with it.
+Some sessions refuse GraphQL, such as a Claude Code cloud session, and some cannot install the extension.
+
+Use `gh stack` where it is installed, or installs, and GraphQL works.
+Otherwise use GitHub's REST API, as the [reference on building a stack over REST](references/rest.md) says.
+Both make the same stack on GitHub.
+
+1. Run `gh api graphql -f query='{ viewer { login } }'`. If GitHub refuses it, such as with HTTP 403, use REST. Skip items 2 and 3, and install nothing.
+2. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it. If the install fails, use REST, and report why.
+3. On the `gh stack` path, run `git config --type=bool --get commit.gpgsign`. `gh stack rebase` and `gh stack sync` run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, `gh stack rebase` also removes signatures from commits it replays. If the command does not print `true`, stop and report it. Do not rebase a stack until commits will be signed.
+4. Find the trunk, as **Inputs** says, and call it `<base>` below. Find the default branch as authoring-pull-requests says.
+
+On the REST path, follow the [REST reference](references/rest.md) in place of the `gh stack` commands in steps 2 to 9.
+These steps still give the rules for branch names, pull request bodies, `Closes` lines, merges, and the report.
 
 Run every `gh stack` command with all of its arguments, so that it never opens a prompt or a full-screen view.
 Pass `--remote origin` to `push`, `submit`, `sync`, `rebase`, and `link`.
@@ -228,8 +244,9 @@ If you skip the third item, `submit --auto` opens draft pull requests itself.
 Then edit each one to meet authoring-pull-requests.
 
 If a command exits with code 9, GitHub refused the Stacks API for the repository.
+The REST path uses the same API, so do not switch to it.
 Stop and report it.
-Do not build a chain by hand instead.
+Do not set the bases alone instead, because that makes no stack.
 
 ## 6. Update the stack after a change lower down
 
@@ -327,10 +344,11 @@ To reorder, rename, or remove a branch, or to re-sign a branch in the middle, fo
 - Do not use the **Rebase stack** button on GitHub. The button's commits never carry the user's signature.
 - Do not delete gh-stack's lock file. Exit code 8 means another `gh stack` command has taken the lock. Wait 30 seconds, then try again, up to three times. If it still exits with code 8, stop and report it.
 - A single pull request, or several independent ones, is authoring-pull-requests.
-- Do not fix review findings here. review-fix fixes them on the pull request's branch. This skill then rebases the branches above it, as step 6 says.
-- The implement-tickets workflow builds a chain of pull requests, not a stack. Do not run `gh stack` commands on that chain, or convert it to a stack, unless the request asks.
+- Do not fix review findings here. review-fix fixes them on the pull request's branch. This skill then rebases the branches above it, as step 6 says. On the REST path, it merges them up instead, as the [REST reference](references/rest.md#update-the-stack-after-a-change-lower-down) says.
 
 ## Report
+
+Say which path you used, `gh stack` or REST, and why.
 
 Give the stack number and each pull request from the bottom up, with its branch, base, draft state, and stack position as `gh api` reported it.
 Give each branch's signature status.

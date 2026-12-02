@@ -172,6 +172,20 @@ class TestGateEntries(GateCase):
         self.assertEqual(result["outcome"], "blocked")
         self.assertIn("bun.lockb", result["reasons"][0])
 
+    def test_unsupported_reason_does_not_depend_on_who_is_present(self):
+        # ADR 0013: the skill behaves the same whether a person is present or not, so the gate's reason for refusing
+        # an unsupported entry never suggests a person could check the file and get past it.
+        result = self.gate("--claim", "already-fixed", "--ref-kind", "default", *self.deps_args("fix", "bun_only"))
+        self.assertIn("cannot be checked automatically", result["reasons"][0])
+        self.assertNotIn("unattended", result["reasons"][0])
+
+    def test_skill_text_does_not_tie_the_unsupported_rule_to_who_is_present(self):
+        text = " ".join((SCRIPTS.parent / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("It fails on any `unsupported` entry, because the run cannot check such a file itself, and no "
+                      "person overrides the gate.", text)
+        self.assertNotIn("unattended", text)
+        self.assertNotIn("unattended", (SCRIPTS / "gate.py").read_text(encoding="utf-8"))
+
     def test_r3f_package_without_version_blocks(self):
         result = self.gate("--claim", "already-fixed", "--ref-kind", "default", *self.deps_args("fix", "no_version"))
         self.assertEqual(result["outcome"], "blocked")

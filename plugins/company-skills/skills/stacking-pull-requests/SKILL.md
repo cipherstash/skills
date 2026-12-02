@@ -45,20 +45,35 @@ Build a stack in these cases:
 Open independent pull requests against the default branch instead, with authoring-pull-requests.
 Each branch in a stack has one branch below it and at most one above it.
 A branch might need the code from two other branches.
-A stack cannot hold that branch, so tell the user and ask how to split the work.
+A stack cannot hold that branch, so stop before you create anything.
+Report the branch and the two branches it needs.
+Say that the work must form a single line before it can be stacked.
+Do not choose a split yourself.
 Every branch must be in the same repository, because GitHub does not support stacks across forks.
+
+## Never wait for a person
+
+Invoking this skill is the request for its outcome: a stack that is built, updated, or merged as the request says.
+Never ask the user a question or wait for an answer. Behave the same whether or not a person is present.
+Where this skill says to **stop**, take no further action.
+Report what you found, what you had already done, and what would let the run go on.
+Stop when a required input is missing.
+Stop also when something is unexpected and you cannot settle it without losing work.
+Where an action loses nothing, take it and report it.
 
 ## Inputs
 
 - **The repository**: the user's clone, with `origin` on GitHub.
-- **The work**: the change to split, or the branches that already exist, in order from the bottom.
+- **The work**: the change to split, or the branches that already exist, in order from the bottom. With no branches named and no change to split, stop and report that you need the branches, in order from the bottom.
 - **An existing stack**, if any: a stack number, pull request number, or branch.
-- **Draft or ready**: draft unless the user explicitly says to mark pull requests ready.
+- **Draft or ready**: draft, unless the request explicitly says to open or mark the pull requests ready.
+- **Merge method**: from the request, or from the repository's checklist. With neither, the only method the repository allows. When it allows more than one, stop before the merge and report the allowed methods, as step 9 says. Needed only to merge.
+- **Signatures after GitHub's rebase**: keep GitHub's commits. Re-sign with the user's key only when the request, the project's `AGENTS.md`, or its `CLAUDE.md` says so.
 
 ## 1. Check the tools
 
-1. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. Installing an extension changes the user's `gh` setup, so ask first unless the user already asked for a stack.
-2. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase` and `gh stack sync` run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, `gh stack rebase` also removes signatures from commits it replays. If the command does not print `true`, stop and tell the user. Do not rebase a stack until commits will be signed.
+1. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it.
+2. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase` and `gh stack sync` run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, `gh stack rebase` also removes signatures from commits it replays. If the command does not print `true`, stop and report it. Do not rebase a stack until commits will be signed.
 3. Find the default branch as authoring-pull-requests says. Call it `<base>` below.
 
 Run every `gh stack` command with all of its arguments, so that it never opens a prompt or a full-screen view.
@@ -70,7 +85,7 @@ The [command and exit code reference](references/commands.md) lists the commands
 
 Run these checks before each `gh stack rebase`, `sync`, `push`, or `submit`.
 
-1. **Other worktrees.** Run `git worktree list`. gh-stack keeps one list of stacks for the whole clone, and every worktree uses it. `rebase` and `sync` also rebase a stack branch that is checked out in another clean worktree. If another worktree has a branch of this stack checked out, ask the user before you continue.
+1. **Other worktrees.** Run `git worktree list`. gh-stack keeps one list of stacks for the whole clone, and every worktree uses it. `rebase` and `sync` also rebase a stack branch that is checked out in another clean worktree. If another worktree has a branch of this stack checked out, stop. Report the worktree's path and the branch.
 2. **Commits that someone else pushed.** `push`, `submit`, and `sync` push with `--force-with-lease`. That option refuses to overwrite a branch that changed since the last fetch. These commands fetch each branch immediately before they push it. So the lease never stops them, and the push deletes any commit that someone else pushed. Protect those commits like this:
 
    - Before you change any branch of the stack, run `git fetch origin`. Then record the commit that GitHub has for each branch:
@@ -81,12 +96,35 @@ Run these checks before each `gh stack rebase`, `sync`, `push`, or `submit`.
 
      A branch that has never been pushed has no `origin/<branch>`, and the command fails. Record that branch as absent.
    - Before each push, run `git fetch origin` again, and compare each branch's `git rev-parse origin/<branch>` with the commit you recorded.
-   - If a branch's commit has changed, someone else pushed to it. `git log --oneline <recorded commit>..origin/<branch>` lists their commits. Bring their work into your branch, or ask the user, before you push.
-   - If a branch you recorded as absent now exists on GitHub, someone else pushed it. Ask the user before you push.
+   - If a branch's commit has changed, someone else pushed to it. `git log --oneline <recorded commit>..origin/<branch>` lists their commits. Never overwrite them. Before you push, bring them into your local branch, as below.
+   - First check that they added commits on top of the recorded one: run `git merge-base --is-ancestor <recorded commit> origin/<branch>`. If it fails, someone rewrote the branch on GitHub. Stop before you push, and report the branch, the recorded commit, and `git log --oneline <branch>...origin/<branch>`.
+   - Then check whether your local branch still contains the recorded commit: run `git merge-base --is-ancestor <recorded commit> <branch>`. It does not when you rewrote the branch after you recorded it, such as with `gh stack rebase`, a re-sign, or a restructure.
+   - If your local branch still contains the recorded commit, merge their commits in:
+
+     ```bash
+     gh stack checkout <branch>
+     git merge --no-edit origin/<branch>
+     gh stack rebase --upstack --remote origin
+     ```
+
+     If the merge conflicts, run `git merge --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
+     A merged commit keeps its author and its signature. If it is unsigned, the signature check in item 3 finds it. It is someone else's commit, so authoring-pull-requests' rule stops the run there before any push.
+   - If you rewrote your local branch, a merge would bring back the old copies of your own commits. Copy only their commits onto your branch instead. If `git rev-list --merges <recorded commit>..origin/<branch>` prints anything, their commits include a merge, so stop before you push, and report the branch and those commits.
+     The copies are signed with the user's key, so check their authors first with `git log --format='%h %an <%ae> %s' <recorded commit>..origin/<branch>`. If any of them is not the user's or yours, stop before the cherry-pick. Push nothing, and report each of those commits with its author. As authoring-pull-requests says, a request that explicitly says to re-sign them would let the run go on. Otherwise:
+
+     ```bash
+     gh stack checkout <branch>
+     git cherry-pick <recorded commit>..origin/<branch>
+     gh stack rebase --upstack --remote origin
+     ```
+
+     The copies have new commit IDs and the user's signature, and keep each author and change. If the cherry-pick conflicts, run `git cherry-pick --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
+   - Then record that branch's `git rev-parse origin/<branch>` again, and run the checks in this step again. Report each commit you brought in, and whether you merged it or copied it.
+   - If a branch you recorded as absent now exists on GitHub, someone else pushed it. Stop before you push, and report the branch and `git log --oneline origin/<branch>`.
    - After each push, record the commits again.
 
    This check compares commit IDs, not the changes inside the commits. So your own rebases do not trigger it, and it still finds a commit whose message someone else changed.
-3. **Signatures.** Run `git log --format='%h %G? %s' origin/<base>..<top branch>`. Read the result as authoring-pull-requests says. To re-sign a branch in a stack, follow the [re-sign steps](references/restructuring.md#re-sign-a-branch-in-a-stack). Never re-sign with `git rebase --force-rebase <base>` on a branch above the bottom, because it replays the branches below as well.
+3. **Signatures.** Run `git log --format='%h %G? %an %s' origin/<base>..<top branch>`. Read the result as authoring-pull-requests says. To re-sign a branch in a stack, follow the [re-sign steps](references/restructuring.md#re-sign-a-branch-in-a-stack). Never re-sign with `git rebase --force-rebase <base>` on a branch above the bottom, because it replays the branches below as well.
 
 If you push one branch yourself, use `git push --force-with-lease origin <branch>`. Never write a bare `--force`.
 
@@ -107,10 +145,11 @@ git fetch origin <base>:<base>
 Git refuses this command when `<base>` is checked out in any worktree, including the current one.
 A fresh clone usually has `<base>` checked out.
 In that case, run `git fetch origin`, then run `git merge --ff-only origin/<base>` in the worktree that has `<base>` checked out.
-If that worktree is not yours, ask the user first.
+The current worktree is yours, so run the merge there when it has `<base>` checked out, and report it. `--ff-only` refuses to replace commits, and Git refuses to overwrite uncommitted changes, so the merge loses nothing.
+If the worktree that has `<base>` checked out is neither the current one nor one you created in this run, stop, and report its path and `git status --short` from it.
 
 Git also refuses when your local `<base>` has commits that GitHub's does not.
-If Git refuses for that reason, stop and ask the user.
+If Git refuses for that reason, stop, and report `git log --oneline origin/<base>..<base>`.
 Never add `+` to the fetch, and never pass `--force`, because either one discards the user's commits.
 
 Then create the first branch and the stack:
@@ -178,7 +217,7 @@ If you skip the third item, `submit --auto` opens draft pull requests itself.
 Then edit each one to meet authoring-pull-requests.
 
 If a command exits with code 9, GitHub refused the Stacks API for the repository.
-Tell the user.
+Stop and report it.
 Do not build a chain by hand instead.
 
 ## 6. Update the stack after a change lower down
@@ -203,32 +242,32 @@ Run the checks in step 2, then `gh stack sync --remote origin`.
 `sync` fetches, rebases the whole stack onto `<base>`, and pushes.
 
 - If `sync` stops on a conflict, it restores every branch and exits with code 3. Run `gh stack rebase --remote origin` to repeat the rebase, and resolve the conflict. `gh stack rebase` does not push. So then run the checks in step 2, and push with `gh stack push --remote origin`.
-- If `sync` prints `Sync aborted`, the local stack and the stack on GitHub have diverged, and nothing changed. `sync` still exits with code 0, so check the output for that message and tell the user.
+- If `sync` prints `Sync aborted`, the local stack and the stack on GitHub have diverged, and nothing changed. `sync` still exits with code 0, so check the output for that message, then stop and report it.
 
 ## 8. After the bottom pull request merges
 
 GitHub retargets the next pull request to `<base>`, rebases the remaining branches, and force-pushes them.
 GitHub marks its rebased commits as verified.
 GitHub's commits are not signed with the user's key, so the signature check in step 2 does not show `G` for them.
-That result is expected after GitHub's rebase. Do not re-sign them unless the user chooses their own signatures.
+That result is expected after GitHub's rebase.
 
 Your local branches still hold the commits from before GitHub's rebase.
-There are two ways to update them.
-Ask the user which they want, unless they have already chosen.
-If the user has no preference, keep GitHub's commits.
+Keep GitHub's commits.
+Use the user's signatures instead only when the request, or the project's `AGENTS.md` or `CLAUDE.md`, says to re-sign with the user's key.
+Never ask which.
 
 ### Keep GitHub's commits
 
 Nothing is pushed.
 CI does not run again.
 
-1. For each remaining branch, compare `git rev-parse <branch>` with the commit you recorded in step 2. A different commit means the branch has local work that GitHub does not have. If any branch differs, or you have no record, ask the user before you continue.
-2. Run `git worktree list`. Run `git status --porcelain` in each worktree that has a stack branch checked out. If any prints a line, ask the user before you continue.
+1. For each remaining branch, compare `git rev-parse <branch>` with the commit you recorded in step 2. A different commit means the branch has local work that GitHub does not have. If you have no record, such as in a new session, do not fetch first. Record each branch's `git rev-parse origin/<branch>` now, before the `git fetch origin` in item 3 below, and use it as the record. It is the commit your clone last fetched from GitHub. If something already fetched GitHub's rebase, such as an editor, that commit is GitHub's, and every local branch differs from it. So when a branch differs, compare it also with `git rev-parse origin/<branch>@{1}`, the commit before the last fetch. A branch that equals that commit has no local work, so use it as that branch's record. If any branch differs from both, or has no `origin/<branch>`, stop before any reset. Report each branch, its local commit, and the recorded one. Report also what would let the run go on: the user runs `git log --oneline origin/<base>..<branch>`, then pushes the commits worth keeping, or says in the request that the branch may be reset to GitHub's commits.
+2. Run `git worktree list`. If a worktree other than the current one has a stack branch checked out, stop before any reset, as step 2 says. Report the worktree's path and the branch. Run `git status --porcelain` in the current worktree. If it prints a line, stop before any reset, and report the lines.
 3. Run `git fetch origin`. Then record each branch's `git rev-parse origin/<branch>` again, as step 2 says. The new commits are GitHub's rebase, not someone else's work.
-4. For each remaining branch, run `git switch <branch>`, then `git reset --keep origin/<branch>`. `--keep` never discards uncommitted changes. Git keeps them in the working tree, or stops if they would conflict. If any reset fails, stop before the next branch, and tell the user.
+4. For each remaining branch, run `git switch <branch> && git reset --keep origin/<branch>`. `--keep` never discards uncommitted changes. Git keeps them in the working tree, or stops if they would conflict. If either command fails, stop before the next branch, and report it.
 5. Run `gh stack view --json`, and report what it shows for each branch.
 
-Leave the local branch of the merged pull request in place, and tell the user it is there.
+Leave the local branch of the merged pull request in place, and report that it is there.
 
 The local record that gh-stack keeps may still list the merged branch, with the old commit IDs, until it gets GitHub's data.
 That was seen in a test without GitHub, so check the output of `gh stack view --json` carefully.
@@ -245,10 +284,10 @@ After the push, record the commits again, as step 2 says.
 
 After every pull request in the stack has merged, GitHub closes the stack.
 
-## 9. Merge only when the user asks
+## 9. Merge only when the request asks
 
-Do not merge a pull request in a stack unless the user asks.
-When they ask, use `gh stack merge`, because `gh pr merge` cannot merge a pull request in a stack:
+Do not merge a pull request in a stack unless the request asks.
+When it asks, use `gh stack merge`, because `gh pr merge` cannot merge a pull request in a stack:
 
 ```bash
 gh stack merge <pull request number> --yes --<method>
@@ -256,11 +295,11 @@ gh stack merge <pull request number> --yes --<method>
 
 - Merging a pull request also merges every unmerged pull request below it. Either all of them merge, or none do.
 - Replace `<method>` with `merge`, `squash`, or `rebase`. Always pass a method. Without one, gh-stack uses the method you used last.
-- Use a method the repository allows. To list the allowed methods, run `gh api repos/{owner}/{repo} --jq '{merge: .allow_merge_commit, squash: .allow_squash_merge, rebase: .allow_rebase_merge}'`. If more than one is allowed, and neither the repository's checklist nor the user says which, ask.
-- `gh stack merge` refuses a draft, and exits with code 5. Do not mark pull requests ready to make the merge work. Ask the user.
+- Use a method the repository allows. To list the allowed methods, run `gh api repos/{owner}/{repo} --jq '{merge: .allow_merge_commit, squash: .allow_squash_merge, rebase: .allow_rebase_merge}'`. Take the method from the request, or from the repository's checklist. With neither, use the method if only one is allowed, and report it. If more than one is allowed, stop before the merge, and report the allowed methods.
+- `gh stack merge` refuses a draft, and exits with code 5. Stop, and report each draft pull request in the stack. Mark a pull request ready only when the request asks for that.
 - Do not bypass the repository's rules. `gh stack merge --help` says that bypassing merge requirements is not supported for stacks. Stacks do not support auto-merge either.
 - Before the merge, check whether `<base>` has a merge queue. Run `gh api repos/{owner}/{repo}/rules/branches/<base>`, and look for a rule of type `merge_queue`.
-- With a merge queue, `gh stack merge` adds the stack to the queue, and GitHub merges it later if CI passes. Merge as the user asked. Do not ask again.
+- With a merge queue, `gh stack merge` adds the stack to the queue, and GitHub merges it later if CI passes. Merge as the request says.
 - After a merge into a queue, report the pull requests as "added to the merge queue, not merged yet". Never report them as merged. To see whether a pull request has merged, run `gh pr view <number> --json state,mergedAt`.
 
 ## Restructure a stack
@@ -269,15 +308,16 @@ To reorder, rename, or remove a branch, or to re-sign a branch in the middle, fo
 
 ## Boundaries
 
-- Do not merge, close, unstack, or mark a pull request ready unless the user asks.
+- Do not merge, close, unstack, or mark a pull request ready unless the request asks. A request to reorder, rename, or remove a branch is the request to unstack and rebuild.
 - Do not use the **Rebase stack** button on GitHub. The button's commits never carry the user's signature.
-- Do not delete gh-stack's lock file. Exit code 8 means another `gh stack` command has taken the lock. Wait, then try again.
+- Do not delete gh-stack's lock file. Exit code 8 means another `gh stack` command has taken the lock. Wait 30 seconds, then try again, up to three times. If it still exits with code 8, stop and report it.
 - A single pull request, or several independent ones, is authoring-pull-requests.
 - Do not fix review findings here. review-fix fixes them on the pull request's branch. This skill then rebases the branches above it, as step 6 says.
-- The implement-tickets workflow builds a chain of pull requests, not a stack. Do not run `gh stack` commands on that chain, or convert it to a stack, unless the user asks.
+- The implement-tickets workflow builds a chain of pull requests, not a stack. Do not run `gh stack` commands on that chain, or convert it to a stack, unless the request asks.
 
 ## Report
 
 Give the stack number and each pull request from the bottom up, with its branch, base, draft state, and stack position as `gh api` reported it.
 Give each branch's signature status.
-Name anything skipped, any check you could not run, and any question you left for the user.
+Name anything you installed, any commits you brought in from GitHub and whether you merged or copied them, anything skipped, and any check you could not run.
+If you stopped, say what you found, what you had already done, and what would let the run go on.

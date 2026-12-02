@@ -17,8 +17,9 @@ In clause references, "1:" means ISO 24495-1:2023. "3:" means ISO 24495-3:2026.
 
 ## Choose the branch
 
-First, check that you have the text. A rewrite or a review needs the text itself, pasted in the conversation or in a file the user named. If it has neither, such as "make this plainer" with nothing attached, ask the user which text to change.
-Draft nothing until they answer.
+First, check that you have the text. A rewrite or a review needs the text itself, pasted in the conversation or in a file the request named. If it has neither, such as "make this plainer" with nothing attached, stop. Draft nothing. Say that the text is missing, and that pasting it or naming its file would let you go on.
+
+This skill never waits for a person. A missing input is a stop that names it, and an unclear one takes the conservative reading and says so.
 
 - **A chat reply the user asked to be in plain language:** core.md is enough. Do step 5b before you send it.
 - **A new document or file:** do every step.
@@ -52,7 +53,9 @@ When the user has not said who the reader is, start from this table and adjust i
 | Plan or design | The people who build it and the people who approve it | The decision, the reasons, and the open questions |
 | Decision record | A developer reading it a year later, who was not there | The decision, the options considered and why each was rejected, and what gets harder as a result |
 
-Sometimes you cannot tell who the reader is. If a wrong guess would waste the user's time, ask the user.
+Sometimes you cannot tell who the reader is, even with the table. Then take the conservative reader: the one who knows least about the subject, such as a new team member who is not a specialist. Text that this reader can use, others can use too.
+
+Whichever reader you take, state it in the result, in one sentence, so the user can correct it.
 
 **Done when** you can state the reader, their purpose, and their context in one sentence each.
 

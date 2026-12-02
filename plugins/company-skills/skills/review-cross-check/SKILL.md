@@ -1,7 +1,7 @@
 ---
 name: review-cross-check
 description: Verifies new code review findings (this session's or pasted from parallel agents) against a pull request's head and its existing review feedback, and reports which are new, which add to existing threads, and which are covered or refuted. Use after reviewing a PR, or when asked to check findings against existing PR comments or drop findings reviewers already raised. Takes a PR number or URL. Does not perform the review, fix code, or post to the PR (review-post).
-argument-hint: "<PR number or URL> [pasted findings]"
+argument-hint: "<PR number or URL> [handoff file path]"
 ---
 
 # review-cross-check
@@ -10,8 +10,17 @@ Reduce a fresh set of review findings to what the existing review has not said. 
 
 ## Inputs
 
-- A PR number or URL. Without one, stop and ask.
-- The new findings: those already in this session's context (a review run earlier in the conversation), merged with any pasted into the invocation. With neither, stop and ask for findings — producing them is a review's job.
+- A PR number or URL, from the request or the conversation. Without one, stop and say the PR is missing.
+- The new findings, merged from every place they are given:
+  - a review run earlier in this conversation;
+  - findings pasted into the request;
+  - a handoff file whose path the request names. It is a Markdown or JSON file that lists findings. Each finding has a file:line, a claim, a severity, its source, and a failure scenario where there is one.
+
+  A handoff file the request names that cannot be read, or holds no findings, is a stop that names the file. Never treat it as no findings.
+
+  With no findings in any of them, stop and say the findings are missing. Producing them is a review's job.
+
+A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on. This skill never waits for a person.
 
 This skill writes nothing to the PR; posting is review-post's job.
 
@@ -21,7 +30,7 @@ This skill writes nothing to the PR; posting is review-post's job.
 
 2. **Fetch.** Run this skill's [scripts/pr_feedback.py](scripts/pr_feedback.py) as `python3 <skill dir>/scripts/pr_feedback.py <PR>` and save its JSON to a scratch file — the script documents its fields; it needs `gh` authenticated for the PR's host. A non-zero exit stops the run with gh's error shown to the user. Record the head commit, `pr.headRefOid`. Completion: the JSON is saved and the head commit recorded.
 
-3. **Tree at head.** Verification reads the head commit, never the user's uncommitted work. With `git rev-parse HEAD` equal to the head commit and `git status --porcelain` empty, verify in place. Otherwise fetch from the PR's own repository — `origin` may be a fork — `git fetch https://<host>/<owner>/<name>.git pull/<number>/head`, parsed from `pr.url`; stop if `FETCH_HEAD` is not the head commit (the PR moved mid-fetch: rerun step 2). Then `git worktree add --detach <scratch>/pr-<number> <head commit>` and verify there; never check out, stash, or reset the user's tree. Outside a git repository, ask for a local clone's path. Remove the worktree on every exit from here on, including a stop or abort. Completion: a tree at exactly the head commit, and its path recorded.
+3. **Tree at head.** Verification reads the head commit, never the user's uncommitted work. With `git rev-parse HEAD` equal to the head commit and `git status --porcelain` empty, verify in place. Otherwise fetch from the PR's own repository — `origin` may be a fork — `git fetch https://<host>/<owner>/<name>.git pull/<number>/head`, parsed from `pr.url`; stop if `FETCH_HEAD` is not the head commit (the PR moved mid-fetch: rerun step 2). Then `git worktree add --detach <scratch>/pr-<number> <head commit>` and verify there; never check out, stash, or reset the user's tree. Outside a git repository, run `git init` in a scratch directory, fetch the head into it the same way, and verify in a worktree of it. The report says so. Remove the worktree on every exit from here on, including a stop or abort. Completion: a tree at exactly the head commit, and its path recorded.
 
 4. **Existing feedback.** Build a second ledger from the JSON: every review thread — resolved ones included, marked resolved — every review body, and every conversation comment, the user's own earlier comments included. Skip minimized comments. Split an item carrying several findings — a bot body listing nitpicks — into one entry each; skip items carrying none — approvals, praise, summaries, bot status. Each entry: an id (E1, E2, …), source URL, author, path:line — `originalLine` once a thread is outdated, with its `diffHunk` — the claim, its fix if one is suggested, the replies that bear on it, resolved or not. Page a `truncated` thread's remaining replies from `gh api --paginate repos/<owner>/<name>/pulls/<number>/comments` by `in_reply_to_id`. The viewer's unsubmitted review is excluded by the script. Existing entries are not verified here; auditing them is review-audit's job. Completion: every non-minimized item is an entry source or skipped as carrying no finding.
 
@@ -43,6 +52,6 @@ This skill writes nothing to the PR; posting is review-post's job.
    - **Adds to existing** — id, the existing comment's URL, the addition.
    - **Already covered** — id and the existing comment's URL.
    - **Refuted** — id and evidence.
-   - **Needs decision** — id and the question.
+   - **Needs decision** — id, and what evidence would settle it.
 
-   The **New** and **Adds to existing** entries are the **postable set**: each keeps its sources, severity, head file:line, and claim; an addition carries only what it adds and the existing comment's URL as its reply target. State the head commit verified, and offer review-post to publish the postable set. With an empty postable set, say the existing review already covers every confirmed finding, or, with nothing confirmed, that no finding survived verification. Completion: every input finding is traceable to one report section through its entry, and the postable set holds nothing from Already covered, Refuted, or Needs decision.
+   The **New** and **Adds to existing** entries are the **postable set**. Each keeps its sources, severity, head file:line, and claim. An addition carries only what it adds, with the existing comment's URL as its reply target. State the head commit verified. Name review-post as the next step: it publishes the postable set. With an empty postable set, say the existing review already covers every confirmed finding, or, with nothing confirmed, that no finding survived verification. Completion: every input finding traces to one report section through its entry. The postable set has nothing from Already covered, Refuted, or Needs decision.

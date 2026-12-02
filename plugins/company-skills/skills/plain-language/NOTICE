@@ -33,6 +33,14 @@ these changes:
   and the comment in scripts/rules.json no longer describe them;
 - SKILL.md's description, checker command, and checker notes were
   adapted for Codex and Claude Code;
+- SKILL.md stops and names the missing text instead of asking for it,
+  and takes the conservative reader and states it instead of asking
+  who the reader is;
+- references/guidelines.md takes the conservative reader for a file and
+  states it, instead of asking who else reads the file;
+- references/guidelines.md says that AI helped write a document the user
+  will publish only when the request or the repository's agent
+  instructions ask for it, instead of asking whether to say so;
 - scripts/check.py's comments no longer describe hooks, it exits 2 and
   names a file it cannot read, and it skips a file with
   <!-- plain-language-check: off --> on a line of its own;

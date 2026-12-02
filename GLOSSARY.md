@@ -33,15 +33,19 @@ Two or more pull requests that GitHub links in one line as one stack, created wi
 _Avoid_: Chain. Setting each pull request's base to the branch below it, without a GitHub stack, does not make a stack. ADR 0015 replaces the chains that implement-tickets builds today.
 
 **Feature branch**:
-The branch that the work of a spec with more than one ticket lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. Its feature PR is the bottom of the spec's stack, and each ticket PR sits on the one below it.
+The branch that the work of a spec with more than one ticket lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. A spec does not need one: a main stack has none. In a feature stack, its feature PR is the bottom of the spec's stack. In a two-step stack, it is the trunk of the ticket stack. See **Stack shape** and ADR 0016.
 _Avoid_: Integration branch
 
 **Feature PR**:
-The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket: the version bump and the Closes lines for the spec and its tickets. The person merges the whole stack from the top PR, so the feature PR is not merged into `main` on its own.
+The pull request from a feature branch into `main`. It carries the changes that belong to the spec as a whole, not to one ticket: the version bump and the Closes lines for the spec and its tickets. In a feature stack it sits at the bottom of the spec's stack, and the person merges the whole stack from the top PR. In a two-step stack it sits outside the ticket stack and merges after it. Either way, it is not merged into `main` before the ticket PRs, because it would release a version with no ticket in it.
 _Avoid_: Integration PR, main PR, release PR
 
+**Stack shape**:
+How a spec's ticket PRs reach `main`, decided in ADR 0016. A **main stack** has no feature branch: the ticket stack's trunk is `main`, and its bottom ticket PR carries the bump and the Closes lines. A **feature stack** has the feature PR at the bottom and the ticket PRs above it, so one Merge lands everything in `main`; it is ADR 0015's shape and implement-tickets' default. A **two-step stack** has the feature branch as the ticket stack's trunk and the feature PR outside the stack: Merge on the top ticket PR lands the tickets on the feature branch, then the feature PR merges into `main`.
+_Avoid_: Chain
+
 **Trunk**:
-GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. The stacks that implement-tickets builds have the trunk `main`. Other stacks, such as a language's stack on its own branch, can have another trunk.
+GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. A main stack and a feature stack have the trunk `main`. A two-step stack has the feature branch as its trunk. Other stacks, such as a language's stack on its own branch, can have another trunk.
 _Avoid_: Base (for the whole stack; each pull request has its own base)
 
 ## Vanta tracking issues

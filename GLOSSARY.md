@@ -37,7 +37,7 @@ The branch that a spec's work lands on before it reaches `main`, named with a ty
 _Avoid_: Integration branch
 
 **Feature PR**:
-The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket: the version bump and the Closes lines for the spec and its tickets. It opens before any ticket PR. The whole stack merges together, from the top PR, so the feature PR never merges into `main` on its own.
+The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket: the version bump and the Closes lines for the spec and its tickets. The whole stack merges together, from the top PR, so the feature PR never merges into `main` on its own.
 _Avoid_: Integration PR, main PR, release PR
 
 **Trunk**:

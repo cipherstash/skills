@@ -41,8 +41,8 @@ The pull request from a feature branch into `main`. It carries the changes that 
 _Avoid_: Integration PR, main PR, release PR
 
 **Stack shape**:
-How a spec's ticket PRs reach `main`, decided in ADR 0016. A **main stack** has no feature branch: the ticket stack's trunk is `main`, and its bottom ticket PR carries the bump and the Closes lines. A **feature stack** has the feature PR at the bottom and the ticket PRs above it, so one Merge lands everything in `main`; it is ADR 0015's shape and implement-tickets' default. A **two-step stack** has the feature branch as the ticket stack's trunk and the feature PR outside the stack: Merge on the top ticket PR lands the tickets on the feature branch, then the feature PR merges into `main`.
-_Avoid_: Chain
+How a spec's ticket PRs reach `main`. There are three, named in ADR 0016. A **main stack** has no feature branch, and its trunk is `main`. A **feature stack** has the feature PR at the bottom, so one Merge lands everything in `main`. It is ADR 0015's shape and implement-tickets' default. A **two-step stack** has the feature branch as its trunk. The feature PR sits outside it and merges after it.
+_Avoid_: Main PR stack
 
 **Trunk**:
 GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. A main stack and a feature stack have the trunk `main`. A two-step stack has the feature branch as its trunk. Other stacks, such as a language's stack on its own branch, can have another trunk.

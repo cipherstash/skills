@@ -8,7 +8,7 @@ When adding, changing, renaming, or releasing a published skill, follow [CONTRIB
 
 To build a language's skills (`<lang>-practices`, `<lang>-review`, and its check suite), read and follow `.claude/skills/building-language-skills/SKILL.md`.
 
-In Claude Code, to build a spec's approved tickets into a chain of reviewed PRs, a person types `/company-skills:implement-tickets <spec number>`. The published `implement-tickets` skill starts the workflow script that ships inside it, and its Fix phase runs the `review-fix-loop` script from the same plugin, so company-skills 0.26.0 or later must be installed. The installed copy is cached, so to try an edit to the script, start the session with `claude --plugin-dir <clone>/plugins/company-skills`. Codex cannot run it.
+In Claude Code, to build a spec's approved tickets into a chain of reviewed PRs, a person types `/company-skills:implement-tickets <spec number>`. The published `implement-tickets` skill starts the workflow script that ships inside it, and its Fix phase runs the `review-fix-loop` script from the same plugin, so company-skills 0.24.0 or later must be installed. The installed copy is cached, so to try an edit to the script, start the session with `claude --plugin-dir <clone>/plugins/company-skills`. Codex cannot run it.
 
 `review-fix-loop` acts only on comments from members of this team, the automated reviewers, and CI:
 

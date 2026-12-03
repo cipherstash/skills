@@ -196,6 +196,15 @@ class RebaseNotMergeTest(unittest.TestCase):
         self.assertIn("run `git rebase --abort` and stop", text)
         self.assertIn("Never resolve the conflict yourself", text)
 
+    def test_lining_up_rebases_only_each_branchs_own_commits(self):
+        text = rest_section("Create a stack")
+        self.assertIn("git merge-base origin/<branch below> <branch>", text)
+        self.assertIn("git rebase --onto <branch below> <fork>", text)
+        self.assertLess(text.index("same author and subject"), text.index("git rebase --onto <branch below> <fork>"))
+
+    def test_update_creates_missing_local_branches(self):
+        self.assertIn("git branch <branch> origin/<branch>", rest_section("Update the stack after a change lower down"))
+
     def test_needs_update_refs_and_free_worktrees(self):
         text = rest_section("What changes without `gh stack`")
         self.assertIn("Git 2.38 or later", text)

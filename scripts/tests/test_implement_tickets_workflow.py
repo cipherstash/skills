@@ -161,7 +161,10 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         # ADR 0015, amended for #284: fixes move up by rebase and a leased push, and a conflict is never resolved.
         r = run([ticket(2), ticket(3, [2])])
         p = prompt(r, "sync stack")
-        self.assertIn("git rebase --onto origin/<base>", p)
+        self.assertIn("git rebase origin/<base>", p)
+        self.assertIn("git switch -C <branch> <its recorded commit>", p)
+        self.assertIn("a second blocker was merged into the branch", p)
+        self.assertNotIn("--rebase-merges", p)
         self.assertIn("--force-with-lease=<branch>:<its recorded commit>", p)
         self.assertIn("run `git rebase --abort`", p)
         self.assertIn("Never resolve a conflict", p)

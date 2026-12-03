@@ -699,10 +699,11 @@ each entry in order, where its base is not \`${BASE}\`:
 - Run \`git fetch origin\`, so its base is GitHub's current commit. If \`origin/<branch>\` is no longer its recorded commit,
   someone else pushed: record "push refused" with their commits, mark every entry stacked on it "skipped", and go on with the others.
 - If the branch already contains \`origin/<base>\`, it is "up to date".
-- Otherwise start from GitHub's copy, never a stale local one: \`git switch -C <branch> <its recorded commit>\`. Then rebase only the
-  branch's own commits onto its base: \`git rebase --onto origin/<base> $(git merge-base <its recorded commit> <base's recorded commit>)\`.
-  If \`git rev-list --merges\` over that range prints anything (a second blocker merged in), add \`--rebase-merges\`, so the
-  merge is kept and the blocker's commits are not copied.
+- If \`git rev-list --merges origin/<base>..<its recorded commit>\` prints anything, a second blocker was merged into the branch.
+  A rebase would copy that blocker's commits or keep a stale merge, so do not rebase it: record it as "skipped" with the
+  merge commit, mark every entry stacked on it "skipped", and go on with the others.
+- Otherwise start from GitHub's copy, never a stale local one: \`git switch -C <branch> <its recorded commit>\`, then
+  \`git rebase origin/<base>\`. Git skips the commits whose change \`origin/<base>\` already has.
 - If the rebase conflicts, run \`git rebase --abort\` and record the branch, the commits and the files that conflict.
   Never resolve a conflict. Mark every entry stacked on that branch "skipped", and go on with the others.
 - Rerun the checks (${plan.checks.map(c => '`' + c + '`').join('; ') || 'the repository checks'}), then push with

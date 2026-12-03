@@ -57,7 +57,9 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
    1. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push.
    2. Check out each branch with `git switch <branch>`. If a local branch already exists and `git rev-parse <branch>` differs from its record, stop before any change, and report the branch and both commits.
-   3. From the bottom up, check each pair again on the local branches with `git merge-base --is-ancestor <branch below> <branch>`, because a rebase lower down changes the branch below. When it exits 1, list the commits the rebase would replay with `git log --format='%h %an %s' <branch below>..<branch>`. If any of them has the same author and subject as a commit in `git log --format='%h %an %s' origin/<base>..<branch below>`, the branch below was rewritten after this branch was made from it, and the rebase would bring back the old copy. Stop before any push or base change, and report both lists. Otherwise run `git switch <branch> && git rebase <branch below>`.
+   3. From the bottom up, rebase each branch that needs it, and every branch above a branch you rebased. Take the branch below's commit from before this item, so only the branch's own commits move: run `git merge-base origin/<branch below> <branch>`, and call the result `<fork>`. For the bottom branch, the branch below is `<base>`.
+      Before the rebase, compare the commits it would replay, `git log --format='%an %s' <fork>..<branch>`, with the branch below's, `git log --format='%an %s' origin/<base>..origin/<branch below>`. A commit in both lists with the same author and subject means the branch below was rewritten on GitHub after this branch was made from it, and the rebase would bring back the old copy. Stop before any push or base change, and report both lists.
+      Otherwise run `git switch <branch> && git rebase --onto <branch below> <fork>`.
    4. Push the rebased branches, as [Push rebased branches](#push-rebased-branches) says.
 
    Then, for each pull request, from the bottom up, use the base and head that item 3 read:
@@ -118,7 +120,7 @@ Run the second command for every pull request, and report what it prints.
 
 Use these steps for a fix on any branch of the stack, and when the trunk moves.
 
-1. Run `git fetch origin`. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push. If a local branch differs from its record, stop before any change, and report the branch and both commits.
+1. Run `git fetch origin`. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push. `--update-refs` moves only branches that exist locally, so create each missing one with `git branch <branch> origin/<branch>`. If a local branch differs from its record, stop before any change, and report the branch and both commits.
 2. Commit the fix on the branch it belongs in, as a new commit. Do not amend or squash a commit that is already on GitHub, so reviewers can see the fix on its own.
 3. Rebase from the top branch. `--update-refs` moves every branch between it and the fixed branch too:
 

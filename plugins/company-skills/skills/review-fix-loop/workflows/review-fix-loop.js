@@ -25,16 +25,17 @@ export const meta = {
 // comment counts as trusted feedback. Until #200 no thread is resolved and no closing comment is posted.
 // ---------------------------------------------------------------------------
 
-const A = args || {}
-if (!A.pr) throw new Error('review-fix-loop needs args.pr (a pull request number or URL)')
-const MAX_ROUNDS = A.rounds ?? 3
-if (!Number.isInteger(MAX_ROUNDS) || MAX_ROUNDS < 1) {
-  throw new Error(`review-fix-loop needs args.rounds to be a whole number of 1 or more, not ${JSON.stringify(A.rounds)}`)
+const ARGS = args || {}
+if (!ARGS.pr) throw new Error('review-fix-loop needs args.pr (a pull request number or URL)')
+const wholeAtLeastOne = (name, fallback) => {
+  const value = ARGS[name] ?? fallback
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`review-fix-loop needs args.${name} to be a whole number of 1 or more, not ${JSON.stringify(ARGS[name])}`)
+  }
+  return value
 }
-const WAIT_ROUNDS = A.waitRounds ?? 3
-if (!Number.isInteger(WAIT_ROUNDS) || WAIT_ROUNDS < 1) {
-  throw new Error(`review-fix-loop needs args.waitRounds to be a whole number of 1 or more, not ${JSON.stringify(A.waitRounds)}`)
-}
+const MAX_ROUNDS = wholeAtLeastOne('rounds', 3)
+const WAIT_ROUNDS = wholeAtLeastOne('waitRounds', 3)
 
 // Models: the strongest where correctness is decided (audit, fix); sonnet to read the PR and write
 // the report; the smallest to wait.
@@ -68,7 +69,9 @@ Rules for every step of this run:
 
 // Handoff files live under the repository's git directory, which git never commits. The common
 // directory is the same from every worktree of the clone, so a step in a worktree finds them too.
-const HANDOFF_DIR = n => `$(git rev-parse --git-common-dir)/review-fix-loop/pr-${n}`
+// The PR-reading step resolves it to an absolute path once, so every prompt, the Write tool and
+// review-fix's argument get a real path, never shell text.
+const HANDOFF_DIR = (gitDir, n) => `${gitDir.replace(/\/+$/, '')}/review-fix-loop/pr-${n}`
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -81,10 +84,10 @@ const CI = { type: 'string', enum: ['passed', 'failed', 'pending', 'none'] }
 const PR_SCHEMA = {
   type: 'object',
   properties: {
-    number: INT, url: STR, repo: STR, workingRepo: STR, headBranch: STR, base: STR, headSha: STR,
+    number: INT, url: STR, repo: STR, workingRepo: STR, gitDir: STR, headBranch: STR, base: STR, headSha: STR,
     draft: { type: 'boolean' }, canPush: { type: 'boolean' }, cannotPushReason: STR, decisions: STRS, deviations: STRS,
   },
-  required: ['number', 'url', 'repo', 'workingRepo', 'headBranch', 'base', 'headSha', 'draft', 'canPush', 'decisions', 'deviations'],
+  required: ['number', 'url', 'repo', 'workingRepo', 'gitDir', 'headBranch', 'base', 'headSha', 'draft', 'canPush', 'decisions', 'deviations'],
 }
 
 const FINDINGS = {
@@ -151,16 +154,18 @@ const REPORT_SCHEMA = {
 // Read
 // ---------------------------------------------------------------------------
 phase('Read')
-const pr = await agent(`Read pull request ${A.pr} and return its facts. Do not change anything: no checkout,
+const pr = await agent(`Read pull request ${ARGS.pr} and return its facts. Do not change anything: no checkout,
 commit or push, and no GitHub writes.
 ${RULES}
 
-Run \`gh pr view ${A.pr} --json
+Run \`gh pr view ${ARGS.pr} --json
 number,url,headRefName,headRefOid,baseRefName,isDraft,headRepository,headRepositoryOwner,isCrossRepository,maintainerCanModify\`
 and \`gh repo view --json nameWithOwner,viewerPermission\` in the working directory.
 Return as "repo" the pull request's base repository as owner/name, taken from the pull request's URL, and as
 "workingRepo" the working directory's repository, the nameWithOwner that gh repo view reports. Return the head
 branch, the base branch, the head commit, and the draft state.
+Return as "gitDir" the absolute path of the clone's common git directory, the output of
+\`cd "$(git rev-parse --git-common-dir)" && pwd\` in the working directory.
 Set canPush to whether this session can push new commits to the head branch: the head is a branch of the same
 repository and the viewer has write access, or it is a fork that allows maintainer edits and the viewer has
 write access to the base repository. When it cannot, say why in cannotPushReason.`, {
@@ -173,8 +178,10 @@ let head = null
 let ci = null
 let open = []
 let reportOnly = []
+let settledOpen = []
 let cameBack = []
-let needsDecision = []
+// Findings that need a person, from any audit or fix step, by finding key (or question when it has none).
+const needsDecisionBy = new Map()
 
 if (!pr) {
   note('read', 'deviation', ['The agent that reads the pull request failed; nothing was audited or fixed.'])
@@ -193,7 +200,11 @@ if (!pr) {
     pr.canPush = false
     pr.cannotPushReason = `the working directory is a clone of ${pr.workingRepo}, not of the pull request's repository ${pr.repo}`
   }
-  if (!pr.canPush) {
+  // An absolute path: /… or, on Windows, C:\… or C:/….
+  if (pr.canPush && !/^([A-Za-z]:)?[\\/]/.test(pr.gitDir || '')) {
+    stop = 'git directory not read'
+    note('read', 'deviation', [`Stopped before any round: the clone's git directory was not read as an absolute path (${JSON.stringify(pr.gitDir || null)}), so there is nowhere to put the handoff files.`])
+  } else if (!pr.canPush) {
     stop = 'cannot push'
     note('read', 'decision', [`Stopped before any round: this run cannot push to ${pr.headBranch}${pr.cannotPushReason ? `: ${pr.cannotPushReason}` : '.'}`])
   }
@@ -205,12 +216,46 @@ if (!pr) {
 // What keeps the run going: confirmed critical and major findings about the PR's own change, and failing CI.
 const isCi = f => /^ci\b/i.test(f.source || '')
 const keepsGoing = f => isCi(f) || ((f.severity === 'critical' || f.severity === 'major') && !f.preExisting)
-// The round each finding was fixed in, by its stable key.
+// A CI finding's key compared without case or spaces: "ci:Test" and "ci:test " are the same check.
+const ident = f => {
+  const key = String(f.key || '')
+  return isCi(f) || /^ci(:|$)/i.test(key) ? key.trim().toLowerCase() : key
+}
+// The round each finding was fixed in, by ident. A fix counts as fixed only once CI on its commit has
+// passed (ADR 0014), so a round's fixes wait in `pending` until then.
 const fixedIn = {}
+let pending = null
+// The round each finding was refuted in or left for a person, by ident, so a later audit that lists it
+// again, with nothing resolved until #200, does not send it back to review-fix.
+const settled = {}
+// Every key a finding has had in this run, with its claim, so a later audit can reuse it.
+const seenKeys = new Map()
+// The round a finding was fixed in, or 0. For CI, a check fixed with no name known matches any check.
+const fixedRound = f => {
+  const key = ident(f)
+  if (fixedIn[key]) return fixedIn[key]
+  if (!/^ci(:|$)/.test(key)) return 0
+  if (fixedIn.ci) return fixedIn.ci
+  if (key === 'ci') return Object.entries(fixedIn).find(([k]) => k.startsWith('ci:'))?.[1] || 0
+  return 0
+}
+const confirmFixed = why => {
+  if (!pending) return
+  for (const key of pending.keys) fixedIn[key] = pending.round
+  pending.entry.fixed = pending.ids
+  pending.entry.pushedNotFixed = []
+  note(`wait r${pending.round}`, 'decision', [`Counted round ${pending.round}'s fixes as fixed: ${why}.`])
+  pending = null
+}
+const dropPending = why => {
+  if (!pending) return
+  note(`wait r${pending.round}`, 'decision', [`Round ${pending.round}'s fixes are pushed, not fixed: ${why}.`])
+  pending = null
+}
 
 if (!stop) phase('Round')
 for (let round = 1; !stop; round++) {
-  const dir = HANDOFF_DIR(pr.number)
+  const dir = HANDOFF_DIR(pr.gitDir, pr.number)
   const auditFile = `${dir}/audit-r${round}.md`
   const prev = rounds[rounds.length - 1]
   const wait = prev ? prev.wait : null
@@ -229,13 +274,17 @@ That directory is inside the repository's git directory, so it is never committe
 
 For each unresolved finding also return:
 - "key": a stable identity that stays the same when a later audit finds the same problem: the URL of the
-  comment that raised it, with "#2", "#3" and so on after it when one comment raised several, or
-  "ci:<check name>" for a failing check.
+  comment that raised it, then "#" and a short slug of a few words naming the problem (never its position in
+  the comment), or "ci:<check name>" for a failing check.${!seenKeys.size ? '' : ` Earlier rounds of this run used
+  these keys; when a finding is the same problem as one of them, return that key unchanged:
+${[...seenKeys].map(([key, claim]) => `  - ${key}: ${claim}`).join('\n')}`}
 - "severity": normalised to critical, major or minor, as review-audit does.
 - "preExisting": true when the finding is about code the pull request does not change (outside the diff
   \`origin/${pr.base}...<head>\`), false otherwise.
 ${!prev ? '' : !wait ? `No agent reported CI on the head. Check CI's state on the PR's current head once; do not wait for it.`
-  : wait.ci === 'failed' ? `CI is failing on the head: ${wait.failingChecks.join(', ')}.` : ''}
+  : wait.ci !== 'failed' ? ''
+  : (wait.failingChecks || []).length ? `CI is failing on the head: ${wait.failingChecks.join(', ')}.`
+  : 'CI is failing on the head; read its check runs to find which.'}
 Add each failing check on the head as an unresolved finding with its log excerpt as evidence and source "CI".
 Report CI's state on the head as "ci", and the names of the failing checks on the head as "failingChecks".`, {
     label: `audit r${round}`, phase: 'Round', model: OPUS, schema: AUDIT_SCHEMA,
@@ -246,20 +295,25 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
     break
   }
   note(`audit r${round}`, 'deviation', audit.deviations)
-  const c = audit.counts
-  if (c.total !== c.unresolved + c.addressed + c.refuted + c.needsDecision) {
-    note(`audit r${round}`, 'deviation', [`Audit counts do not reconcile: ${JSON.stringify(c)}`])
+  const counts = audit.counts
+  if (counts.total !== counts.unresolved + counts.addressed + counts.refuted + counts.needsDecision) {
+    note(`audit r${round}`, 'deviation', [`Audit counts do not reconcile: ${JSON.stringify(counts)}`])
   }
   if (audit.headSha !== head) {
     note(`audit r${round}`, 'decision', [`The head moved from ${head} to ${audit.headSha} before the audit; audited ${audit.headSha}.`])
   }
   head = audit.headSha
-  needsDecision = audit.needsDecision
+  for (const d of audit.needsDecision) needsDecisionBy.set(`q:${d.question}`, { ...d, round, from: 'audit' })
   if (audit.needsDecision.length) {
     note(`audit r${round}`, 'decision', audit.needsDecision.map(d => `Needs a person: ${d.id}: ${d.question}`))
   }
   if (!audit.ci) note(`audit r${round}`, 'deviation', [`The audit did not report CI's state on ${head}.`])
   ci = audit.ci || (wait && wait.ci) || 'unknown'
+  // Fixes the last wait could not confirm are settled by CI on the head they pushed.
+  if (pending) {
+    if (audit.headSha === pending.head && ci === 'passed') confirmFixed(`the audit saw CI pass on ${head}`)
+    else dropPending(audit.headSha !== pending.head ? `the head moved to ${audit.headSha} before CI on ${pending.head} was seen to pass` : `CI on ${head} is ${ci}`)
+  }
   if (ci === 'pending') note(`audit r${round}`, 'deviation', [`CI was still running on ${head} when it was audited.`])
 
   let found = audit.unresolved
@@ -270,7 +324,7 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   if (ci === 'failed') {
     const names = (audit.failingChecks || []).length ? audit.failingChecks
       : wait && wait.ci === 'failed' && (wait.failingChecks || []).length ? wait.failingChecks : []
-    const listed = new Set(found.filter(isCi).map(f => String(f.key || '').trim().toLowerCase()))
+    const listed = new Set(found.filter(isCi).map(ident))
     const missing = names.filter(n => !listed.has(`ci:${String(n).trim().toLowerCase()}`))
     const ids = new Set(found.map(f => f.id))
     const ciFinding = (n, key, what) => {
@@ -293,12 +347,20 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
       found = [...found, ...added]
     }
   }
-  const keep = found.filter(keepsGoing)
+  for (const f of found) if (f.key && !seenKeys.has(f.key)) seenKeys.set(f.key, f.claim)
+  // A finding an earlier fix step refuted or left for a person is reported, not fixed again.
+  settledOpen = found.filter(f => keepsGoing(f) && settled[ident(f)])
+    .map(f => ({ ...f, settledInRound: settled[ident(f)].round, outcome: settled[ident(f)].outcome }))
+  if (settledOpen.length) {
+    note(`audit r${round}`, 'decision', settledOpen.map(f => `${f.id} (${f.key}) is open again but was ${f.outcome} in round ${f.settledInRound}; not sent to review-fix again.`))
+  }
+  const keep = found.filter(f => keepsGoing(f) && !settled[ident(f)])
   reportOnly = found.filter(f => !keepsGoing(f))
   open = keep
 
-  // A finding a round fixed that is open again means the fixes are going round in circles.
-  cameBack = found.filter(f => fixedIn[f.key]).map(f => ({ ...f, fixedInRound: fixedIn[f.key] }))
+  // A finding a round fixed that is open again, and would keep the run going, means the fixes are going
+  // round in circles.
+  cameBack = keep.filter(fixedRound).map(f => ({ ...f, fixedInRound: fixedRound(f) }))
   if (cameBack.length) {
     stop = 'fixed finding came back'
     note(`audit r${round}`, 'deviation', cameBack.map(f => `${f.id} (${f.key}), fixed in round ${f.fixedInRound}, is open again: ${f.claim}`))
@@ -317,26 +379,32 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   const fix = await agent(`Fix the confirmed critical and major findings and failing CI on pull request #${pr.number} of ${pr.repo}, then push the fixes.
 ${RULES}
 
-1. Write the findings at the end of this prompt, unchanged, as a JSON array to the handoff file \`${fixFile}\`
+You run in your own git worktree (ADR 0014). Never check out \`${pr.headBranch}\` itself: git refuses a branch
+that another worktree holds, and the person may have it checked out in their own clone.
+1. Note the commit this worktree starts on (\`git rev-parse HEAD\`). Find the remote for ${pr.repo}
+   (\`git remote -v\`), fetch \`${pr.headBranch}\` from it, and run \`git switch --detach FETCH_HEAD\` to work on
+   its head commit detached.
+2. Write the findings at the end of this prompt, unchanged, as a JSON array to the handoff file \`${fixFile}\`
    (run \`mkdir -p "${dir}"\` first). That directory is inside the repository's git directory, so it is never
    committed. The audit's own report for this round is \`${auditFile}\`.
-2. Run \`company-skills:review-fix\` with the handoff file's path as its only argument. It reads that file's JSON
-   array of findings, checks out the PR's head branch \`${pr.headBranch}\`, and ends with verified fixes in the
-   working tree and its checks passing. It never commits.
-3. Commit the files review-fix names, by path, as new signed commits with conventional messages, following
-   \`company-skills:authoring-pull-requests\`'s rules for commits. Push them to \`${pr.headBranch}\` only, with a
-   plain \`git push\`. If the remote branch has commits you do not have, fetch and merge them in when that loses
-   nothing, and record it as a decision; when it would lose work, push nothing and record why as a deviation.
+3. Run \`company-skills:review-fix\` with the handoff file's path as its only argument. It reads that file's JSON
+   array of findings, and ends with verified fixes in this worktree and its checks passing. It never commits.
+4. Commit the files review-fix names, by path, as new signed commits with conventional messages, following
+   \`company-skills:authoring-pull-requests\`'s rules for commits. Push them to \`${pr.headBranch}\` only, with
+   \`git push <remote> HEAD:refs/heads/${pr.headBranch}\`. If the push is refused because the remote branch has
+   commits you do not have, fetch them and merge them into your detached commit when that loses nothing, record
+   it as a decision, and push again; when it would lose work, push nothing and record why as a deviation.
    Do not reply to or resolve threads.
-4. Return pushed true and the new head commit only once the push went through. When there was nothing to
+5. Switch this worktree back to the commit it started on, with \`git switch --detach <that commit>\`.
+6. Return pushed true and the new head commit only once the push went through. When there was nothing to
    commit, or the push did not go through, return pushed false.
 Return the ids of the findings you fixed, refuted, or left for a person's decision.
 
 Findings for the handoff file:
 ${JSON.stringify(keep, null, 2)}`, {
-    label: `fix r${round}`, phase: 'Round', model: OPUS, schema: FIX_SCHEMA,
+    label: `fix r${round}`, phase: 'Round', model: OPUS, isolation: 'worktree', schema: FIX_SCHEMA,
   })
-  const entry = { round, audit: c, ci, findings: found.map(brief), fixing: keep.map(f => f.id) }
+  const entry = { round, audit: counts, ci, findings: found.map(brief), fixing: keep.map(f => f.id) }
   rounds.push(entry)
   if (!fix) {
     note(`fix r${round}`, 'deviation', ['The fix agent failed.'])
@@ -346,7 +414,19 @@ ${JSON.stringify(keep, null, 2)}`, {
   note(`fix r${round}`, 'decision', fix.decisions)
   note(`fix r${round}`, 'deviation', fix.deviations)
   if (fix.needsDecision.length) note(`fix r${round}`, 'decision', fix.needsDecision.map(x => `Needs a person: ${x}`))
-  Object.assign(entry, { fixed: fix.fixed, refuted: fix.refuted, needsDecision: fix.needsDecision, pushed: fix.pushed, checks: fix.checks })
+  const given = id => keep.find(k => k.id === id)
+  for (const [ids, outcome] of [[fix.refuted, 'refuted'], [fix.needsDecision, 'left for a person']]) {
+    for (const id of ids) {
+      const f = given(id)
+      if (f) settled[ident(f)] = { round, outcome }
+    }
+  }
+  for (const id of fix.needsDecision) {
+    const f = given(id)
+    needsDecisionBy.set(f ? f.key : `id:${id}`, f ? { id, key: f.key, claim: f.claim, round, from: 'fix' } : { id, round, from: 'fix' })
+  }
+  // Fixes count as fixed only once CI on their commit has passed; until then they are pushed, not fixed.
+  Object.assign(entry, { fixed: [], pushedNotFixed: fix.fixed, refuted: fix.refuted, needsDecision: fix.needsDecision, pushed: fix.pushed, checks: fix.checks })
   if (!fix.pushed) {
     note(`fix r${round}`, 'decision', [`Stopped: round ${round} pushed nothing, so another round would audit the same head.`])
     stop = 'nothing pushed'
@@ -354,16 +434,18 @@ ${JSON.stringify(keep, null, 2)}`, {
   }
   head = fix.headSha
   entry.head = head
+  const fixedKeys = []
   for (const id of fix.fixed) {
-    const f = keep.find(k => k.id === id)
-    if (f) fixedIn[f.key] = round
+    const f = given(id)
+    if (f) fixedKeys.push(ident(f))
     else note(`fix r${round}`, 'deviation', [`The fix agent reported ${id} fixed, which was not among the findings it was given.`])
   }
+  pending = { round, head, keys: fixedKeys, ids: fix.fixed, entry }
 
   // Wait for CI on the pushed commit. Polling is the smallest model's job.
-  let got = null
+  let waited = null
   for (let w = 1; w <= WAIT_ROUNDS; w++) {
-    const res = await agent(`Check CI on pull request #${pr.number} of ${pr.repo} at head ${head}. Do not change anything, and do not request a review.
+    const result = await agent(`Check CI on pull request #${pr.number} of ${pr.repo} at head ${head}. Do not change anything, and do not request a review.
 ${RULES}
 
 1. Wait up to 15 minutes for the check runs on head ${head} to finish. Use the Monitor tool with an until-loop if
@@ -371,29 +453,38 @@ ${RULES}
 2. Return the PR's current head, CI's state and the failing checks.`, {
       label: w === 1 ? `wait r${round}` : `wait r${round}.${w}`, phase: 'Round', model: HAIKU, schema: WAIT_SCHEMA,
     })
-    if (!res) continue
-    got = res
-    note(`wait r${round}`, 'deviation', res.deviations)
-    if (res.ci !== 'pending') break
+    if (!result) continue
+    note(`wait r${round}`, 'deviation', result.deviations)
+    if (result.headSha !== head) {
+      // Someone pushed during the wait: its CI is not about this round's commit.
+      note(`wait r${round}`, 'deviation', [`The head moved from ${head} to ${result.headSha} during the wait, so its CI is not CI on the pushed commit; the audit checks CI once.`])
+      break
+    }
+    waited = result
+    if (result.ci !== 'pending') break
   }
-  if (!got) note(`wait r${round}`, 'deviation', [`No wait agent reported CI on ${head}; the audit checks it once.`])
-  else if (got.ci === 'pending') note(`wait r${round}`, 'deviation', [`CI was still running on ${head} after ${WAIT_ROUNDS} wait(s).`])
-  entry.wait = got
+  if (!waited) note(`wait r${round}`, 'deviation', [`No wait agent reported CI on ${head}; the audit checks it once.`])
+  else if (waited.ci === 'pending') note(`wait r${round}`, 'deviation', [`CI was still running on ${head} after ${WAIT_ROUNDS} wait(s).`])
+  if (waited && waited.ci === 'passed') confirmFixed(`CI passed on ${head}`)
+  else if (waited && waited.ci === 'failed') dropPending(`CI failed on ${head}`)
+  entry.wait = waited
 }
+dropPending('the run stopped before CI on the pushed head was seen to pass')
 
 // ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 phase('Report')
 const summary = {
-  pr: pr ? pr.url : String(A.pr),
+  pr: pr ? pr.url : String(ARGS.pr),
   draft: pr ? pr.draft : null,
   stop, head, ci, maxRounds: MAX_ROUNDS,
   rounds: rounds.map(({ wait, ...r }) => ({ ...r, ciAfterPush: wait ? wait.ci : null })),
   open: open.map(brief),
   reportOnly: reportOnly.map(brief),
+  settled: settledOpen.map(f => ({ ...brief(f), outcome: f.outcome, settledInRound: f.settledInRound })),
   cameBack: cameBack.map(f => ({ ...brief(f), fixedInRound: f.fixedInRound })),
-  needsDecision,
+  needsDecision: [...needsDecisionBy.values()],
 }
 const why = {
   'nothing open': 'Nothing that keeps the run going is open: no confirmed critical or major finding about the change, and no failing CI.',
@@ -404,6 +495,7 @@ say to check CI on ${head}, and to run the fix loop again if it fails.`,
   'fixed finding came back': `A finding a round fixed came back open. Name each one: ${cameBack.map(f => `${f.id} (${f.claim}), fixed in round ${f.fixedInRound}`).join('; ')}.`,
   'round cap': `The run stopped at its cap of ${MAX_ROUNDS} round(s) with findings still open. List each open finding, and
 say to rethink the approach: more rounds of the same fixes are unlikely to close them.`,
+  'git directory not read': 'The step that read the pull request did not return the clone\'s git directory as an absolute path, so the run had nowhere to put its handoff files and audited and fixed nothing.',
   'cannot push': `This run cannot push to the pull request's head branch${pr && pr.cannotPushReason ? `: ${pr.cannotPushReason}` : ''}, so it audited and fixed nothing.`,
 }[stop] || `The run stopped early: ${stop}.`
 const report = await agent(`Write the run report for this fix loop run with \`company-skills:run-report\`.
@@ -412,8 +504,11 @@ The run was unattended. Do not change any code, pull request, or issue.
 Why it stopped: ${why}
 
 Report each entry in the ledger below, a decision or a deviation, with its analysis and impact. Then, for the
-person: every finding with its outcome in each round (each round's "findings" and the ids it fixed); what is still open, including the minor and pre-existing
-findings the run reported and never fixed (reportOnly) and the findings that need a person's decision; CI's
+person: every finding with its outcome in each round (each round's "findings", the ids it fixed, and the ids it
+pushed but could not count as fixed because CI on its commit did not pass, "pushedNotFixed"); what is still open,
+including the minor and pre-existing findings the run reported and never fixed (reportOnly), the findings a fix
+step refuted or left for a person that a later audit listed again (settled), and the findings that need a
+person's decision (needsDecision); CI's
 state on the head; and that the pull request's draft state was left as it was, with no review requested,
 no approval and no merge.
 

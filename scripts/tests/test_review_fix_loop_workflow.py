@@ -32,7 +32,8 @@ function canned(label, prompt) {
   if (label in SCENARIO.overrides) return SCENARIO.overrides[label];
   if (label === 'pr') {
     return { number: 7, url: 'https://example.test/o/r/pull/7', repo: 'o/r', headBranch: 'feat/x',
-             base: 'main', headSha: 'h0', draft: true, canPush: true, workingRepo: 'o/r', decisions: [], deviations: [] };
+             base: 'main', headSha: 'h0', draft: true, canPush: true, workingRepo: 'o/r', gitDir: '/clone/.git',
+             decisions: [], deviations: [] };
   }
   if (label.startsWith('audit')) {
     return { headSha: 'h' + (round(label) - 1), unresolved: [], needsDecision: [], ci: 'passed',
@@ -172,7 +173,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_fixed_finding_coming_back_open_stops_the_run(self):
         # The audit mints new ids each time; the finding's key is what stays the same.
-        back = finding("F9", "k1", severity="minor")
+        back = finding("F9", "k1")
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
                  "audit r2": audit("h1", finding("F2", "k2"), back),
                  "audit r3": audit("h2", finding("F3", "k3"))})
@@ -298,7 +299,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_the_same_repository_in_another_case_is_pushed_from_this_clone(self):
         same = {"number": 7, "url": "u", "repo": "O/R", "headBranch": "feat/x", "base": "main",
-                "headSha": "h0", "draft": False, "canPush": True, "workingRepo": "o/r",
+                "headSha": "h0", "draft": False, "canPush": True, "workingRepo": "o/r", "gitDir": "/clone/.git",
                 "decisions": [], "deviations": []}
         r = run({"pr": same})
         self.assertEqual(r["out"]["stop"], "nothing open")
@@ -334,7 +335,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_findings_pass_as_handoff_files_under_the_git_directory(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
-        dir = "$(git rev-parse --git-common-dir)/review-fix-loop/pr-7"
+        dir = "/clone/.git/review-fix-loop/pr-7"
         self.assertIn(f"write its report to `{dir}/audit-r1.md`", prompt(r, "audit r1"))
         fix = prompt(r, "fix r1")
         self.assertIn(f"to the handoff file `{dir}/fix-r1.json`", fix)
@@ -343,6 +344,11 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("`company-skills:review-fix` with the handoff file's path as its only argument", fix)
         self.assertIn("by path", fix)
         self.assertIn("never committed", prompt(r, "audit r1"))
+        # Only the step that reads the pull request runs the command; every other prompt gets its result.
+        for c in r["calls"]:
+            if c["label"] != "pr":
+                self.assertNotIn("$(git rev-parse", c["prompt"], c["label"])
+        self.assertIn("git rev-parse --git-common-dir", prompt(r, "pr"))
 
     def test_the_strongest_model_audits_and_fixes_and_the_smallest_waits(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
@@ -350,10 +356,9 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(models["audit"], "opus")
         self.assertEqual(models["fix"], "opus")
         self.assertEqual(models["wait"], "haiku")
-        # The fix agent checks out the PR's head branch, which git refuses in a second worktree while
-        # another one holds it, so no step runs in its own worktree.
+        # ADR 0014: only the fix step runs in its own worktree, which the runtime gives it.
         isolated = {c["label"] for c in r["calls"] if c["isolation"] == "worktree"}
-        self.assertEqual(isolated, set())
+        self.assertEqual(isolated, {"fix r1"})
 
     def test_fix_pushes_new_commits_to_the_head_branch_only(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
@@ -385,6 +390,97 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(r["out"]["stop"], "audit failed")
         self.assertIn("The review-audit agent failed.", texts(r, "deviation"))
         self.assertEqual(labels(r, "run"), ["run report"])
+
+    def test_the_fix_step_works_on_the_head_commit_detached(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        fix = prompt(r, "fix r1")
+        self.assertIn("git switch --detach", fix)
+        self.assertIn("HEAD:refs/heads/feat/x", fix)
+        self.assertIn("Never check out `feat/x` itself", fix)
+        self.assertNotIn("checks out the PR's head branch", fix)
+
+    def test_a_finding_that_does_not_keep_the_run_going_is_not_a_finding_that_came_back(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F2", "k1", severity="minor"))})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["stop"], "nothing open")
+        self.assertEqual(r["out"]["cameBack"], [])
+
+    def test_later_audits_are_given_the_keys_already_used(self):
+        r = run({"audit r1": audit("h0", finding("F1", "https://example.test/c/1#null-deref")),
+                 "audit r2": audit("h1")})
+        self.assertNotIn('"#2"', prompt(r, "audit r1"))
+        audit2 = prompt(r, "audit r2")
+        self.assertIn("https://example.test/c/1#null-deref", audit2)
+        self.assertIn("claim F1", audit2)
+
+    def test_a_refuted_finding_is_not_sent_to_review_fix_again(self):
+        fix = {"headSha": "h1", "pushed": True, "fixed": ["F2"], "refuted": ["F1"], "needsDecision": ["F3"],
+               "checks": [], "decisions": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2"), finding("F3", "k3")),
+                 "fix r1": fix,
+                 "audit r2": audit("h1", finding("F7", "k1"), finding("F8", "k3"))})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1"])
+        self.assertEqual(r["out"]["stop"], "nothing open")
+        self.assertEqual(sorted(f["id"] for f in r["out"]["settled"]), ["F7", "F8"])
+
+    def test_a_fix_whose_ci_failed_is_not_counted_fixed(self):
+        failed = {"headSha": "h1", "ci": "failed", "failingChecks": ["lint"], "deviations": []}
+        r = run({"audit r1": audit("h0", ci="failed", failing=["lint"]), "wait r1": failed,
+                 "audit r2": audit("h1", ci="failed", failing=["lint"]), "audit r3": audit("h2")})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
+        self.assertEqual(r["out"]["stop"], "nothing open")
+        self.assertEqual(r["out"]["rounds"][0]["fixed"], [])
+        self.assertEqual(r["out"]["rounds"][0]["pushedNotFixed"], ["CI"])
+        self.assertEqual(r["out"]["rounds"][1]["fixed"], ["CI"])
+
+    def test_a_pull_request_read_without_its_git_directory_stops(self):
+        nodir = {"number": 7, "url": "u", "repo": "o/r", "headBranch": "feat/x", "base": "main",
+                 "headSha": "h0", "draft": False, "canPush": True, "workingRepo": "o/r",
+                 "decisions": [], "deviations": []}
+        r = run({"pr": nodir})
+        self.assertEqual(labels(r), ["pr", "run report"])
+        self.assertEqual(r["out"]["stop"], "git directory not read")
+
+    def test_ci_keys_match_whatever_their_case(self):
+        listed = finding("C2", "ci:test", source="CI")
+        r = run({"audit r1": audit("h0", ci="failed", failing=["Test"]),
+                 "audit r2": audit("h1", listed, ci="failed", failing=["test"])})
+        self.assertEqual(r["out"]["stop"], "fixed finding came back")
+
+    def test_a_check_failing_after_an_unnamed_ci_fix_came_back(self):
+        r = run({"audit r1": audit("h0", ci="failed"),
+                 "audit r2": audit("h1", ci="failed", failing=["lint"])})
+        self.assertEqual(labels(r, "fix"), ["fix r1"])
+        self.assertEqual(r["out"]["stop"], "fixed finding came back")
+
+    def test_a_wait_that_saw_another_head_is_not_ci_on_the_pushed_commit(self):
+        moved = {"headSha": "h9", "ci": "passed", "failingChecks": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": moved,
+                 "audit r2": audit("h9")})
+        self.assertIsNone(r["error"])
+        self.assertTrue(any("h9" in t for t in texts(r, "deviation")))
+        self.assertIn("No agent reported CI on the head", prompt(r, "audit r2"))
+        self.assertIsNone(r["out"]["rounds"][0]["ciAfterPush"])
+
+    def test_needs_decision_is_kept_across_rounds(self):
+        fix = {"headSha": "h1", "pushed": True, "fixed": ["F2"], "refuted": [], "needsDecision": ["F1"],
+               "checks": [], "decisions": [], "deviations": []}
+        first = audit("h0", finding("F1", "k1"), finding("F2", "k2"))
+        first["needsDecision"] = [{"id": "Q1", "question": "Keep the old API?"}]
+        r = run({"audit r1": first, "fix r1": fix, "audit r2": audit("h1")})
+        kept = r["out"]["needsDecision"]
+        self.assertTrue(any(d.get("question") == "Keep the old API?" for d in kept), kept)
+        self.assertTrue(any(d.get("key") == "k1" for d in kept), kept)
+
+    def test_failing_ci_with_no_check_names_says_to_read_the_check_runs(self):
+        failed = {"headSha": "h1", "ci": "failed", "failingChecks": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed})
+        audit2 = prompt(r, "audit r2")
+        self.assertNotIn("on the head: .", audit2)
+        self.assertIn("read its check runs to find which", audit2)
 
     def test_needs_a_pull_request_and_a_whole_round_cap(self):
         r = run(pr=None)
@@ -419,6 +515,11 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("`rounds <n>` sets `rounds`", text)
         self.assertIn("With no pull request number or URL, stop", text)
         self.assertIn("In Codex, say that and stop", text)
+
+    def test_skill_names_the_steps_that_push_and_says_to_allow_them(self):
+        text = " ".join(self.SKILL.read_text().split())
+        self.assertIn("`git push`", text)
+        self.assertIn("an unattended run needs them allowed", text)
 
     def test_readme_lists_the_skill_for_claude_code_only(self):
         text = (ROOT / "README.md").read_text()

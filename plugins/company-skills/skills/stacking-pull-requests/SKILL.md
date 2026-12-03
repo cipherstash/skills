@@ -95,7 +95,7 @@ Both make the same stack on GitHub.
 
 1. Run `gh api graphql -f query='{ viewer { login } }'`. If GitHub refuses it, such as with HTTP 403, use REST. Skip item 2, and install nothing.
 2. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it. If the install fails, use REST, and report why.
-3. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase` and `gh stack sync` run `git rebase` on your machine, and the REST path runs `git merge`. Git signs the new commits only when this command prints `true`. Without that setting, `gh stack rebase` also removes signatures from commits it replays. If the command does not print `true`, then on the `gh stack` path stop and report it, and do not rebase a stack until commits will be signed. On the REST path, go on, but stop before any `git merge` and report it, because the REST path never rewrites a branch to re-sign a commit.
+3. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase`, `gh stack sync`, and the REST path all run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, a rebase also removes signatures from the commits it replays. If the command does not print `true`, stop before any rebase and report it. On the REST path, you may still create, add to, read, or unstack a stack whose branches need no rebase.
 4. Find the trunk, as **Inputs** says, and call it `<base>` below. Find the default branch as authoring-pull-requests says.
 
 On the REST path, follow the [REST reference](references/rest.md) in place of the `gh stack` commands in steps 2 to 9.
@@ -124,17 +124,17 @@ Run these checks before each `gh stack rebase`, `sync`, `push`, or `submit`.
    - If a branch's commit has changed, someone else pushed to it. `git log --oneline <recorded commit>..origin/<branch>` lists their commits. Never overwrite them. Before you push, bring them into your local branch, as below.
    - First check that they added commits on top of the recorded one: run `git merge-base --is-ancestor <recorded commit> origin/<branch>`. If it fails, someone rewrote the branch on GitHub. Stop before you push, and report the branch, the recorded commit, and `git log --oneline <branch>...origin/<branch>`.
    - Then check whether your local branch still contains the recorded commit: run `git merge-base --is-ancestor <recorded commit> <branch>`. It does not when you rewrote the branch after you recorded it, such as with `gh stack rebase`, a re-sign, or a restructure.
-   - If your local branch still contains the recorded commit, merge their commits in:
+   - If your local branch still contains the recorded commit, put your new commits on top of theirs:
 
      ```bash
      gh stack checkout <branch>
-     git merge --no-edit origin/<branch>
+     git rebase origin/<branch>
      gh stack rebase --upstack --remote origin
      ```
 
-     If the merge conflicts, run `git merge --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
-     A merged commit keeps its author and its signature. If it is unsigned, the signature check in item 3 finds it. It is someone else's commit, so authoring-pull-requests' rule stops the run there before any push.
-   - If you rewrote your local branch, a merge would bring back the old copies of your own commits. Copy only their commits onto your branch instead. If `git rev-list --merges <recorded commit>..origin/<branch>` prints anything, their commits include a merge, so stop before you push, and report the branch and those commits.
+     If the rebase conflicts, run `git rebase --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
+     The rebase replays only your commits, so their commits keep their author and signature. If one is unsigned, the signature check in item 3 finds it. It is someone else's commit, so authoring-pull-requests' rule stops the run there before any push.
+   - If you rewrote your local branch, rebasing onto theirs would bring back the old copies of your own commits. Copy only their commits onto your branch instead. If `git rev-list --merges <recorded commit>..origin/<branch>` prints anything, their commits include a merge, so stop before you push, and report the branch and those commits.
      The copies are signed with the user's key, so check their authors first with `git log --format='%h %an <%ae> %s' <recorded commit>..origin/<branch>`. If any of them is not the user's or yours, stop before the cherry-pick. Push nothing, and report each of those commits with its author. As authoring-pull-requests says, a request that explicitly says to re-sign them would let the run go on. Otherwise:
 
      ```bash
@@ -144,7 +144,7 @@ Run these checks before each `gh stack rebase`, `sync`, `push`, or `submit`.
      ```
 
      The copies have new commit IDs and the user's signature, and keep each author and change. If the cherry-pick conflicts, run `git cherry-pick --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
-   - Then record that branch's `git rev-parse origin/<branch>` again, and run the checks in this step again. Report each commit you brought in, and whether you merged it or copied it.
+   - Then record that branch's `git rev-parse origin/<branch>` again, and run the checks in this step again. Report each commit you brought in, and whether you rebased onto it or copied it.
    - If a branch you recorded as absent now exists on GitHub, someone else pushed it. Stop before you push, and report the branch and `git log --oneline origin/<branch>`.
    - After each push, record the commits again.
 
@@ -349,7 +349,7 @@ To reorder, rename, or remove a branch, or to re-sign a branch in the middle, fo
 - Do not use the **Rebase stack** button on GitHub. The button's commits never carry the user's signature.
 - Do not delete gh-stack's lock file. Exit code 8 means another `gh stack` command has taken the lock. Wait 30 seconds, then try again, up to three times. If it still exits with code 8, stop and report it.
 - A single pull request, or several independent ones, is authoring-pull-requests.
-- Do not fix review findings here. review-fix fixes them on the pull request's branch. This skill then rebases the branches above it, as step 6 says. On the REST path, it merges them up instead, as the [REST reference](references/rest.md#update-the-stack-after-a-change-lower-down) says.
+- Do not fix review findings here. review-fix fixes them on the pull request's branch. This skill then rebases the branches above it, as step 6 says. On the REST path, it rebases them with `git rebase --update-refs`, as the [REST reference](references/rest.md#update-the-stack-after-a-change-lower-down) says.
 
 ## Report
 

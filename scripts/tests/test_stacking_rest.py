@@ -108,7 +108,7 @@ class RestPathSafetyTest(unittest.TestCase):
 
     def test_every_stack_is_read_before_any_base_changes(self):
         # A pull request already in a stack stops the run before any change, so every pull request's stack is read
-        # in an item of its own, before the item that changes bases and merges branches.
+        # in an item of its own, before the item that changes bases and rebases branches.
         text = rest_section("Create a stack")
         read_all = text.index("before you change anything, read every pull request's base, head, and stack")
         self.assertLess(read_all, text.index("If `stack` is not `null`"))
@@ -123,7 +123,8 @@ class RestPathSafetyTest(unittest.TestCase):
         text = skill_section("1. Check the tools")
         self.assertNotIn("Skip items 2 and 3", text)
         self.assertIn("Skip item 2", text)
-        self.assertIn("stop before any `git merge`", text)
+        self.assertIn("stop before any rebase and report it", text)
+        self.assertNotIn("git merge", text)
 
     def test_unstack_handles_409_and_422(self):
         text = rest_section("Unstack")
@@ -137,11 +138,10 @@ class RestPathSafetyTest(unittest.TestCase):
         self.assertIn("into the default branch", text)
 
 
-    def test_a_refused_push_onto_a_rewritten_branch_stops_before_merging(self):
-        text = rest_section("What changes without `gh stack`")
-        self.assertIn("git merge-base --is-ancestor origin/<branch>@{1} origin/<branch>", text)
-        self.assertIn("so stop before any merge", text)
-        self.assertLess(text.index("--is-ancestor origin/<branch>@{1}"), text.index("git merge --no-edit origin/<branch>"))
+    def test_a_refused_push_stops(self):
+        text = rest_section("Push rebased branches")
+        self.assertIn("someone else pushed to a branch, and nothing was pushed", text)
+        self.assertIn("Never push again over their commits", text)
 
     def test_existing_pull_requests_keep_their_trunk(self):
         self.assertIn("the trunk is the bottom one's current base, not the default branch", rest_section("Create a stack"))
@@ -153,7 +153,7 @@ class RestPathSafetyTest(unittest.TestCase):
         self.assertLess(text.index("First check every pair"),
                         text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base="))
         self.assertNotIn("Nothing has changed on GitHub", text)
-        self.assertIn("report every base you changed and merge you pushed in item 4", text)
+        self.assertIn("report every base you changed and branch you pushed in item 4", text)
 
     def test_remote_branches_are_fetched_before_they_are_read(self):
         self.assertIn("3. Run `git fetch origin`", rest_section("Create a stack"))
@@ -166,6 +166,49 @@ class RestPathSafetyTest(unittest.TestCase):
 
     def test_merge_report_says_one_press_can_stop_partway(self):
         self.assertIn("unless a required check fails partway or a merge queue splits them", rest_section("Merge"))
+
+
+class RebaseNotMergeTest(unittest.TestCase):
+    """A change lower down moves up by rebase and a leased push, as GitHub documents (#284)."""
+
+    def test_no_rule_forbids_rebase_or_force_push(self):
+        text = rest()
+        self.assertNotIn("Never rebase or force-push", text)
+        self.assertNotIn("never rewrites", text)
+        self.assertNotIn("git merge --no-edit", text)
+
+    def test_never_merges_one_stack_branch_into_another(self):
+        self.assertIn("never merge one stack branch into another", rest_section("What changes without `gh stack`"))
+
+    def test_update_rebases_from_the_top_with_update_refs(self):
+        text = rest_section("Update the stack after a change lower down")
+        self.assertIn("git rebase --update-refs <fixed branch>", text)
+        self.assertIn("git rebase --update-refs origin/<base>", text)
+        self.assertLess(text.index("Record each branch's `git rev-parse origin/<branch>`"), text.index("git rebase --update-refs"))
+
+    def test_push_is_atomic_with_a_recorded_lease(self):
+        text = rest_section("Push rebased branches")
+        self.assertIn("git push --atomic origin --force-with-lease=<branch>:<recorded commit>", text)
+        self.assertLess(text.index("signature check"), text.index("git push --atomic"))
+
+    def test_a_conflict_aborts_and_stops(self):
+        text = rest_section("What changes without `gh stack`")
+        self.assertIn("run `git rebase --abort` and stop", text)
+        self.assertIn("Never resolve the conflict yourself", text)
+
+    def test_lining_up_rebases_only_each_branchs_own_commits(self):
+        text = rest_section("Create a stack")
+        self.assertIn("git merge-base origin/<branch below> <branch>", text)
+        self.assertIn("git rebase --onto <branch below> <fork>", text)
+        self.assertLess(text.index("same author and subject"), text.index("git rebase --onto <branch below> <fork>"))
+
+    def test_update_creates_missing_local_branches(self):
+        self.assertIn("git branch <branch> origin/<branch>", rest_section("Update the stack after a change lower down"))
+
+    def test_needs_update_refs_and_free_worktrees(self):
+        text = rest_section("What changes without `gh stack`")
+        self.assertIn("Git 2.38 or later", text)
+        self.assertIn("git worktree list", text)
 
 
 class BehaviorCasesTest(unittest.TestCase):

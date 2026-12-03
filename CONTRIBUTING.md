@@ -44,7 +44,7 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 - Write no approval gate: no step that waits for a person's yes before an action, a choice between options, or an answer about something unexpected. The skill behaves the same whether a person is watching or not, so it never checks for one.
 - Where a skill would ask for a setting, take it from the request, or from a default the skill states.
 - A required input that is missing is a stop that names it. A stop takes no further action, and reports what the skill found, what it had already done, and what would let it go on. An input that is given but unclear takes the conservative reading, and the report says which reading it took.
-- Something unexpected that the skill cannot settle without losing work, such as commits someone else pushed or a dirty worktree, is a stop. Where an action loses nothing, such as merging those commits in, the skill takes it and reports it.
+- Something unexpected that the skill cannot settle without losing work, such as commits someone else pushed or a dirty worktree, is a stop. Where an action loses nothing, such as putting local commits on top of those commits, the skill takes it and reports it.
 - Stop at a draft only when the request explicitly asks for one, such as "draft an issue". A pull request still opens as a draft, and opens ready only when the request explicitly says so.
 - Take inputs from the request, from the conversation, or from a handoff file whose path the request names. A skill that reads a handoff file says what shape it reads. Arguments carry only short values: ids, numbers, and paths. Long arguments can make a skill fail to load.
 

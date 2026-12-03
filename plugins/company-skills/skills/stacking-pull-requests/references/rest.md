@@ -11,15 +11,20 @@ The calls were checked against GitHub's [REST page on stacks](https://docs.githu
 - [Add pull requests to the top](#add-pull-requests-to-the-top)
 - [Read a stack back](#read-a-stack-back)
 - [Update the stack after a change lower down](#update-the-stack-after-a-change-lower-down)
+- [Push rebased branches](#push-rebased-branches)
 - [Unstack](#unstack)
 - [Merge](#merge)
 
 ## What changes without `gh stack`
 
 - There is no local record of the stack. Use `git` for the branches, and `gh api` for the pull requests and the stack.
-- Never rebase or force-push a branch that is on GitHub. A change lower down moves up by merging each branch into the one above it.
-- Push with a plain `git push origin <branch>`. Git refuses that push when someone else pushed to the branch, so the push never loses their commits. When Git refuses, run `git fetch origin`, then `git merge-base --is-ancestor origin/<branch>@{1} origin/<branch>`. `origin/<branch>@{1}` is GitHub's commit before this fetch. Exit 0 means GitHub's branch only gained commits, so run `git merge --no-edit origin/<branch>` on that branch, and push again. Any other exit, or a fetch that reports a forced update for that branch, means the branch was rewritten, such as by GitHub's rebase after the bottom pull request merges. Merging would bring back both copies of each rewritten commit, so stop before any merge. Report the branch, its local commit, and `origin/<branch>`. After the bottom pull request merges, [Keep GitHub's commits](../SKILL.md#keep-githubs-commits) in SKILL.md says how to move the local branches onto GitHub's commits, with [Read a stack back](#read-a-stack-back) in place of its last item. If the merge conflicts, run `git merge --abort` and stop. Report the branch, the commits, and the files that conflict.
-- A `git merge` makes a new commit, and Git signs it only when `commit.gpgsign` is `true`. Item 3 of step 1 of SKILL.md checks that setting on this path too, and stops before any `git merge` when it is not `true`.
+- A change lower down moves up by rebase, as GitHub's [page on managing stacked pull requests](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/managing-stacked-pull-requests) does with `gh stack rebase`. GitHub needs a linear history between the branches of a stack, so never merge one stack branch into another.
+- The rebase uses `git rebase --update-refs`, which needs Git 2.38 or later. Run `git version`. On an older Git, stop before any rebase, and report the version.
+- Git signs the commits a rebase writes only when `commit.gpgsign` is `true`. Item 3 of step 1 of SKILL.md checks that setting on this path too, and stops before any rebase when it is not `true`.
+- `git rebase --update-refs` does not move a branch that is checked out in another worktree. Before any rebase, run `git worktree list`. If another worktree has a branch of this stack checked out, stop. Report the worktree's path and the branch.
+- If a rebase conflicts, run `git rebase --abort` and stop. The abort puts the branches of that rebase back as they were. Never resolve the conflict yourself. Push nothing, and report the branch, the commits, and the files that conflict.
+- Push every branch you changed in one call, with a lease on each, as [Push rebased branches](#push-rebased-branches) says. Never write a bare `--force`.
+- After the bottom pull request merges, GitHub rebases the rest of the stack itself. [Keep GitHub's commits](../SKILL.md#keep-githubs-commits) in SKILL.md says how to move the local branches onto GitHub's commits, with [Read a stack back](#read-a-stack-back) in place of its last item.
 - Before each push, run the signature check in step 2 of SKILL.md.
 - `gh` fills in `{owner}` and `{repo}` from the current clone.
 
@@ -46,7 +51,16 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
    When the pull requests already exist, the trunk is the bottom one's current base, not the default branch. If the request names a trunk and it differs from that base, stop before any change, and report both branches.
 4. Line up the bases. Each pull request's base must be the head branch of the pull request below it, and the bottom one's base must be the trunk. GitHub refuses to change the base of a pull request that is in a stack, so set every base before you create the stack.
 
-   First check every pair, from the bottom up, before you change anything: run `git merge-base --is-ancestor origin/<branch below> origin/<branch>`. Exit 0 means the branch holds every commit of the branch below, and exit 1 means it needs a merge. Any other exit is a stop. If any pair needs a merge and `commit.gpgsign` is not `true`, stop before any change, as item 3 of step 1 of SKILL.md says.
+   First check every pair, from the bottom up, before you change anything: run `git merge-base --is-ancestor origin/<branch below> origin/<branch>`. Exit 0 means the branch holds every commit of the branch below, and exit 1 means it needs a rebase. Any other exit is a stop. If any pair needs a rebase and `commit.gpgsign` is not `true`, stop before any change, as item 3 of step 1 of SKILL.md says.
+
+   If any pair needs a rebase, rebase before you change any base:
+
+   1. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push.
+   2. Check out each branch with `git switch <branch>`. If a local branch already exists and `git rev-parse <branch>` differs from its record, stop before any change, and report the branch and both commits.
+   3. From the bottom up, rebase each branch that needs it, and every branch above a branch you rebased. Take the branch below's commit from before this item, so only the branch's own commits move: run `git merge-base origin/<branch below> <branch>`, and call the result `<fork>`. For the bottom branch, the branch below is `<base>`.
+      Before the rebase, compare the commits it would replay, `git log --format='%an %s' <fork>..<branch>`, with the branch below's, `git log --format='%an %s' origin/<base>..origin/<branch below>`. A commit in both lists with the same author and subject means the branch below was rewritten on GitHub after this branch was made from it, and the rebase would bring back the old copy. Stop before any push or base change, and report both lists.
+      Otherwise run `git switch <branch> && git rebase --onto <branch below> <fork>`.
+   4. Push the rebased branches, as [Push rebased branches](#push-rebased-branches) says.
 
    Then, for each pull request, from the bottom up, use the base and head that item 3 read:
 
@@ -56,7 +70,8 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
      gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base=<head branch of the pull request below>
      ```
 
-   - If the check above found that the branch needs the branch below, merge it in with `git switch <branch> && git merge --no-edit origin/<branch below>`, then push. If the merge conflicts, run `git merge --abort` and stop before you create the stack. Report the branch, the files that conflict, and every base you changed and merge you pushed in this item.
+
+   If a rebase conflicts, stop before you push or change any base, as [What changes without `gh stack`](#what-changes-without-gh-stack) says. Nothing on GitHub has changed.
 5. Create the stack with one call. List the pull request numbers from the bottom of the stack to the top:
 
    ```bash
@@ -69,7 +84,7 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
    GitHub answers 422 when a pull request does not exist, or the pull requests cannot form a stack.
    A base that does not match the head below it is one cause.
-   On any refusal, stop and report GitHub's message. The create call changed nothing, but report every base you changed and merge you pushed in item 4, because they stay on GitHub.
+   On any refusal, stop and report GitHub's message. The create call changed nothing, but report every base you changed and branch you pushed in item 4, because they stay on GitHub.
    Setting each base alone does not make a stack, so never report the pull requests as stacked without this call.
 6. Read the stack back, as [Read a stack back](#read-a-stack-back) says.
 
@@ -103,19 +118,40 @@ Run the second command for every pull request, and report what it prints.
 
 ## Update the stack after a change lower down
 
-Commit the change on its own branch, and push it.
-Run `git fetch origin`, so `origin/<base>` and each `origin/<branch>` are GitHub's current commits.
-Then, from that branch upward, merge each branch into the one above it, and push each one:
+Use these steps for a fix on any branch of the stack, and when the trunk moves.
+
+1. Run `git fetch origin`. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push. `--update-refs` moves only branches that exist locally, so create each missing one with `git branch <branch> origin/<branch>`. If a local branch differs from its record, stop before any change, and report the branch and both commits.
+2. Commit the fix on the branch it belongs in, as a new commit. Do not amend or squash a commit that is already on GitHub, so reviewers can see the fix on its own.
+3. Rebase from the top branch. `--update-refs` moves every branch between it and the fixed branch too:
+
+   ```bash
+   git switch <top branch>
+   git rebase --update-refs <fixed branch>
+   ```
+
+   When the trunk moves, rebase onto it instead with `git rebase --update-refs origin/<base>`.
+   When the fix is on the top branch, there is nothing to rebase.
+4. Check every pair from the bottom up with `git merge-base --is-ancestor <branch below> <branch>`. Each must exit 0. If one does not, such as a branch with no commits of its own, which the rebase does not move, stop before any push, and report the pair. Nothing on GitHub has changed.
+5. Push, as [Push rebased branches](#push-rebased-branches) says.
+
+No base changes, so the stack on GitHub stays as it was. GitHub's [reference on stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests) says approvals are kept when a rebase does not change the diff.
+
+## Push rebased branches
+
+Run the signature check in step 2 of SKILL.md first.
+Then push every branch you changed in one call, with each branch's recorded commit as its lease:
 
 ```bash
-git switch <branch above>
-git merge --no-edit origin/<branch below>
-git push origin <branch above>
+git push --atomic origin --force-with-lease=<branch>:<recorded commit> --force-with-lease=<next branch>:<its recorded commit> <branch> <next branch>
 ```
 
-When the trunk moves, merge `origin/<base>` into the bottom branch first, then work up the same way.
-If a merge conflicts, run `git merge --abort` and stop before the next branch. Report the branch, the commits, and the files that conflict.
-No base changes, so the stack on GitHub stays as it was.
+A branch with no recorded commit has never been pushed. Give it an empty lease, `--force-with-lease=<branch>:`, so the push fails if someone else created it.
+The recorded commit holds the lease even after a later fetch.
+`--atomic` makes GitHub take every branch or none.
+
+If GitHub refuses the push, someone else pushed to a branch, and nothing was pushed.
+Run `git fetch origin`, then stop. For each refused branch, report its recorded commit and `git log --oneline <recorded commit>..origin/<branch>`.
+Never push again over their commits.
 
 ## Unstack
 
@@ -134,8 +170,8 @@ On 422 or any other refusal, stop and report GitHub's message. Do not create the
 The branches and pull requests stay.
 
 To remove pull requests from the top, unstack, then create the stack again without them.
-A reorder, a rename, or the removal of a pull request lower down rewrites branches that are on GitHub.
-The REST path never rewrites them. So stop before you unstack, and report that the change needs `gh stack`, as the [reference on restructuring a stack](restructuring.md) says.
+A reorder, a rename, or the removal of a pull request lower down needs `gh stack unstack` and `gh stack submit`.
+This reference does not cover them. So stop before you unstack, and report that the change needs `gh stack`, as the [reference on restructuring a stack](restructuring.md) says.
 
 ## Merge
 

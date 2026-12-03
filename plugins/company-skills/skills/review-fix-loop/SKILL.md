@@ -16,7 +16,7 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
    - a bare number or a pull request URL is `pr`;
    - `rounds <n>` sets `rounds`, the round cap. Leave it out for the default of 3.
 
-   With no pull request number or URL, stop, say the run needs one, and start nothing. Pass `args` as a JSON object, not a string.
+   With no pull request number or URL, stop, say the run needs one, and start nothing. Pass `args` as a JSON object, not a string, with each count as a JSON number: `rounds 5` is `"rounds": 5`, not `"rounds": "5"`, which the script refuses.
 3. Call the Workflow tool with `scriptPath` set to the script's absolute path and `args`. Say in one line that it has started, on which pull request, and with what round cap.
 4. When it finishes, give the person its run report: why it stopped, what each round fixed, and what is still open, including the minor and pre-existing findings it reported and never fixed.
 

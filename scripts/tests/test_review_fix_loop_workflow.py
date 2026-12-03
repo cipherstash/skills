@@ -1,4 +1,4 @@
-"""Tests for the review-fix-loop skill's workflows/review-fix-loop.js (tickets #197 and #199, spec #194).
+"""Tests for the review-fix-loop skill's workflows/review-fix-loop.js (tickets #197 to #200, spec #194).
 
 The workflow is a Claude Code Workflow script. These tests run it under Node with a stub
 agent() that returns canned results per agent label, and assert on the agents it starts and
@@ -69,7 +69,7 @@ function canned(label, prompt) {
              unchecked: [], deviations: [] };
   }
   if (label.startsWith('audit')) {
-    return { headSha: 'h' + (round(label) - 1), unresolved: [], needsDecision: [], ci: 'passed',
+    return { headSha: 'h' + (round(label) - 1), unresolved: [], addressed: [], needsDecision: [], ci: 'passed',
              counts: { total: 0, unresolved: 0, addressed: 0, refuted: 0, needsDecision: 0 }, deviations: [] };
   }
   if (label.startsWith('fix')) {
@@ -80,7 +80,12 @@ function canned(label, prompt) {
   if (label.startsWith('wait')) {
     return { headSha: 'h' + round(label), draft: true, ci: 'passed', failingChecks: [], reviews: [], deviations: [] };
   }
-  if (label === 'run report') return { status: 'ok', report: 'report' };
+  if (label.startsWith('resolve')) {
+    const threads = [...prompt.matchAll(/"thread": "([^"]+)"/g)].map(m => m[1]);
+    return { resolved: threads, replied: threads, failed: [], decisions: [], deviations: [] };
+  }
+  if (label === 'run report') return { status: 'ok', reportUrl: 'https://claude.ai/artifact/run-1', report: 'report' };
+  if (label === 'closing comment') return { posted: true, url: 'https://example.test/o/r/pull/7#c1', deviations: [] };
   throw new Error('no canned result for ' + label);
 }
 
@@ -144,12 +149,19 @@ def finding(id, key, severity="major", pre_existing=False, source="https://examp
             "authors": [] if source == "CI" else [{"login": author, "type": type}]}
 
 
-def audit(head, *unresolved, ci="passed", failing=None):
-    n = len(unresolved)
-    return {"headSha": head, "unresolved": list(unresolved), "needsDecision": [], "ci": ci,
-            "failingChecks": failing or [],
-            "counts": {"total": n, "unresolved": n, "addressed": 0, "refuted": 0, "needsDecision": 0},
+def audit(head, *unresolved, ci="passed", failing=None, addressed=(), needs_decision=()):
+    n, a, d = len(unresolved), len(addressed), len(needs_decision)
+    return {"headSha": head, "unresolved": list(unresolved), "addressed": list(addressed),
+            "needsDecision": list(needs_decision), "ci": ci, "failingChecks": failing or [],
+            "counts": {"total": n + a + d, "unresolved": n, "addressed": a, "refuted": 0, "needsDecision": d},
             "deviations": []}
+
+
+def addressed(id, key, thread=None):
+    entry = {"id": id, "key": comment_key(key)}
+    if thread:
+        entry["thread"] = thread
+    return entry
 
 
 def attestation(commit, heading="## Review attestation", url="https://example.test/o/r/pull/7#review-1",
@@ -183,7 +195,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_clean_first_audit_ends_the_run_with_no_fix(self):
         r = run()
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "run report"])
+        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "run report", "closing comment"])
         self.assertEqual(r["out"]["stop"], "nothing open")
         self.assertEqual(r["out"]["rounds"], [])
 
@@ -191,7 +203,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "wait r1", "audit r2",
-                                     "run report"])
+                                     "run report", "closing comment"])
         self.assertIn('"F1"', prompt(r, "fix r1"))
         self.assertIn("head h1", prompt(r, "wait r1"))
         self.assertEqual(r["out"]["stop"], "nothing open")
@@ -232,7 +244,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                     "checks": [], "decisions": [], "deviations": []}
         r = run({**self.new_finding_every_audit(3), "fix r1": unpushed})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "run report"])
+        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "run report", "closing comment"])
         self.assertEqual(r["out"]["stop"], "nothing pushed")
         self.assertEqual(r["out"]["head"], "h0")
         self.assertEqual([f["id"] for f in r["out"]["open"]], ["F1"])
@@ -396,7 +408,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "decisions": [], "deviations": []}
         r = run({"pr": other}, pr="https://example.test/o/y/pull/12")
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "run report"])
+        self.assertEqual(labels(r), ["pr", "run report", "closing comment"])
         self.assertEqual(r["out"]["stop"], "cannot push")
         self.assertIn("o/x", prompt(r, "run report"))
         self.assertIn("o/y", prompt(r, "run report"))
@@ -412,7 +424,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         unknown = {"number": 7, "url": "u", "repo": "o/r", "headBranch": "feat/x", "base": "main",
                    "headSha": "h0", "draft": False, "canPush": True, "decisions": [], "deviations": []}
         r = run({"pr": unknown})
-        self.assertEqual(labels(r), ["pr", "run report"])
+        self.assertEqual(labels(r), ["pr", "run report", "closing comment"])
         self.assertEqual(r["out"]["stop"], "cannot push")
 
     def test_no_step_changes_the_draft_state_approves_or_merges(self):
@@ -473,7 +485,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
                  "wait r1": waited("h1", attestation("h1"))})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "wait r1", "audit r2", "run report"])
+        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "wait r1", "audit r2", "run report", "closing comment"])
         wait = prompt(r, "wait r1")
         self.assertIn("## Review attestation", wait)
         self.assertIn("head h1", wait)
@@ -511,7 +523,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "wait r1": waited("h1"), "wait r1.2": waited("h1")})
         self.assertIsNone(r["error"])
         # Two waits of 15 minutes each make the 30-minute limit; then the round audits anyway.
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "wait r1", "wait r1.2", "audit r2", "run report"])
+        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "wait r1", "wait r1.2", "audit r2", "run report", "closing comment"])
         self.assertIn("Wait up to 15 minutes", prompt(r, "wait r1"))
         self.assertIn("Wait up to 15 minutes", prompt(r, "wait r1.2"))
         self.assertIn("No review attestation for h1 arrived within 30 minutes; the next audit uses CI and the "
@@ -727,7 +739,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                 "decisions": [], "deviations": []}
         r = run({"pr": fork})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "run report"])
+        self.assertEqual(labels(r), ["pr", "run report", "closing comment"])
         self.assertEqual(r["out"]["stop"], "cannot push")
         self.assertIn("does not allow maintainer edits", prompt(r, "run report"))
 
@@ -745,6 +757,271 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             r = run(rounds=bad)
             self.assertIn("args.rounds", r["error"], bad)
             self.assertEqual(r["calls"], [])
+
+    # --- Resolving addressed threads (#200) -------------------------------------------------------
+
+    def test_review_resolve_runs_after_each_audit_of_a_pushed_commit_given_its_handoff_file(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F2", "k2"), addressed=[addressed("A1", "k1", "T1")]),
+                 "audit r3": audit("h2", addressed=[addressed("A2", "k2", "T2")])})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "wait r1", "audit r2",
+                                     "resolve r2", "provenance r2", "fix r2", "wait r2", "audit r3", "resolve r3", "run report",
+                                     "closing comment"])
+        dir = "$(git rev-parse --git-common-dir)/review-fix-loop/pr-7"
+        for n in (2, 3):
+            text = prompt(r, f"resolve r{n}")
+            self.assertIn("`company-skills:review-resolve`", text)
+            self.assertIn(f"handoff file `{dir}/audit-r{n}.md`", text)
+
+    def test_only_addressed_threads_are_resolved_each_with_a_reply_naming_the_fixing_commit(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")),
+                 "audit r2": audit("h1", finding("M1", "km", severity="minor"),
+                                   addressed=[addressed("A1", "k1", "T1"), addressed("A2", "k2", "T2"),
+                                              addressed("A3", "k-old", "T3"), addressed("A4", "k-body")])})
+        self.assertIsNone(r["error"])
+        text = prompt(r, "resolve r2")
+        # Each addressed thread goes with the commit this run pushed for it. One this run did not fix, and
+        # whose fixing commit the audit did not name, names no commit: the audited head is not its fix.
+        self.assertIn('"thread": "T1", "fixingCommit": "h1", "fixedByThisRun": true', text)
+        self.assertIn('"thread": "T2", "fixingCommit": "h1", "fixedByThisRun": true', text)
+        self.assertIn('"thread": "T3", "fixingCommit": null, "fixedByThisRun": false', text)
+        self.assertIn('"reply": "Fixed in h1, audited at h1."', text)
+        self.assertIn("names its fixing commit", text)
+        self.assertIn("Resolve no other thread", text)
+        # An unresolved finding's thread, and an addressed entry with no thread, are not resolved.
+        self.assertNotIn('"M1"', text)
+        self.assertNotIn('"A4"', text)
+        self.assertEqual(r["out"]["rounds"][0]["resolved"], ["T1", "T2", "T3"])
+        self.assertIn("the threads resolved after the audit of each pushed commit", prompt(r, "run report"))
+
+    def test_the_fixing_commit_is_the_one_the_fixing_round_pushed(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F2", "k2")),
+                 "audit r3": audit("h2", addressed=[addressed("A1", "k1", "T1"), addressed("A2", "k2", "T2")])})
+        text = prompt(r, "resolve r3")
+        self.assertIn('"thread": "T1", "fixingCommit": "h1"', text)
+        self.assertIn('"thread": "T2", "fixingCommit": "h2"', text)
+
+    def test_no_thread_is_resolved_on_an_audit_that_did_not_run_on_the_pushed_commit(self):
+        with self.subTest("the first audit, before the run pushed anything"):
+            r = run({"audit r1": audit("h0", addressed=[addressed("A1", "k1", "T1")])})
+            self.assertEqual(labels(r, "resolve"), [])
+        with self.subTest("an audit of another head than the one the round pushed"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                     "audit r2": audit("hX", addressed=[addressed("A1", "k1", "T1")])})
+            self.assertEqual(labels(r, "resolve"), [])
+            self.assertTrue(any("resolved no thread" in t and "hX" in t and "h1" in t
+                                for t in texts(r, "deviation")))
+        with self.subTest("a failed audit"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1")), "audit r2": None})
+            self.assertEqual(labels(r, "resolve"), [])
+        with self.subTest("a round that pushed nothing"):
+            unpushed = {"headSha": "h0", "pushed": False, "fixed": [], "refuted": [], "needsDecision": [],
+                        "checks": [], "decisions": [], "deviations": []}
+            r = run({"audit r1": audit("h0", finding("F1", "k1"), addressed=[addressed("A1", "k0", "T1")]),
+                     "fix r1": unpushed})
+            self.assertEqual(labels(r, "resolve"), [])
+
+    def test_the_audit_and_the_fixer_never_resolve_or_reply(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        self.assertIn("Do not reply to or resolve threads", prompt(r, "fix r1"))
+        self.assertIn("Do not resolve threads", prompt(r, "audit r1"))
+
+    def test_resolve_stops_if_the_head_moved_rather_than_re_auditing(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])})
+        text = prompt(r, "resolve r2")
+        self.assertIn("head is no longer h1, resolve nothing", text)
+        self.assertIn("do not run review-audit", text)
+
+    def test_a_resolve_that_fails_is_a_deviation_and_the_run_goes_on(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F2", "k2"), addressed=[addressed("A1", "k1", "T1")]),
+                 "resolve r2": None})
+        self.assertIn("The review-resolve agent failed; no thread was resolved in round 2.", texts(r, "deviation"))
+        self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
+
+    def test_resolve_uses_the_strongest_model(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])})
+        call = next(c for c in r["calls"] if c["label"] == "resolve r2")
+        self.assertEqual(call["model"], "opus")
+
+    # --- The closing comment (#200) ---------------------------------------------------------------
+
+    def closing(self, r):
+        return " ".join(next(c["prompt"] for c in r["calls"] if c["label"] == "closing comment").split())
+
+    def test_exactly_one_closing_comment_per_run_after_the_report(self):
+        scenarios = {
+            "clean": {},
+            "one round": {"audit r1": audit("h0", finding("F1", "k1"))},
+            "cap": self.new_finding_every_audit(5),
+            "came back": {"audit r1": audit("h0", finding("F1", "k1")), "audit r2": audit("h1", finding("F9", "k1"))},
+            "failed audit": {"audit r1": None},
+            "cannot push": {"pr": {"number": 7, "url": "u", "repo": "o/r", "headBranch": "feat/x", "base": "main",
+                                   "headSha": "h0", "draft": False, "canPush": False, "decisions": [],
+                                   "deviations": []}},
+        }
+        for name, overrides in scenarios.items():
+            with self.subTest(name):
+                r = run(overrides)
+                self.assertIsNone(r["error"])
+                self.assertEqual(labels(r, "closing"), ["closing comment"])
+                self.assertEqual(labels(r)[-2:], ["run report", "closing comment"])
+
+    def test_the_closing_comment_lists_what_is_open_and_links_the_report(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F2", "k2")),
+                 "audit r3": audit("h2", finding("F3", "k3")),
+                 "audit r4": audit("h3", finding("F4", "k4"), finding("M1", "km", severity="minor"),
+                                   finding("P1", "kp", pre_existing=True),
+                                   needs_decision=[{"id": "D1", "key": comment_key("kd"), "question": "keep the old API?"}])})
+        body = self.closing(r)
+        self.assertIn("https://claude.ai/artifact/run-1", body)
+        for text in ("claim F4", "claim M1", "claim P1", "keep the old API?"):
+            self.assertIn(text, body)
+        self.assertIn("cap of 3 round(s)", body)
+        self.assertIn("rethink the approach", body)
+        self.assertIn("gh api repos/o/r/issues/7/comments", body)
+        self.assertNotIn("claim F1", body)
+
+    def test_a_clean_run_comment_says_nothing_is_open(self):
+        body = self.closing(run())
+        self.assertIn("Nothing is open", body)
+        self.assertIn("https://claude.ai/artifact/run-1", body)
+
+    def test_a_report_with_no_link_is_said_in_the_comment_and_is_a_deviation(self):
+        r = run({"run report": {"status": "ok", "report": "report"}})
+        self.assertIn("no link to its run report", self.closing(r))
+        self.assertTrue(any("no link" in t for t in texts(r, "deviation")))
+
+    def test_the_closing_comment_posts_the_body_as_given_and_asks_for_no_review(self):
+        r = run()
+        text = self.closing(r)
+        self.assertIn("Post exactly one comment", text)
+        self.assertIn("Never request a review", text)
+        self.assertEqual(r["out"]["comment"]["posted"], True)
+        self.assertEqual(r["out"]["comment"]["url"], "https://example.test/o/r/pull/7#c1")
+
+    def test_a_failed_closing_comment_is_a_deviation(self):
+        r = run({"closing comment": None})
+        self.assertIsNone(r["error"])
+        self.assertIn("The agent that posts the closing comment failed; no comment was posted.",
+                      texts(r, "deviation"))
+
+    def raw_closing(self, r):
+        return next(c["prompt"] for c in r["calls"] if c["label"] == "closing comment")
+
+    def section(self, r, title):
+        """The lines of the closing comment's section whose heading starts with title, or None."""
+        body = self.raw_closing(r).split("Body:", 1)[1]
+        for part in body.split("\n### ")[1:]:
+            head, _, rest = part.partition("\n")
+            if head.startswith(title):
+                return [line for line in rest.splitlines() if line.startswith("- ")]
+        return None
+
+    def test_a_failed_audit_after_a_push_says_the_pushed_head_was_not_audited(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "audit r2": None})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["audited"], "h0")
+        body = self.closing(r)
+        self.assertNotIn("last audited h1", body)
+        self.assertIn("last audited h0", body)
+        self.assertIn("pushed h1, which no audit checked", body)
+        # F1 was fixed and pushed in h1; the comment must not call it open.
+        self.assertIsNone(self.section(r, "Open"))
+        self.assertTrue(any("claim F1" in line for line in self.section(r, "Fixed in h1")))
+        self.assertIn("no audit checked h1", prompt(r, "run report"))
+
+    def test_a_pushed_fix_with_unknown_ci_after_a_failed_audit_is_not_listed_as_open(self):
+        pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "wait r1": pending, "wait r1.2": pending, "wait r1.3": pending, "audit r2": None})
+        self.assertIsNone(r["error"])
+        self.assertIsNone(self.section(r, "Open"))
+        self.assertTrue(any("claim F1" in line for line in self.section(r, "Pushed in h1")))
+
+    def test_a_closing_comment_for_ci_still_running_does_not_read_as_clean(self):
+        pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "wait r1": pending, "wait r1.2": pending, "wait r1.3": pending,
+                 "audit r2": audit("h1", ci="pending")})
+        body = self.closing(r)
+        self.assertNotIn("Nothing is open", body)
+        self.assertNotIn("stopped early", body)
+        self.assertIn("CI was still running on h1", body)
+
+    def test_threads_are_resolved_when_the_audit_gives_a_short_sha_of_the_pushed_commit(self):
+        full = "abcdef1234567890abcdef1234567890abcdef12"
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "fix r1": {"pushed": True, "headSha": full, "fixed": ["F1"], "refuted": [], "needsDecision": [],
+                            "checks": [], "decisions": [], "deviations": []},
+                 "wait r1": waited(full, draft=True),
+                 "audit r2": audit("abcdef1", addressed=[addressed("A1", "k1", "T1")])})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "resolve"), ["resolve r2"])
+
+    def test_the_closing_comment_gives_no_orders_meant_for_the_report_agent(self):
+        scenarios = {
+            "cap": self.new_finding_every_audit(5),
+            "came back": {"audit r1": audit("h0", finding("F1", "k1")), "audit r2": audit("h1", finding("F9", "k1"))},
+        }
+        for name, overrides in scenarios.items():
+            with self.subTest(name):
+                body = self.closing(run(overrides))
+                self.assertNotIn("List each", body)
+                self.assertNotIn("Name each", body)
+                self.assertNotIn("say to rethink", body)
+
+    def test_findings_the_fixer_left_for_a_person_are_in_the_needs_a_person_section(self):
+        unpushed = {"headSha": "h0", "pushed": False, "fixed": [], "refuted": [], "needsDecision": ["F2"],
+                    "checks": [], "decisions": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "fix r1": unpushed})
+        self.assertEqual(r["out"]["stop"], "nothing pushed")
+        needs = self.section(r, "Needs a person")
+        self.assertTrue(needs and any("`F2`" in line and "claim F2" in line for line in needs), needs)
+        self.assertFalse(any("`F2`" in line for line in self.section(r, "Open")))
+        self.assertTrue(any("`F1`" in line for line in self.section(r, "Open")))
+
+    def test_a_finding_that_came_back_is_listed_once(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "audit r2": audit("h1", finding("F9", "k1"))})
+        self.assertEqual(self.raw_closing(r).count("`F9`"), 1)
+        self.assertTrue(any("`F9`" in line for line in self.section(r, "Fixed in an earlier round")))
+
+    def test_a_late_closing_comment_problem_is_named_by_the_session(self):
+        text = " ".join(SKILL_DIR.joinpath("SKILL.md").read_text().split())
+        self.assertNotIn("The run has already posted one comment", text)
+        self.assertIn("`comment.posted`", text)
+        self.assertIn("`closing comment`", text)
+
+    def test_an_audit_of_another_head_names_the_threads_left_unresolved(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("hX", addressed=[addressed("A1", "k1", "T1"), addressed("A2", "k2", "T2")])})
+        self.assertEqual(r["out"]["stop"], "nothing open")
+        text = next(t for t in texts(r, "deviation") if "resolved no thread" in t)
+        self.assertNotIn("the next audit of a pushed commit picks them up", text)
+        self.assertIn("T1", text)
+        self.assertIn("T2", text)
+        self.assertIn("review-resolve", text)
+
+    def test_a_thread_this_run_did_not_fix_names_the_fixing_commit_the_audit_found(self):
+        old = {**addressed("A3", "k-old", "T3"), "fixingCommit": "hOld"}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", addressed=[old, addressed("A4", "k-none", "T4")])})
+        self.assertIn('"fixingCommit"', prompt(r, "audit r1"))
+        text = prompt(r, "resolve r2")
+        self.assertIn('"thread": "T3", "fixingCommit": "hOld", "fixedByThisRun": false', text)
+        self.assertIn("Fixed in hOld, found addressed at h1 by the fix loop's audit.", text)
+        # With no fixing commit from the audit, the reply says so rather than naming the audited head as one.
+        self.assertIn("found no single fixing commit", text)
+
+    def test_an_unread_pull_request_gets_no_comment(self):
+        r = run({"pr": None})
+        self.assertEqual(labels(r), ["pr", "run report"])
+        self.assertTrue(any("no closing comment" in t for t in texts(r, "deviation")))
 
     # --- Trusted feedback (#199) -------------------------------------------------------------
 

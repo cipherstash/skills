@@ -13,7 +13,8 @@ export const meta = {
 // Arguments (short values only)
 //   pr          pull request number or URL (required)
 //   rounds      the round cap: rounds that fix and push (default 3)
-//   waitRounds  on a draft, times to wait for CI on a pushed commit while it is still running (default 3)
+//   waitRounds  in a round that waits for CI only (a draft, no automated reviewer, or a draft state never
+//               read), times to wait for CI on a pushed commit while it is still running (default 3)
 //   reviewer    the login of the repository's automated reviewer (default cipherstash-agent, the account
 //               .github/workflows/claude-review.yml reviews as)
 //
@@ -24,7 +25,8 @@ export const meta = {
 // reviewer (no .github/workflows/claude-review.yml on the base branch), it waits for CI only, and the
 // report says those fixes were not reviewed. A finding counts as fixed only once CI on its commit has
 // passed (ADR 0014), in the wait or in the next audit of that same commit; until then it is pushed, not
-// fixed. A failing check is a finding the next round fixes. The head the last round pushed is audited
+// fixed. A fix whose CI failed is reported as pushed, CI failed, and the failing check is a finding the
+// next round fixes. The head the last round pushed is audited
 // once more, so the report says what is open on it. The run stops when nothing that keeps it going is
 // open, when a round pushes nothing, when a finding a round fixed comes back open, or at the cap. With
 // nothing else open while CI is still running on the head, it stops saying so, not calling the head clean.
@@ -311,9 +313,12 @@ const confirmFixed = why => {
   note(`wait r${pending.round}`, 'decision', [`Counted round ${pending.round}'s fixes as fixed: ${why}.`])
   pending = null
 }
-const dropPending = why => {
+// Fixes CI on their commit did not pass are pushed, not fixed; ciFailed marks those whose CI failed, which
+// the report calls "pushed, CI failed".
+const dropPending = (why, ciFailed = false) => {
   if (!pending) return
   pending.entry.notFixedBecause = why
+  pending.entry.ciFailed = ciFailed
   note(`wait r${pending.round}`, 'decision', [`Round ${pending.round}'s fixes are pushed, not fixed: ${why}.`])
   pending = null
 }
@@ -386,6 +391,7 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   if (pending) {
     const same = sameSha(audit.headSha, pending.head)
     if (same && ci === 'passed') confirmFixed(`the audit saw CI pass on ${head}`)
+    else if (same && ci === 'failed') dropPending(`CI failed on ${head}`, true)
     else dropPending(!same ? `the head moved to ${audit.headSha} before CI on ${pending.head} was seen to pass` : `CI on ${head} is ${ci}`)
   }
   if (ci === 'pending') note(`audit r${round}`, 'deviation', [`CI was still running on ${head} when it was audited.`])
@@ -500,7 +506,7 @@ ${JSON.stringify(keep, null, 2)}`, {
     needsDecisionBy.set(f ? f.key : `id:${id}`, f ? { id, key: f.key, claim: f.claim, round, from: 'fix' } : { id, round, from: 'fix' })
   }
   // Fixes count as fixed only once CI on their commit has passed; until then they are pushed, not fixed.
-  Object.assign(entry, { fixed: [], pushedNotFixed: fix.fixed, refuted: fix.refuted, needsDecision: fix.needsDecision, pushed: fix.pushed, checks: fix.checks })
+  Object.assign(entry, { fixed: [], pushedNotFixed: fix.fixed, ciFailed: false, refuted: fix.refuted, needsDecision: fix.needsDecision, pushed: fix.pushed, checks: fix.checks })
   if (!fix.pushed) {
     note(`fix r${round}`, 'decision', [`Stopped: round ${round} pushed nothing, so another round would audit the same head.`])
     stop = 'nothing pushed'
@@ -583,7 +589,7 @@ ${RULES}
     pending.head = head
   }
   if (waited && waited.ci === 'passed') confirmFixed(`CI passed on ${head}`)
-  else if (waited && waited.ci === 'failed') dropPending(`CI failed on ${head}`)
+  else if (waited && waited.ci === 'failed') dropPending(`CI failed on ${head}`, true)
   entry.wait = waited
   entry.waitedMinutes = waitedMinutes
   entry.draft = draft
@@ -623,7 +629,7 @@ const unreviewed = summary.notReviewed.map(r => `Round ${r.round}'s fixes at ${r
   : r.why === 'no attestation' ? `no review attestation for that commit arrived ${waitedFor(r)}`
   : 'no wait agent read the pull request\'s draft state'}.`).join('\n')
 const notFixed = rounds.filter(r => r.pushedNotFixed && r.pushedNotFixed.length)
-  .map(r => `Round ${r.round}'s ${r.pushedNotFixed.join(', ')} at ${r.head}: ${r.notFixedBecause || 'CI on that commit was not seen to pass'}.`).join('\n')
+  .map(r => `Round ${r.round}'s ${r.pushedNotFixed.join(', ')} at ${r.head}: ${r.ciFailed ? 'pushed, CI failed' : 'pushed, not fixed'} (${r.notFixedBecause || 'CI on that commit was not seen to pass'}).`).join('\n')
 const why = {
   'nothing open': 'Nothing that keeps the run going is open: no confirmed critical or major finding about the change, and no failing CI.',
   'CI still running': `No confirmed critical or major finding about the change is open, but CI was still running on ${head}
@@ -642,6 +648,7 @@ The run was unattended. Do not change any code, pull request, or issue.
 Why it stopped: ${why}
 ${unreviewed ? `\nSay which fixes no automated review looked at:\n${unreviewed}\n` : ''}${notFixed ? `
 Report these findings (pushedNotFixed) as pushed but not fixed: a finding is not fixed until CI on its commit has passed.
+Where CI failed on that commit (ciFailed), call them "pushed, CI failed".
 ${notFixed}
 ` : ''}
 Report each entry in the ledger below, a decision or a deviation, with its analysis and impact. Then, for the

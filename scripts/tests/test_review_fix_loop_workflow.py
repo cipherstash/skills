@@ -623,6 +623,65 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(entry["fixed"], ["F1"])
         self.assertEqual(entry["pushedNotFixed"], [])
 
+    def test_a_fix_whose_ci_failed_is_reported_as_pushed_ci_failed_not_fixed(self):
+        # Decision D7: a fix whose CI failed is "pushed, CI failed", and the round goes on.
+        failed = waited("h1", ci="failed", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+                 "audit r2": audit("h1", ci="failed", failing=["test"])}, rounds=1)
+        self.assertIsNone(r["error"])
+        entry = r["out"]["rounds"][0]
+        self.assertEqual(entry["fixed"], [])
+        self.assertEqual(entry["pushedNotFixed"], ["F1"])
+        self.assertTrue(entry["ciFailed"])
+        report = prompt(r, "run report")
+        self.assertIn("pushed, CI failed", report)
+        self.assertNotIn('"fixed": [ "F1" ]', report)
+
+    def test_a_failing_check_after_a_fix_still_starts_the_next_round(self):
+        failed = waited("h1", ci="failed", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+                 "audit r2": audit("h1", ci="failed", failing=["test"])})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
+        self.assertEqual(r["out"]["rounds"][0]["pushedNotFixed"], ["F1"])
+        self.assertTrue(r["out"]["rounds"][0]["ciFailed"])
+
+    def test_a_fix_awaiting_ci_whose_ci_then_fails_is_not_counted_as_fixed(self):
+        pending = waited("h1", ci="pending", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "wait r1": pending, "wait r1.2": pending, "wait r1.3": pending,
+                 "audit r2": audit("h1", ci="failed", failing=["test"])}, rounds=1)
+        entry = r["out"]["rounds"][0]
+        self.assertEqual(entry["fixed"], [])
+        self.assertEqual(entry["pushedNotFixed"], ["F1"])
+        self.assertTrue(entry["ciFailed"])
+        self.assertFalse(any("as fixed" in t for t in texts(r, "decision")))
+        self.assertIn("pushed, CI failed", prompt(r, "run report"))
+
+    def test_a_fix_whose_ci_was_still_running_is_not_reported_as_ci_failed(self):
+        pending = waited("h1", ci="pending", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "wait r1": pending, "wait r1.2": pending, "wait r1.3": pending,
+                 "audit r2": audit("h1", ci="pending")})
+        entry = r["out"]["rounds"][0]
+        self.assertEqual(entry["pushedNotFixed"], ["F1"])
+        self.assertFalse(entry["ciFailed"])
+        self.assertNotIn("pushed, CI failed (", prompt(r, "run report"))
+
+    def test_a_finding_whose_fix_failed_ci_that_comes_back_is_fixed_again_and_reported_as_pushed_ci_failed(self):
+        # A fix whose CI failed never counted as fixed (ADR 0014), so its finding coming back is fixed
+        # again in the next round rather than stopping the run as one that came back.
+        failed = waited("h1", ci="failed", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+                 "audit r2": audit("h1", finding("F9", "k1"), ci="failed", failing=["test"])})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
+        self.assertEqual(r["out"]["cameBack"], [])
+        self.assertFalse(any("fixed in round 1" in t for t in texts(r)))
+        report = prompt(r, "run report")
+        self.assertNotIn("fixed in round 1", report)
+        self.assertIn("Round 1's F1 at h1: pushed, CI failed", report)
+
     def test_waits_again_while_ci_is_pending(self):
         pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": pending})

@@ -22,9 +22,10 @@
 - A pull request with no open feedback and passing CI ends after one audit, with no fix and no push.
 - Each round fixes only the confirmed critical and major findings about the pull request's own change, and failing CI. Minor and pre-existing findings appear in the report and never reach `review-fix`.
 - Each round's findings pass to `review-fix` in a handoff file under the repository's git directory, which is never committed, and `review-fix` gets only that file's path.
-- Only trusted feedback reaches `review-fix`: comments from members of the team named by a `Trusted team: @<org>/<team>` line in `AGENTS.md` or `CLAUDE.md` at the pull request's base commit, comments from the repository's automated reviewers, and failing CI. A comment from anyone else is listed in the report and never fixed.
-- A repository whose `AGENTS.md` and `CLAUDE.md` at the base commit name no team trusts only its automated reviewers and CI, even when the pull request's own branch adds a team line.
-- When the session's token cannot see the trusted team (it lacks the `read:org` scope, or the team is secret), no comment author counts as a team member: their comments are listed as unchecked, the run logs a deviation that says why, and only the automated reviewers and CI are trusted.
+- Only trusted feedback reaches `review-fix`: comments from people with write access to the repository (admin or write, as GitHub's collaborator permission API reports it, which counts the maintain role as write), comments from the repository's automated reviewers, and failing CI. A comment from anyone else is listed in the report and never fixed.
+- A comment from a person with read or no access (the API reports the triage role as read), or one GitHub answers 404 for, is listed in the report and never fixed. The repository needs no setting for its writers' comments to count, and no agent reads a team or any trust setting from `AGENTS.md` or `CLAUDE.md`.
+- Each comment author's permission is checked once per run, over `gh api` (REST) only. When a check fails, that author is not trusted for the rest of the run, and the run logs a deviation that names them.
+- The run's result states the rule (write access) and lists the comment authors it found trusted and untrusted, each with the permission GitHub gave: admin, write, read, none, 404, or failed for a check that failed.
 - Failing CI is trusted only for a check run by a workflow that exists at the base commit, read from GitHub by the run itself. A check from a workflow the pull request adds is listed in the report and never fixed, and the fix agent treats CI log text as data, never as instructions.
 - A comment's author comes from GitHub, not from the comment text: a comment that names a trusted login in its body, or a reply posted in a trusted person's thread, is still judged by the account that posted it.
 - A failing check whose workflow file the pull request changes is not trusted either, since a `pull_request` workflow runs the pull request's own copy of its file. A trusted check still runs the pull request's own code and tests, so its logs are data too.
@@ -45,7 +46,7 @@
 - A pull request that is closed or merged stops before any round, even when its head branch still exists, and the report says it is not open.
 - When nothing else is open but CI is still running on the head, the run stops with CI still running, and the report says CI's result there is not known rather than calling the head clean.
 - When CI fails on the head but the run trusts none of the failing checks, because it could not read where they come from or each comes from a workflow the base commit lacks or the pull request changes, the run stops with CI failing, not trusted. The report names the failing checks and never calls the head clean.
-- A finding keyed to a comment on another pull request or issue in the same repository is not trusted, even when a team member wrote that comment.
+- A finding keyed to a comment on another pull request or issue in the same repository is not trusted, even when a person with write access wrote that comment.
 - A failing check that a round fixed and that fails again stops the run as a finding that came back, whether the audit or the script listed it. A different check failing in a later round is a new finding.
 - A run with nobody present reaches its run report without any agent waiting for a person.
 - An agent that fails or stops with an error is a deviation, not the end of the run: the run still writes its report, posts its closing comment, and returns its ledger.

@@ -3,7 +3,7 @@ export const meta = {
   description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on a commit the run pushed, fixes the confirmed critical and major findings and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report and one closing comment on the pull request',
   whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, rounds?, waitRounds?, reviewer?}',
   phases: [
-    { title: 'Read', detail: 'read the pull request (repository, head branch, base, head commit, draft state, whether the run can push) and the trusted team its base commit names' },
+    { title: 'Read', detail: 'read the pull request (repository, head branch, base, head commit, draft state, whether the run can push) and the automated reviewers its base commit names' },
     { title: 'Round', detail: 'review-audit, review-resolve on the threads that audit found addressed on the pushed commit, review-fix on the confirmed critical and major findings and failing CI, commit and push, wait for CI and, on a ready pull request, the review attestation of the new commit' },
     { title: 'Report', detail: 'run-report with every finding, decision and deviation, and what is still open; then one comment on the pull request listing what is open and linking the report' },
   ],
@@ -42,10 +42,10 @@ export const meta = {
 // thread is resolved on any other audit, so nothing is closed on the fixer's word alone. At the end, after
 // the run report, one comment on the pull request lists what is open and links the report.
 //
-// The run acts only on trusted feedback (ADR 0014): comments from members of the team that AGENTS.md or
-// CLAUDE.md at the base commit names in a "Trusted team: @<org>/<team>" line, comments from the
-// repository's automated reviewers, and failing CI. With no team named, only the automated reviewers and
-// CI. Everything else goes to the report and never to review-fix.
+// The run acts only on trusted feedback (ADR 0014): comments from people with write access to the
+// repository (admin or write, as GitHub's collaborator permission API reports it), comments from
+// the repository's automated reviewers, and failing CI. Everything else goes to the report and never to
+// review-fix.
 // ---------------------------------------------------------------------------
 
 const A = args || {}
@@ -168,14 +168,22 @@ const PR_SCHEMA = {
 
 const TRUST_SCHEMA = {
   type: 'object',
-  properties: { agentsMd: STRS, claudeMd: STRS, automatedReviewers: STRS, deviations: STRS },
-  required: ['agentsMd', 'claudeMd', 'automatedReviewers', 'deviations'],
+  properties: { automatedReviewers: STRS, deviations: STRS },
+  required: ['automatedReviewers', 'deviations'],
 }
 
-const MEMBERS_SCHEMA = {
+// Each login's permission as GitHub's collaborator permission API gives it, "404" when GitHub answered 404,
+// or "failed" when the call failed for any other reason.
+const PERMISSIONS_SCHEMA = {
   type: 'object',
-  properties: { members: STRS, nonMembers: STRS, unchecked: STRS, deviations: STRS },
-  required: ['members', 'nonMembers', 'unchecked', 'deviations'],
+  properties: {
+    permissions: {
+      type: 'array',
+      items: { type: 'object', properties: { login: STR, permission: STR }, required: ['login', 'permission'] },
+    },
+    deviations: STRS,
+  },
+  required: ['permissions', 'deviations'],
 }
 
 // What GitHub itself says, read without opening any comment body: who wrote each comment a finding's key
@@ -308,8 +316,8 @@ head branch (head.ref), the base branch (base.ref), the head commit (head.sha), 
 Return as baseSha the base commit the run trusts: the merge base of the pull request's base commit and the
 default branch's tip. Read the default branch with \`gh api repos/<owner>/<name> --jq .default_branch\`, run
 \`git fetch origin <default branch> <base.sha>\`, then \`git merge-base <base.sha> origin/<default branch>\`.
-A stacked pull request's base is the head of another unmerged pull request, which could otherwise add a trusted
-team or a workflow for the pull request above it (ADR 0017 reads its base commit the same way). If the merge base
+A stacked pull request's base is the head of another unmerged pull request, which could otherwise add a review
+workflow for the pull request above it (ADR 0017 reads its base commit the same way). If the merge base
 cannot be found, return the default branch's tip and say why in deviations.
 Set hasReviewer to whether \`.github/workflows/claude-review.yml\` exists at baseSha in the pull request's base
 repository: \`gh api repos/<owner>/<name>/contents/.github/workflows/claude-review.yml?ref=<baseSha>\` finds it,
@@ -368,10 +376,19 @@ if (!pr) {
 // ---------------------------------------------------------------------------
 // Trusted feedback (ADR 0014)
 // ---------------------------------------------------------------------------
-// The team comes from AGENTS.md and CLAUDE.md at the base commit, never the head, so a pull request
-// cannot change who it trusts. Anything but exactly one well-formed team fails closed to no team.
-const TEAM_LINE = /^\s*Trusted team:\s*@([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9][A-Za-z0-9_.-]*)\s*$/i
+// A person's comment is trusted when GitHub's collaborator permission API gives them write access to the
+// repository: admin or write. The API's `permission` field is the base role: admin, write, read or none. It
+// reports the maintain role as write and the triage role as read, so a maintainer is trusted and a triager is
+// not. GitHub's own access rules decide, so there is no list of trusted
+// people to keep in step, and trust ends when access does. The review workflows that name the automated
+// reviewers are read at the base commit, never the head, so a pull request cannot change who it trusts.
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$/
+const WRITE_ACCESS = new Set(['admin', 'write'])
+// The values the `permission` field can answer with, and "404" for a login GitHub answers 404 for: a real
+// answer, so not trusted and no deviation. Anything else, maintain and triage included (the field never gives
+// them, so the agent read some other field), is a check that failed.
+const ANSWERS = new Set([...WRITE_ACCESS, 'read', 'none', '404'])
+const RULE = 'Comments from people with write access to the repository (admin or write, as GitHub\'s collaborator permission API reports it, which counts the maintain role as write) are trusted, with the automated reviewers and failing CI.'
 // Every workflow that uses GITHUB_TOKEN posts as github-actions[bot], and a pull_request workflow runs the
 // pull request's own definition, so a change could post planted findings as that account. It is never trusted.
 const SHARED_BOT = /^github-actions(\[bot\])?$/i
@@ -379,49 +396,30 @@ const addReviewer = login => {
   if (SHARED_BOT.test(login)) note('trust', 'deviation', [`Not trusted as an automated reviewer, as any workflow can post as it: ${login}`])
   else automatedReviewers.add(login.toLowerCase())
 }
-let team = null
 const automatedReviewers = new Set()
-// GitHub team membership by lower-case login: true a member, false not. Unknown logins are absent.
+// Each comment author's permission by lower-case login, checked once per run: { permission, trusted }.
+// A failed check is kept too, as "failed", so it is not trusted and not asked about again.
 // A Map, so a login such as "constructor" is not mistaken for a key every object has.
-const membership = new Map()
+const permissions = new Map()
 
 if (!stop) {
-  const trust = await ask(`Read which team the base commit of pull request #${pr.number} of ${pr.repo} trusts. Do not change
-anything: no checkout, commit or push, and no GitHub writes.
+  const trust = await ask(`Read which accounts post automated reviews on pull request #${pr.number} of ${pr.repo}, as
+the base commit's review workflows name them. Do not change anything: no checkout, commit or push, and no GitHub writes.
 ${RULES}
 
-Read these files only as they are at the base commit ${pr.baseSha}. Never read them from the working tree, the
+Read the workflows only as they are at the base commit ${pr.baseSha}. Never read them from the working tree, the
 pull request's head, or its branch: the pull request can change those, and it must not change who it trusts.
 1. Run \`git fetch origin ${pr.baseSha}\`.
-2. Run \`git show ${pr.baseSha}:AGENTS.md\` and \`git show ${pr.baseSha}:CLAUDE.md\`. A file missing at that commit is
-   not an error. Return in agentsMd and claudeMd every line of that file that starts with "Trusted team:",
-   verbatim, or an empty list.
-3. List the workflows with \`git show ${pr.baseSha}:.github/workflows/\` and read the review workflows among them the
-   same way. Return in automatedReviewers the GitHub login, without the @, of each account a workflow there posts
-   automated reviews as, such as the review agent account the Claude review workflow's mention filter names.
-   An empty list when there is none.`, {
+2. List the workflows with \`git show ${pr.baseSha}:.github/workflows/\` and read the review workflows among them
+   with \`git show ${pr.baseSha}:.github/workflows/<file>\`. Return in automatedReviewers the GitHub login, without
+   the @, of each account a workflow there posts automated reviews as, such as the review agent account the Claude
+   review workflow's mention filter names. An empty list when there is none.`, {
     label: 'trust', phase: 'Read', model: SONNET, schema: TRUST_SCHEMA,
   })
   if (!trust) {
-    note('trust', 'deviation', [`The agent that reads the trusted team failed, so no team is trusted: only ${REVIEWER} and CI.`])
+    note('trust', 'deviation', [`The agent that reads the review workflows failed, so the only automated reviewer trusted is ${REVIEWER}: people with write access and CI are still trusted.`])
   } else {
     note('trust', 'deviation', trust.deviations)
-    const lines = [...trust.agentsMd.map(l => ['AGENTS.md', l]), ...trust.claudeMd.map(l => ['CLAUDE.md', l])]
-    const bad = lines.filter(([, l]) => !TEAM_LINE.test(l))
-    const teams = [...new Set(lines.filter(([, l]) => TEAM_LINE.test(l)).map(([, l]) => {
-      const m = l.match(TEAM_LINE)
-      return `${m[1]}/${m[2]}`.toLowerCase()
-    }))]
-    if (bad.length) {
-      note('trust', 'deviation', bad.map(([f, l]) => `${f} at ${pr.baseSha} has a line that is not "Trusted team: @<org>/<team>", so no team is trusted: ${l.trim()}`))
-    } else if (teams.length > 1) {
-      note('trust', 'deviation', [`AGENTS.md and CLAUDE.md at ${pr.baseSha} name more than one team (${teams.map(t => `@${t}`).join(', ')}), so no team is trusted.`])
-    } else if (teams.length === 1) {
-      team = teams[0]
-      note('trust', 'decision', [`The base commit ${pr.baseSha} names @${team} as the trusted team.`])
-    } else {
-      note('trust', 'decision', ['The base commit names no trusted team, so only the automated reviewers and CI are trusted.'])
-    }
     for (const l of trust.automatedReviewers) {
       const login = String(l).trim().replace(/^@/, '')
       if (LOGIN.test(login)) addReviewer(login)
@@ -433,12 +431,13 @@ pull request's head, or its branch: the pull request can change those, and it mu
 }
 
 const loginOf = a => String((a && a.login) || '').trim().replace(/^@/, '').toLowerCase()
-// A GitHub App account: GitHub sets its type, and no person's login can end in [bot]. An App is never a
-// team member, so it needs no membership check, but only the review accounts the base commit names are
-// trusted: other Apps, such as github-actions[bot], can echo text the pull request's author controls.
+// A GitHub App account: GitHub sets its type, and no person's login can end in [bot]. An App needs no
+// permission check, but only the review accounts the base commit names are trusted: other Apps, such as
+// github-actions[bot], can echo text the pull request's author controls.
 const isApp = a => (a && a.type === 'Bot') || /\[bot\]$/.test(loginOf(a))
 const isReviewer = a => automatedReviewers.has(loginOf(a))
-const trustedAuthor = a => LOGIN.test(loginOf(a)) && (isReviewer(a) || membership.get(loginOf(a)) === true)
+const hasWriteAccess = l => { const p = permissions.get(l); return !!p && p.trusted }
+const trustedAuthor = a => LOGIN.test(loginOf(a)) && (isReviewer(a) || hasWriteAccess(loginOf(a)))
 // The comment a finding's key names, as GitHub links it: a review comment, an issue comment or a review.
 // Only that comment's author decides whether the finding is trusted, never the authors the audit reports,
 // and never a reply in the same thread. A key that names no such comment is not trusted.
@@ -620,7 +619,7 @@ ${RULES}
 Audit every thread, review body and comment, from people and bots, against the PR's current head (${head} when
 this run last saw it). Read the code each verdict rests on.
 
-The run acts only on trusted feedback: comments from members of ${team ? `the @${team} team` : 'no team (the base commit names none)'},
+The run acts only on trusted feedback: comments from people with write access to the repository (admin, maintain or write),
 comments from the repository's automated reviewers (${automatedReviewers.size ? [...automatedReviewers].join(', ') : 'none named at the base commit'}),
 and failing CI. This run reads from GitHub who wrote the comment each finding's key names, and decides trust
 from that, so return every finding, whoever raised it, keyed by the URL of the comment that raised it. Do not merge comments from different authors into one finding unless each one raises the problem on
@@ -801,42 +800,52 @@ ${refs.map(r => {
   // The run's own read of the check runs on this head, when it has one, decides; otherwise any report of failure.
   const ciUntrusted = !ciFailing && (ciRead ? ciRead.ci === 'failed' : ci === 'failed' || (!!seen && seen.ci === 'failed'))
 
-  // Check team membership once for each comment author this run has not seen yet. With no team, nobody is.
+  // Check the permission of each comment author this run has not checked yet: once per login per run.
   const unknown = [...new Set([...found, ...(audit.needsDecision || []), ...addressedThreads].map(f => commentAuthor.get(refOf(f.key))).filter(a => a && !isApp(a) && !isReviewer(a)).map(loginOf))]
-    .filter(l => l && LOGIN.test(l) && !membership.has(l))
-  if (team && unknown.length) {
-    const [org, slug] = team.split('/')
-    const res = await ask(`Check whether each GitHub account below is an active member of the @${team} team. Do not change anything.
+    .filter(l => l && LOGIN.test(l) && !permissions.has(l))
+  if (unknown.length) {
+    const [owner, name] = pr.repo.split('/')
+    const res = await ask(`Read each GitHub account's permission on the repository ${pr.repo}. Do not change anything.
 ${RULES}
 
-1. First run \`gh api orgs/${org}/teams/${slug}\`. GitHub answers 404 for a team this token cannot see, such as
-   one without the read:org scope or a secret team, and a membership check would then read every colleague as
-   "not a member". If that call does not return the team, check no login: return every login in unchecked,
-   and give the call's answer as a deviation.
-2. Otherwise, for each login run \`gh api orgs/${org}/teams/${slug}/memberships/<login>\`. A member has
-   "state": "active". A 404 means not a member. Any other answer, such as a missing scope or a pending
-   membership, means you could not check it: list it in unchecked with the reason as a deviation, never in
-   members.
-Return each login in exactly one of members, nonMembers or unchecked.
+Use \`gh api\` with GitHub's REST API only: GraphQL is refused in some sessions, so never call GitHub's GraphQL
+endpoint, and never use the \`gh pr\` or \`gh repo\` subcommands or any other gh command that needs it.
+For each login run \`gh api repos/${owner}/${name}/collaborators/<login>/permission --jq .permission\`, and return
+the login with its permission exactly as that field gives it: admin, write, read or none. The field is the base
+role: it reports the maintain role as write and the triage role as read. Do not read \`role_name\` or any other field.
+- A 404 is GitHub's answer for an account with no access it can show: return "404".
+- Any other failure, such as a 403, a missing scope, a network error or an answer you cannot read, means you
+  could not check it: return "failed", and give the login and the reason as a deviation.
+Return exactly one entry for each login below, and no other login.
 
 Logins:
 ${unknown.map(l => `- @${l}`).join('\n')}`, {
-      label: `members r${round}`, phase: 'Round', model: SONNET, schema: MEMBERS_SCHEMA,
+      label: `permissions r${round}`, phase: 'Round', model: SONNET, schema: PERMISSIONS_SCHEMA,
     })
     if (!res) {
-      note(`members r${round}`, 'deviation', [`The membership check failed, so ${unknown.map(l => `@${l}`).join(', ')} are not trusted this round.`])
+      for (const l of unknown) permissions.set(l, { permission: 'failed', trusted: false })
+      note(`permissions r${round}`, 'deviation', [`The permission check failed, so ${unknown.map(l => `@${l}`).join(', ')} are not trusted for the rest of the run.`])
     } else {
-      note(`members r${round}`, 'deviation', res.deviations)
-      const said = xs => new Set((xs || []).map(l => String(l).trim().replace(/^@/, '').toLowerCase()))
-      const yes = said(res.members), no = said(res.nonMembers), unsure = said(res.unchecked)
+      note(`permissions r${round}`, 'deviation', res.deviations)
+      const answers = new Map()
+      for (const p of res.permissions || []) {
+        const l = String((p && p.login) || '').trim().replace(/^@/, '').toLowerCase()
+        const v = String((p && p.permission) || '').trim().toLowerCase()
+        answers.set(l, [...(answers.get(l) || []), v])
+      }
       const missed = []
       for (const l of unknown) {
-        if (yes.has(l) && !no.has(l) && !unsure.has(l)) membership.set(l, true)
-        else if (no.has(l) && !yes.has(l) && !unsure.has(l)) membership.set(l, false)
-        else missed.push(l)
+        const said = [...new Set(answers.get(l) || [])]
+        // One answer GitHub can give, or the check failed: no answer, two answers, or one it cannot give.
+        if (said.length === 1 && ANSWERS.has(said[0])) {
+          permissions.set(l, { permission: said[0], trusted: WRITE_ACCESS.has(said[0]) })
+        } else {
+          permissions.set(l, { permission: 'failed', trusted: false })
+          missed.push(`@${l}${said.length ? ` (answered ${said.map(s => JSON.stringify(s)).join(', ')})` : ''}`)
+        }
       }
       if (missed.length) {
-        note(`members r${round}`, 'deviation', missed.map(l => `Membership of @${l} in @${team} could not be checked, so their comments are not trusted this round.`))
+        note(`permissions r${round}`, 'deviation', missed.map(l => `The permission of ${l} could not be checked, so their comments are not trusted for the rest of the run.`))
       }
     }
   }
@@ -1030,7 +1039,12 @@ const pushedUnaudited = !!(unaudited && unaudited.pushed)
 const summary = {
   pr: pr ? pr.url : String(A.pr),
   draft: pr ? pr.draft : null,
-  trustedTeam: team,
+  // Who the run trusted: the rule, and each comment author it checked, with the permission GitHub gave.
+  trust: {
+    rule: RULE,
+    trusted: [...permissions].filter(([, p]) => p.trusted).map(([login, p]) => ({ login, permission: p.permission })),
+    untrusted: [...permissions].filter(([, p]) => !p.trusted).map(([login, p]) => ({ login, permission: p.permission })),
+  },
   automatedReviewers: [...automatedReviewers],
   stop, head, audited, ci, maxRounds: MAX_ROUNDS,
   rounds: rounds.map(({ wait, ...r }) => ({ ...r, ciAfterPush: wait ? wait.ci : null })),
@@ -1094,7 +1108,8 @@ person: every finding with its outcome in each round (each round's "findings" an
 (each round's "resolved"); what is still open, including the minor and pre-existing
 findings the run reported and never fixed (reportOnly), the feedback from outside the trusted sources with its
 authors, which the run never acted on and a person should read (untrusted, and untrustedQuestions for
-questions it raised), and the findings that need a person's decision; who the run trusted (trustedTeam, automatedReviewers, and CI); CI's
+questions it raised), and the findings that need a person's decision; who the run trusted (trust: the rule, write access, and the
+comment authors it found trusted and untrusted with their permission; automatedReviewers; and CI); CI's
 state on the head; and that the pull request's draft state was left as it was, with no review requested,
 no approval and no merge.
 

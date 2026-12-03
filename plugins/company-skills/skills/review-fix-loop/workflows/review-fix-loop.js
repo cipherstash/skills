@@ -37,9 +37,10 @@ export const meta = {
 // Until #275 the fix step checks out the head branch in the session's clone, not in a worktree of its own.
 //
 // An audit that ran on the commit the previous round pushed is followed by review-resolve, which resolves
-// the threads that audit found addressed, each with a reply naming its fixing commit. No thread is
-// resolved on any other audit, so nothing is closed on the fixer's word alone. At the end, after the run
-// report, one comment on the pull request lists what is open and links the report.
+// the threads that audit found addressed, each with a reply naming its fixing commit or saying the audit
+// found none. It resolves only threads from trusted comments, and only once the fix counts as fixed. No
+// thread is resolved on any other audit, so nothing is closed on the fixer's word alone. At the end, after
+// the run report, one comment on the pull request lists what is open and links the report.
 //
 // The run acts only on trusted feedback (ADR 0014): comments from members of the team that AGENTS.md or
 // CLAUDE.md at the base commit names in a "Trusted team: @<org>/<team>" line, comments from the
@@ -467,27 +468,54 @@ const keepsGoing = f => isCi(f) || ((f.severity === 'critical' || f.severity ===
 // The round each finding was pushed in, and its id there, by its stable key.
 const fixedIn = {}
 
+// A fixing commit the audit names is posted in a reply, and the audit reads untrusted comments, so only a sha
+// is accepted.
+const SHA = /^[0-9a-f]{7,40}$/i
 // Resolve the threads that an audit of the commit the previous round pushed found addressed, each with a
 // reply naming its fixing commit: the commit this run pushed for it, or the one the audit found when this
-// run did not fix it. Only an audit of that pushed commit resolves anything, so no thread closes on the
-// fixer's word.
+// run did not fix it, or saying the audit found none. Only an audit of that pushed commit resolves anything,
+// so no thread closes on the fixer's word. It runs after CI on that commit is reconciled and after the
+// commenters are checked: a thread is resolved only when its comment is trusted, and only when its fix
+// counts as fixed (ADR 0014): a fix this run pushed once CI on its commit passed, any other once CI on the
+// audited head passed.
 async function resolveAddressed(round, prev, audit, auditFile) {
   prev.resolved = []
+  const withThread = (audit.addressed || []).filter(a => a.thread)
   if (!sameSha(audit.headSha, prev.head)) {
-    const left = (audit.addressed || []).filter(a => a.thread).map(a => a.thread)
+    const left = withThread.map(a => a.thread)
     note(`resolve r${round}`, 'deviation', [`Round ${round}'s audit ran on ${audit.headSha}, not on ${prev.head}, the commit round ${prev.round} pushed, so it resolved no thread. ` + (left.length
       ? `These threads it found addressed stay unresolved: ${left.join(', ')}. A later audit of a commit this run pushes can resolve them; if the run ends first, they are left for review-resolve.`
       : 'It found no addressed thread.')])
     return
   }
-  const threads = (audit.addressed || []).filter(a => a.thread).map(a => {
+  const untrustedThreads = withThread.filter(a => !trustedComment(a))
+  if (untrustedThreads.length) {
+    note(`resolve r${round}`, 'deviation', [`Found addressed but not resolved, as the comment that raised each is not from a trusted source: ${untrustedThreads.map(a => `${a.thread} (${a.key})`).join(', ')}.`])
+  }
+  const notFixed = []
+  const threads = withThread.filter(trustedComment).filter(a => {
     const by = fixedIn[a.key] && rounds.find(r => r.round === fixedIn[a.key].round)
-    const fixingCommit = by ? by.head : a.fixingCommit || null
+    if (by) {
+      if ((by.fixed || []).includes(fixedIn[a.key].id)) return true
+      notFixed.push(`${a.thread} (round ${by.round}'s fix ${(by.ciFailed || []).includes(fixedIn[a.key].id) ? 'was pushed, CI failed' : 'was pushed but CI on its commit is not known'})`)
+      return false
+    }
+    if (audit.ci === 'passed') return true
+    notFixed.push(`${a.thread} (CI on ${audit.headSha} is ${audit.ci || 'not reported'}, not passed)`)
+    return false
+  }).map(a => {
+    const by = fixedIn[a.key] && rounds.find(r => r.round === fixedIn[a.key].round)
+    const found = a.fixingCommit && SHA.test(String(a.fixingCommit).trim()) ? String(a.fixingCommit).trim() : null
+    if (a.fixingCommit && !found) note(`resolve r${round}`, 'deviation', [`The audit gave ${a.thread} a fixing commit that is not a sha, so its reply names none.`])
+    const fixingCommit = by ? by.head : found
     const reply = by ? `Fixed in ${fixingCommit}, audited at ${audit.headSha}.`
       : fixingCommit ? `Fixed in ${fixingCommit}, found addressed at ${audit.headSha} by the fix loop's audit.`
       : `Found addressed at ${audit.headSha} by the fix loop's audit, which found no single fixing commit.`
     return { id: a.id, thread: a.thread, fixingCommit, fixedByThisRun: !!by, reply }
   })
+  if (notFixed.length) {
+    note(`resolve r${round}`, 'deviation', [`Found addressed but not resolved, as the fix does not count as fixed until CI passes: ${notFixed.join(', ')}. A later audit of a commit this run pushes can resolve them; if the run ends first, they are left for review-resolve.`])
+  }
   if (!threads.length) return
   const res = await agent(`Resolve the review threads that round ${round}'s audit found addressed on pull request #${pr.number} of ${pr.repo}, with \`company-skills:review-resolve\`.
 ${RULES}
@@ -498,8 +526,8 @@ ${RULES}
    report on ${audit.headSha}. Resolve only the threads listed at the end of this prompt, all of which that report lists as
    addressed. Resolve no other thread, and reply to no refuted thread. If review-resolve finds the report is not current,
    do not run review-audit: resolve nothing, and say why in deviations.
-3. For each thread review-resolve resolved, post one reply under the thread's first comment that names its fixing commit:
-   the thread's "reply" text below, unchanged. Use the REST route
+3. For each thread review-resolve resolved, post one reply under the thread's first comment: the thread's "reply"
+   text below, unchanged, which names its fixing commit or says the audit found none. Use the REST route
    \`gh api repos/${pr.repo}/pulls/${pr.number}/comments/<first comment id>/replies -f body=<reply>\`. Post nothing else.
 4. Return the thread ids resolved, the thread ids replied to, and the thread ids whose resolve or reply failed, with
    gh's error for each in deviations.
@@ -517,9 +545,9 @@ ${JSON.stringify(threads, null, 2)}`, {
   const given = res.resolved.filter(t => threads.some(x => x.thread === t))
   const unknown = res.resolved.filter(t => !given.includes(t))
   if (unknown.length) note(`resolve r${round}`, 'deviation', [`The resolve agent reported threads it was not given as resolved: ${unknown.join(', ')}.`])
-  const unreplied = res.resolved.filter(t => !(res.replied || []).includes(t))
-  if (unreplied.length) note(`resolve r${round}`, 'deviation', [`Resolved with no reply naming the fixing commit: ${unreplied.join(', ')}.`])
-  prev.resolved = res.resolved
+  const unreplied = given.filter(t => !(res.replied || []).includes(t))
+  if (unreplied.length) note(`resolve r${round}`, 'deviation', [`Resolved with no reply: ${unreplied.join(', ')}.`])
+  prev.resolved = given
 }
 
 if (!stop) phase('Round')
@@ -591,7 +619,6 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   head = audit.headSha
   audited = audit.headSha
   lastAuditRound = round
-  if (prev && prev.pushed) await resolveAddressed(round, prev, audit, auditFile)
   if (!audit.ci) note(`audit r${round}`, 'deviation', [`The audit did not report CI's state on ${head}.`])
   ci = audit.ci || (wait && wait.ci) || 'unknown'
   // Fixes whose CI was still running after the wait count once this audit knows CI on that same commit.
@@ -608,7 +635,9 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   // Read from GitHub, with no comment body opened, who wrote each comment the findings point at and which
   // checks fail on the head. Trust rests on this read, never on what the audit, which reads every comment,
   // reports.
-  const refs = [...new Set([...found.filter(f => !isCi(f)), ...(audit.needsDecision || [])]
+  // Addressed threads are read too: only a trusted one is resolved.
+  const addressedThreads = prev && prev.pushed ? (audit.addressed || []).filter(a => a.thread) : []
+  const refs = [...new Set([...found.filter(f => !isCi(f)), ...(audit.needsDecision || []), ...addressedThreads]
     .map(f => refOf(f.key)).filter(r => r && !commentAuthor.has(r)))]
   const unparsed = found.filter(f => !isCi(f) && !refOf(f.key))
   if (unparsed.length) {
@@ -722,7 +751,7 @@ ${refs.map(r => {
   const ciUntrusted = !ciFailing && (ciRead ? ciRead.ci === 'failed' : ci === 'failed' || (!!seen && seen.ci === 'failed'))
 
   // Check team membership once for each comment author this run has not seen yet. With no team, nobody is.
-  const unknown = [...new Set([...found, ...(audit.needsDecision || [])].map(f => commentAuthor.get(refOf(f.key))).filter(a => a && !isApp(a) && !isReviewer(a)).map(loginOf))]
+  const unknown = [...new Set([...found, ...(audit.needsDecision || []), ...addressedThreads].map(f => commentAuthor.get(refOf(f.key))).filter(a => a && !isApp(a) && !isReviewer(a)).map(loginOf))]
     .filter(l => l && LOGIN.test(l) && !membership.has(l))
   if (team && unknown.length) {
     const [org, slug] = team.split('/')
@@ -760,6 +789,10 @@ ${unknown.map(l => `- @${l}`).join('\n')}`, {
       }
     }
   }
+
+  // Resolve what this audit of the pushed commit found addressed, now that CI on it is reconciled and the
+  // commenters are known.
+  if (prev && prev.pushed) await resolveAddressed(round, prev, audit, auditFile)
 
   // Only trusted feedback reaches the fixer or keeps the run going; the rest goes to the report.
   const kept = found.filter(trusted)
@@ -1026,8 +1059,13 @@ const cameKeys = new Set(cameBack.map(f => f.key))
 const fixedUnaudited = pushedUnaudited ? open.filter(f => (unaudited.fixed || []).includes(f.id)) : []
 // Pushed with no audit after it, and CI on that commit was never known, so not counted as fixed.
 const awaitingUnaudited = pushedUnaudited ? open.filter(f => (unaudited.awaitingCi || []).includes(f.id)) : []
+// Pushed with no audit after it, and CI on that commit failed, so not counted as fixed.
+const ciFailedUnaudited = pushedUnaudited ? open.filter(f => (unaudited.ciFailed || []).includes(f.id)) : []
 const fixerNeeds = unaudited ? unaudited.needsDecision || [] : []
-const openShown = open.filter(f => !cameKeys.has(f.key) && !fixedUnaudited.includes(f) && !awaitingUnaudited.includes(f) && !fixerNeeds.includes(f.id))
+// Refuted by the last round's fixer, with no audit after it to check.
+const refutedUnaudited = unaudited ? open.filter(f => (unaudited.refuted || []).includes(f.id)) : []
+const openShown = open.filter(f => !cameKeys.has(f.key) && !fixedUnaudited.includes(f) && !awaitingUnaudited.includes(f)
+  && !ciFailedUnaudited.includes(f) && !refutedUnaudited.includes(f) && !fixerNeeds.includes(f.id))
 const fixerNeed = id => {
   const f = open.find(x => x.id === id)
   return `- \`${id}\`: left for a person by round ${unaudited.round}'s fixer${f ? `: ${f.location}: ${f.claim}` : ''}`
@@ -1038,10 +1076,20 @@ const sections = [
     : 'Open: confirmed critical or major findings, or failing CI', openShown.map(item)],
   [`Fixed in ${head}, which no audit checked`, fixedUnaudited.map(item)],
   [`Pushed in ${head}, which no audit checked, and CI on that commit was not known, so not counted as fixed`, awaitingUnaudited.map(item)],
+  [`Pushed in ${head}, which no audit checked, and CI on that commit failed, so not counted as fixed`, ciFailedUnaudited.map(item)],
+  [`Refuted by round ${unaudited ? unaudited.round : 0}'s fixer, which no audit checked`, refutedUnaudited.map(item)],
   ['Fixed in an earlier round and open again', cameBack.map(f => `${item(f)}, ${pushedOrFixed(f)}`)],
   ['Needs a person\'s decision', [...needsDecision.map(d => `- \`${d.id}\`: ${d.question}`), ...fixerNeeds.map(fixerNeed)]],
   ['Minor, reported and not fixed', reportOnly.filter(f => !f.preExisting).map(item)],
   ['Pre-existing, about code this pull request does not change, reported and not fixed', reportOnly.filter(f => f.preExisting).map(item)],
+  // Authors in code spans, so the comment notifies no one.
+  ['From outside the trusted sources, never acted on: a person should read these', [
+    ...untrusted.map(f => `${item(f)}, from ${(f.authors || []).map(a => `\`${loginOf(a)}\``).join(', ') || 'an unknown author'}`),
+    ...untrustedQuestions.map(d => {
+      const by = loginOf(commentAuthor.get(refOf(d.key)) || '')
+      return `- \`${d.id}\`: ${d.question}, from ${by ? `\`${by}\`` : 'an unknown author'}`
+    }),
+  ]],
 ].filter(([, lines]) => lines.length)
 const body = [
   '## Review fix loop',
@@ -1052,6 +1100,7 @@ const body = [
   reportUrl ? `Run report: ${reportUrl}` : 'This run has no link to its run report; the report is in the run\'s final message.',
   '',
   ...(sections.length ? sections.flatMap(([title, lines]) => [`### ${title}`, '', ...lines, ''])
+    : !audited ? ['No audit finished, so what is open is not known.', '']
     : stop === 'CI still running' ? [] : ['Nothing is open.', '']),
 ].join('\n')
 let comment = null

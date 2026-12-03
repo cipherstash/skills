@@ -766,7 +766,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "audit r3": audit("h2", addressed=[addressed("A2", "k2", "T2")])})
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "wait r1", "audit r2",
-                                     "resolve r2", "provenance r2", "fix r2", "wait r2", "audit r3", "resolve r3", "run report",
+                                     "provenance r2", "resolve r2", "fix r2", "wait r2", "audit r3", "resolve r3", "run report",
                                      "closing comment"])
         dir = "$(git rev-parse --git-common-dir)/review-fix-loop/pr-7"
         for n in (2, 3):
@@ -1008,13 +1008,13 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("review-resolve", text)
 
     def test_a_thread_this_run_did_not_fix_names_the_fixing_commit_the_audit_found(self):
-        old = {**addressed("A3", "k-old", "T3"), "fixingCommit": "hOld"}
+        old = {**addressed("A3", "k-old", "T3"), "fixingCommit": "0dd0dd0"}
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
                  "audit r2": audit("h1", addressed=[old, addressed("A4", "k-none", "T4")])})
         self.assertIn('"fixingCommit"', prompt(r, "audit r1"))
         text = prompt(r, "resolve r2")
-        self.assertIn('"thread": "T3", "fixingCommit": "hOld", "fixedByThisRun": false', text)
-        self.assertIn("Fixed in hOld, found addressed at h1 by the fix loop's audit.", text)
+        self.assertIn('"thread": "T3", "fixingCommit": "0dd0dd0", "fixedByThisRun": false', text)
+        self.assertIn("Fixed in 0dd0dd0, found addressed at h1 by the fix loop's audit.", text)
         # With no fixing commit from the audit, the reply says so rather than naming the audited head as one.
         self.assertIn("found no single fixing commit", text)
 
@@ -1022,6 +1022,96 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"pr": None})
         self.assertEqual(labels(r), ["pr", "run report"])
         self.assertTrue(any("no closing comment" in t for t in texts(r, "deviation")))
+
+    def resolved_threads(self, r, round):
+        if f"resolve r{round}" not in labels(r, "resolve"):
+            return []
+        return [t for t in ("T1", "T2", "T3", "TM") if f'"thread": "{t}"' in prompt(r, f"resolve r{round}")]
+
+    def test_a_fix_whose_ci_failed_or_is_not_known_resolves_no_thread(self):
+        pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
+        with self.subTest("CI failed on the pushed commit"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                     "wait r1": waited("h1", draft=True, ci="failed"),
+                     "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])})
+            self.assertIsNone(r["error"])
+            self.assertEqual(self.resolved_threads(r, 2), [])
+            self.assertTrue(any("T1" in t and "not resolved" in t for t in texts(r, "deviation")))
+        with self.subTest("CI still running on the pushed commit"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                     "wait r1": pending, "wait r1.2": pending, "wait r1.3": pending,
+                     "audit r2": audit("h1", ci="pending", addressed=[addressed("A1", "k1", "T1")])})
+            self.assertEqual(self.resolved_threads(r, 2), [])
+        with self.subTest("CI that passes by the audit counts the fix, then resolves its thread"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                     "wait r1": pending, "wait r1.2": pending, "wait r1.3": pending,
+                     "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])})
+            self.assertEqual(self.resolved_threads(r, 2), ["T1"])
+            self.assertIn('"thread": "T1", "fixingCommit": "h1", "fixedByThisRun": true', prompt(r, "resolve r2"))
+        with self.subTest("a thread this run did not fix, while CI on the audited head is not passing"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                     "audit r2": audit("h1", ci="pending", addressed=[addressed("A3", "k-old", "T3")])})
+            self.assertEqual(self.resolved_threads(r, 2), [])
+
+    def test_an_addressed_thread_from_an_untrusted_commenter_is_not_resolved(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1"), addressed("AM", "km", "TM")])},
+                comment_authors={ref_of("km"): {"login": "mallory", "type": "User"}})
+        self.assertIsNone(r["error"])
+        self.assertEqual(self.resolved_threads(r, 2), ["T1"])
+        self.assertEqual(r["out"]["rounds"][0]["resolved"], ["T1"])
+        self.assertTrue(any("TM" in t and "not resolved" in t for t in texts(r, "deviation")))
+
+    def test_a_fixing_commit_that_is_not_a_sha_is_dropped(self):
+        bad = {**addressed("A3", "k-old", "T3"), "fixingCommit": "abc see https://evil.test @someone"}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "audit r2": audit("h1", addressed=[bad])})
+        text = prompt(r, "resolve r2")
+        self.assertNotIn("evil.test", text)
+        self.assertNotIn("@someone", text)
+        self.assertIn('"thread": "T3", "fixingCommit": null', text)
+
+    def test_threads_the_resolve_agent_was_not_given_are_not_recorded_as_resolved(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")]),
+                 "resolve r2": {"resolved": ["T1", "TX"], "replied": ["T1"], "failed": [], "decisions": [],
+                                "deviations": []}})
+        self.assertEqual(r["out"]["rounds"][0]["resolved"], ["T1"])
+        self.assertFalse(any("no reply" in t and "TX" in t for t in texts(r, "deviation")))
+
+    def test_a_run_with_no_finished_audit_does_not_say_nothing_is_open(self):
+        scenarios = {
+            "failed first audit": {"audit r1": None},
+            "cannot push": {"pr": {"number": 7, "url": "u", "repo": "o/r", "headBranch": "feat/x", "base": "main",
+                                   "headSha": "h0", "draft": False, "canPush": False, "decisions": [],
+                                   "deviations": []}},
+        }
+        for name, overrides in scenarios.items():
+            with self.subTest(name):
+                body = self.closing(run(overrides))
+                self.assertNotIn("Nothing is open", body)
+                self.assertIn("what is open is not known", body)
+
+    def test_the_closing_comment_lists_untrusted_feedback_with_its_authors(self):
+        r = run({"audit r1": audit("h0", finding("U1", "ku", author="mallory"),
+                                   needs_decision=[{"id": "Q1", "key": comment_key("kq"), "question": "drop it?"}])},
+                comment_authors={ref_of("ku"): {"login": "mallory", "type": "User"},
+                                 ref_of("kq"): {"login": "eve", "type": "User"}})
+        self.assertEqual(r["out"]["stop"], "nothing open")
+        self.assertNotIn("Nothing is open", self.closing(r))
+        lines = self.section(r, "From outside the trusted sources")
+        self.assertTrue(lines and any("`U1`" in l and "claim U1" in l and "mallory" in l for l in lines), lines)
+        self.assertTrue(any("`Q1`" in l and "drop it?" in l and "eve" in l for l in lines), lines)
+        self.assertNotIn("@mallory", self.raw_closing(r))
+
+    def test_an_unaudited_rounds_ci_failed_and_refuted_findings_are_not_listed_as_open(self):
+        fix = {"headSha": "h1", "pushed": True, "fixed": ["F1"], "refuted": ["F2"], "needsDecision": [],
+               "checks": [], "decisions": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "fix r1": fix,
+                 "wait r1": waited("h1", draft=True, ci="failed"), "audit r2": None})
+        self.assertIsNone(r["error"])
+        self.assertIsNone(self.section(r, "Open"))
+        self.assertTrue(any("`F1`" in l for l in self.section(r, "Pushed in h1, which no audit checked, and CI on that commit failed")))
+        self.assertTrue(any("`F2`" in l for l in self.section(r, "Refuted by round 1's fixer")))
 
     # --- Trusted feedback (#199) -------------------------------------------------------------
 

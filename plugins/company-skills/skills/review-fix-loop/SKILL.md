@@ -15,7 +15,7 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
 2. Build `args` from the command's arguments. They carry short values only:
    - a bare number or a pull request URL is `pr`;
    - `rounds <n>` sets `rounds`, the round cap. Leave it out for the default of 3.
-   - `waits <n>` sets `waitRounds`, how many times a round on a draft waits for CI while it is still running. Leave it out for the default of 3.
+   - `waits <n>` sets `waitRounds`, how many times a round that waits for CI only waits while CI is still running: a round on a draft, in a repository with no automated reviewer, with an untrusted `reviewer` account, or whose draft state was not read. Leave it out for the default of 3.
    - `reviewer <login>` sets `reviewer`, the account whose review attestation counts as the automated review. Leave it out for the default, `cipherstash-agent`. The run acts on that account's reviews only when a review workflow at the base commit names it or it has write access; otherwise the report says it was not trusted and why, and a round waits for CI only. A leading `@` is dropped.
 
    With no pull request number or URL, stop, say the run needs one, and start nothing. Pass `args` as a JSON object, not a string, with each count as a JSON number: `rounds 5` is `"rounds": 5`, not `"rounds": "5"`, which the script refuses.

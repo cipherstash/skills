@@ -13,8 +13,9 @@ export const meta = {
 // Arguments (short values only)
 //   pr          pull request number or URL (required)
 //   rounds      the round cap: rounds that fix and push (default 3)
-//   waitRounds  in a round that waits for CI only (a draft, no automated reviewer, or a draft state never
-//               read), times to wait for CI on a pushed commit while it is still running (default 3)
+//   waitRounds  in a round that waits for CI only (a draft, no automated reviewer, an untrusted reviewer
+//               account, or a draft state never read), times to wait for CI on a pushed commit while it is
+//               still running (default 3)
 //   reviewer    the login of the repository's automated reviewer (default cipherstash-agent, the account
 //               .github/workflows/claude-review.yml reviews as). Its reviews are acted on only when a review
 //               workflow at the base commit names it or it has write access.
@@ -23,7 +24,7 @@ export const meta = {
 // CI, commits and pushes, and waits. The wait reads the draft state first. On a ready pull request it
 // waits up to 30 minutes for CI and for the review attestation that names the new commit; with none, the
 // next audit uses CI alone and a deviation is logged. On a draft, or in a repository with no automated
-// reviewer (no .github/workflows/claude-review.yml on the base branch) or an untrusted reviewer account,
+// reviewer (no .github/workflows/claude-review.yml at the base commit) or an untrusted reviewer account,
 // it waits for CI only, and the report says those fixes were not reviewed. A finding counts as fixed only once CI on its commit has
 // passed (ADR 0014), in the wait or in the next audit of that same commit; until then it is pushed, not
 // fixed. A fix whose CI failed is reported as pushed, CI failed, and the failing check is a finding the
@@ -34,7 +35,6 @@ export const meta = {
 // trust, it stops saying so, not calling the head clean.
 //
 // Still to come, from the later tickets of this stack (ADR 0014 already describes them):
-// Until #274 the reviewer account counts as an automated reviewer whatever its access.
 // Until #275 the fix step checks out the head branch in the session's clone, not in a worktree of its own.
 //
 // An audit that ran on the commit the previous round pushed is followed by review-resolve, which resolves
@@ -375,7 +375,7 @@ if (!pr) {
   note('read', 'deviation', pr.deviations)
   head = pr.headSha
   if (pr.hasReviewer === false) {
-    note('read', 'decision', [`The base branch has no .github/workflows/claude-review.yml, so no automated review is expected: each round waits for CI only, as on a draft.`])
+    note('read', 'decision', [`The base commit ${pr.baseSha} has no .github/workflows/claude-review.yml, so no automated review is expected: each round waits for CI only, as on a draft.`])
   }
   // Every later step acts on the working directory's repository, so a pull request of another repository
   // would be checked out, fixed and pushed in the wrong place.
@@ -518,7 +518,7 @@ pull request's head, or its branch: the pull request can change those, and it mu
   } else if (automatedReviewers.has(key)) {
     reviewerTrust = { login: REVIEWER, trusted: true, why: `named by a review workflow at ${pr.baseSha}` }
   } else if (pr.hasReviewer === false) {
-    reviewerTrust = { login: REVIEWER, trusted: null, why: `${workflowReason}, and the repository has no automated reviewer (no .github/workflows/claude-review.yml on the base branch), so no round waits for a review` }
+    reviewerTrust = { login: REVIEWER, trusted: null, why: `${workflowReason}, and the repository has no automated reviewer (no .github/workflows/claude-review.yml at ${pr.baseSha}), so no round waits for a review` }
   } else if (!LOGIN.test(REVIEWER)) {
     reviewerTrust = { login: REVIEWER, trusted: false, why: `it is not a GitHub login, and ${workflowReason}` }
   } else {
@@ -1241,7 +1241,7 @@ const summary = {
 const unreviewed = summary.notReviewed.map(r => `Round ${r.round}'s fixes at ${r.head} (${r.fixes.join(', ') || 'none'}) were not reviewed: ${
   r.why === 'head moved' ? 'the head moved during the wait, so no review of that commit was waited for'
   : r.why === 'draft' ? 'the pull request was a draft, which gets no automated review'
-  : r.why === 'no reviewer' ? 'the repository has no automated reviewer (no .github/workflows/claude-review.yml on the base branch)'
+  : r.why === 'no reviewer' ? `the repository has no automated reviewer (no .github/workflows/claude-review.yml at the base commit ${pr.baseSha})`
   : r.why === 'untrusted reviewer' ? `no review was waited for because the reviewer account ${REVIEWER} is not trusted`
   : r.why === 'no attestation' ? `no review attestation for that commit arrived ${waitedFor(r)}`
   : 'no wait agent read the pull request\'s draft state'}.`).join('\n')

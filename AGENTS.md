@@ -1,5 +1,7 @@
 # Repository guidance
 
+Every rule for working in this repository lives in it: this file, [CONTRIBUTING.md](CONTRIBUTING.md), [GLOSSARY.md](GLOSSARY.md), the ADRs in `docs/adr/`, and the skills. A new rule goes through an issue and a pull request. Agent memory holds no rules.
+
 Every published skill lives once, in `plugins/company-skills/skills/`; Codex and Claude Code both publish from that directory. Skills for working on this repository live in `.claude/skills/` and are not published.
 
 When adding, changing, renaming, or releasing a published skill, follow [CONTRIBUTING.md](CONTRIBUTING.md). The change is done when it meets every authoring rule and behavior case, the README's installation and invocation instructions are current for both hosts, and `python3 scripts/validate.py` (it needs PyYAML; CONTRIBUTING.md's Validation section shows how to install it) and the link and anchor check in CONTRIBUTING.md's [Content checks](CONTRIBUTING.md#content-checks) pass. Skills in `.claude/skills/` are exempt from the authoring rules and from `scripts/validate.py`. Of the content checks in CONTRIBUTING.md, only the link and anchor check covers them, so their links and anchors are checked too. A review of a pull request that changes a published skill, including the Claude review routine's, applies [Reviewing a skill change](CONTRIBUTING.md#reviewing-a-skill-change). A language's ticket PRs into its integration branch leave the README to its release ticket PR, as CONTRIBUTING.md's pull request rules say.
@@ -9,6 +11,8 @@ To build a language's skills (`<lang>-practices`, `<lang>-review`, and its check
 In Claude Code, to build a spec's approved tickets into a chain of reviewed PRs, a person types `/company-skills:implement-tickets <spec number>`. The published `implement-tickets` skill starts the workflow script that ships inside it, so company-skills 0.16.0 or later must be installed. The installed copy is cached, so to try an edit to the script, start the session with `claude --plugin-dir <clone>/plugins/company-skills`. Codex cannot run it.
 
 ## Agent skills
+
+After a grill, make the spec with the `to-spec` skill and its tickets with `to-tickets`, following every step of each, then build the tickets with `/company-skills:implement-tickets`.
 
 ### Issue tracker
 

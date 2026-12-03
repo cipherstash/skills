@@ -59,6 +59,7 @@ Plain, always. Assume the reader joined yesterday:
 - Titles are symptom-first and name the command or package. For example, `` `stash eql upgrade` silently deletes search indexes — save and restore them `` beats "Improve EQL upgrade robustness".
 - Write `#N` **only** for a real GitHub issue or PR. GitHub autolinks every `#N`, so "step #2 of the plan" links to issue 2. Write "step 2" or "item 3" instead. Use `owner/repo#N` for anything in another repo.
 - **Never** reference internal Linear issues (`CIP-…` numbers) anywhere on GitHub: issues, PRs, comments, or commit messages. Linear is private and some repos are public. GitHub references are fine.
+- **Never** name a private repository in a public repository's issues, PRs, comments, or commit messages. A public repository's text is readable by anyone, and the name alone can reveal unreleased work.
 
 ## Report
 

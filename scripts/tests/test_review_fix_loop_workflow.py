@@ -23,6 +23,8 @@ NODE = shutil.which("node")
 #   overrides  {label: result}; a label mapped to null makes that agent fail
 #   files      {"<commit>:<path>": text}: what `git show <commit>:<path>` prints for the trust agent
 #   teams      {"<org>/<team>": [logins]}: GitHub team membership for the members agents
+#   throws     [label]: agents that throw, as a directly awaited agent() does after 6 stalls, 5 schema
+#              failures or a spent budget
 HARNESS = r"""
 const SCENARIO = JSON.parse(process.env.SCENARIO);
 const calls = [];
@@ -51,14 +53,18 @@ function canned(label, prompt) {
     // keyed to it, unless commentAuthors says otherwise. CI is what the audit fixture reports.
     const audit = SCENARIO.overrides['audit r' + round(label)] || {};
     const refs = [...prompt.matchAll(/^- ([a-z_-]+\d+): /gm)].map(m => m[1]);
+    // The pull request a comment is on is the one its key's URL names, unless commentAuthors gives "on".
+    const keyed = ref => [...(audit.unresolved || []), ...(audit.needsDecision || []), ...(audit.addressed || [])]
+      .find(x => String(x.key).includes('#' + ref));
     const authorOf = ref => {
-      if (SCENARIO.commentAuthors && ref in SCENARIO.commentAuthors) return SCENARIO.commentAuthors[ref];
-      const f = (audit.unresolved || []).find(x => String(x.key).includes('#' + ref));
-      return f && (f.authors || [])[0] || { login: 'alice', type: 'User' };
+      const f = keyed(ref);
+      const on = `https://api.github.com/repos/o/r/pulls/${((f && String(f.key).match(/\/pull\/(\d+)#/)) || [])[1] || '7'}`;
+      if (SCENARIO.commentAuthors && ref in SCENARIO.commentAuthors) return { on, ...SCENARIO.commentAuthors[ref] };
+      return { on, ...(f && (f.authors || [])[0] || { login: 'alice', type: 'User' }) };
     };
     const head = (prompt.match(/fail on commit (\S+?)\./) || [])[1];
     return { headSha: head, ci: audit.ci || 'passed', failingChecks: audit.failingChecks || [], outsideBase: audit.outsideBase || [],
-             comments: refs.map(ref => ({ ref, on: 'https://api.github.com/repos/o/r/pulls/7', ...authorOf(ref) })).filter(c => c.login), deviations: [] };
+             comments: refs.map(ref => ({ ref, ...authorOf(ref) })).filter(c => c.login), deviations: [] };
   }
   if (label.startsWith('members')) {
     const team = (prompt.match(/orgs\/([^/\s]+)\/teams\/([^/\s]+)\/memberships/) || []).slice(1).join('/');
@@ -92,6 +98,7 @@ function canned(label, prompt) {
 async function agent(prompt, opts) {
   calls.push({ label: opts.label, model: opts.model || null, isolation: opts.isolation || null, prompt });
   await new Promise(r => setTimeout(r, 1));
+  if ((SCENARIO.throws || []).includes(opts.label)) throw new Error('stub: agent ' + opts.label + ' threw');
   return canned(opts.label, prompt);
 }
 
@@ -114,7 +121,7 @@ def ref_of(key):
     return "discussion_r" + comment_key(key).rsplit("discussion_r", 1)[1]
 
 
-def run(overrides=None, files=None, teams=None, review_agents=None, comment_authors=None, **args):
+def run(overrides=None, files=None, teams=None, review_agents=None, comment_authors=None, throws=None, **args):
     body = SCRIPT.read_text().replace("export const meta", "const meta", 1)
     source = HARNESS.replace("/*SCRIPT*/", body)
     scenario = {"args": {"pr": 7, **args}, "overrides": overrides or {}}
@@ -126,6 +133,8 @@ def run(overrides=None, files=None, teams=None, review_agents=None, comment_auth
         scenario["automatedReviewers"] = review_agents
     if comment_authors is not None:
         scenario["commentAuthors"] = comment_authors
+    if throws is not None:
+        scenario["throws"] = throws
     result = subprocess.run(
         [NODE, "-"], input=source, capture_output=True, text=True, timeout=60,
         env={**os.environ, "SCENARIO": json.dumps(scenario)},
@@ -451,7 +460,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_findings_pass_as_handoff_files_under_the_git_directory(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
-        dir = "$(git rev-parse --git-common-dir)/review-fix-loop/pr-7"
+        dir = "$(git rev-parse --path-format=absolute --git-common-dir)/review-fix-loop/pr-7"
         self.assertIn(f"write its report to `{dir}/audit-r1.md`", prompt(r, "audit r1"))
         fix = prompt(r, "fix r1")
         self.assertIn(f"to the handoff file `{dir}/fix-r1.json`", fix)
@@ -460,6 +469,10 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("`company-skills:review-fix` with the handoff file's path as its only argument", fix)
         self.assertIn("by path", fix)
         self.assertIn("never committed", prompt(r, "audit r1"))
+        # A relative git directory, such as `.git`, would not resolve for a skill run from elsewhere, so each
+        # agent expands the path once and passes the absolute path on.
+        for label in ("audit r1", "fix r1"):
+            self.assertIn("expand it once in the shell", prompt(r, label))
 
     def test_the_strongest_model_audits_and_fixes_and_the_smallest_waits(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
@@ -768,7 +781,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "members r1", "fix r1", "wait r1", "audit r2",
                                      "provenance r2", "resolve r2", "fix r2", "wait r2", "audit r3", "resolve r3", "run report",
                                      "closing comment"])
-        dir = "$(git rev-parse --git-common-dir)/review-fix-loop/pr-7"
+        dir = "$(git rev-parse --path-format=absolute --git-common-dir)/review-fix-loop/pr-7"
         for n in (2, 3):
             text = prompt(r, f"resolve r{n}")
             self.assertIn("`company-skills:review-resolve`", text)
@@ -1190,7 +1203,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # Trusted team line or a workflow that widens the trust for the one above it.
         r = run({"audit r1": audit("h0")})
         read = prompt(r, "pr")
-        self.assertIn("git merge-base <baseRefOid> origin/<default branch>", read)
+        self.assertIn("git merge-base <base.sha> origin/<default branch>", read)
         self.assertIn("default_branch", read)
 
     def test_the_team_is_read_from_the_base_commit_not_the_head(self):
@@ -1535,6 +1548,174 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("ADR 0017", text)
         self.assertNotIn("ADR 0002", text)
 
+
+    # Regression tests from the workflow audit's review-fix-loop findings (RFL-*).
+
+    def test_a_key_naming_a_comment_on_another_pull_request_is_not_trusted(self):
+        # RFL-F1: the provenance lookup of a review comment covers the whole repository, so a key on
+        # pull request 99 that names a trusted person's comment must not make a finding on #7 trusted.
+        other = finding("E1", "https://example.test/o/r/pull/99#discussion_r555", author="mallory")
+        r = run({"audit r1": audit("h0", other)}, comment_authors={"discussion_r555": {"login": "alice", "type": "User"}})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), [])
+        self.assertEqual([f["id"] for f in r["out"]["untrusted"]], ["E1"])
+        self.assertIn("pull_request_url // .issue_url", prompt(r, "provenance r1"))
+
+    def test_a_key_on_this_pull_request_naming_a_comment_github_places_on_another_is_not_trusted(self):
+        # RFL-F1: the pull request comes from GitHub's record of the comment, not from the key's text.
+        claimed = finding("E2", "https://example.test/o/r/pull/7#discussion_r556", author="mallory")
+        r = run({"audit r1": audit("h0", claimed)},
+                comment_authors={"discussion_r556": {"login": "alice", "type": "User",
+                                                       "on": "https://api.github.com/repos/o/r/pulls/99"}})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), [])
+        self.assertEqual([f["id"] for f in r["out"]["untrusted"]], ["E2"])
+        self.assertTrue(any("discussion_r556 is not on pull request #7" in t and "pulls/99" in t for t in texts(r, "deviation")))
+
+    def test_a_script_added_ci_finding_relisted_by_its_full_check_name_came_back(self):
+        # RFL-F2: round 1's script-added finding is keyed "ci:test"; the audit later keys the same check
+        # "ci:Tests / test". Trust matches them by checkName, so "came back" must too.
+        listed = finding("C2", "ci:Tests / test", source="CI")
+        r = run({"audit r1": audit("h0", ci="failed", failing=["test"]),
+                 "audit r2": audit("h1", listed, ci="failed", failing=["test"]),
+                 "audit r3": audit("h2", listed, ci="failed", failing=["test"])})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1"])
+        self.assertEqual(r["out"]["stop"], "fixed finding came back")
+        self.assertEqual([f["id"] for f in r["out"]["cameBack"]], ["C2"])
+
+    def test_an_agent_that_throws_still_ends_with_a_report_and_a_closing_comment(self):
+        # RFL-F3: a directly awaited agent() throws after 6 stalls, 5 schema failures or a spent budget.
+        # The run must still write its report and post its one closing comment, and return its ledger.
+        with self.subTest("fix r1 throws"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1"))}, throws=["fix r1"])
+            self.assertIsNone(r["error"])
+            self.assertIsNotNone(r["out"])
+            self.assertEqual(r["out"]["stop"], "fix failed")
+            self.assertEqual(labels(r)[-2:], ["run report", "closing comment"])
+        with self.subTest("run report throws"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1"))}, throws=["run report"])
+            self.assertIsNone(r["error"])
+            self.assertEqual(labels(r, "closing"), ["closing comment"])
+            self.assertEqual(r["out"]["stop"], "nothing open")
+        with self.subTest("closing comment throws"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1"))}, throws=["closing comment"])
+            self.assertIsNone(r["error"])
+            self.assertIsNotNone(r["out"])
+            self.assertEqual(r["out"]["report"]["reportUrl"], "https://claude.ai/artifact/run-1")
+            self.assertTrue(any("closing comment" in e["step"] for e in r["out"]["ledger"]))
+        with self.subTest("every agent call goes through the wrapper that catches a throw"):
+            self.assertEqual(SCRIPT.read_text().count("await agent("), 1)
+
+    def test_fixes_a_round_did_not_push_are_not_counted_as_fixed(self):
+        # RFL-F6: the fixer reports B1 fixed but the push did not go through.
+        unpushed = {"headSha": "h1", "pushed": False, "fixed": ["B1"], "refuted": [], "needsDecision": [],
+                    "checks": [], "decisions": [], "deviations": ["git push was refused"]}
+        r = run({"audit r1": audit("h0", finding("B1", "k1")), "fix r1": unpushed})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["stop"], "nothing pushed")
+        self.assertEqual(r["out"]["rounds"][0]["fixed"], [])
+        # The closing comment's lead says why the fixes the fixer reported are not on the pull request.
+        unpushed["notPushedReason"] = "git push was refused"
+        r = run({"audit r1": audit("h0", finding("B1", "k1")), "fix r1": unpushed})
+        self.assertEqual(r["out"]["stop"], "nothing pushed")
+        lead = self.closing(r).split("Body: ## Review fix loop ", 1)[1].split(" Run report:", 1)[0]
+        self.assertIn("reported fixing B1, but nothing was pushed: git push was refused.", lead)
+        self.assertIn("git push was refused", prompt(r, "run report"))
+
+    def test_a_thread_an_untrusted_author_opened_is_never_resolved(self):
+        # RFL-F7: the fix loop lists feedback from outside the trusted sources and does not act on it,
+        # so it does not resolve or reply to such a thread either.
+        outsider = "https://example.test/o/r/pull/7#discussion_r42"
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T-alice"),
+                                                    addressed("U1", outsider, "T-outsider")])},
+                comment_authors={"discussion_r42": {"login": "mallory", "type": "User"}})
+        self.assertIsNone(r["error"])
+        text = prompt(r, "resolve r2")
+        self.assertIn("T-alice", text)
+        self.assertNotIn("T-outsider", text)
+        self.assertTrue(any("T-outsider" in t and "not from a trusted source" in t for t in texts(r)))
+
+    def test_a_finding_the_fixer_refuted_is_not_listed_as_confirmed_and_open(self):
+        # RFL-F11: the fixer refutes B1 and pushes nothing. The closing comment must not list B1 under
+        # "Open: confirmed critical or major findings" with no word that the fixer disputed it.
+        unpushed = {"headSha": "h0", "pushed": False, "fixed": [], "refuted": ["B1"], "needsDecision": [],
+                    "checks": [], "decisions": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("B1", "k1")), "fix r1": unpushed})
+        self.assertIsNone(r["error"])
+        body = next(c["prompt"] for c in r["calls"] if c["label"] == "closing comment").split("Body:", 1)[1]
+        self.assertIn("`B1`", body)
+        heading = "### Open: confirmed critical or major findings, or failing CI"
+        if heading in body:
+            section = body.split(heading, 1)[1].split("###", 1)[0]
+            self.assertNotIn("`B1`", section)
+
+    def test_a_failed_fix_agent_stops_the_run_with_a_report_and_a_closing_comment(self):
+        # RFL-F13: an agent that returns no result (None), as opposed to one that throws.
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "fix r1": None})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["stop"], "fix failed")
+        self.assertIn("The fix agent failed.", texts(r, "deviation"))
+        self.assertEqual(labels(r)[-3:], ["fix r1", "run report", "closing comment"])
+        self.assertIn("The run stopped because the fix step failed.", self.closing(r))
+        self.assertEqual([f["id"] for f in r["out"]["open"]], ["F1"])
+
+    def test_a_rerun_of_the_closing_comment_finds_the_one_already_posted(self):
+        # RFL-F5 and F13: a rerun after the post went through must not post a second comment. The body is
+        # the same on a rerun, so the step looks for that body from its own account before posting.
+        overrides = {"audit r1": audit("h0", finding("F1", "k1"))}
+        first, again = self.raw_closing(run(overrides)), self.raw_closing(run(overrides))
+        self.assertEqual(first.split("Body:", 1)[1], again.split("Body:", 1)[1])
+        text = self.closing(run(overrides))
+        self.assertIn("gh api user --jq .login", text)
+        self.assertIn("If a comment from that login already has exactly this body, post nothing", text)
+        resolve = prompt(run({"audit r1": audit("h0", finding("F1", "k1")),
+                              "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])}), "resolve r2")
+        self.assertIn("skip a thread that already has a reply from that login with exactly this text", resolve)
+
+    def test_no_step_uses_a_gh_command_that_needs_graphql(self):
+        # RFL-G1: cloud sessions refuse GitHub GraphQL; `gh pr view` and `gh repo view` use it.
+        scenarios = {
+            "draft": {"audit r1": audit("h0", finding("F1", "k1")),
+                      "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])},
+            "ready": {"pr": {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "workingRepo": "o/r",
+                             "headBranch": "feat/x", "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False,
+                             "hasReviewer": True, "canPush": True, "decisions": [], "deviations": []},
+                      "audit r1": audit("h0", finding("F1", "k1")),
+                      "wait r1": waited("h1", attestation("h1")),
+                      "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])},
+        }
+        for name, overrides in scenarios.items():
+            with self.subTest(name):
+                r = run(overrides)
+                self.assertIsNone(r["error"])
+                self.assertIn("resolve r2", labels(r))
+                for c in r["calls"]:
+                    for cmd in ("gh pr view", "gh repo view"):
+                        self.assertNotIn(cmd, c["prompt"], f"{c['label']} runs {cmd}")
+                read = prompt(r, "pr")
+                # args.pr can be a bare number, so the repository comes from the origin remote.
+                self.assertIn("git remote get-url origin", read)
+                self.assertIn("gh api repos/<owner>/<name>/pulls/<number>", read)
+
+    def test_the_run_leaves_the_working_tree_detached_when_it_ends(self):
+        # IT-F7: implement-tickets checks the pull request branches out in another worktree once the fix loop
+        # ends, which git refuses while a branch is still checked out in this one.
+        scenarios = {
+            "clean": {},
+            "one round": {"audit r1": audit("h0", finding("F1", "k1"))},
+            "failed audit": {"audit r1": None},
+        }
+        for name, overrides in scenarios.items():
+            with self.subTest(name):
+                r = run(overrides)
+                self.assertEqual(labels(r)[-1], "closing comment")
+                text = self.closing(r)
+                self.assertIn("git switch --detach", text)
+                self.assertIn("whether or not the comment was posted", text)
+        r = run({"closing comment": None})
+        self.assertTrue(any("git switch --detach" in t for t in texts(r, "deviation")))
 
 class ReviewFixLoopSkillTest(unittest.TestCase):
     SKILL = SKILL_DIR / "SKILL.md"

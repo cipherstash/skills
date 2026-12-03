@@ -7,6 +7,7 @@ what it returns. No model, git or GitHub call is made.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import unittest
@@ -16,22 +17,29 @@ ROOT = Path(__file__).resolve().parents[2]
 SKILL_DIR = ROOT / "plugins" / "company-skills" / "skills" / "implement-tickets"
 SCRIPT = SKILL_DIR / "workflows" / "implement-tickets.js"
 NODE = shutil.which("node")
+FIX_LOOP = "/skills/review-fix-loop/workflows/review-fix-loop.js"
 
 # The stub runtime. SCENARIO is a JSON object:
 #   args       the workflow's args
 #   plan       the Plan agent's result
-#   overrides  {label: result}; a label mapped to null makes that agent fail
+#   overrides  {label: result}; a label mapped to null makes that agent fail, and a label mapped to
+#              {"__throw": message} makes agent() throw, as the runtime does after 6 stalls, 5 schema
+#              failures or a spent budget
 HARNESS = r"""
 const SCENARIO = JSON.parse(process.env.SCENARIO);
 const calls = [];
-let active = 0, peak = 0;
+let active = 0, peak = 0, loopsActive = 0, loopsPeak = 0;
 const args = SCENARIO.args;
 const log = () => {};
 const phase = () => {};
 const ticketOf = label => Number((label.match(/#(\d+)/) || [])[1]);
 
 function canned(label, prompt) {
-  if (label in SCENARIO.overrides) return SCENARIO.overrides[label];
+  if (label in SCENARIO.overrides) {
+    const v = SCENARIO.overrides[label];
+    if (v && v.__throw) throw new Error(v.__throw);
+    return v;
+  }
   const n = ticketOf(label);
   if (label === 'plan') return SCENARIO.plan;
   if (label.startsWith('build')) {
@@ -47,21 +55,41 @@ function canned(label, prompt) {
   if (label.startsWith('review')) {
     return { reviewedSha: 'b' + n, handoffPath: '', skillsUsed: [], findings: [], limits: [], decisions: [], deviations: [] };
   }
-  if (label.startsWith('CI handoff')) return { handoffPath: '/tmp/run/ci.json' };
-  if (label.startsWith('fix')) {
-    return { headSha: 'f' + n, pushed: true, fixed: [], refuted: [], needsDecision: [], checks: [],
-             decisions: [], deviations: [] };
-  }
+  if (label.startsWith('post review')) return { posted: true, url: 'https://example.test/review/' + n, decisions: [], deviations: [] };
   if (label.startsWith('wait')) {
     return { headSha: 'b' + n, routineReviewLanded: true, ci: 'passed', failingChecks: [], deviations: [] };
-  }
-  if (label.startsWith('audit')) {
-    return { headSha: 'b' + n, handoffPath: '', unresolved: [], needsDecision: [], ci: 'passed',
-             counts: { total: 0, unresolved: 0, addressed: 0, refuted: 0, needsDecision: 0 }, deviations: [] };
   }
   if (label === 'sync stack') return { merges: [], decisions: [], deviations: [] };
   if (label === 'run report') return { status: 'ok', report: 'report' };
   throw new Error('no canned result for ' + label);
+}
+
+// The fix loop (review-fix-loop) runs as a nested workflow. The stub records each call and returns the
+// canned summary for 'fix loop #<ticket>'; a label mapped to null makes workflow() throw.
+function fixLoopResult(n) {
+  return { pr: 'https://example.test/pr/' + n, draft: true, stop: 'nothing open', head: 'f' + n, ci: 'passed',
+           maxRounds: 3, rounds: [], open: [], reportOnly: [], untrusted: [], cameBack: [], needsDecision: [],
+           notReviewed: [], ledger: [],
+           report: { status: 'ok', reportUrl: 'https://example.test/report/' + n, report: 'loop report' },
+           comment: { posted: true, url: 'https://example.test/comment/' + n, deviations: [] } };
+}
+
+async function workflow(ref, wargs) {
+  const n = Number(String((wargs || {}).pr).match(/(\d+)$/)[1]);
+  const label = 'fix loop #' + n;
+  active++;
+  peak = Math.max(peak, active);
+  loopsActive++;
+  loopsPeak = Math.max(loopsPeak, loopsActive);
+  calls.push({ label, model: null, isolation: null, prompt: '', workflow: ref, args: wargs });
+  await new Promise(r => setTimeout(r, 2));
+  active--;
+  loopsActive--;
+  if (label in SCENARIO.overrides) {
+    if (SCENARIO.overrides[label] === null) throw new Error('child workflow failed');
+    return { ...fixLoopResult(n), ...SCENARIO.overrides[label] };
+  }
+  return fixLoopResult(n);
 }
 
 async function agent(prompt, opts) {
@@ -82,7 +110,7 @@ async function agent(prompt, opts) {
   } catch (e) {
     error = e.message;
   }
-  process.stdout.write(JSON.stringify({ out, error, peak, calls }));
+  process.stdout.write(JSON.stringify({ out, error, peak, loopsPeak, calls }));
 })();
 """
 
@@ -103,12 +131,12 @@ def plan(tickets, blocker_states=(), review_routine=True):
     }
 
 
-def run(ticket_list, blocker_states=(), overrides=None, review_routine=True, **extra_args):
+def run(ticket_list, blocker_states=(), overrides=None, review_routine=True, plan_extra=None, **extra_args):
     body = SCRIPT.read_text().replace("export const meta", "const meta", 1)
     source = HARNESS.replace("/*SCRIPT*/", body)
     scenario = {
-        "args": {"spec": 1, **extra_args},
-        "plan": plan(ticket_list, blocker_states, review_routine),
+        "args": {"spec": 1, "fixLoop": FIX_LOOP, **extra_args},
+        "plan": {**plan(ticket_list, blocker_states, review_routine), **(plan_extra or {})},
         "overrides": overrides or {},
     }
     result = subprocess.run(
@@ -167,8 +195,8 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         r = run([ticket(2)])
         models = {c["label"].split(" ")[0]: c["model"] for c in r["calls"]}
         self.assertEqual(models, {
-            "plan": "sonnet", "build": "opus", "pr": "sonnet", "review": "opus",
-            "wait": "haiku", "audit": "opus", "run": "sonnet",
+            "plan": "sonnet", "build": "opus", "pr": "sonnet", "review": "opus", "post": "sonnet",
+            "wait": "haiku", "fix": None, "run": "sonnet",
         })
         isolated = {c["label"] for c in r["calls"] if c["isolation"] == "worktree"}
         self.assertEqual(isolated, {"build #2"})
@@ -222,155 +250,47 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual([c["label"] for c in r["calls"]], ["plan"])
         self.assertEqual(r["out"]["inScope"], [2])
 
-    def test_reports_not_audited_when_the_audit_fails(self):
-        r = run([ticket(2)], overrides={"audit #2 r1": None})
-        self.assertEqual(by_ticket(r)[2]["status"], "not audited")
-
-    def test_fixes_review_findings_and_audits_them(self):
-        r = run([ticket(2)], overrides={"review #2": review_with(FINDING, "b2")})
-        for label in ("fix #2 r1", "audit #2 r1"):
-            self.assertNotIn('"F1"', prompt(r, label))
-            self.assertIn("/tmp/run/review.json", prompt(r, label))
-        self.assertIn("head f2", prompt(r, "wait #2 r1.1"))
-        self.assertEqual(by_ticket(r)[2]["status"], "clean")
-
-    def fix_prompt(self, tickets=None, ticket_number=2, sha="b2"):
-        tickets = tickets or [ticket(2)]
-        r = run(tickets, overrides={f"review #{ticket_number}": review_with(FINDING, sha)})
-        self.assertIsNone(r["error"])
-        return " ".join(prompt(r, f"fix #{ticket_number} r1").split())
-
-    def test_agents_that_check_out_a_branch_release_it_after_pushing(self):
-        # Each worktree keeps its branch checked out, and git refuses a branch another worktree holds, so the
-        # next agent's checkout of feat/<n> fails unless the agent before it detaches.
-        r = run([ticket(2), ticket(3, [2])], overrides={"review #3": review_with(FINDING, "b3")})
-        for label in ("build #2", "fix #3 r1", "sync stack"):
-            with self.subTest(label=label):
-                self.assertIn("git switch --detach", " ".join(prompt(r, label).split()))
-
-    def test_agents_release_the_branch_whether_or_not_they_pushed(self):
-        # A fix round that pushes nothing (review-fix stopped, or every finding refuted) still checked out the
-        # branch, and an up-to-date branch in the sync is never pushed; both must still detach (PR 239 review).
-        r = run([ticket(2), ticket(3, [2])], overrides={"review #3": review_with(FINDING, "b3")})
-        for label in ("build #2", "fix #3 r1", "sync stack"):
-            with self.subTest(label=label):
-                text = " ".join(prompt(r, label).split())
-                self.assertNotIn("Once the push is done, run `git switch --detach`", text)
-                self.assertNotIn("After each push, run `git switch --detach`", text)
-                self.assertRegex(text, r"pushed or not")
-
-    def test_fix_step_leaves_the_pr_title_body_and_links_alone(self):
-        # authoring-pull-requests rewrites an open PR's title and body when the change alters what they say,
-        # which would drop the stack's body rules the PR step wrote (PR 239 review).
-        text = self.fix_prompt()
-        self.assertIn("Leave the PR's title, body and links unchanged", text)
-        self.assertIn("no `company-skills:linking-github-issues` call", text)
-
-    def test_fix_step_passes_findings_to_review_fix_by_handoff_file(self):
-        text = self.fix_prompt()
-        self.assertIn("/tmp/run/review.json", text)
-        self.assertIn("`company-skills:review-fix` with", text)
-        audit = {"headSha": "b2", "unresolved": [FINDING], "handoffPath": "/tmp/run/audit.json",
-                 "needsDecision": [], "ci": "passed", "deviations": [],
-                 "counts": {"total": 1, "unresolved": 1, "addressed": 0, "refuted": 0, "needsDecision": 0}}
-        r = run([ticket(2)], overrides={"audit #2 r1": audit})
-        self.assertIn("/tmp/run/audit.json", prompt(r, "fix #2 r2"))
-        self.assertNotIn('"F1"', prompt(r, "fix #2 r2"))
-
-    def test_missing_producer_path_keeps_findings_open(self):
-        review = review_with(FINDING, "b2")
-        review["handoffPath"] = "review.json"
-        r = run([ticket(2)], overrides={"review #2": review})
-        self.assertEqual(labels(r, "fix"), [])
-        self.assertEqual(by_ticket(r)[2]["status"], "open findings")
-        self.assertEqual(by_ticket(r)[2]["openFindings"][0]["id"], FINDING["id"])
-
-    def test_fix_step_commits_and_pushes_with_authoring_pull_requests(self):
-        text = self.fix_prompt()
-        fix_at = text.index("`company-skills:review-fix` with")
-        ship_at = text.index("commit and push the fixes with `company-skills:authoring-pull-requests`")
-        self.assertLess(fix_at, ship_at, "commit and push follow review-fix")
-        self.assertIn("to `feat/2` only", text)
-
-    def test_fix_step_keeps_the_stack_overrides_of_the_pr_step(self):
-        # authoring-pull-requests takes <base> from the default branch and re-signs by rebase;
-        # on a stacked branch both would rewrite the lower branches' commits.
-        text = self.fix_prompt([ticket(2), ticket(3, [2])], ticket_number=3, sha="b3")
-        self.assertIn("its <base> is `feat/2` for the signature range", text)
-        self.assertIn("never re-sign the branch by rebase", text)
-        self.assertIn("record a deviation instead", text)
-
-    def test_fix_step_grants_review_fix_nothing_by_hand(self):
-        # review-fix checks out the PR branch and verifies red first on its own (ADR 0013).
-        text = self.fix_prompt()
-        self.assertNotIn("Check out the PR's head branch", text)
-        self.assertNotIn("commit rules", text)
-
-    def test_an_unpushed_fix_does_not_move_the_head(self):
-        r = run([ticket(2)], overrides={
-            "review #2": review_with(FINDING, "b2"),
-            "fix #2 r1": {"headSha": "local", "pushed": False, "fixed": [], "refuted": [],
-                          "needsDecision": [], "checks": [], "decisions": [], "deviations": []},
-        })
-        self.assertIn("head b2", prompt(r, "wait #2 r1.1"))
-
-    def test_stops_after_the_last_fix_round_with_findings_open(self):
-        open_finding = {"id": "A1", "severity": "major", "location": "a.go:1", "claim": "c",
-                        "evidence": "e", "source": "audit"}
-        audit = {"headSha": "b2", "unresolved": [open_finding], "handoffPath": "/tmp/run/audit.json", "needsDecision": [],
-                 "counts": {"total": 1, "unresolved": 1, "addressed": 0, "refuted": 0, "needsDecision": 0},
-                 "deviations": []}
-        r = run([ticket(2)], overrides={"audit #2 r1": audit, "audit #2 r2": audit}, maxFixRounds=2)
-        self.assertEqual(labels(r, "fix"), ["fix #2 r2"])
-        t = by_ticket(r)[2]
-        self.assertEqual(t["status"], "open findings")
-        self.assertEqual([f["id"] for f in t["openFindings"]], ["A1"])
-
-    def test_records_audit_counts_that_do_not_add_up(self):
-        audit = {"headSha": "b2", "unresolved": [], "needsDecision": [],
-                 "counts": {"total": 3, "unresolved": 0, "addressed": 1, "refuted": 0, "needsDecision": 0},
-                 "deviations": []}
-        r = run([ticket(2)], overrides={"audit #2 r1": audit})
-        texts = [e["text"] for e in r["out"]["ledger"]]
-        self.assertTrue(any("do not reconcile" in t for t in texts))
-
     def test_waits_again_until_the_routine_review_lands(self):
         pending = {"headSha": "b2", "routineReviewLanded": False, "ci": "pending", "failingChecks": [],
                    "deviations": []}
-        r = run([ticket(2)], overrides={"wait #2 r1.1": pending})
-        self.assertEqual(labels(r, "wait"), ["wait #2 r1.1", "wait #2 r1.2"])
+        r = run([ticket(2)], overrides={"wait #2.1": pending})
+        self.assertEqual(labels(r, "wait"), ["wait #2.1", "wait #2.2"])
 
     def test_without_the_routine_waits_for_ci_only_and_requests_no_review(self):
         r = run([ticket(2)], routine=False)
         self.assertIsNone(r["error"])
         # Polling stays with haiku: one CI-only wait, no routine review request anywhere.
-        self.assertEqual(labels(r, "wait"), ["wait #2 r1.1"])
-        wait = next(c for c in r["calls"] if c["label"] == "wait #2 r1.1")
+        self.assertEqual(labels(r, "wait"), ["wait #2.1"])
+        wait = next(c for c in r["calls"] if c["label"] == "wait #2.1")
         self.assertEqual(wait["model"], "haiku")
         self.assertIn("Check CI on pull request #", wait["prompt"])
         for c in r["calls"]:
             self.assertNotIn("cipherstash-agent", c["prompt"], c["label"])
-        self.assertEqual(labels(r, "audit"), ["audit #2 r1"])
-        # The audit neither polls CI nor waits for it.
-        self.assertNotIn("wait up to 15 minutes", prompt(r, "audit #2 r1").lower())
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
     def test_without_the_routine_waits_again_while_ci_is_pending(self):
         pending = {"headSha": "b2", "routineReviewLanded": False, "ci": "pending", "failingChecks": [],
                    "deviations": []}
-        r = run([ticket(2)], routine=False, overrides={"wait #2 r1.1": pending})
-        self.assertEqual(labels(r, "wait"), ["wait #2 r1.1", "wait #2 r1.2"])
+        r = run([ticket(2)], routine=False, overrides={"wait #2.1": pending})
+        self.assertEqual(labels(r, "wait"), ["wait #2.1", "wait #2.2"])
 
     def test_without_the_routine_finished_ci_ends_the_wait(self):
         done = {"headSha": "b2", "routineReviewLanded": False, "ci": "passed", "failingChecks": [],
                 "deviations": []}
-        r = run([ticket(2)], routine=False, overrides={"wait #2 r1.1": done})
-        self.assertEqual(labels(r, "wait"), ["wait #2 r1.1"])
+        r = run([ticket(2)], routine=False, overrides={"wait #2.1": done})
+        self.assertEqual(labels(r, "wait"), ["wait #2.1"])
 
-    def test_audit_checks_ci_once_when_no_wait_reported(self):
-        r = run([ticket(2)], routine=False, waitRounds=0)
-        self.assertIn("Check CI's state on the PR's current head once",
-                      " ".join(prompt(r, "audit #2 r1").split()))
+    def test_ci_that_has_not_passed_is_not_clean(self):
+        for ci in ("pending", "failed", "unknown"):
+            r = run([ticket(2)], overrides={"fix loop #2": {"ci": ci}})
+            t = by_ticket(r)[2]
+            self.assertEqual(t["status"], f"ci {ci}", ci)
+            self.assertEqual(t["ci"], ci)
+        r = run([ticket(2)], overrides={"fix loop #2": {"ci": None}})
+        self.assertEqual(by_ticket(r)[2]["status"], "ci unknown")
+        for ci in ("passed", "none"):
+            r = run([ticket(2)], overrides={"fix loop #2": {"ci": ci}})
+            self.assertEqual(by_ticket(r)[2]["status"], "clean", ci)
 
     def test_plan_looks_for_the_routine_workflow(self):
         r = run([ticket(2)])
@@ -380,21 +300,21 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         # This repository has the routine, so its Plan agent reports it and the run waits for it.
         self.assertTrue((ROOT / ".github" / "workflows" / "claude-review.yml").is_file())
         with_routine = run([ticket(2)], review_routine=True)
-        self.assertEqual(labels(with_routine, "wait"), ["wait #2 r1.1"])
+        self.assertEqual(labels(with_routine, "wait"), ["wait #2.1"])
         self.assertIn("cipherstash-agent", prompt(with_routine, "pr #2"))
         without = run([ticket(2)], review_routine=False)
         self.assertNotIn("cipherstash-agent", prompt(without, "pr #2"))
-        self.assertNotIn("cipherstash-agent", prompt(without, "wait #2 r1.1"))
+        self.assertNotIn("cipherstash-agent", prompt(without, "wait #2.1"))
 
     def test_routine_arg_overrides_what_the_plan_found(self):
         r = run([ticket(2)], review_routine=False, routine=True)
-        self.assertEqual(labels(r, "wait"), ["wait #2 r1.1"])
+        self.assertEqual(labels(r, "wait"), ["wait #2.1"])
         r = run([ticket(2)], review_routine=True, routine=False)
-        self.assertNotIn("cipherstash-agent", prompt(r, "wait #2 r1.1"))
+        self.assertNotIn("cipherstash-agent", prompt(r, "wait #2.1"))
 
     def test_routine_is_off_when_the_plan_does_not_say(self):
         r = run([ticket(2)], review_routine=None)
-        self.assertNotIn("cipherstash-agent", prompt(r, "wait #2 r1.1"))
+        self.assertNotIn("cipherstash-agent", prompt(r, "wait #2.1"))
 
     def test_routine_off_note_does_not_invent_what_the_plan_found(self):
         r = run([ticket(2)], review_routine=None)
@@ -402,55 +322,6 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertFalse(any("found no" in t for t in texts), texts)
         self.assertIn("deviation", [e["kind"] for e in r["out"]["ledger"]
                                     if "did not report" in e["text"]])
-
-    def test_failing_ci_the_audit_did_not_list_is_an_open_finding(self):
-        audit = {"headSha": "b2", "unresolved": [], "needsDecision": [], "ci": "failed",
-                 "counts": {"total": 0, "unresolved": 0, "addressed": 0, "refuted": 0, "needsDecision": 0},
-                 "deviations": []}
-        r = run([ticket(2)], routine=False, maxFixRounds=1, overrides={"audit #2 r1": audit})
-        t = by_ticket(r)[2]
-        self.assertNotEqual(t["status"], "clean")
-        self.assertEqual([f["id"] for f in t["openFindings"]], ["CI"])
-
-    def test_failing_ci_gets_a_fix_round_when_the_audit_omits_it(self):
-        failed = {"headSha": "b2", "unresolved": [], "needsDecision": [], "ci": "failed",
-                  "counts": {"total": 0, "unresolved": 0, "addressed": 0, "refuted": 0, "needsDecision": 0},
-                  "deviations": []}
-        r = run([ticket(2)], routine=False, overrides={"audit #2 r1": failed})
-        self.assertEqual(labels(r, "fix"), ["fix #2 r2"])
-        self.assertIn('"source":"CI"', prompt(r, "CI handoff #2 r1"))
-        self.assertIn("/tmp/run/ci.json", prompt(r, "fix #2 r2"))
-        self.assertEqual(by_ticket(r)[2]["status"], "clean")
-
-    def test_ci_that_has_not_passed_is_not_clean(self):
-        no_findings = {"headSha": "b2", "unresolved": [], "needsDecision": [],
-                       "counts": {"total": 0, "unresolved": 0, "addressed": 0, "refuted": 0, "needsDecision": 0},
-                       "deviations": []}
-        for routine in (True, False):
-            r = run([ticket(2)], routine=routine, overrides={"audit #2 r1": {**no_findings, "ci": "pending"}})
-            t = by_ticket(r)[2]
-            self.assertEqual(t["status"], "ci pending", routine)
-            self.assertEqual(t["ci"], "pending", routine)
-        # An audit that leaves CI out, with no wait to fall back on, leaves CI unknown.
-        r = run([ticket(2)], routine=False, waitRounds=0, overrides={"audit #2 r1": no_findings})
-        self.assertEqual(by_ticket(r)[2]["status"], "ci unknown")
-        for ci in ("passed", "none"):
-            r = run([ticket(2)], routine=False, overrides={"audit #2 r1": {**no_findings, "ci": ci}})
-            self.assertEqual(by_ticket(r)[2]["status"], "clean", ci)
-
-    def test_audit_reports_ci_with_or_without_the_routine(self):
-        for routine in (True, False):
-            r = run([ticket(2)], routine=routine)
-            self.assertIn('Report CI\'s state on the head as "ci"',
-                          " ".join(prompt(r, "audit #2 r1").split()), routine)
-
-    def test_audit_without_a_ci_state_is_a_deviation(self):
-        audit = {"headSha": "b2", "unresolved": [], "needsDecision": [],
-                 "counts": {"total": 0, "unresolved": 0, "addressed": 0, "refuted": 0, "needsDecision": 0},
-                 "deviations": []}
-        r = run([ticket(2)], routine=False, overrides={"audit #2 r1": audit})
-        texts = [e["text"] for e in r["out"]["ledger"] if e["kind"] == "deviation"]
-        self.assertTrue(any("did not report CI" in t for t in texts), texts)
 
     def test_build_and_review_name_a_fallback_without_mattpocock_skills(self):
         r = run([ticket(2)])
@@ -500,6 +371,335 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r, "run"), ["run report"])
 
 
+    # --- Fix phase: the fix loop (#201) -------------------------------------------------------
+
+    def loops(self, r):
+        return [c for c in r["calls"] if c.get("workflow")]
+
+    def test_fix_phase_calls_the_fix_loop_once_per_pull_request(self):
+        r = run([ticket(2), ticket(3, [2])])
+        self.assertIsNone(r["error"])
+        loops = self.loops(r)
+        self.assertEqual(sorted(c["label"] for c in loops), ["fix loop #2", "fix loop #3"])
+        for c in loops:
+            self.assertEqual(c["workflow"], {"scriptPath": FIX_LOOP})
+        args = {c["label"]: c["args"] for c in loops}
+        self.assertEqual(args["fix loop #2"]["pr"], "https://example.test/pr/2")
+        self.assertEqual(args["fix loop #3"]["pr"], "https://example.test/pr/3")
+        self.assertEqual(args["fix loop #2"]["rounds"], 3)
+
+    def test_the_fix_loop_runs_after_the_independent_review(self):
+        r = run([ticket(2)])
+        order = [c["label"] for c in r["calls"]]
+        self.assertLess(order.index("review #2"), order.index("fix loop #2"))
+        self.assertLess(order.index("fix loop #2"), order.index("run report"))
+
+    def test_the_round_cap_defaults_to_three_and_an_override_is_passed_through(self):
+        r = run([ticket(2)])
+        self.assertEqual(self.loops(r)[0]["args"]["rounds"], 3)
+        r = run([ticket(2)], maxFixRounds=5)
+        self.assertEqual(self.loops(r)[0]["args"]["rounds"], 5)
+
+    def test_the_fix_loop_starts_no_workflow_of_its_own(self):
+        # Workflows nest one level only: workflow() inside a child throws.
+        child = (SKILL_DIR.parent / "review-fix-loop" / "workflows" / "review-fix-loop.js").read_text()
+        self.assertNotIn("workflow(", child)
+
+    def test_wait_rounds_reach_the_fix_loop_only_when_given(self):
+        r = run([ticket(2)])
+        self.assertNotIn("waitRounds", self.loops(r)[0]["args"])
+        r = run([ticket(2)], waitRounds=1)
+        self.assertEqual(self.loops(r)[0]["args"]["waitRounds"], 1)
+
+    def test_a_round_cap_that_is_not_a_whole_number_stops_before_any_work(self):
+        for bad in (0, -1, 1.5, "3"):
+            r = run([ticket(2)], maxFixRounds=bad)
+            self.assertIn("args.maxFixRounds", r["error"], bad)
+            self.assertEqual(r["calls"], [])
+
+    def test_a_wait_count_that_is_not_a_whole_number_stops_before_any_work(self):
+        for bad in (0, -1, 1.5, "2"):
+            r = run([ticket(2)], waitRounds=bad)
+            self.assertIn("args.waitRounds", r["error"], bad)
+            self.assertEqual(r["calls"], [])
+
+    def test_fix_loops_run_one_at_a_time(self):
+        # Each fix loop checks out, commits and pushes in the one working tree.
+        r = run([ticket(2), ticket(3), ticket(4)])
+        self.assertIsNone(r["error"])
+        self.assertEqual(len(self.loops(r)), 3)
+        self.assertEqual(r["loopsPeak"], 1)
+
+    def test_the_fix_loop_gets_a_url_of_the_run_repository_when_the_pr_has_none(self):
+        r = run([ticket(2)], overrides={"pr #2": {"number": 102, "url": "", "headSha": "b2", "base": "main",
+                                                  "decisions": [], "deviations": []}})
+        self.assertIsNone(r["error"])
+        self.assertRegex(self.loops(r)[0]["args"]["pr"], r"^https://github\.com/[^/]+/[^/]+/pull/102$")
+
+    def test_agents_that_check_out_a_branch_release_it_whether_or_not_they_pushed(self):
+        # Each worktree keeps its branch checked out, and git refuses a branch another worktree holds, so the
+        # next agent's checkout of feat/<n> fails unless the agent before it detaches.
+        r = run([ticket(2), ticket(3, [2])])
+        for label in ("build #2", "sync stack"):
+            with self.subTest(label=label):
+                text = " ".join(prompt(r, label).split())
+                self.assertIn("git switch --detach", text)
+                self.assertRegex(text, r"pushed or not")
+
+    def test_review_post_gets_the_review_handoff_file(self):
+        review = {"reviewedSha": "b2", "handoffPath": "/tmp/run/review.json", "skillsUsed": [],
+                  "findings": [{"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c"}],
+                  "limits": [], "decisions": [], "deviations": []}
+        r = run([ticket(2)], overrides={"review #2": review})
+        text = prompt(r, "post review #2")
+        self.assertIn("/tmp/run/review.json", text)
+        self.assertNotIn('"F1"', text)
+
+    def test_implement_tickets_has_no_audit_and_fix_rounds_of_its_own(self):
+        finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",
+                   "evidence": "e", "source": "review"}
+        r = run([ticket(2)], overrides={
+            "review #2": {"reviewedSha": "b2", "skillsUsed": [], "findings": [finding], "limits": [],
+                          "decisions": [], "deviations": []},
+        })
+        self.assertIsNone(r["error"])
+        agents = [c["label"] for c in r["calls"] if not c.get("workflow")]
+        self.assertFalse([l for l in agents if l.startswith(("audit", "fix"))], agents)
+        source = SCRIPT.read_text()
+        self.assertNotIn("company-skills:review-audit", source)
+        self.assertNotIn("company-skills:review-fix`", source)
+
+    def test_the_independent_review_is_posted_for_the_fix_loop_to_audit(self):
+        finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",
+                   "evidence": "e", "source": "review"}
+        r = run([ticket(2)], overrides={
+            "review #2": {"reviewedSha": "b2", "skillsUsed": [], "findings": [finding], "limits": [],
+                          "decisions": [], "deviations": []},
+        })
+        order = [c["label"] for c in r["calls"]]
+        self.assertLess(order.index("review #2"), order.index("post review #2"))
+        self.assertLess(order.index("post review #2"), order.index("fix loop #2"))
+        post = " ".join(prompt(r, "post review #2").split())
+        self.assertIn("`company-skills:review-post`", post)
+        self.assertIn('"F1"', post)
+        self.assertIn("b2", post)
+
+    def test_fix_loop_open_findings_and_deviations_reach_the_run_report(self):
+        open_finding = {"id": "A1", "key": "k1", "severity": "major", "preExisting": False,
+                        "location": "a.go:1", "claim": "still broken", "source": "review"}
+        back = {**open_finding, "id": "A2", "key": "k2", "claim": "came back", "fixedInRound": 1}
+        r = run([ticket(2)], overrides={"fix loop #2": {
+            "stop": "round cap", "open": [open_finding], "cameBack": [back],
+            "needsDecision": [{"id": "D1", "question": "which way?"}],
+            "ledger": [{"step": "fix r1", "kind": "deviation", "text": "The fix agent pushed nothing."},
+                       {"step": "audit r2", "kind": "decision", "text": "Treated X as minor."}],
+        }})
+        self.assertIsNone(r["error"])
+        t = by_ticket(r)[2]
+        self.assertEqual(t["status"], "open findings")
+        self.assertEqual([f["id"] for f in t["openFindings"]], ["A1", "A2"])
+        report = prompt(r, "run report")
+        self.assertIn("still broken", report)
+        self.assertIn("came back", report)
+        self.assertIn("which way?", report)
+        self.assertIn("The fix agent pushed nothing.", report)
+        self.assertIn("https://example.test/report/2", report)
+        ledger = [e for e in r["out"]["ledger"] if e["ticket"] == 2]
+        self.assertIn({"ticket": 2, "step": "fix loop: fix r1", "kind": "deviation",
+                       "text": "The fix agent pushed nothing."}, ledger)
+
+    def test_a_came_back_finding_that_is_still_open_is_listed_once(self):
+        # review-fix-loop puts a came-back finding that still keeps the run going in both open and
+        # cameBack; the ticket and the run report list it once.
+        f = {"id": "A1", "key": "k1", "severity": "major", "preExisting": False,
+             "location": "a.go:1", "claim": "back again", "source": "review"}
+        r = run([ticket(2)], overrides={"fix loop #2": {
+            "stop": "fixed finding came back", "open": [f], "cameBack": [{**f, "fixedInRound": 1}],
+        }})
+        self.assertIsNone(r["error"])
+        t = by_ticket(r)[2]
+        self.assertEqual([x["id"] for x in t["openFindings"]], ["A1"])
+        self.assertEqual(t["fixLoop"]["cameBack"], ["A1"])
+
+    def test_the_post_agent_returns_the_login_it_posted_as(self):
+        r = run([ticket(2)])
+        post = " ".join(prompt(r, "post review #2").split())
+        self.assertIn("login", post)
+
+    def test_an_untrusted_independent_review_is_a_deviation(self):
+        # The fix loop acts only on trusted feedback (ADR 0014). When the account the run posted its
+        # independent review as is not trusted, those findings were never fixed, and the run says so.
+        untrusted = {"id": "U1", "key": "k1", "severity": "major", "preExisting": False,
+                     "location": "a.go:1", "claim": "c", "source": "review", "authors": ["run-bot"]}
+        posted = {"posted": True, "url": "https://example.test/review/2", "login": "@Run-Bot",
+                  "decisions": [], "deviations": []}
+        r = run([ticket(2)], overrides={"post review #2": posted,
+                                        "fix loop #2": {"untrusted": [untrusted]}})
+        self.assertIsNone(r["error"])
+        texts = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["kind"] == "deviation"]
+        hits = [x for x in texts if "@run-bot" in x and "not acted on" in x]
+        self.assertEqual(len(hits), 1, texts)
+        self.assertIn("U1", hits[0])
+        self.assertIn("not acted on", prompt(r, "run report"))
+
+    def test_an_untrusted_finding_from_someone_else_is_no_such_deviation(self):
+        other = {"id": "U1", "key": "k1", "severity": "major", "preExisting": False,
+                 "location": "a.go:1", "claim": "c", "source": "review", "authors": ["stranger"]}
+        posted = {"posted": True, "url": "https://example.test/review/2", "login": "run-bot",
+                  "decisions": [], "deviations": []}
+        r = run([ticket(2)], overrides={"post review #2": posted,
+                                        "fix loop #2": {"untrusted": [other]}})
+        texts = [e["text"] for e in r["out"]["ledger"] if e["kind"] == "deviation"]
+        self.assertFalse([x for x in texts if "not acted on" in x], texts)
+
+    def test_a_clean_fix_loop_leaves_the_ticket_clean_at_the_loops_head(self):
+        r = run([ticket(2)])
+        t = by_ticket(r)[2]
+        self.assertEqual(t["status"], "clean")
+        self.assertEqual(t["head"], "f2")
+        self.assertEqual(t["openFindings"], [])
+
+    def test_a_fix_loop_that_stops_early_is_not_clean(self):
+        r = run([ticket(2)], overrides={"fix loop #2": {"stop": "audit failed", "rounds": []}})
+        self.assertEqual(by_ticket(r)[2]["status"], "stopped: audit failed")
+        r = run([ticket(2)], overrides={"fix loop #2": {"ci": "pending"}})
+        self.assertEqual(by_ticket(r)[2]["status"], "ci pending")
+
+    def test_a_fix_loop_that_throws_is_a_deviation_and_not_fixed(self):
+        r = run([ticket(2)], overrides={"fix loop #2": None})
+        self.assertIsNone(r["error"])
+        self.assertEqual(by_ticket(r)[2]["status"], "not fixed")
+        texts = [e["text"] for e in r["out"]["ledger"] if e["kind"] == "deviation"]
+        self.assertTrue(any("fix loop" in t and "child workflow failed" in t for t in texts), texts)
+
+    def test_the_fix_loop_counts_toward_the_four_agent_cap(self):
+        r = run([ticket(n) for n in range(2, 12)])
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["peak"], 4)
+        self.assertEqual(len(self.loops(r)), 10)
+
+    def test_a_run_without_the_fix_loop_path_stops_before_any_work(self):
+        r = run([ticket(2)], fixLoop=None)
+        self.assertIn("args.fixLoop", r["error"])
+        self.assertEqual(r["calls"], [])
+        r = run([ticket(2)], fixLoop=None, planOnly=True)
+        self.assertIsNone(r["error"])
+
+
+    # --- Review-fix ledger: implement-tickets audit (IT-F2 ... IT-F13) ---------------------------
+
+    def test_a_chain_agent_that_throws_fails_only_its_own_ticket(self):
+        # IT-F2: a directly awaited agent() throws after 6 stalls, 5 schema failures or a spent budget.
+        # The tickets above it are not built, and do not fail with it.
+        boom = {"__throw": "agent stalled on all 6 attempts"}
+        r = run([ticket(2), ticket(3, [2]), ticket(4, [3]), ticket(5)], overrides={"build #2": boom})
+        self.assertIsNone(r["error"])
+        t = by_ticket(r)
+        self.assertEqual(t[3]["status"], "not built")
+        self.assertEqual(t[4]["status"], "not built")
+        self.assertEqual(t[5]["status"], "clean")
+        texts = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["kind"] == "deviation"]
+        self.assertTrue(any("agent stalled on all 6 attempts" in x for x in texts), texts)
+
+    def test_a_review_agent_that_throws_keeps_the_open_pr_in_the_result(self):
+        # IT-F2: the PR is already open when the review agent throws; the result still names it and the
+        # fix loop still works it, as when the review agent returns null.
+        r = run([ticket(2)], overrides={"review #2": {"__throw": "schema failed 5 times"}})
+        self.assertIsNone(r["error"])
+        t = by_ticket(r)[2]
+        self.assertEqual(t.get("pr"), "https://example.test/pr/2", t)
+        self.assertEqual(t.get("branch"), "feat/2", t)
+        self.assertIn("fix loop #2", [c["label"] for c in self.loops(r)])
+
+    def test_a_wait_agent_that_throws_is_retried_like_one_that_returns_nothing(self):
+        # IT-F2: `if (!got) continue` never sees a throw.
+        r = run([ticket(2)], overrides={"wait #2.1": {"__throw": "agent stalled on all 6 attempts"}})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "wait"), ["wait #2.1", "wait #2.2"])
+        self.assertEqual(by_ticket(r)[2]["status"], "clean")
+
+    def test_rerun_side_effect_agents_look_for_their_earlier_output(self):
+        # IT-F4: after a stall restart or a resume, an agent reruns from its prompt. The build agent must
+        # not start a second branch for the ticket, and the post agent must not post a second review.
+        r = run([ticket(2)])
+        build = " ".join(prompt(r, "build #2").split())
+        self.assertRegex(build, r"(?i)already (exists|on origin)")
+        post = " ".join(prompt(r, "post review #2").split())
+        self.assertRegex(post, r"(?i)already posted")
+
+    def test_an_open_pr_from_another_repository_is_not_continued(self):
+        # IT-F5: a fork PR that mentions the ticket is not this run's to build on and push to.
+        for pr_ in ({"number": 9, "url": "u", "branch": "fork-branch", "merged": False, "headRepo": "stranger/r"},
+                    {"number": 9, "url": "u", "branch": "fork-branch", "merged": False}):
+            with self.subTest(pr=pr_):
+                r = run([ticket(2, open_pr=pr_)])
+                self.assertIsNone(r["error"])
+                self.assertNotIn("fork-branch", prompt(r, "build #2"))
+                self.assertNotIn("PR #9 is already open", prompt(r, "pr #2"))
+        r = run([ticket(2, open_pr={"number": 9, "url": "u", "branch": "feat/2-x", "merged": False, "headRepo": "o/r"})])
+        self.assertIn("feat/2-x", prompt(r, "build #2"))
+
+    def test_a_build_that_did_not_push_opens_no_pr(self):
+        # IT-F6: a build that could not push (a refused or prompted push) can still say done. With no pushed
+        # head, no PR agent runs, and the ledger says the push did not happen, not that the PR agent failed.
+        build = {"status": "done", "branch": "feat/2", "base": "main", "criteria": [], "checks": [],
+                 "decisions": [], "deviations": []}
+        r = run([ticket(2)], overrides={"build #2": build})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "pr"), [])
+        texts = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["kind"] == "deviation"]
+        self.assertTrue(any("push" in x.lower() for x in texts), texts)
+
+    def test_the_sync_agent_never_needs_a_branch_another_worktree_holds(self):
+        # IT-F7: the last fix loop leaves its PR's branch checked out in the session's tree, and git refuses
+        # to check out a branch another worktree holds. The sync agent works on a detached head and pushes
+        # HEAD to the branch.
+        r = run([ticket(2), ticket(3, [2])])
+        text = " ".join(prompt(r, "sync stack").split())
+        self.assertIn("git switch --detach origin/", text)
+        self.assertIn("HEAD:", text)
+
+    def test_a_stack_merge_moves_the_tickets_head_and_it_is_no_longer_clean(self):
+        # IT-F8: the Stack phase pushes a merge commit after the fix loop ended; nothing reviewed it and CI on
+        # it is unknown.
+        sync = {"merges": [{"from": "feat/2", "into": "feat/3", "result": "merged", "headSha": "m3"}],
+                "decisions": [], "deviations": []}
+        r = run([ticket(2), ticket(3, [2])], overrides={"sync stack": sync})
+        self.assertIsNone(r["error"])
+        t = by_ticket(r)
+        self.assertEqual(t[3]["head"], "m3")
+        self.assertNotEqual(t[3]["status"], "clean")
+        self.assertEqual(t[2]["status"], "clean")
+        self.assertEqual(t[2]["head"], "f2")
+
+    def test_bad_argument_types_stop_before_any_work_with_a_clear_error(self):
+        # IT-F10: a direct caller's string tickets, string routine or relative fixLoop.
+        for extra, name in (({"tickets": "57,58"}, "args.tickets"), ({"tickets": [57, "x"]}, "args.tickets"),
+                            ({"routine": "off"}, "args.routine"),
+                            ({"fixLoop": "review-fix-loop.js"}, "args.fixLoop")):
+            with self.subTest(extra=extra):
+                r = run([ticket(2)], **extra)
+                self.assertIn(name, r["error"] or "")
+                self.assertEqual(r["calls"], [])
+
+    def test_the_plan_reads_github_over_rest(self):
+        # IT-F12: cloud sessions retired the GitHub MCP tools and refuse GraphQL, so `gh issue` fails.
+        text = " ".join(prompt(run([ticket(2)]), "plan").split())
+        self.assertIn("gh api", text)
+        self.assertIn("dependencies/blocked_by", text)
+        self.assertIn("sub_issues", text)
+
+    def test_a_repo_that_is_not_the_working_directorys_stops_before_building(self):
+        # IT-F13: builds fetch and push to origin of the session's checkout, PRs open on args.repo.
+        r = run([ticket(2)], repo="x/y", plan_extra={"repo": "x/y", "workingRepo": "o/r"})
+        self.assertEqual(labels(r, "build"), [])
+        self.assertIn("x/y", r["error"] or "")
+        self.assertIn("o/r", r["error"] or "")
+        r = run([ticket(2)], plan_extra={"workingRepo": "o/r"})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "build"), ["build #2"])
+
+
 class ImplementTicketsSkillTest(unittest.TestCase):
     SKILL = SKILL_DIR / "SKILL.md"
 
@@ -515,6 +715,16 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         self.assertNotIn("git rev-parse", text)
         self.assertNotIn(".claude/workflows", text)
         self.assertTrue(SCRIPT.is_file())
+
+    def test_skill_passes_the_fix_loop_script_from_the_installed_plugin(self):
+        # The Fix phase runs review-fix-loop as a nested workflow; the script cannot read the filesystem,
+        # so the skill resolves the sibling skill's script and passes its absolute path as fixLoop.
+        text = " ".join(self.SKILL.read_text().split())
+        self.assertIn("`fixLoop`", text)
+        self.assertIn("${CLAUDE_SKILL_DIR}/../review-fix-loop/workflows/review-fix-loop.js", text)
+        self.assertTrue((SKILL_DIR.parent / "review-fix-loop" / "workflows" / "review-fix-loop.js").is_file())
+        self.assertIn("`rounds <n>` sets `maxFixRounds`", text)
+        self.assertIn("default of 3", text[text.index("`rounds <n>` sets `maxFixRounds`"):])
 
     def test_stops_without_a_spec_or_tickets(self):
         # With nobody present, a question is never answered: the missing input is a stop (ADR 0013).

@@ -46,4 +46,10 @@
 - A finding keyed to a comment on another pull request or issue in the same repository is not trusted, even when a team member wrote that comment.
 - A failing check that a round fixed and that fails again stops the run as a finding that came back, whether the audit or the script listed it. A different check failing in a later round is a new finding.
 - A run with nobody present reaches its run report without any agent waiting for a person.
+- An agent that fails or stops with an error is a deviation, not the end of the run: the run still writes its report, posts its closing comment, and returns its ledger.
+- A round that pushes nothing counts nothing as fixed, even when its fixer reported fixes, and the closing comment says why nothing was pushed.
+- A confirmed finding that the last round's fixer refuted, with no audit after it, is listed apart from the open findings, for a person to check.
+- A rerun of a step whose post already went through posts nothing new: the closing comment and each thread reply are skipped when the same account already posted the same text.
+- Every GitHub read uses `gh api` (REST), never `gh pr view` or `gh repo view`, so the run works where GraphQL is refused.
+- When the run ends, the working directory is on a detached HEAD, so `implement-tickets` can check the pull request's branch out in another worktree.
 - The run never requests a review, approves, or merges, and leaves the pull request's draft state as it was.

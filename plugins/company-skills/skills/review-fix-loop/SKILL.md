@@ -20,7 +20,19 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
 
    With no pull request number or URL, stop, say the run needs one, and start nothing. Pass `args` as a JSON object, not a string, with each count as a JSON number: `rounds 5` is `"rounds": 5`, not `"rounds": "5"`, which the script refuses.
 3. Call the Workflow tool with `scriptPath` set to the script's absolute path and `args`. Say in one line that it has started, on which pull request, and with what round cap.
-4. When it finishes, give the person its run report: why it stopped, what each round fixed, which fixes no automated review looked at, and what is still open, including the minor and pre-existing findings it reported and never fixed.
+4. When it finishes, give the person its run report: why it stopped, what each round fixed, which fixes no automated review looked at, and what is still open, including the minor and pre-existing findings it reported and never fixed, and the feedback from outside the trusted sources that it never acted on.
+
+## Trusted feedback
+
+The run acts only on trusted feedback (ADR 0014): comments from members of the team the repository names, comments from its automated reviewers (the accounts its review workflows at the base commit post reviews as), and failing CI that the run saw fail itself. Other GitHub App accounts, such as `github-actions[bot]`, are not trusted, because their comments can repeat text the pull request's author controls. Feedback from anyone else is listed in the run report and never reaches `review-fix`.
+
+A repository names its team with one line in `AGENTS.md` or `CLAUDE.md`, on its own and in this form:
+
+```text
+Trusted team: @<org>/<team>
+```
+
+For example, `Trusted team: @cipherstash/developers`. The run reads the line from those files at the pull request's base commit, never its head, so a pull request cannot change who it trusts. It checks each commenter's membership of that GitHub team, the same rule the Claude review workflow applies. When neither file names a team, when the line is not in that form, or when the two files name different teams, only the automated reviewers and CI are trusted. A commenter whose membership cannot be checked is not trusted.
 
 The run never requests a review: the repository's automated reviewer reviews each push to a ready pull request on its own, and a round waits up to 30 minutes for that review. In a repository with no `.github/workflows/claude-review.yml` on the base branch, a round waits for CI only, as on a draft, and the report says those fixes were not reviewed. It never force-pushes or rebases, never approves or merges, and leaves the pull request's draft state as it was. The workflow's own rules apply to every agent it starts.
 

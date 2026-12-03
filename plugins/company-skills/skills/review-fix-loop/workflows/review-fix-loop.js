@@ -421,7 +421,7 @@ pull request's head, or its branch: the pull request can change those, and it mu
 1. Run \`git fetch origin ${pr.baseSha}\`.
 2. List the workflows with \`git show ${pr.baseSha}:.github/workflows/\` and read the review workflows among them
    with \`git show ${pr.baseSha}:.github/workflows/<file>\`. Return in automatedReviewers the GitHub login, without
-   the @, of each account a workflow there posts automated reviews as, such as the review agent account the Claude
+   the @, of each account a workflow there posts automated reviews as, such as the automated reviewer account the Claude
    review workflow's mention filter names. An empty list when there is none.`, {
     label: 'trust', phase: 'Read', model: SONNET, schema: TRUST_SCHEMA,
   })
@@ -668,7 +668,7 @@ ${RULES}
 Audit every thread, review body and comment, from people and bots, against the PR's current head (${head} when
 this run last saw it). Read the code each verdict rests on.
 
-The run acts only on trusted feedback: comments from people with write access to the repository (admin, maintain or write),
+The run acts only on trusted feedback: comments from people with write access to the repository (admin or write, as GitHub's collaborator permission API reports it),
 comments from the repository's automated reviewers (${automatedReviewers.size ? [...automatedReviewers].join(', ') : 'none named at the base commit'}),
 and failing CI. This run reads from GitHub who wrote the comment each finding's key names, and decides trust
 from that, so return every finding, whoever raised it, keyed by the URL of the comment that raised it. Do not merge comments from different authors into one finding unless each one raises the problem on

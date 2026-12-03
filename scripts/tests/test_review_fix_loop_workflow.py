@@ -1416,6 +1416,13 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("maintain role as write and the triage role as read", text)
         self.assertNotIn("admin, maintain, write, triage, read or none", text)
 
+    def test_the_audit_prompt_states_the_same_write_access_rule_as_the_permission_check(self):
+        # The permission check trusts admin and write only, and treats a literal maintain answer as a
+        # failed check, so the audit must not be told that maintain is a trusted answer.
+        text = " ".join(prompt(run({"audit r1": audit("h0", finding("F1", "k1"))}), "audit r1").split())
+        self.assertIn("write access to the repository (admin or write, as GitHub's collaborator permission API reports it)", text)
+        self.assertNotIn("maintain or write", text)
+
     def test_no_agent_reads_a_team_from_agents_md_or_claude_md(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("U1", "ku", author="mallory")),
                  "audit r2": audit("h1")})

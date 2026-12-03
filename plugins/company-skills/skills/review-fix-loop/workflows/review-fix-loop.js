@@ -33,7 +33,6 @@ export const meta = {
 // trust, it stops saying so, not calling the head clean.
 //
 // Still to come, from the later tickets of this stack (ADR 0014 already describes them):
-// Until #273 a commenter is trusted as a member of the team named below, not for write access.
 // Until #274 the reviewer account counts as an automated reviewer whatever its access.
 // Until #275 the fix step checks out the head branch in the session's clone, not in a worktree of its own.
 //

@@ -1084,7 +1084,11 @@ const sections = [
   ['Pre-existing, about code this pull request does not change, reported and not fixed', reportOnly.filter(f => f.preExisting).map(item)],
   // Authors in code spans, so the comment notifies no one.
   ['From outside the trusted sources, never acted on: a person should read these', [
-    ...untrusted.map(f => `${item(f)}, from ${(f.authors || []).map(a => `\`${loginOf(a)}\``).join(', ') || 'an unknown author'}`),
+    // Authors as GitHub reports them, never as the audit does.
+    ...untrusted.map(f => {
+      const by = isCi(f) ? '' : loginOf(commentAuthor.get(refOf(f.key)) || '')
+      return `${item(f)}, from ${by ? `\`${by}\`` : isCi(f) ? 'a check the run does not trust' : 'an unknown author'}`
+    }),
     ...untrustedQuestions.map(d => {
       const by = loginOf(commentAuthor.get(refOf(d.key)) || '')
       return `- \`${d.id}\`: ${d.question}, from ${by ? `\`${by}\`` : 'an unknown author'}`

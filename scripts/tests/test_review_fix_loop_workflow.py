@@ -1103,6 +1103,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertTrue(any("`Q1`" in l and "drop it?" in l and "eve" in l for l in lines), lines)
         self.assertNotIn("@mallory", self.raw_closing(r))
 
+    def test_the_closing_comment_names_untrusted_authors_as_github_reports_them(self):
+        # The audit reads every comment, so the author it reports can be planted; GitHub's read is the record.
+        r = run({"audit r1": audit("h0", finding("U1", "ku", author="alice"))},
+                comment_authors={ref_of("ku"): {"login": "mallory", "type": "User"}})
+        lines = self.section(r, "From outside the trusted sources")
+        self.assertTrue(lines and any("`U1`" in l and "mallory" in l for l in lines), lines)
+        self.assertFalse(any("alice" in l for l in lines), lines)
+
     def test_an_unaudited_rounds_ci_failed_and_refuted_findings_are_not_listed_as_open(self):
         fix = {"headSha": "h1", "pushed": True, "fixed": ["F1"], "refuted": ["F2"], "needsDecision": [],
                "checks": [], "decisions": [], "deviations": []}

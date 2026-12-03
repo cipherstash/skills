@@ -37,6 +37,8 @@
 - A pull request from a fork the run cannot push to stops before any round, and the report says why.
 - `/company-skills:review-fix-loop <URL>` run in a clone of a different repository stops before any round, and the report names both repositories.
 - When nothing else is open but CI is still running on the head, the run stops with CI still running, and the report says CI's result there is not known rather than calling the head clean.
+- When CI fails on the head but the run trusts none of the failing checks, because it could not read where they come from or each comes from a workflow the base commit lacks or the pull request changes, the run stops with CI failing, not trusted. The report names the failing checks and never calls the head clean.
+- A finding keyed to a comment on another pull request or issue in the same repository is not trusted, even when a team member wrote that comment.
 - A failing check that a round fixed and that fails again stops the run as a finding that came back, whether the audit or the script listed it. A different check failing in a later round is a new finding.
 - A run with nobody present reaches its run report without any agent waiting for a person.
 - The run never requests a review, approves, or merges, and leaves the pull request's draft state as it was.

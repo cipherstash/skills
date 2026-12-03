@@ -8,6 +8,9 @@
 - `/company-skills:implement-tickets 56 plan`: starts it with `{spec: 56, planOnly: true}` and returns the plan without building.
 - `/company-skills:implement-tickets tickets 57,58 base feat/x rounds 5`: starts it with `{tickets: [57, 58], base: "feat/x", maxFixRounds: 5}`, and each PR's fix loop runs at most 5 rounds.
 - `/company-skills:implement-tickets 56 routine off`: starts it with `{spec: 56, routine: false}`.
+- `/company-skills:implement-tickets 56 agents 12`: starts it with `{spec: 56, agents: 12}`, so up to 12 agents run at once, within the runtime's own cap.
+- `/company-skills:implement-tickets 56 agents lots`: starts it with `{spec: 56, agents: "lots"}`, and the script stops before any agent starts with an error naming `"lots"`.
+- `/company-skills:implement-tickets 56 agents rounds 3`: starts it with `{spec: 56, agents: "", maxFixRounds: 3}`, and the script stops before any agent starts with an error naming `""`.
 - `/company-skills:implement-tickets` with no arguments: stops, says the run needs the spec issue number, and starts nothing.
 
 ## Should not activate
@@ -34,4 +37,5 @@
 - A build that says done but pushed nothing is a failed build, reported as a push that may have been refused. No PR agent runs for it.
 - An open PR whose branch is in a fork is never continued or pushed to.
 - If the working directory is a clone of a different repository from the one the run builds for, the run stops before any build and names both.
+- Asked what a resume does, the skill says a resume reruns most of the run, and that a fresh run with `base <branch>` picks up the open pull requests instead.
 - The session never merges a PR, marks one ready, or changes its tickets while the run is going.

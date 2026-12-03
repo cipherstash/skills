@@ -1,7 +1,7 @@
 export const meta = {
   name: 'implement-tickets',
   description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in a chain, an independent review posted to the PR, the Claude review routine where the repository has it, then the review-fix-loop workflow on each PR, then a run report',
-  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, routine?, planOnly?}',
+  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, routine?, agents?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
@@ -28,6 +28,8 @@ export const meta = {
 //                 .github/workflows/claude-review.yml). When false, nothing requests a routine review or
 //                 waits for one: a haiku wait step waits for CI only, and the audit covers the
 //                 independent review, the PR's threads and CI.
+//   agents        how many agents run at once (default 4); a positive integer. The runtime's own cap
+//                 still applies on top of it.
 //   planOnly      stop after Plan and return the plan (default false)
 // ---------------------------------------------------------------------------
 
@@ -59,8 +61,12 @@ if (!Number.isInteger(WAIT_ROUNDS) || WAIT_ROUNDS < 1) {
   throw new Error(`implement-tickets needs args.waitRounds to be a whole number of 1 or more, not ${JSON.stringify(A.waitRounds)}`)
 }
 
-// At most 4 agents run at once, whatever the host allows.
-const MAX_PARALLEL = 4
+// At most args.agents agents run at once (default 4). The runtime's own cap still applies on top.
+// A value that is not a positive integer stops the run here, before any agent starts.
+if (A.agents != null && !(Number.isInteger(A.agents) && A.agents > 0)) {
+  throw new Error(`implement-tickets needs args.agents to be a positive integer, not ${JSON.stringify(A.agents)}`)
+}
+const MAX_PARALLEL = A.agents ?? 4
 let active = 0
 const waiting = []
 function limit(fn) {
@@ -77,7 +83,7 @@ function limit(fn) {
   })
 }
 const run = (prompt, opts) => limit(() => agent(prompt, opts))
-// The fix loop runs its agents one after another, so a nested run holds one of the 4 slots while it runs.
+// The fix loop runs its agents one after another, so a nested run holds one of the MAX_PARALLEL slots while it runs.
 // Fix loops also run one at a time: each checks out its PR's branch, commits and pushes in the one working
 // tree, so two at once would commit one PR's fixes on the other's branch.
 let fixLoops = Promise.resolve()
@@ -489,7 +495,7 @@ status "blocked" with the reason; still push any commits worth keeping.`, {
 ${RULES}
 
 Branch \`${build.branch}\` is pushed with the ticket's commits; its base is \`${build.base}\`.
-${openPr ? `PR #${openPr.number} is already open for it: update that one.` : ''}
+${openPr ? `PR #${openPr.number} is already open for it: update that one.` : `An earlier try at this step may have opened one already: if a pull request is open from \`${build.branch}\`, update that one instead of opening a second.`}
 Use the \`company-skills:authoring-pull-requests\` skill for the title and body, with two changes for a stack:
 its <base> is \`${build.base}\` for both the signature range and the PR, and a stacked branch is never
 re-signed by rebase (if a commit needs a new signature, record a deviation instead).

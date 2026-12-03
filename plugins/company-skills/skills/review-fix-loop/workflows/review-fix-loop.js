@@ -1,11 +1,11 @@
 export const meta = {
   name: 'review-fix-loop',
-  description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, fixes the confirmed critical and major findings and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report',
+  description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on a commit the run pushed, fixes the confirmed critical and major findings and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report and one closing comment on the pull request',
   whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL. Never on the model\'s own initiative. Args: {pr, rounds?, waitRounds?, reviewer?}',
   phases: [
     { title: 'Read', detail: 'read the pull request (repository, head branch, base, head commit, draft state, whether the run can push) and the trusted team its base commit names' },
-    { title: 'Round', detail: 'review-audit, review-fix on the confirmed critical and major findings and failing CI, commit and push, wait for CI and, on a ready pull request, the review attestation of the new commit' },
-    { title: 'Report', detail: 'run-report with every finding, decision and deviation, and what is still open' },
+    { title: 'Round', detail: 'review-audit, review-resolve on the threads that audit found addressed on the pushed commit, review-fix on the confirmed critical and major findings and failing CI, commit and push, wait for CI and, on a ready pull request, the review attestation of the new commit' },
+    { title: 'Report', detail: 'run-report with every finding, decision and deviation, and what is still open; then one comment on the pull request listing what is open and linking the report' },
   ],
 }
 
@@ -32,12 +32,15 @@ export const meta = {
 // nothing else open while CI is still running on the head, or failing only in checks the run does not
 // trust, it stops saying so, not calling the head clean.
 //
+// An audit that ran on the commit the previous round pushed is followed by review-resolve, which resolves
+// the threads that audit found addressed, each with a reply naming its fixing commit. No thread is
+// resolved on any other audit, so nothing is closed on the fixer's word alone. At the end, after the run
+// report, one comment on the pull request lists what is open and links the report.
+//
 // The run acts only on trusted feedback (ADR 0014): comments from members of the team that AGENTS.md or
 // CLAUDE.md at the base commit names in a "Trusted team: @<org>/<team>" line, comments from the
 // repository's automated reviewers, and failing CI. With no team named, only the automated reviewers and
 // CI. Everything else goes to the report and never to review-fix.
-//
-// Until #200 no thread is resolved and no closing comment is posted.
 // ---------------------------------------------------------------------------
 
 const ARGS = args || {}
@@ -89,8 +92,8 @@ const minutes = n => { const v = Math.round(n * 10) / 10; return `${v} minute${v
 const waitedFor = r => r.waitedMinutes >= REVIEW_MINUTES ? `within ${REVIEW_MINUTES} minutes`
   : `in the ${minutes(r.waitedMinutes || 0)} the waits actually waited, short of the ${REVIEW_MINUTES}-minute limit`
 
-// Models: the strongest where correctness is decided (audit, fix); sonnet to read the PR and write
-// the report; the smallest to wait.
+// Models: the strongest where correctness is decided (audit, fix, resolve); sonnet to read the PR, write
+// the report and post the closing comment; the smallest to wait.
 const OPUS = 'opus'
 const SONNET = 'sonnet'
 const HAIKU = 'haiku'
@@ -98,7 +101,9 @@ const HAIKU = 'haiku'
 // A finding as the report and the rounds keep it.
 const brief = f => ({ id: f.id, key: f.key, severity: f.severity, preExisting: !!f.preExisting, location: f.location, claim: f.claim, source: f.source })
 
-// Every decision and deviation lands here and goes to run-report at the end.
+// Every decision and deviation lands here. run-report gets the ledger as it stands when the report is
+// written. The closing comment's notes come after the report, so the workflow returns the whole ledger
+// and the session that started the run tells the person about those.
 const ledger = []
 const note = (step, kind, items) => {
   for (const text of items || []) ledger.push({ step, kind, text })
@@ -194,6 +199,10 @@ const AUDIT_SCHEMA = {
   properties: {
     headSha: STR,
     unresolved: FINDINGS,
+    addressed: {
+      type: 'array',
+      items: { type: 'object', properties: { id: STR, key: STR, thread: STR, fixingCommit: STR }, required: ['id', 'key'] },
+    },
     needsDecision: { type: 'array', items: { type: 'object', properties: { id: STR, key: STR, question: STR }, required: ['id', 'key', 'question'] } },
     ci: CI,
     failingChecks: STRS,
@@ -204,7 +213,7 @@ const AUDIT_SCHEMA = {
     },
     deviations: STRS,
   },
-  required: ['headSha', 'unresolved', 'needsDecision', 'ci', 'failingChecks', 'counts', 'deviations'],
+  required: ['headSha', 'unresolved', 'addressed', 'needsDecision', 'ci', 'failingChecks', 'counts', 'deviations'],
 }
 
 const CHECKS = {
@@ -240,6 +249,18 @@ const WAIT_SCHEMA = {
     waitedMinutes: NUM, deviations: STRS,
   },
   required: ['headSha', 'draft', 'ci', 'failingChecks', 'reviews', 'waitedMinutes', 'deviations'],
+}
+
+const RESOLVE_SCHEMA = {
+  type: 'object',
+  properties: { resolved: STRS, replied: STRS, failed: STRS, decisions: STRS, deviations: STRS },
+  required: ['resolved', 'replied', 'failed', 'decisions', 'deviations'],
+}
+
+const COMMENT_SCHEMA = {
+  type: 'object',
+  properties: { posted: { type: 'boolean' }, url: STR, deviations: STRS },
+  required: ['posted', 'deviations'],
 }
 
 const REPORT_SCHEMA = {
@@ -289,6 +310,9 @@ let settledOpen = []
 let cameBack = []
 // Findings that need a person, from any audit or fix step, by finding key (or question when it has none).
 const needsDecisionBy = new Map()
+// The head the last audit that came back ran on, and its round. The run may have pushed after it.
+let audited = null
+let lastAuditRound = 0
 let untrustedQuestions = []
 let untrusted = []
 
@@ -485,6 +509,62 @@ const dropPending = (why, ciFailed = false) => {
   pending = null
 }
 
+// Resolve the threads that an audit of the commit the previous round pushed found addressed, each with a
+// reply naming its fixing commit: the commit this run pushed for it, or the one the audit found when this
+// run did not fix it. Only an audit of that pushed commit resolves anything, so no thread closes on the
+// fixer's word.
+async function resolveAddressed(round, prev, audit, auditFile) {
+  prev.resolved = []
+  if (!sameSha(audit.headSha, prev.head)) {
+    const left = (audit.addressed || []).filter(a => a.thread).map(a => a.thread)
+    note(`resolve r${round}`, 'deviation', [`Round ${round}'s audit ran on ${audit.headSha}, not on ${prev.head}, the commit round ${prev.round} pushed, so it resolved no thread. ` + (left.length
+      ? `These threads it found addressed stay unresolved: ${left.join(', ')}. A later audit of a commit this run pushes can resolve them; if the run ends first, they are left for review-resolve.`
+      : 'It found no addressed thread.')])
+    return
+  }
+  const threads = (audit.addressed || []).filter(a => a.thread).map(a => {
+    const fixedBy = fixedRound({ key: a.key })
+    const by = fixedBy && rounds.find(r => r.round === fixedBy)
+    const fixingCommit = by ? by.head : a.fixingCommit || null
+    const reply = by ? `Fixed in ${fixingCommit}, audited at ${audit.headSha}.`
+      : fixingCommit ? `Fixed in ${fixingCommit}, found addressed at ${audit.headSha} by the fix loop's audit.`
+      : `Found addressed at ${audit.headSha} by the fix loop's audit, which found no single fixing commit.`
+    return { id: a.id, thread: a.thread, fixingCommit, fixedByThisRun: !!by, reply }
+  })
+  if (!threads.length) return
+  const res = await agent(`Resolve the review threads that round ${round}'s audit found addressed on pull request #${pr.number} of ${pr.repo}, with \`company-skills:review-resolve\`.
+${RULES}
+
+1. Check the PR's head with \`gh pr view ${pr.number} --json headRefOid\`. If the head is no longer ${audit.headSha}, resolve nothing,
+   and say so in deviations: the next round's audit picks these threads up.
+2. Run \`company-skills:review-resolve\` on PR #${pr.number} with the handoff file \`${auditFile}\`: that is the audit's own
+   report on ${audit.headSha}. Resolve only the threads listed at the end of this prompt, all of which that report lists as
+   addressed. Resolve no other thread, and reply to no refuted thread. If review-resolve finds the report is not current,
+   do not run review-audit: resolve nothing, and say why in deviations.
+3. For each thread review-resolve resolved, post one reply under the thread's first comment that names its fixing commit:
+   the thread's "reply" text below, unchanged. Use the REST route
+   \`gh api repos/${pr.repo}/pulls/${pr.number}/comments/<first comment id>/replies -f body=<reply>\`. Post nothing else.
+4. Return the thread ids resolved, the thread ids replied to, and the thread ids whose resolve or reply failed, with
+   gh's error for each in deviations.
+
+Threads to resolve, each with its fixing commit and its reply:
+${JSON.stringify(threads, null, 2)}`, {
+    label: `resolve r${round}`, phase: 'Round', model: OPUS, schema: RESOLVE_SCHEMA,
+  })
+  if (!res) {
+    note(`resolve r${round}`, 'deviation', [`The review-resolve agent failed; no thread was resolved in round ${round}.`])
+    return
+  }
+  note(`resolve r${round}`, 'decision', res.decisions)
+  note(`resolve r${round}`, 'deviation', res.deviations)
+  const given = res.resolved.filter(t => threads.some(x => x.thread === t))
+  const unknown = res.resolved.filter(t => !given.includes(t))
+  if (unknown.length) note(`resolve r${round}`, 'deviation', [`The resolve agent reported threads it was not given as resolved: ${unknown.join(', ')}.`])
+  const unreplied = res.resolved.filter(t => !(res.replied || []).includes(t))
+  if (unreplied.length) note(`resolve r${round}`, 'deviation', [`Resolved with no reply naming the fixing commit: ${unreplied.join(', ')}.`])
+  prev.resolved = res.resolved
+}
+
 if (!stop) phase('Round')
 for (let round = 1; !stop; round++) {
   const dir = HANDOFF_DIR(pr.gitDir, pr.number)
@@ -529,6 +609,11 @@ ${[...seenKeys].map(([key, claim]) => `  - ${key}: ${claim}`).join('\n')}`}
   user type ("User" or "Bot") exactly as GitHub's API reports them. An empty list for a failing check.
 For each finding that needs a person's decision, return its "id", its "question", and its "key", the URL of
 the comment that raised it, given the same way as an unresolved finding's.
+
+Return every entry the audit found addressed as "addressed", with its "id", its "key" (the same identity as
+above, so it matches the finding it addresses), "thread": the thread id the report lists for it, and
+"fixingCommit": the full sha of the fixing commit the report names for it. Leave "thread" out for an entry
+with no thread, such as one raised only in a review body, and "fixingCommit" out when the report names none.
 ${!prev ? '' : !wait ? `No agent reported CI on the head. Check CI's state on the PR's current head once; do not wait for it.`
   : wait.ci !== 'failed' ? ''
   : (wait.failingChecks || []).length ? `CI is failing on the head: ${wait.failingChecks.join(', ')}.`
@@ -552,6 +637,9 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
     note(`audit r${round}`, 'decision', [`The head moved from ${head} to ${audit.headSha} before the audit; audited ${audit.headSha}.`])
   }
   head = audit.headSha
+  audited = audit.headSha
+  lastAuditRound = round
+  if (prev && prev.pushed) await resolveAddressed(round, prev, audit, auditFile)
   if (!audit.ci) note(`audit r${round}`, 'deviation', [`The audit did not report CI's state on ${head}.`])
   ci = audit.ci || (wait && wait.ci) || 'unknown'
   // Fixes the last wait could not confirm are settled by CI on the head they pushed.
@@ -910,12 +998,16 @@ dropPending('the run stopped before CI on the pushed head was seen to pass')
 // Report
 // ---------------------------------------------------------------------------
 phase('Report')
+// The last fixing round, when no audit came back after it: its outcome is the fixer's word only.
+const last = rounds[rounds.length - 1]
+const unaudited = last && last.round === lastAuditRound ? last : null
+const pushedUnaudited = !!(unaudited && unaudited.pushed)
 const summary = {
   pr: pr ? pr.url : String(ARGS.pr),
   draft: pr ? pr.draft : null,
   trustedTeam: team,
   automatedReviewers: [...automatedReviewers],
-  stop, head, ci, maxRounds: MAX_ROUNDS,
+  stop, head, audited, ci, maxRounds: MAX_ROUNDS,
   rounds: rounds.map(({ wait, ...r }) => ({ ...r, ciAfterPush: wait ? wait.ci : null })),
   open: open.map(brief),
   reportOnly: reportOnly.map(brief),
@@ -957,6 +1049,7 @@ should read their logs, and say that any CI finding an earlier round fixed may h
 say to rethink the approach: more rounds of the same fixes are unlikely to close them.`,
   'git directory not read': 'The step that read the pull request did not return the clone\'s git directory as an absolute path, so the run had nowhere to put its handoff files and audited and fixed nothing.',
   'cannot push': `This run cannot push to the pull request's head branch${pr && pr.cannotPushReason ? `: ${pr.cannotPushReason}` : ''}, so it audited and fixed nothing.`,
+  'audit failed': `An audit failed.${pushedUnaudited ? ` So no audit checked ${head}, the commit round ${unaudited.round} pushed: what that round fixed is the fixer's word only, and the open findings are from the audit of ${audited}.` : ''}`,
 }[stop] || `The run stopped early: ${stop}.`
 const report = await agent(`Write the run report for this fix loop run with \`company-skills:run-report\`.
 The run was unattended. Do not change any code, pull request, or issue.
@@ -969,7 +1062,8 @@ ${notFixed}
 ` : ''}
 Report each entry in the ledger below, a decision or a deviation, with its analysis and impact. Then, for the
 person: every finding with its outcome in each round (each round's "findings", the ids it fixed, and the ids it
-pushed but could not count as fixed because CI on its commit did not pass, "pushedNotFixed"); what is still open,
+pushed but could not count as fixed because CI on its commit did not pass, "pushedNotFixed"); the threads resolved
+after the audit of each pushed commit (each round's "resolved"); what is still open,
 including the minor and pre-existing findings the run reported and never fixed (reportOnly), the findings a fix
 step refuted or left for a person that a later audit listed again (settled), the feedback from outside the
 trusted sources with its authors, which the run never acted on and a person should read (untrusted, and
@@ -984,4 +1078,76 @@ ${JSON.stringify(summary, null, 2)}
 Ledger:
 ${JSON.stringify(ledger, null, 2)}`, { label: 'run report', phase: 'Report', model: SONNET, schema: REPORT_SCHEMA })
 
-return { ...summary, ledger, report }
+// ---------------------------------------------------------------------------
+// Closing comment: exactly one per run, after the report, so it can link it.
+// ---------------------------------------------------------------------------
+const reportUrl = report && report.reportUrl
+if (!reportUrl) note('closing comment', 'deviation', ['The run report came back with no link, so the closing comment says it has none.'])
+const item = f => `- \`${f.id}\` ${f.severity}${f.preExisting ? ', pre-existing' : ''}, ${f.location}: ${f.claim}${f.source ? ` (${f.source})` : ''}`
+// The comment's opening sentence, written to the person reading the pull request. `why` is for the report agent.
+const lead = {
+  'nothing open': why,
+  'nothing pushed': `Round ${rounds.length} pushed nothing, so the run stopped rather than audit the same head again.`,
+  'fixed finding came back': 'The run stopped because a finding that an earlier round fixed came back open.',
+  'round cap': `The run stopped at its cap of ${MAX_ROUNDS} round(s) with findings still open.`,
+  'cannot push': why,
+  'audit failed': 'The run stopped because an audit failed.',
+  'fix failed': 'The run stopped because the fix step failed.',
+  'CI still running': `No confirmed critical or major finding is open, but CI was still running on ${head} when the run stopped, so its result there is not known. Check CI on ${head}, and run the fix loop again if it fails.`,
+}[stop] || `The run stopped early: ${stop}.`
+// Each finding goes in one section: one that came back, one the last round fixed and pushed with no
+// audit after it, or one its fixer left for a person, is not also listed as open.
+const cameKeys = new Set(cameBack.map(f => f.key))
+const fixedUnaudited = pushedUnaudited ? open.filter(f => (unaudited.fixed || []).includes(f.id)) : []
+// Pushed with no audit after it, and CI on that commit was not seen to pass, so not counted as fixed.
+const awaitingUnaudited = pushedUnaudited ? open.filter(f => (unaudited.pushedNotFixed || []).includes(f.id)) : []
+const fixerNeeds = unaudited ? unaudited.needsDecision || [] : []
+const openShown = open.filter(f => !cameKeys.has(f.key) && !fixedUnaudited.includes(f) && !awaitingUnaudited.includes(f) && !fixerNeeds.includes(f.id))
+// A finding a fixer left for a person, from any round.
+const fixerNeed = d => {
+  const f = open.find(x => x.id === d.id && (!d.key || x.key === d.key))
+  return `- \`${d.id}\`: left for a person by round ${d.round}'s fixer${f ? `: ${f.location}: ${f.claim}` : d.claim ? `: ${d.claim}` : ''}`
+}
+const sections = [
+  [stop === 'round cap'
+    ? `Open at the cap of ${MAX_ROUNDS} round(s): rethink the approach, since more rounds of the same fixes are unlikely to close these`
+    : 'Open: confirmed critical or major findings, or failing CI', openShown.map(item)],
+  [`Fixed in ${head}, which no audit checked`, fixedUnaudited.map(item)],
+  [`Pushed in ${head}, which no audit checked, and CI on that commit was not seen to pass, so not counted as fixed`, awaitingUnaudited.map(item)],
+  ['Fixed in an earlier round and open again', cameBack.map(f => `${item(f)}, fixed in round ${f.fixedInRound}`)],
+  ['Needs a person\'s decision', [...needsDecisionBy.values()].map(d => d.from === 'fix' ? fixerNeed(d) : `- \`${d.id}\`: ${d.question}`)],
+  ['Minor, reported and not fixed', reportOnly.filter(f => !f.preExisting).map(item)],
+  ['Pre-existing, about code this pull request does not change, reported and not fixed', reportOnly.filter(f => f.preExisting).map(item)],
+].filter(([, lines]) => lines.length)
+const body = [
+  '## Review fix loop',
+  '',
+  `${lead} The run ran ${rounds.length} fixing round(s), ${audited ? `last audited ${audited}` : 'audited no commit'}${pushedUnaudited ? `, and pushed ${head}, which no audit checked` : ''}. It left the pull request's draft state as it was.`,
+  '',
+  ...(audited && sections.length ? [`The lists below come from the audit of ${audited}${pushedUnaudited ? ' and from what the last round reported fixing' : ''}.`, ''] : []),
+  reportUrl ? `Run report: ${reportUrl}` : 'This run has no link to its run report; the report is in the run\'s final message.',
+  '',
+  ...(sections.length ? sections.flatMap(([title, lines]) => [`### ${title}`, '', ...lines, ''])
+    : stop === 'CI still running' ? [] : ['Nothing is open.', '']),
+].join('\n')
+let comment = null
+if (!pr) {
+  note('closing comment', 'deviation', ['The pull request was not read, so no closing comment was posted.'])
+} else {
+  comment = await agent(`Post the fix loop's closing comment on pull request #${pr.number} of ${pr.repo}.
+${RULES}
+
+Post exactly one comment, the body below unchanged, and nothing else: write the body to a file and run
+\`gh api repos/${pr.repo}/issues/${pr.number}/comments -F body=@<file>\`. Do not edit or delete any other comment.
+Return posted true and the comment's URL once the call succeeded; otherwise posted false, with gh's error in deviations.
+
+Body:
+${body}`, { label: 'closing comment', phase: 'Report', model: SONNET, schema: COMMENT_SCHEMA })
+  if (!comment) note('closing comment', 'deviation', ['The agent that posts the closing comment failed; no comment was posted.'])
+  else {
+    note('closing comment', 'deviation', comment.deviations)
+    if (!comment.posted) note('closing comment', 'deviation', ['The closing comment was not posted.'])
+  }
+}
+
+return { ...summary, ledger, report, comment }

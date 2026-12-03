@@ -1,6 +1,6 @@
 ---
 name: stacking-pull-requests
-description: Builds and maintains a GitHub stack of pull requests, so pull requests that each need the code in the one below are linked and merged as one stack. Uses GitHub's gh-stack extension where it runs, and GitHub's REST API where it cannot, such as a cloud session that refuses GraphQL. Use when the user asks for a stack, a PR stack, or stacked pull requests; when splitting one change into pull requests that each need the one below; when stacking ticket PRs on a feature PR or onto a feature branch; or when updating, syncing, re-signing, restructuring, or merging an existing stack. Not for a single pull request or independent ones (authoring-pull-requests).
+description: Builds and maintains a GitHub stack of pull requests, so pull requests that each need the code in the one below are linked and merged as one stack. Uses GitHub's gh-stack extension where it runs, and GitHub's REST API where it cannot, such as a cloud session that refuses GraphQL. Use when the user asks for a stack, a PR stack, or stacked pull requests; when splitting one change into pull requests that each need the one below; when stacking ticket PRs on a feature PR; or when updating, syncing, re-signing, restructuring, or merging an existing stack. Not for a single pull request or independent ones (authoring-pull-requests).
 ---
 
 # stacking-pull-requests
@@ -29,24 +29,12 @@ The bottom pull request targets the stack's trunk.
 GitHub's [reference on stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests) says the trunk is the default branch unless you choose another, such as a release branch or a long-lived feature branch.
 Each pull request above it targets the branch of the pull request below it.
 
-A spec's ticket PRs take one of three shapes.
-The request says which. With none named, choose as **The shape** in [Inputs](#inputs) says.
-In every shape, each ticket PR sits on the one below it.
+A spec's ticket PRs form one stack, in one of two ways:
 
-- **Main stack.** No feature branch. The trunk is the default branch, and the bottom ticket PR targets it. That pull request has the version bump, if the repository has one. Its body also has the `Closes` lines for the spec and every ticket. One Merge on the top pull request lands everything in the default branch. Merge only from the top. If the bottom pull request merges alone, or a merge stops partway, the next pull request targets the default branch with no bump. It then needs a bump of its own.
-- **Feature stack.** The bottom pull request is the feature PR, from the feature branch into the default branch. The trunk is the default branch. Only the feature PR has the version bump. Its body has every `Closes` line. One Merge on the top pull request lands everything in the default branch.
-- **Two-step stack.** The trunk is the feature branch, and the bottom ticket PR targets it. The feature PR sits outside the stack. As in a feature stack, only the feature PR has the version bump and every `Closes` line. First Merge the top ticket PR. That lands every ticket on the feature branch. Then merge the feature PR into the default branch as an ordinary pull request. Never merge the feature PR first, because it would land none of the tickets.
+- **No feature branch:** `main ← PR 1 ← PR 2`. The bottom ticket PR targets the default branch. It has the version bump, if the repository has one, and the `Closes` lines for the spec and every ticket.
+- **With a feature branch:** `main ← feature PR ← PR 1 ← PR 2`. The feature PR is the bottom pull request, from the feature branch into the default branch. It has the version bump and the `Closes` lines.
 
-This skill builds the stack. It does not create a feature branch or a feature PR, or commit a version bump. Those come from the request or from the workflow that runs it, such as implement-tickets.
-
-
-A request to change a stack between a feature stack and a two-step stack is the request to unstack and rebuild.
-Remove the stack with `gh stack unstack`, or the REST unstack call in the [REST reference](references/rest.md#unstack).
-Then create it again with the new trunk, with or without the feature PR.
-A pull request in a stack cannot change its base, so change the bottom ticket PR's base before you create the stack again.
-No branch needs a rewrite, and the `Closes` lines stay on the feature PR.
-
-A change to or from a main stack moves the version bump between branches, so it rewrites them. Stop before any change, and report the current shape and the shape asked for.
+Either way, the person presses Merge on the top pull request, and everything lands in the default branch.
 
 When pull requests are in a stack, GitHub:
 
@@ -89,8 +77,7 @@ Where an action loses nothing, take it and report it.
 - **The work**: the change to split, or the branches that already exist, in order from the bottom. With no branches named and no change to split, stop and report that you need the branches, in order from the bottom.
 - **An existing stack**, if any: a stack number, pull request number, or branch.
 - **Draft or ready**: draft, unless the request explicitly says to open or mark the pull requests ready.
-- **The shape**: for a spec's ticket PRs, a main stack, a feature stack, or a two-step stack, as [What a stack is](#what-a-stack-is) says. For an existing stack, the shape is the one GitHub shows. A feature PR in the stack means a feature stack. A trunk that is the default branch, with no feature PR in the stack, means a main stack. Any other trunk means a two-step stack, even before its feature PR opens. For a new stack, take the shape from the request. With none named, build a feature stack when a feature PR exists, and otherwise a main stack.
-- **The trunk**: the branch the bottom pull request targets. For an existing stack, it is the bottom pull request's base. For pull requests that exist but are not in a stack, it is the bottom one's current base, unless the request names a trunk. For a new stack, it is a branch the request calls the base, target, or trunk, such as "stack these with feat/42-parser as the base". A branch to be stacked is never the trunk. In a two-step stack, the trunk is the feature branch. If the request asks for a two-step stack and names no feature branch, stop and report that it is missing. With no trunk named in any other case, it is the default branch.
+- **The trunk**: the branch the bottom pull request targets. For an existing stack, it is the bottom pull request's base. For pull requests that exist but are not in a stack, it is the bottom one's current base, unless the request names a trunk. For a new stack, it is a branch the request calls the base, target, or trunk, such as "stack these with feat/42-parser as the base". A branch to be stacked is never the trunk. With none named, it is the default branch.
 - **Merge method**: from the request, or from the repository's checklist. With neither, the only method the repository allows. When it allows more than one, stop before the merge and report the allowed methods, as step 9 says. Needed only to merge.
 - **Signatures after GitHub's rebase**: keep GitHub's commits. Re-sign with the user's key only when the request, the project's `AGENTS.md`, or its `CLAUDE.md` says so.
 
@@ -238,7 +225,6 @@ This order keeps the titles and bodies that authoring-pull-requests asks for.
    GitHub reads the line only while the pull request targets the default branch, as the [page on linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) says.
    - When the trunk is the default branch, the line links the bottom pull request now. It links a pull request higher up only when GitHub retargets it to the trunk, after the pull requests below it merge.
    - A merge from higher up lands several pull requests at once. GitHub does not retarget the ones above the bottom first, so their lines may close nothing. Nobody has tested this in a run.
-   - In a main stack, the bottom pull request's body also has the `Closes` lines for the spec and every ticket in the stack. Only the bottom pull request is sure to target the default branch when it merges. So its lines are the ones that close the issues.
    - When the trunk is not the default branch, no line in the stack links, and none closes its issue when the stack merges. Report each issue as not linked yet. If the trunk has its own pull request into the default branch, that merge is the one that lands the work, so that pull request's body needs every issue's `Closes` line. Add them only when that pull request is the user's own or the request allows it, and add them at the end of its body without replacing the rest. Otherwise report the lines it needs.
 
    After any pull request in the stack merges, check each issue as step 9 says.
@@ -339,8 +325,6 @@ When it asks, use `gh stack merge`, because `gh pr merge` cannot merge a pull re
 gh stack merge <pull request number> --yes --<method>
 ```
 
-- In a two-step stack, Merge the top ticket PR first, then the feature PR, as [What a stack is](#what-a-stack-is) says. The feature PR is not in a stack, so `gh stack merge` cannot merge it. Merge it with `gh pr merge <number> --<method>` where GraphQL works. Otherwise use REST: `gh api --method PUT repos/{owner}/{repo}/pulls/<number>/merge -f merge_method=<method>`. This step's other rules apply to it too, with the default branch as `<base>`. REST cannot add a pull request to a merge queue. So on the REST path, stop before that merge when the default branch has a merge queue. Report that the person adds the feature PR to the queue.
-- A request may ask to merge the feature PR while a ticket PR on its feature branch is still open. Then stop before any merge. Report the open ticket PRs and the merge order.
 - Merging a pull request also merges every unmerged pull request below it. Do not report that all of them merged, or that none did, without checking. GitHub's pages disagree on whether the merge is all or nothing. The [troubleshooting page](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-stacked-pull-requests) says that a failure stops the merge at that pull request, and the ones below it that merged stay merged. With a merge queue, they can land in separate groups.
 - Replace `<method>` with `merge`, `squash`, or `rebase`. Always pass a method. Without one, gh-stack uses the method you used last.
 - Use a method the repository allows. To list the allowed methods, run `gh api repos/{owner}/{repo} --jq '{merge: .allow_merge_commit, squash: .allow_squash_merge, rebase: .allow_rebase_merge}'`. Take the method from the request, or from the repository's checklist. With neither, use the method if only one is allowed, and report it. If more than one is allowed, stop before the merge, and report the allowed methods.
@@ -359,7 +343,7 @@ To reorder, rename, or remove a branch, or to re-sign a branch in the middle, fo
 
 ## Boundaries
 
-- Do not merge, close, unstack, or mark a pull request ready unless the request asks. A request to reorder, rename, or remove a branch, or to change a stack's shape, is the request to unstack and rebuild.
+- Do not merge, close, unstack, or mark a pull request ready unless the request asks. A request to reorder, rename, or remove a branch is the request to unstack and rebuild.
 - Do not use the **Rebase stack** button on GitHub. The button's commits never carry the user's signature.
 - Do not delete gh-stack's lock file. Exit code 8 means another `gh stack` command has taken the lock. Wait 30 seconds, then try again, up to three times. If it still exits with code 8, stop and report it.
 - A single pull request, or several independent ones, is authoring-pull-requests.

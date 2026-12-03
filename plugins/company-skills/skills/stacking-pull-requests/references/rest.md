@@ -43,7 +43,7 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
    If `stack` is not `null` for any of them, that pull request is already in a stack, and GitHub will not change its base. Stop before any change, and report the pull request and its stack. Unstack it only when the request asks.
 
-   When the pull requests already exist, the trunk is the bottom one's current base, not the default branch. If the request names a trunk and it differs from that base, stop before any change, and report both branches. A request to change a feature stack into a two-step stack, or back, is the exception. Follow SKILL.md's [What a stack is](../SKILL.md#what-a-stack-is).
+   When the pull requests already exist, the trunk is the bottom one's current base, not the default branch. If the request names a trunk and it differs from that base, stop before any change, and report both branches.
 4. Line up the bases. Each pull request's base must be the head branch of the pull request below it, and the bottom one's base must be the trunk. GitHub refuses to change the base of a pull request that is in a stack, so set every base before you create the stack.
 
    First check every pair, from the bottom up, before you change anything: run `git merge-base --is-ancestor origin/<branch below> origin/<branch>`. Exit 0 means the branch holds every commit of the branch below, and exit 1 means it needs a merge. Any other exit is a stop. If any pair needs a merge and `commit.gpgsign` is not `true`, stop before any change, as item 3 of step 1 of SKILL.md says.
@@ -119,7 +119,7 @@ No base changes, so the stack on GitHub stays as it was.
 
 ## Unstack
 
-Unstack only when the request asks. A request to remove pull requests from the top of the stack is the request to unstack and rebuild without them. So is a request to change a feature stack into a two-step stack, or back. For a reorder, a rename, or a removal lower down, read the end of this section first, because the REST path stops before it unstacks.
+Unstack only when the request asks. A request to remove pull requests from the top of the stack is the request to unstack and rebuild without them. For a reorder, a rename, or a removal lower down, read the end of this section first, because the REST path stops before it unstacks.
 
 ```bash
 gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/unstack
@@ -136,8 +136,6 @@ The branches and pull requests stay.
 To remove pull requests from the top, unstack, then create the stack again without them.
 A reorder, a rename, or the removal of a pull request lower down rewrites branches that are on GitHub.
 The REST path never rewrites them. So stop before you unstack, and report that the change needs `gh stack`, as the [reference on restructuring a stack](restructuring.md) says.
-
-Removing the feature PR from the bottom of a feature stack, to make a two-step stack, rewrites no branch. The bottom ticket branch already sits on the feature branch. So that removal does not stop.
 
 ## Merge
 

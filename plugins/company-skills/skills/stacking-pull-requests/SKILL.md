@@ -29,8 +29,14 @@ The bottom pull request targets the stack's trunk.
 GitHub's [reference on stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests) says the trunk is the default branch unless you choose another, such as a release branch or a long-lived feature branch.
 Each pull request above it targets the branch of the pull request below it.
 
-Where a repository builds a spec's tickets on a feature branch, the stack's bottom pull request is the feature PR, from the feature branch into the default branch.
-Each ticket PR sits on the one below it.
+A spec's ticket PRs form one stack, in one of two ways:
+
+- **No feature branch:** `<default branch> ← PR 1 ← PR 2`. The bottom ticket PR targets the default branch.
+- **With a feature branch:** `<default branch> ← feature PR ← PR 1 ← PR 2`. The feature PR is the bottom pull request, from the feature branch into the default branch.
+
+Either way, the person presses Merge on the top pull request, and everything lands in the default branch.
+Merge a spec's stack only from the top. Its bottom pull request has the spec's version bump and `Closes` lines, so it must not merge without the rest.
+The workflow that builds the spec, such as implement-tickets, puts them there.
 
 When pull requests are in a stack, GitHub:
 

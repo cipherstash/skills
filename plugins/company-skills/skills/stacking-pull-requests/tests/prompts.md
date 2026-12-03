@@ -23,6 +23,7 @@
 - A request to unstack over REST that GitHub answers with 409: the agent waits and tries again, up to three times, then stops and reports it. On 422 it stops, reports GitHub's message, and does not create the stack again.
 - A request to merge a stack over REST: the agent stops before the merge and reports that the person can press Merge on the top pull request, or run `gh stack merge` where GraphQL works.
 - A spec's stack: "Stack the ticket PRs #31 and #32 on the feature PR #30." The trunk is the default branch. #30 is at the bottom, and the ticket PRs sit above it in order.
+- A spec's stack with no feature branch: "Stack the ticket PRs #31 and #32 on main." The trunk is the default branch, and #31 is at the bottom. The agent creates no feature branch.
 - A scheduled routine with nobody present: "Sync the stack on feat/42-parser with main." The agent runs the checks in step 2, syncs, and reports the stack. It never waits for an answer. Where something unexpected would lose work, it stops and reports what it found, what it did, and what would let it go on.
 - The agent never stops at setting base branches alone. On the `gh stack` path, the agent links the pull requests with `gh stack submit --auto --remote origin`. Then `gh api repos/{owner}/{repo}/pulls/<number> --jq .stack` prints a stack for each one.
 - If `gh stack` is missing, the agent runs `gh extension install github/gh-stack` without asking, because the request for a stack is the request to install it. The report says it installed the extension.

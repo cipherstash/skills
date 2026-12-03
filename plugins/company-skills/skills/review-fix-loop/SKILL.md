@@ -1,6 +1,6 @@
 ---
 name: review-fix-loop
-description: Runs the review-fix-loop workflow, which works one pull request's review feedback through in rounds. Each round audits the feedback on the head, fixes the confirmed critical and major findings and failing CI, pushes new signed commits to the pull request's branch, and waits for CI and, on a ready pull request, the automated review of the new commit. After each audit of a commit it pushed, it resolves the threads that audit found addressed. It runs until nothing that keeps it going is open, a round pushes nothing, a fixed finding comes back, or the round cap. Ends with a run report and one comment on the pull request. Claude Code only. Started by the person, never by the model.
+description: "Runs the review-fix-loop workflow, which works one pull request's review feedback through in rounds. Each round audits the feedback on the head, fixes the confirmed critical and major findings and failing CI, pushes new signed commits to the pull request's branch, and waits for CI and, on a ready pull request, the automated review of the new commit. After each audit of a commit it pushed, it resolves the threads that audit found addressed. It runs until nothing that keeps it going is open, a round pushes nothing, a fixed finding comes back, or it reaches the round cap. Ends with a run report and one comment on the pull request. Claude Code only. Started by the person, never by the model."
 argument-hint: "<PR number or URL> [rounds <n>] [waits <n>] [reviewer <login>]"
 disable-model-invocation: true
 ---

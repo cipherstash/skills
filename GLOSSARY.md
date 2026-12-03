@@ -33,11 +33,11 @@ Two or more pull requests that GitHub links in one line as one stack, created wi
 _Avoid_: Chain. Setting each pull request's base to the branch below it, without a GitHub stack, does not make a stack. ADR 0015 replaces the chains that implement-tickets builds today.
 
 **Feature branch**:
-Our convention for some work: a branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. A spec does not need one (ADR 0016). When it has one, its feature PR is the bottom of the spec's stack, and each ticket PR sits on the one below it.
+A branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. It is a convention, and a spec does not need one (ADR 0016). When it has one, its feature PR is the bottom of the spec's stack, and each ticket PR sits on the one below it.
 _Avoid_: Integration branch
 
 **Feature PR**:
-The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket: the version bump and the Closes lines for the spec and its tickets. The person merges the whole stack from the top PR, so the feature PR is not merged into `main` on its own.
+The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket: the version bump and the Closes lines for the spec and its tickets. The person merges the whole stack from the top PR, so the feature PR is not merged into `main` on its own. With no feature branch, the bottom ticket PR has the version bump and the Closes lines instead.
 _Avoid_: Integration PR, main PR, release PR
 
 **Trunk**:

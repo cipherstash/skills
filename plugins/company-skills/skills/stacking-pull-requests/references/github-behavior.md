@@ -67,6 +67,7 @@ The changelog of 6 October 2026 says this replaced one merge commit for the whol
 A run two days later found the old behaviour. A group merge in `cipherstash/stack` on 8 October 2026 made one merge commit, `6f388478c`, for four pull requests, and its title named only the top pull request, #1110.
 No run since has checked which behaviour holds now.
 To be sure of one merge commit for each pull request, merge them one at a time from the bottom.
+This does not apply to a spec's stack, which merges only from the top, as SKILL.md's [What a stack is](../SKILL.md#what-a-stack-is) says.
 
 GitHub's pages disagree on whether a group merge is all or nothing.
 The reference page and the `gh stack` command reference call it a single operation.

@@ -31,10 +31,12 @@ Each pull request above it targets the branch of the pull request below it.
 
 A spec's ticket PRs form one stack, in one of two ways:
 
-- **No feature branch:** `main ← PR 1 ← PR 2`. The bottom ticket PR targets the default branch. It has the version bump, if the repository has one, and the `Closes` lines for the spec and every ticket.
-- **With a feature branch:** `main ← feature PR ← PR 1 ← PR 2`. The feature PR is the bottom pull request, from the feature branch into the default branch. It has the version bump and the `Closes` lines.
+- **No feature branch:** `<default branch> ← PR 1 ← PR 2`. The bottom ticket PR targets the default branch.
+- **With a feature branch:** `<default branch> ← feature PR ← PR 1 ← PR 2`. The feature PR is the bottom pull request, from the feature branch into the default branch.
 
 Either way, the person presses Merge on the top pull request, and everything lands in the default branch.
+Merge a spec's stack only from the top. Its bottom pull request has the spec's version bump and `Closes` lines, so it must not merge without the rest.
+The workflow that builds the spec, such as implement-tickets, puts them there.
 
 When pull requests are in a stack, GitHub:
 

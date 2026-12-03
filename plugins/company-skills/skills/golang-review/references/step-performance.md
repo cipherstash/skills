@@ -29,8 +29,8 @@ State why the code runs often: it is in a loop over records or requests, a doc c
 ## Evidence
 
 - Reading: quote the line and the loop or caller that makes it hot.
-- A benchmark or allocation count, where cheap: you may add a benchmark or a `testing.AllocsPerRun` test in the temporary worktree, as `checks.md` describes, and quote its numbers. Say that it was written for the review. Run benchmarks only with a short `-benchtime`, such as `-benchtime=100x`.
-- `go build -gcflags=-m <package>` prints escape analysis. It compiles and runs nothing of the change, so it is safe; quote the line for the value in question.
+- Reading the allocations: count the appends, conversions, and values that escape on the path, and say the count is read, not measured. The review writes no benchmark and builds nothing, as `checks.md` says.
+- A benchmark in CI's log on the head commit, when the repository's CI runs one: quote its numbers and the run's URL.
 
 ## Severity
 

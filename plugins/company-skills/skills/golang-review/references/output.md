@@ -24,15 +24,18 @@ Skills: `golang-review`, `golang-practices`
 
 | Check | Scope | Outcome |
 | --- | --- | --- |
-| `go vet` | `./mailer` | passed |
-| `go test -race -count=1 -timeout 5m -coverprofile=<tmp>/cover.out` | `./mailer` | failed: `WARNING: DATA RACE`, write at `mailer/queue.go:58` reached through `mailer/queue.go:71` |
-| `go tool cover -func` | `./mailer` | 81.3% of statements; untested: `Backoff` (`mailer/retry.go:22`) |
-| `gofmt -l` | changed `.go` files | passed |
-| `go mod tidy -diff` | `.` | failed: marks `golang.org/x/sync v0.7.0` as `// indirect` |
-| `go doc -all` at base and head | `./mailer` | 1 changed, 3 added; see API changes |
+| Tests with the race detector and coverage, in CI | `./...` | CI failed: job `test` on the head commit, `<run URL>`. `WARNING: DATA RACE`, write at `mailer/queue.go:58` reached through `mailer/queue.go:71`. Coverage 81.3% of statements |
+| `golangci-lint`, in CI | `./...` | CI passed: job `lint` on the head commit, `<run URL>` |
+| `govulncheck`, in CI | | CI has none |
+| `semgrep`, in CI | `./...` | CI passed: job `semgrep` on the head commit, `<run URL>` |
+| `go vet` | `./mailer` | ran: no output |
+| `gofmt -l` | changed `.go` files | ran: no output |
+| `go mod tidy -diff` | `.` | ran: marks `golang.org/x/sync v0.7.0` as `// indirect` |
+| `go doc -all` at base and head | `./mailer` | ran: 1 changed, 3 added; see API changes |
 | `staticcheck`, `gosec`, `apidiff` | | not run: not installed |
 | `govulncheck` | `./...` | not run: needs the vulnerability database over the network |
-| `golangci-lint` in CI | `./...` | passed: job `lint` on the head commit, `<run URL>` |
+
+Reviews run none of the change's code: the tests and coverage are CI's results on the head commit.
 
 ## Check suite in CI
 
@@ -59,7 +62,7 @@ Skills: `golang-review`, `golang-practices`
   9. Documentation: read `references/step-documentation.md`, golang-practices `references/project-structure.md`, golang-practices `references/testing.md`
   10. Breaking changes: read `references/step-breaking-changes.md`, golang-practices `references/dependencies.md`, golang-practices `references/project-structure.md`
 - Areas not reviewed: none.
-- Limits: `govulncheck` not run, so known vulnerabilities were not checked; `staticcheck`, `gosec`, and `apidiff` not installed.
+- Limits: `govulncheck` not run locally and not in CI, so known vulnerabilities were not checked; `staticcheck`, `gosec`, and `apidiff` not installed.
 
 ## Findings
 
@@ -95,7 +98,7 @@ REQUEST_CHANGES: <one to three sentences: what blocks the change, and any limit 
 
 - **Reviewed**: full SHAs for base and head. For uncommitted changes, write `HEAD <SHA> plus uncommitted changes`. A snapshot has no commit for `review-post` to post against, so say the user must commit before posting.
 - **Go version**: one line per module when the change touches several. Write `1.16 (no go line)` where the module has none.
-- **Checks**: one row per check, with the exact command and scope. The outcome is `passed`, `failed: <evidence>`, or `not run: <reason>`, as `checks.md` defines them. A check run without `-race`, because the race detector was unavailable, is its own row. When the change touches the execution surface, the test rows say where the yes came from. That is the request or a file at the trusted commit on the default branch, or there was none. The coverage row gives the total and every function in a changed file at 0.0%, or `not run` with the reason when the tests did not run. A check CI ran on the head commit is its own row, with the job, CI's outcome, and the run's URL. A local run of a suite tool is evidence for a finding, not the gate's result.
+- **Checks**: one row for each check of the Go check suite, with CI's outcome on the reviewed head commit, its job, and the run's URL, or `CI has none` when the check is not in place, or `CI has no result for the head commit`. The row for the tests gives CI's coverage total, and each failing test and race report from CI's log with its file and line. Then one row per context tool, with the exact command and scope. Its outcome is `ran: no output`, `ran: <output>`, or `not run: <reason>`, as `checks.md` defines them. A context tool's output is context for a finding, never a pass or a fail. The line below the table always says that reviews run none of the change's code, so a request to run the tests gets its answer there.
 - **Check suite in CI**: one line for each suite check that is not in place in CI at the head, as `checks.md` describes. Each line says what is missing. Write `All in place.` when none is missing. Write `not compared: <reason>` when the review could not compare CI with the suite. That is also a limit. A missing check is a line here, not a finding. A check the change removes or weakens is also a finding.
 - **API changes**: every removed, renamed, or changed exported declaration, the additions in one line, and the version note, as `step-breaking-changes.md` describes. Write `None.` when the exported API is unchanged, and `not compared: <reason>` when the review could not compare it, which is also a limit. Leave the section out only when breaking changes are not in scope at the user's request.
 - **Coverage and limits**: every area is listed once, as reviewed or not reviewed with the reason: left out at the user's request, cut for scope, or `step reference not read`. A reviewed area lists the files read for it in step 6: its step reference and each golang-practices reference, by path. An area is reviewed only if its step reference was read; otherwise it is listed as not reviewed, `step reference not read`, with no findings under it. A golang-practices reference the table names for a reviewed area but not read is a limit of that area. If the skill could not be loaded, write `golang-practices not loaded:` and the references not read under limits. Every check not run is a limit, as is any change to the user's tree found in step 8.

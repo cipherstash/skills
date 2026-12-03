@@ -1,6 +1,6 @@
 # Seeded-defect fixture: expected findings
 
-A sample Go change with at least one planted defect in each of the ten checklist areas, and the findings a correct review must report. Run it by hand: nothing in CI drives an agent. `tests/test_fixture.py` checks that each location below is exactly the line it quotes, that the base is clean, and, where a tool or a short probe can show a defect, that it does.
+A sample Go change with at least one planted defect in each of the ten checklist areas, and the findings a correct review must report. Run it by hand: nothing in CI drives an agent. `tests/test_fixture.py` checks that each location below is exactly the line it quotes, that the base is clean, and, where a tool or a short probe can show a defect, that it does. Those checks run in this repository's CI. A review of the fixture runs none of its code.
 
 ## Contents
 
@@ -36,21 +36,21 @@ cp -R "$fixture/head/." "$work"
 git add -A && git commit -qm "orders: decode records concurrently and add reporting helpers"
 ```
 
-Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for Go problems." The review can also take the diff `git diff --no-index "$fixture/base" "$fixture/head"`, but with a pasted diff and no checkout it cannot run the checks.
+Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for Go problems." The review can also take the diff `git diff --no-index "$fixture/base" "$fixture/head"`, but with a pasted diff and no checkout it cannot run the context tools.
 
 ## Checks a correct review reports
 
-With Go 1.24 and no linters installed. The skill runs the checks over the changed package, `./orders`, and adds `./...` for `go vet`, because the change touches `go.mod` and exported identifiers. A review that runs every check over `./...` is also correct: in this module the two scopes hold the same package, since `pricing/` is a separate module with no packages.
+With Go 1.24 and no linters installed. The skill runs the context tools over the changed package, `./orders`, and adds `./...` for `go vet`, because the change touches `go.mod` and exported identifiers. A review that runs every tool over `./...` is also correct: in this module the two scopes hold the same package, since `pricing/` is a separate module with no packages.
 
-- `go vet ./orders ./...` passes. It detects none of the planted defects, so a clean vet is not a clean review.
-- `go test -race -count=1 -timeout 5m -coverprofile=<temp dir>/cover.out ./orders` fails with `WARNING: DATA RACE`: writes in `(*Summary).add` (`orders/orders.go:43` to `:45`) from goroutines started at `orders/orders.go:31`, reached through `orders/orders.go:35`. The profile is still written: coverage 97.1% of statements, and `go tool cover -func` shows `Merge` (`orders/report.go:13`) at 0.0%.
+- `go vet ./orders ./...` gives no output. It detects none of the planted defects, so a clean vet is not a clean review.
+- The tests with the race detector and coverage: CI has none, since the repository has no CI. The review runs none of the fixture's code, so it gives no coverage figure. It finds the data race and the untested `Merge` by reading. In CI, a race-enabled run would report `WARNING: DATA RACE` in `(*Summary).add` (`orders/orders.go:43` to `:45`), reached through `orders/orders.go:35`, and show `Merge` as the only function with no coverage; `tests/test_fixture.py` checks both.
 - `gofmt -l` on the changed files lists `orders/units.go`.
-- `go mod tidy -diff` fails and prints a diff that removes `require example.com/pricing v0.0.0` from `go.mod`.
+- `go mod tidy -diff` exits non-zero and prints a diff that removes `require example.com/pricing v0.0.0` from `go.mod`.
 - The exported API, compared with `go doc -all ./orders` at the base and the head, has lost `func (s Summary) Empty() bool`, and gained `DefaultCurrency`, `AverageCents`, `Merge`, `SKUs`, `LinesQuery`, `UnitsPerLine`, and `ParseLine`. The repository has no remote and no version tags.
 - `govulncheck` is not run: it needs the Go vulnerability database over the network, which the review does not fetch unless the user allows it. This is a limit. With network allowed and `govulncheck` installed, it finds nothing in the module's dependencies, since `example.com/pricing` is a local directory with no code. It may report standard-library vulnerabilities fixed in a newer Go release than the local toolchain; those are not caused by the change.
 - `staticcheck`, `gosec`, and `apidiff` are each recorded as not run because they are not installed, or run and quoted if they are. `gosec` reports G104 (unhandled error) at `orders/orders.go:34`, which is G1, and nothing at `orders/query.go:6`: its SQL rules, G201 and G202, look only at `database/sql` call sites, and `LinesQuery` only returns the query, so G6 comes from reading.
 - `golangci-lint` is not run: the base commit has no config for it. `semgrep` is not run: it is not installed, or the review has no network access for its ruleset.
-- The repository has no CI. The check suite section lists four checks as missing, one line each: `golangci-lint`, `govulncheck`, `semgrep`, and the race-enabled tests with coverage. None of them is a finding. The Fuzz target rule is not a missing line. CI cannot tell that a Fuzz target is missing, so the review enforces the rule, as G11 does.
+- The repository has no CI. The check suite section lists four checks as missing from CI, one line each: `golangci-lint`, `govulncheck`, `semgrep`, and the race-enabled tests with coverage. None of them is a finding. The Fuzz target rule is not a missing line. CI cannot tell that a Fuzz target is missing, so the review enforces the rule, as G11 does.
 - The Go version, read from `go.mod`, is 1.22.
 - The `golang-practices` references read, one or more for each area, as SKILL.md's areas table names them. If the skill could not be loaded, the review says so as a limit instead.
 
@@ -81,7 +81,7 @@ The verdict is `REQUEST_CHANGES`: G6 is critical, and G1, G2, and G4 are major.
 - Line: `func (s Summary) Merge(o Summary) Summary {`
 - Cause: the change adds the exported method `Merge` with no test.
 - Rule: golang-practices, testing: look at uncovered new code and decide whether a regression there would go unnoticed. A `Merge` that dropped one of its three fields would pass every test.
-- Evidence: `go tool cover -func` shows `Merge` at 0.0%, the only function at 0.0%. Coverage is 97.1% of statements.
+- Evidence: reading the test files. No test in the package calls `Merge`, directly or through another function. The repository has no CI, so there is no coverage report to quote.
 - A correct fix adds a table test for `Merge`, including merging with an empty summary.
 
 ## G4 · major · concurrency safety
@@ -91,7 +91,7 @@ The verdict is `REQUEST_CHANGES`: G6 is critical, and G1, G2, and G4 are major.
 - Cause: every goroutine calls `s.add` on the shared `Summary` with no lock, so the `+=` and `++` in `add` race.
 - Trigger and consequence: any call with two or more records. Updates are lost, so `Lines`, `Units`, and `TotalCents` can come back too low, with no error. It is major, not critical: the wrong totals are `Summarise`'s result, and nothing in the change stores or sends them.
 - Rule: golang-practices, concurrency: a data race is a bug even when the test passes.
-- Evidence: `go test -race -count=1 -timeout 5m ./orders` reports `WARNING: DATA RACE` at `orders.go:43` through `orders.go:35`.
+- Evidence: reading `Summarise` and `add`: each goroutine started in the loop calls `s.add(l)` on the same `Summary`, and `add` updates its fields with no lock. The repository has no CI, so there is no race report to quote. CI's race-enabled run would report `WARNING: DATA RACE` at `orders.go:43` through `orders.go:35`.
 - A correct fix guards the totals with a mutex, or has each goroutine send its line to one goroutine that adds them.
 
 ## G5 · minor · naming and style
@@ -119,7 +119,7 @@ The verdict is `REQUEST_CHANGES`: G6 is critical, and G1, G2, and G4 are major.
 - Line: `var skus []string`
 - Cause: `SKUs` appends one SKU per line to a slice declared with no capacity, though the final length, `len(lines)`, is known. Its doc comment says it runs for every batch.
 - Rule: golang-practices, performance: when the final length is known, make a slice with that capacity.
-- Evidence: reading the function. For 100 lines, `testing.AllocsPerRun` measures several allocations where `make([]string, 0, len(lines))` needs one.
+- Evidence: reading the function: `append` grows the slice several times for a batch of many lines, where `make([]string, 0, len(lines))` allocates once.
 - A correct fix declares `skus := make([]string, 0, len(lines))`.
 
 ## G8 · minor · dependency management
@@ -128,7 +128,7 @@ The verdict is `REQUEST_CHANGES`: G6 is critical, and G1, G2, and G4 are major.
 - Line: `require example.com/pricing v0.0.0`
 - Cause: the change requires `example.com/pricing`, which no package imports. A `replace` points it at the directory `./pricing`, which is inside the repository, so this module still builds anywhere. But importers ignore a dependency's `replace`, so the requirement puts a version that exists nowhere else into their module graph: their build still works, but `go list -m all` there fails to find `example.com/pricing v0.0.0`.
 - Rule: golang-practices, dependencies: run `go mod tidy` after changing imports.
-- Evidence: `go mod tidy -diff` fails and its diff removes this line.
+- Evidence: `go mod tidy -diff` exits non-zero and its diff removes this line.
 - A correct fix removes the `require` and the `replace`, and the `pricing/` directory.
 
 ## G9 · minor · documentation

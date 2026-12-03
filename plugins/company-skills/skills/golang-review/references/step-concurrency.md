@@ -74,9 +74,10 @@ The race detector does not see memory accesses that the guest's compiled code ma
 
 ## Evidence
 
-- `go test -race`: a race report is direct evidence. Quote the write and the earlier access with their file and line, and the line in the change that reaches them. A race-enabled pass covers only the paths the tests ran, so for changed code that no test reaches, report the race from reading and say no test exercises it. To show it, you may add a test in the temporary worktree, as `checks.md` describes.
+- Reading: name the shared state, the goroutines that write it, and the line in the change that lets them run at once. Most races are shown this way, and a race found by reading is reported whatever CI shows.
+- CI's race-enabled run on the head commit: a race report in its log is direct evidence. Quote the write and the earlier access with their file and line, and the line in the change that reaches them. A race-enabled pass in CI covers only the paths the tests ran, so for changed code that no test reaches, report the race from reading and say no test exercises it.
 - `go vet`: quote `copylocks`, `lostcancel`, and, below Go 1.22, `loopclosure` reports.
-- A deadlock shows as `fatal error: all goroutines are asleep - deadlock!`, or as a test timeout whose goroutine dump shows the blocked calls.
+- A deadlock shows in CI's log as `fatal error: all goroutines are asleep - deadlock!`, or as a test timeout whose goroutine dump shows the blocked calls.
 - Leaks and missing contexts are usually shown by reading. Name the path that never ends and the line it blocks on. Cite a leak checker's output only if the repository already uses one, such as `goleak`.
 
 ## Version-sensitive rules

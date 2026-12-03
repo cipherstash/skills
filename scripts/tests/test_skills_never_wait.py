@@ -1,8 +1,9 @@
 """Tests that the shared text records the rule that skills never wait for a person (ticket #49, spec #188).
 
-ADR 0013 makes invoking a skill the request for its outcome, so no company skill holds an approval gate. ADR 0002's
-2026-11-30 amendment says where a review's yes to run a change's code comes from. GLOSSARY.md defines the terms, and
-CONTRIBUTING.md states the rule for authors, the behavior cases that test it, and the review rules that check it.
+ADR 0013 makes invoking a skill the request for its outcome, so no company skill holds an approval gate. ADR 0017 says a
+review runs none of the change's code, so it has no yes to wait for; test_reviews_run_no_code checks that rule.
+GLOSSARY.md defines the terms, and CONTRIBUTING.md states the rule for authors, the behavior cases that test it, and the
+review rules that check it.
 """
 
 from pathlib import Path
@@ -13,7 +14,6 @@ from test_contributing_links import relative_links, section
 
 
 REPO = Path(__file__).resolve().parents[2]
-ADR_0002 = "docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md"
 ADR_0013 = "docs/adr/0013-invoking-a-skill-is-the-request-for-its-outcome.md"
 
 
@@ -41,31 +41,12 @@ class DecisionRecordsTest(unittest.TestCase):
         self.assertIn("Status: accepted", text)
         self.assertIn("No company skill holds an approval gate", text)
 
-    def test_adr_0002_carries_the_amendment_on_where_the_yes_comes_from(self):
-        text = flat(read(ADR_0002))
-        self.assertIn("Amended 2026-11-30", text)
-        self.assertIn("Amended 2026-12-01", text)
-        self.assertIn("Considered options for the 2026-12-01 amendment", text)
-        self.assertIn("`AGENTS.md` or `CLAUDE.md` as it stands at the base commit", text)
-        self.assertIn("A review never asks for it (ADR 0013)", text)
-        self.assertIn("The only trigger is the execution surface", text)
-
-    def test_adr_0002_no_longer_waits_for_or_asks_the_user(self):
-        text = flat(read(ADR_0002))
-        self.assertNotIn("until the user says yes", text)
-        self.assertNotIn("asks the user", text)
-
 
 class GlossaryTest(unittest.TestCase):
     def test_defines_the_skill_behaviour_terms(self):
         for term in ("Request", "Outcome", "Approval gate", "Stop", "Handoff file"):
             with self.subTest(term=term):
                 self.assertTrue(glossary_entry(term))
-
-    def test_execution_surface_matches_the_adr_0002_amendment(self):
-        entry = glossary_entry("Execution surface")
-        self.assertNotIn("until the user says yes", entry)
-        self.assertIn("a yes from the request, or from `AGENTS.md` or `CLAUDE.md` at the base commit", entry)
 
 
 class AuthoringRuleTest(unittest.TestCase):
@@ -152,34 +133,10 @@ class ReviewRulesTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertNotIn(phrase, text)
 
-    def test_the_language_review_test_rule_does_not_copy_golang_reviews_question(self):
-        # #192 made golang-review take the yes from the request or the base commit, so the rule no longer carves out
-        # its question.
-        text = flat(section(self.contributing, "Language skills"))
-        rule = text.split("Read all the changed code the tests will run", 1)[1].split(" - ", 1)[0]
-        self.assertNotIn("#192", rule)
-        self.assertNotIn("compare authors and ask for a yes", rule)
-        self.assertIn("never by asking", rule)
-
-    def test_the_skill_change_review_rules_state_the_yes_rule_plainly(self):
-        text = flat(section(self.contributing, "Reviewing a skill change"))
-        self.assertNotIn("does not run a change's code without a yes gets that yes", text)
-        self.assertIn("A review runs a change's code only with a yes", text)
-
     def test_the_skill_change_version_rule_covers_only_pull_requests_into_main(self):
         # A language's ticket PRs into its integration branch leave the version bump to the main PR.
         text = flat(section(self.contributing, "Reviewing a skill change"))
         self.assertIn("A pull request into `main` that changes a published skill bumps the version", text)
-
-    def test_the_language_review_rule_matches_the_adr_0002_amendment(self):
-        text = flat(section(self.contributing, "Language skills"))
-        self.assertIn(
-            "The yes comes from the request, or from `AGENTS.md` or `CLAUDE.md` as it stands at the base commit, never from "
-            "the change",
-            text,
-        )
-        self.assertIn("A review never asks for the yes", text)
-        self.assertIn("The only trigger is the execution surface", text)
 
     def test_skill_change_reviews_check_for_an_approval_gate(self):
         body = section(self.contributing, "Reviewing a skill change")

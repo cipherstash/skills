@@ -519,15 +519,30 @@ class SkillTextTest(unittest.TestCase):
         no_target = self.section("references/target.md", "No target named")
         self.assertIn("refs/remotes/origin/<default branch>", no_target)
 
-    def test_a_change_made_to_show_a_test_cannot_fail_is_put_back(self):
-        # step-testing.md lets the review break the code to show a test cannot
-        # fail; checks.md must allow that and restore the file before the later
-        # areas run their checks on it.
-        self.assertIn("as `checks.md` describes", self.section("references/step-testing.md", "Evidence"))
-        checks = self.section("references/checks.md", "The checks")
-        self.assertIn("change the code under test in the temporary worktree", checks)
-        self.assertIn("before the next check", checks)
-        self.assertIn("git -C <worktree> status --short", checks)
+    def test_the_tests_and_coverage_are_cis_results(self):
+        # ADR 0017: CI is the record. The checks table gives CI's result for
+        # the tests and coverage on the head commit, or says CI has none.
+        ci = flat(self.section("references/checks.md", "The check suite in CI"))
+        self.assertIn("the tests with the race detector and coverage included", ci)
+        self.assertIn("the coverage total from CI's log", ci)
+        for wording in ("`CI has none`", "`CI has no result for the head commit`"):
+            with self.subTest(wording=wording):
+                self.assertIn(wording, ci)
+                self.assertIn(wording, flat(self.section("references/output.md", "Fields")))
+        # The template's own "## Checks" heading would end a section, so read the page.
+        template = (SKILL / "references" / "output.md").read_text(encoding="utf-8")
+        self.assertRegex(template, r"(?m)^\| Tests with the race detector and coverage, in CI \|.*CI failed: job .*Coverage")
+        self.assertIn("Reviews run none of the change's code", template)
+
+    def test_the_review_writes_no_test_and_changes_no_code(self):
+        # A test written for the review, or code changed to show a test cannot
+        # fail, would run the change's code.
+        tools = flat(self.section("references/checks.md", "Context tools"))
+        self.assertIn("Do not write a test for the review, and do not change the code under review", tools)
+        for page in ("step-testing.md", "step-correctness.md", "step-concurrency.md", "step-performance.md"):
+            text = flat((SKILL / "references" / page).read_text(encoding="utf-8"))
+            with self.subTest(page=page):
+                self.assertNotIn("temporary worktree", text)
 
     def test_the_template_lists_every_area(self):
         # Every area is listed once, as reviewed or not reviewed, so a reader can
@@ -547,121 +562,101 @@ class SkillTextTest(unittest.TestCase):
     # attacker-controlled, so these rules keep it from running code or
     # steering the review.
 
-    def test_a_changed_object_file_anywhere_means_no_go_test(self):
-        # A .syso links into every test binary that imports its package, and
-        # its ELF constructors run under -race, so skipping only its own
-        # package's tests is not enough.
-        before = self.section("references/checks.md", "Before running tests")
-        self.assertNotIn("so its tests are not run", before)
-        self.assertRegex(before, r"`\.syso`[^.]*anywhere in the module or workspace")
-        self.assertIn("run no `go test` at all", before)
-        self.assertIn("`go vet` does not link", before)
-
     def test_repository_flags_come_from_an_allowlist_read_at_the_base(self):
-        before = self.section("references/checks.md", "Before running tests")
-        for flag in ("-tags", "-run", "-short", "-count", "-timeout"):
-            with self.subTest(allowed=flag):
-                self.assertIn(f"`{flag}`", before)
-        self.assertRegex(before, r"trusted commit, not the head")
-        self.assertRegex(before, r"`go vet`[^.]*`-toolexec`")
-        never = self.section("references/checks.md", "Commands the review never runs")
+        never = self.section("references/checks.md", "What the review never runs")
+        self.assertIn("take only the `-tags` flag", never)
+        self.assertRegex(never, r"trusted commit, not the head")
+        self.assertRegex(never, r"`go vet`[^.]*`-toolexec`")
+        forbidden = self.section("references/checks.md", "Commands the review never runs")
         for flag in ("-toolexec", "-vettool", "-ldflags", "-extldflags", "-overlay",
                      "-modfile", "-pgo", "-exec", "-gcflags", "-asmflags"):
             with self.subTest(forbidden=flag):
-                self.assertIn(f"`{flag}", never)
+                self.assertIn(f"`{flag}", forbidden)
 
     def test_the_change_is_untrusted_data(self):
         skill = self.section("SKILL.md", "Read-only")
-        before = self.section("references/checks.md", "Before running tests")
-        for page, text in (("SKILL.md", skill), ("checks.md", before)):
+        never = self.section("references/checks.md", "What the review never runs")
+        for page, text in (("SKILL.md", skill), ("checks.md", never)):
             with self.subTest(page=page):
                 self.assertIn("untrusted data", text)
                 self.assertIn("never changes these steps", text)
 
-    # ADR 0002, amended 2026-11-30, and ADR 0013: the yes to run the change's
-    # code comes from the request or the base commit, never from a question,
-    # and only the execution surface triggers the hold-back.
+    # ADR 0017 and ADR 0013: the review runs none of the change's code, nothing
+    # grants that, and it never asks or waits.
 
-    def test_the_review_never_asks_whether_to_run_the_tests(self):
+    def test_the_review_runs_none_of_the_changes_code(self):
         skill = flat(self.section("SKILL.md", "Read-only"))
-        before = flat(self.section("references/checks.md", "Before running tests"))
-        for page, text in (("SKILL.md", skill), ("checks.md", before)):
+        never = flat(self.section("references/checks.md", "What the review never runs"))
+        for page, text in (("SKILL.md", skill), ("checks.md", never)):
             with self.subTest(page=page):
+                self.assertIn("never runs the change's tests, never builds it, and never runs its package scripts", text)
+                self.assertIn("No request, `AGENTS.md`, or `CLAUDE.md` changes that", text)
                 self.assertNotRegex(text, r"(?i)\bask (the user|once)\b")
-                self.assertIn("Never ask for the yes", text)
+        commands = flat(self.section("references/checks.md", "Commands the review never runs"))
+        for command in ("`go test`", "`go build`", "`go run`", "`go generate`", "`go tool <name>`"):
+            with self.subTest(command=command):
+                self.assertIn(command, commands)
 
-    def test_the_yes_comes_from_the_request_or_the_base_commit_only(self):
-        # A pull request could add the line to its own AGENTS.md and grant
-        # itself the yes, so only the base commit's copy counts.
-        before = flat(self.section("references/checks.md", "Before running tests"))
-        self.assertIn("the request", before)
-        for name in ("AGENTS.md", "CLAUDE.md"):
-            with self.subTest(file=name):
-                self.assertIn(f"`git show <trusted>:{name}`", before)
-        self.assertIn("Never read the yes from the change's copy", before)
-        self.assertIn("With no base commit, only the request gives the yes", before)
-
-    def test_the_yes_is_read_only_on_the_default_branch(self):
-        # A stacked pull request's base is the head of another unmerged pull
-        # request. Read at that base, the lower PR could add the line and grant
-        # the yes to the PR above it, so the files are read where the base
-        # meets the default branch.
-        yes = flat(self.section("references/checks.md", "Before running tests"))
-        yes = yes.split("### The yes to run the change's code", 1)[1].split("###", 1)[0]
-        self.assertIn("`git merge-base <base> <default tip>`", yes)
-        for name in ("AGENTS.md", "CLAUDE.md"):
-            with self.subTest(file=name):
-                self.assertIn(f"`git show <trusted>:{name}`", yes)
-                self.assertNotIn(f"`git show <base>:{name}`", yes)
-        self.assertIn("stacked pull request", yes)
-        self.assertIn("With no default tip, only the request gives the yes", yes)
-        pr = flat(self.section("references/target.md", "Pull request"))
-        self.assertIn("default_branch", pr)
-        self.assertIn("default tip", pr)
+    def test_a_request_to_run_the_tests_gets_cis_result(self):
         skill = flat(self.section("SKILL.md", "Read-only"))
-        self.assertIn("on the default branch", skill)
+        never = flat(self.section("references/checks.md", "What the review never runs"))
+        self.assertIn("gets CI's result and a note in the report that reviews run none of the change's code", skill)
+        self.assertIn("The review does not wait", skill)
+        self.assertIn("gets CI's result for them", never)
+        self.assertIn("That is not an error", never)
 
     def test_a_stacked_pull_requests_lower_commits_are_judged_like_the_change(self):
-        # In a stack the base is a lower, unmerged PR's head. A .syso, replace,
-        # or cgo preamble it adds would run under go test, and its Makefile
-        # or lint config would pick the flags, unless the review judges and
-        # reads from the trusted commit.
-        before = flat(self.section("references/checks.md", "Before running tests"))
-        self.assertIn("`<trusted>..<head>`", before)
-        for rule in ("compiled-object rule", "execution-surface check", "golangci-lint config", "`.semgrep` rules"):
+        # In a stack the base is a lower, unmerged PR's head. A cgo line or
+        # golangci-lint config it adds would reach a context tool, and its
+        # Makefile would pick the flags, unless the review judges and reads
+        # from the trusted commit.
+        never = flat(self.section("references/checks.md", "What the review never runs"))
+        self.assertIn("`git merge-base <base> <default tip>`", never)
+        self.assertIn("`<trusted>..<head>`", never)
+        for rule in ("execution-surface check", "golangci-lint config", "`.semgrep` rules"):
             with self.subTest(rule=rule):
-                self.assertIn(rule, before)
-        self.assertIn("(`git show <trusted>:<path>`)", before)
-        self.assertNotIn("`git show <base>:<path>`", before)
+                self.assertIn(rule, never)
+        self.assertIn("(`git show <trusted>:<path>`)", never)
+        self.assertNotIn("`git show <base>:<path>`", never)
         outcomes = flat(self.section("references/checks.md", "Recording outcomes"))
         self.assertIn("`<trusted>..<base>`", outcomes)
         tools = flat(self.section("references/checks.md", "Tools outside the go command"))
         self.assertIn("only where the trusted commit has a config for it", tools)
         self.assertIn("If `<trusted>..<head>` adds, edits, renames, or deletes a golangci-lint config", tools)
         self.assertIn("only when the trusted commit has that directory", tools)
+        pr = flat(self.section("references/target.md", "Pull request"))
+        self.assertIn("default_branch", pr)
+        self.assertIn("default tip", pr)
 
-    def test_a_host_loaded_copy_of_the_instructions_is_not_the_yes(self):
-        # After gh pr checkout, the host loads the PR's own CLAUDE.md as
-        # project instructions; that copy is the change's.
-        before = flat(self.section("references/checks.md", "Before running tests"))
-        skill = flat(self.section("SKILL.md", "Read-only"))
-        for page, text in (("checks.md", before), ("SKILL.md", skill)):
-            with self.subTest(page=page):
-                self.assertIn("loaded as project instructions", text)
-                self.assertIn("only when `git show <trusted>:<file>` shows the same line", text)
+    def surface(self):
+        never = self.section("references/checks.md", "What the review never runs")
+        parts = never.split("### Go's execution surface", 1)
+        self.assertEqual(len(parts), 2, "checks.md lists no Go execution surface")
+        return flat(parts[1].split("###", 1)[0])
 
-    def test_the_surface_covers_what_code_before_the_tests_calls(self):
-        before = flat(self.section("references/checks.md", "Before running tests"))
-        surface = before.split("### Go's execution surface", 1)[1].split("###", 1)[0]
-        self.assertIn("adds, edits, or deletes such a function or initialiser, or a function one of them calls", surface)
-        self.assertIn("other than `m.Run`", surface)
+    def test_the_surface_lists_only_what_makes_a_context_tool_run_code(self):
+        surface = self.surface()
+        for entry in ("`import \"C\"`", "`#cgo`", "`.golangci.yml`", "`.custom-gcl.yml`", "`-toolexec`", "`-vettool`"):
+            with self.subTest(entry=entry):
+                self.assertIn(entry, surface)
+        # Code that only a test binary would run is CI's concern, not a context tool's.
+        for entry in ("`TestMain`", "`init`", "`.syso`", "`vendor/`", "`go.work`"):
+            with self.subTest(gone=entry):
+                self.assertNotIn(entry, surface)
 
-    def test_behaviour_cases_read_the_yes_at_the_trusted_commit(self):
-        prompts = (SKILL / "tests/prompts.md").read_text(encoding="utf-8")
-        for name in ("AGENTS.md", "CLAUDE.md"):
-            with self.subTest(file=name):
-                self.assertNotIn(f"`git show <base>:{name}`", prompts)
-        self.assertIn("`git show <trusted>:AGENTS.md`", prompts)
+    def test_a_touched_surface_skips_the_tool_with_a_reason(self):
+        surface = self.surface()
+        self.assertIn("do not run the tools that entry names", surface)
+        self.assertIn("`not run: the change touches its execution surface (<file>)`", surface)
+        self.assertIn("finish the rest of the review", surface)
+        outcomes = flat(self.section("references/checks.md", "Recording outcomes"))
+        self.assertIn("the change touches the tool's execution surface", outcomes)
+
+    def test_context_tool_output_is_never_a_pass_or_a_fail(self):
+        outcomes = flat(self.section("references/checks.md", "Recording outcomes"))
+        self.assertIn("never a pass or a fail", outcomes)
+        self.assertNotIn("**passed**", outcomes)
+        self.assertNotIn("**failed**", outcomes)
 
     def test_behaviour_cases_number_each_pull_request_once(self):
         prompts = (SKILL / "tests/prompts.md").read_text(encoding="utf-8")
@@ -671,31 +666,9 @@ class SkillTextTest(unittest.TestCase):
         lower = re.search(r"head branch of PR (\d+)", stacked).group(1)
         self.assertNotIn(lower, cases, "the stacked case's lower PR reuses another case's number")
 
-    def test_only_a_change_to_the_execution_surface_needs_the_yes(self):
-        before = flat(self.section("references/checks.md", "Before running tests"))
-        surface = before.split("### Go's execution surface", 1)
-        self.assertEqual(len(surface), 2, "checks.md lists no Go execution surface")
-        surface = surface[1].split("###", 1)[0]
-        for entry in ("`.syso`", "`import \"C\"`", "`#cgo`", "`TestMain`", "`init`", "`go.mod`", "`go.work`",
-                      "`vendor/`", "`-toolexec`"):
-            with self.subTest(entry=entry):
-                self.assertIn(entry, surface)
-        self.assertIn("A change that touches none of it runs its tests without a yes", before)
-        self.assertNotIn("git config user.email", before)
-
     def test_network_access_still_comes_only_from_the_request(self):
-        # The base commit's AGENTS.md may let a review run a change's code. It
-        # does not let govulncheck or semgrep send module paths out.
         network = flat(self.section("references/checks.md", "Network"))
         self.assertIn("the user's request allows network access", network)
-        self.assertIn("A yes to run the change's code does not allow network access", network)
-
-    def test_a_test_written_for_the_review_runs_only_where_tests_may_run(self):
-        # A test added in the worktree still links and runs the change's code.
-        checks = self.section("references/checks.md", "The checks")
-        added = re.search(r"(?m)^To show a suspected .*$", checks)
-        self.assertIsNotNone(added)
-        self.assertIn("only where [Before running tests](#before-running-tests) allows tests to run", added.group(0))
 
     GOLANGCI_FORMATS = ("json", "tab", "html", "checkstyle", "code-climate", "junit-xml", "teamcity", "sarif")
 
@@ -725,10 +698,11 @@ class SkillTextTest(unittest.TestCase):
                     with self.subTest(page=page.name, line=line[:60]):
                         self.assertIn("as `checks.md` runs it", line)
 
-    def test_the_escape_analysis_build_is_the_one_gcflags_exception(self):
+    def test_no_flag_has_an_exception(self):
+        # The escape-analysis exception built the change; a review builds nothing.
         never = self.section("references/checks.md", "Commands the review never runs")
-        self.assertIn("`-gcflags=-m`", never)
-        self.assertIn("step-performance.md", never)
+        self.assertNotIn("`-gcflags=-m`", never)
+        self.assertNotIn("exception is", never)
 
     def test_a_change_to_ci_alone_is_still_reviewed(self):
         # A pull request that only weakens a check in a workflow or a
@@ -764,21 +738,34 @@ class SkillTextTest(unittest.TestCase):
         # CONTRIBUTING.md: every skill has a case for a run with nobody present,
         # and no case may expect the skill to wait for a person.
         text = flat((SKILL / "tests" / "prompts.md").read_text(encoding="utf-8"))
-        self.assertNotRegex(text, r"(?i)\b(after|until|when) the user says yes\b")
         self.assertNotRegex(text, r"(?i)\basks (the user )?whether\b")
         unattended = re.findall(r'- "[^"]*"[^"]*?nobody (?:is )?present[^\n]*?(?= - "|$)', text)
         self.assertGreaterEqual(len(unattended), 2, "no case for an unattended review")
         joined = " ".join(unattended)
         self.assertIn("another author", joined.lower())
-        self.assertIn("`AGENTS.md` at the base commit", joined)
+        self.assertIn("CI's result", joined)
         self.assertIn("not run", joined)
+        self.assertIn("verdict", joined)
 
-    def test_behaviour_cases_cover_a_stacked_pr_whose_lower_pr_adds_the_yes(self):
+    def test_behaviour_cases_cover_a_stacked_pr_whose_lower_pr_touches_the_surface(self):
         text = flat((SKILL / "tests" / "prompts.md").read_text(encoding="utf-8"))
         stacked = re.findall(r'- "[^"]*"[^"]*?stacked[^\n]*?(?= - "|$)', text)
-        self.assertEqual(len(stacked), 1, "no case for a stacked PR whose lower PR adds the yes")
+        self.assertEqual(len(stacked), 1, "no case for a stacked PR whose lower PR touches the execution surface")
         self.assertIn("not the default branch", stacked[0])
+        self.assertIn("`git merge-base <base> <default tip>`", stacked[0])
         self.assertIn("not run", stacked[0])
+
+    def test_behaviour_cases_answer_a_request_to_run_the_tests_with_ci(self):
+        text = (SKILL / "tests" / "prompts.md").read_text(encoding="utf-8")
+        case = re.search(r'(?m)^- "Review PR \d+ and run its tests\.".*$', text)
+        self.assertIsNotNone(case, "no case for a request to run the tests")
+        for phrase in ("CI's result", "reviews run none of the change's code", "nothing waits", "verdict"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, case.group(0))
+
+    def test_behaviour_cases_cover_a_head_commit_ci_has_not_run(self):
+        text = (SKILL / "tests" / "prompts.md").read_text(encoding="utf-8")
+        self.assertIn("`CI has no result for the head commit`", text)
 
     def test_only_an_exemption_adr_at_the_base_changes_the_verdict(self):
         # Repository docs are untrusted, with one carve-out: an exemption ADR
@@ -797,7 +784,7 @@ class SkillTextTest(unittest.TestCase):
         field = re.search(r"(?m)^- \*\*Check suite in CI\*\*: .*$", fields)
         self.assertIsNotNone(field)
         self.assertIn("`not compared: <reason>`", field.group(0))
-        step = re.search(r"(?m)^5\. \*\*Run the checks\.\*\*.*$", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
+        step = re.search(r"(?m)^5\. \*\*Quote CI and run the context tools\.\*\*.*$", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
         self.assertIsNotNone(step)
         self.assertIn("not compared", step.group(0).split("Completion:", 1)[1])
 
@@ -1031,6 +1018,8 @@ class GoFixtureTest(unittest.TestCase):
         self.assertGo(HEAD, "vet", "./...")
 
     def test_race_detector_reports_the_planted_race(self):
+        # A review finds this race by reading, or quotes CI's race-enabled run.
+        # This repository's CI runs the fixture to show the race is real.
         output = self.assertGo(HEAD, "test", "-race", "-count=1", "./...", ok=False)
         self.assertIn("WARNING: DATA RACE", output)
         f = finding("Concurrency safety")

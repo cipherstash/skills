@@ -84,8 +84,9 @@ function limit(fn) {
 }
 const run = (prompt, opts) => limit(() => agent(prompt, opts))
 // The fix loop runs its agents one after another, so a nested run holds one of the MAX_PARALLEL slots while it runs.
-// Fix loops also run one at a time: each checks out its PR's branch, commits and pushes in the one working
-// tree, so two at once would commit one PR's fixes on the other's branch.
+// Fix loops also run one at a time. Each fix step works in its own worktree, but every worktree shares the
+// clone's refs, and each loop's steps fetch from origin into them, so two loops at once could fail on each
+// other's ref locks.
 let fixLoops = Promise.resolve()
 const runFixLoop = loopArgs => {
   const next = fixLoops.then(() => limit(() => workflow({ scriptPath: A.fixLoop }, loopArgs)))
@@ -495,7 +496,7 @@ status "blocked" with the reason; still push any commits worth keeping.`, {
 ${RULES}
 
 Branch \`${build.branch}\` is pushed with the ticket's commits; its base is \`${build.base}\`.
-${openPr ? `PR #${openPr.number} is already open for it: update that one.` : `An earlier try at this step may have opened one already: if a pull request is open from \`${build.branch}\`, update that one instead of opening a second.`}
+${openPr ? `PR #${openPr.number} is already open for it: update that one.` : `An earlier try at this step may have opened one already: if \`gh api 'repos/${REPO}/pulls?state=open&head=${REPO.split('/')[0]}:${build.branch}'\` lists one, update that one instead of opening a second. That search finds only branches in ${REPO}. Never update a pull request whose branch is in a fork.`}
 Use the \`company-skills:authoring-pull-requests\` skill for the title and body, with two changes for a stack:
 its <base> is \`${build.base}\` for both the signature range and the PR, and a stacked branch is never
 re-signed by rebase (if a commit needs a new signature, record a deviation instead).

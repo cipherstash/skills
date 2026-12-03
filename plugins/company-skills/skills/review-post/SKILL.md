@@ -1,7 +1,7 @@
 ---
 name: review-post
 description: "Posts a finished code review to a GitHub pull request as one comment review, without waiting for approval: an inline comment per finding, or a reply on an existing thread it adds to, and an attestation summary, posted even with no findings. Never approves or requests changes. Use when asked to post or leave review findings or a review attestation on a PR. Takes a PR number or URL. Does not perform, verify, or cross-check the review (review-cross-check), or resolve threads (review-resolve)."
-argument-hint: "<PR number or URL> [findings file path]"
+argument-hint: "<PR number or URL> [handoff file path]"
 ---
 
 # review-post

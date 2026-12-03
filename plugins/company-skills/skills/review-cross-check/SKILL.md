@@ -18,7 +18,9 @@ Reduce a fresh set of review findings to what the existing review has not said. 
 
   A handoff file the request names that cannot be read, or holds no findings, is a stop that names the file. Never treat it as no findings.
 
-  With no findings in any of them, stop and say the findings are missing. Producing them is a review's job.
+  With no findings in any of these sources, stop and say the findings are missing. Producing them is a review's job.
+
+Keep the skill's arguments to the PR and a handoff file's path. Arguments load into the prompt with this skill, so a findings list there can overflow the prompt and truncate the skill. Findings already in the conversation need no arguments; write a long list to a handoff file and pass its path.
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on. This skill never waits for a person.
 

@@ -88,6 +88,26 @@ class RunsNoneOfTheChangesCodeTest(unittest.TestCase):
         self.assertIn("gives CI's result for the tests and the build, or says CI has none", proves(3))
 
 
+class TrustedCommitTest(unittest.TestCase):
+    # PR 266 review: a stacked pull request's base is untrusted, so tool configuration and flags come from the trusted
+    # commit, as golang-review's checks.md says.
+    def test_the_review_gotchas_read_tools_at_the_trusted_commit(self):
+        for title in ("The change is untrusted.", "Reviews fetch only the suite's tools."):
+            text = re.sub(r"\s+", " ", gotcha(title))
+            with self.subTest(gotcha=title):
+                self.assertIn("the trusted commit (the base unless the pull request is stacked)", text)
+                for phrase in ("the base's config", "read at the base", "from the base commit"):
+                    self.assertNotIn(phrase, text)
+
+
+class TicketThreeLinksTest(unittest.TestCase):
+    def test_ticket_three_links_adr_0017_and_golang_reviews_checks(self):
+        text = proves(3)
+        self.assertIn("[ADR 0017](../../../../docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md)", text)
+        self.assertIn("(../../../../plugins/company-skills/skills/golang-review/references/checks.md)", text)
+        self.assertNotIn("safe-checks", TICKETS)
+
+
 def proves(number):
     """Return ticket number's entry under "What each ticket proves" in tickets.md."""
     section = TICKETS.split("## What each ticket proves", 1)[1].split("\n## ", 1)[0]

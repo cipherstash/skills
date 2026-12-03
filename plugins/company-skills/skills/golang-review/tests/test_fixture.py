@@ -639,8 +639,9 @@ class SkillTextTest(unittest.TestCase):
         for entry in ("`import \"C\"`", "`#cgo`", "`.golangci.yml`", "`.custom-gcl.yml`", "`-toolexec`", "`-vettool`"):
             with self.subTest(entry=entry):
                 self.assertIn(entry, surface)
-        # Code that only a test binary would run is CI's concern, not a context tool's.
-        for entry in ("`TestMain`", "`init`", "`.syso`", "`vendor/`", "`go.work`"):
+        # Code that only a test binary would run is CI's concern, not a context tool's. A `replace` in `go.work` is on
+        # the surface, so the file itself is not a test here.
+        for entry in ("`TestMain`", "`init`", "`.syso`", "`vendor/`"):
             with self.subTest(gone=entry):
                 self.assertNotIn(entry, surface)
 
@@ -657,6 +658,66 @@ class SkillTextTest(unittest.TestCase):
         self.assertIn("never a pass or a fail", outcomes)
         self.assertNotIn("**passed**", outcomes)
         self.assertNotIn("**failed**", outcomes)
+
+    def test_the_cgo_surface_covers_the_repository_and_local_replaces(self):
+        # PR 266 review: a replace to a nested module elsewhere in the
+        # repository brought in cgo flags the change chose, outside "the
+        # module or workspace", and go vet ran the C compiler with them.
+        surface = self.surface()
+        self.assertNotIn("anywhere in the module or workspace", surface)
+        self.assertIn("anywhere in the repository", surface)
+        self.assertIn("`replace`", surface)
+        self.assertIn("a local path", surface)
+        self.assertIn("outside the repository", surface)
+        self.assertNotIn("Any other change to Go code, its tests, `go.mod`", surface)
+
+    def test_a_touched_golangci_config_has_one_wording(self):
+        # PR 266 review: the surface, the golangci-lint section, and PR 70
+        # worded the skip three ways, and only one allowed --no-config.
+        wording = "`not run: the change touches its execution surface (<file>)`"
+        checks = (SKILL / "references" / "checks.md").read_text(encoding="utf-8")
+        surface = self.surface()
+        golangci = flat(self.section("references/checks.md", "Tools outside the go command").split("### golangci-lint", 1)[1])
+        prompts = flat((SKILL / "tests" / "prompts.md").read_text(encoding="utf-8"))
+        pr70 = re.search(r'- "Review PR 70\."[^\n]*?(?= - "|$)', prompts).group(0)
+        for page, text in (("surface", surface), ("golangci-lint", golangci), ("PR 70", pr70)):
+            with self.subTest(page=page):
+                self.assertIn(wording, text)
+                self.assertIn("--no-config", text)
+        for text in (checks, prompts):
+            self.assertNotIn("the change edits its config", text)
+
+    def test_every_suite_check_gets_cis_result_whatever_the_scope(self):
+        # PR 266 review: an out-of-scope or CI-only review recorded suite
+        # checks as not run, an outcome step 5 does not allow for them.
+        scope = flat(self.section("references/checks.md", "Scope"))
+        self.assertIn("Quote CI's result for every check of the suite, whatever the areas in scope", scope)
+        self.assertIn("record each other tool as `not run: <area> not in scope at the user's request`", scope)
+        prompts = flat((SKILL / "tests" / "prompts.md").read_text(encoding="utf-8"))
+        self.assertNotIn("other checks and areas as not run", prompts)
+        step = re.search(r"(?m)^5\. \*\*Quote CI and run the context tools\.\*\*.*$", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertIn("for every check of the suite, including CI's race-enabled tests and coverage", step.group(0))
+
+    def test_a_ci_failure_a_rerun_clears_is_flaky_and_the_review_reruns_nothing(self):
+        # PR 266 review: the flaky-test rule was dropped, so a one-off timeout
+        # in CI became a finding.
+        ci = flat(self.section("references/checks.md", "The check suite in CI"))
+        self.assertIn("passes on a rerun or retry of the same head commit in CI is flaky", ci)
+        self.assertIn("report it under the checks, not as a finding", ci)
+        self.assertIn("The review never reruns a job or a test itself", ci)
+
+    def test_the_template_quotes_no_result_for_a_check_not_in_place(self):
+        # PR 266 review: the template's semgrep row said "CI passed" while its
+        # check suite section said semgrep was not in place.
+        text = (SKILL / "references" / "output.md").read_text(encoding="utf-8")
+        suite = text.split("\n## Check suite in CI\n", 1)[1].split("\n## ", 1)[0]
+        missing = re.findall(r"(?m)^- `([^`]+)`: ", suite)
+        self.assertTrue(missing)
+        for tool in missing:
+            row = re.search(rf"(?m)^\| `{re.escape(tool)}`, in CI \|[^|]*\| (.*) \|$", text)
+            with self.subTest(tool=tool):
+                self.assertIsNotNone(row, f"no CI row for {tool}")
+                self.assertTrue(row.group(1).startswith("CI has none"), row.group(1))
 
     def test_behaviour_cases_number_each_pull_request_once(self):
         prompts = (SKILL / "tests/prompts.md").read_text(encoding="utf-8")

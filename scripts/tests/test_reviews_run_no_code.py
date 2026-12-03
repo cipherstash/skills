@@ -6,7 +6,8 @@ for. These tests read every review skill in the plugin, so the old rules cannot 
 that the shared text a contributor builds a review skill from states the rule.
 
 The review-skill check is a tripwire, not a proof. It flags each sentence that names a command or phrase that runs
-the change's code, unless the sentence says the review does not run it, or says it is CI's.
+the change's code, unless the clause that names it says the review does not run it, or says it is CI's. Only a list
+under a heading that says the review never runs it is let through whole.
 """
 
 from pathlib import Path
@@ -25,7 +26,8 @@ PROCESS = REPO / ".claude/skills/building-language-skills"
 # Commands and phrases that run the change's code: its tests, its build, its package scripts, or an install of its
 # dependencies. One list for every language, so a review skill in any language is held to it.
 RUNS_CODE = [
-    r"\bgo (test|build|run|generate)\b",
+    r"\bgo (test|build|run|generate|tool)\b",
+    r"\bmake (test|build|check|all)\b",
     r"-coverprofile\b",
     r"\bgo tool cover\b",
     r"\bcoverage (profile|report)\b",
@@ -44,8 +46,12 @@ RUNS_CODE = [
 ]
 RUNS_CODE_RE = re.compile("|".join(f"(?:{p})" for p in RUNS_CODE), re.I)
 
-# A sentence that names one of those may stay when it says the review does not run it, or that the result is CI's.
+# A clause that names one of those may stay when it says the review does not run it, or that the result is CI's.
 NOT_RUN_OR_CI_RE = re.compile(r"\b(never|not|no|none|nothing|cannot|neither|nor)\b|n't\b|\bCI\b|\bworkflows?\b", re.I)
+# The one kind of heading whose list says what the review does not run, such as "Commands the review never runs".
+NEVER_RUNS_HEADING_RE = re.compile(r"^#+ .*\bnever runs?\b", re.I)
+# A comma-separated part that is only code spans, as in a list of commands, takes its clause from the part before it.
+LIST_ITEM_RE = re.compile(r"^\s*(?:(?:and|or)\s+)?(?:`[^`]*`\s*(?:\([^)]*\))?\s*)+[.!?]?\s*$")
 
 # The yes of ADR 0002, and the tests a review held back without one.
 YES_RE = re.compile(r"\byes\b", re.I)
@@ -108,15 +114,32 @@ def sentences(text):
                 yield heading, sentence
 
 
+def clauses(sentence):
+    """Return the clauses of a sentence, each with the clause that governs a bare list of code spans in it.
+
+    A sentence splits at colons and semicolons, then at commas. A part that is only code spans, such as "`go build`"
+    in "no `go test`, `go build`, or `go generate`", belongs to the part before it.
+    """
+    out = []
+    for chunk in re.split(r"[:;]", sentence):
+        governing = ""
+        for part in chunk.split(","):
+            if LIST_ITEM_RE.match(part) and governing:
+                out.append(governing + "," + part)
+            else:
+                governing = part
+                out.append(part)
+    return out
+
+
 def runs_code(text):
     """Return each sentence of text that describes running the change's code, a yes, or a held-back test."""
     found = []
     for heading, sentence in sentences(text):
         if YES_RE.search(sentence) or HELD_BACK_RE.search(sentence):
             found.append(sentence.strip())
-        elif RUNS_CODE_RE.search(sentence):
-            # A list under a heading such as "Commands the review never runs" says what is not run.
-            if not (NOT_RUN_OR_CI_RE.search(sentence) or NOT_RUN_OR_CI_RE.search(heading)):
+        elif RUNS_CODE_RE.search(sentence) and not NEVER_RUNS_HEADING_RE.match(heading):
+            if any(RUNS_CODE_RE.search(c) and not NOT_RUN_OR_CI_RE.search(c) for c in clauses(sentence)):
                 found.append(sentence.strip())
     return found
 
@@ -130,9 +153,15 @@ class DetectorTest(unittest.TestCase):
             "Then run its tests with `pytest`.",
             "| Tests | `npm test` | Testing |",
             "Build the package with `cargo build` first.",
+            # PR 266 review: a negation or CI elsewhere in the sentence, or a
+            # heading that names CI, must not let a run step through.
+            "When CI has no result, run `pnpm test` in the worktree.",
+            "## The check suite in CI\n\n1. Run `go test -race ./...`.",
+            "Then run `make test` to see the failures.",
+            "Run `go tool mockgen` first.",
         ):
             with self.subTest(text=text):
-                self.assertEqual(runs_code(text), [text])
+                self.assertEqual(len(runs_code(text)), 1)
 
     def test_flags_a_yes_and_a_held_back_test(self):
         for text in ("The review records where the yes came from.", "Record each held-back check as not run."):
@@ -146,6 +175,7 @@ class DetectorTest(unittest.TestCase):
             "## Commands the review never runs\n\n- `go test`, `go build`, or `go generate`.",
             '- "Review PR 12 and run its tests." The review gives CI\'s result.',
             "The base workflow runs `go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...`.",
+            "It runs none of the change's code: no `go test`, `go build`, or `go generate`.",
         ):
             with self.subTest(text=text):
                 self.assertEqual(runs_code(text), [])

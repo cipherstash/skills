@@ -223,7 +223,20 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
     def test_the_pr_step_updates_a_pr_an_earlier_try_opened(self):
         r = run([ticket(2)])
         pr = " ".join(prompt(r, "pr #2").split())
-        self.assertIn("if a pull request is open from `feat/2`, update that one instead of opening a second", pr)
+        self.assertIn("gh api 'repos/o/r/pulls?state=open&head=o:feat/2'", pr)
+        self.assertIn("update that one instead of opening a second", pr)
+
+    def test_the_pr_step_never_updates_a_fork_pr_from_a_branch_of_the_same_name(self):
+        # PR #281 review R1: the script drops a fork's open PR for the ticket. The PR step's search for one
+        # an earlier try opened is limited to branches in this repository, so it cannot pick the fork's.
+        r = run([ticket(2, open_pr={"number": 9, "url": "u", "branch": "feat/2", "merged": False,
+                                    "headRepo": "stranger/r"})])
+        self.assertIsNone(r["error"])
+        pr = " ".join(prompt(r, "pr #2").split())
+        self.assertNotIn("PR #9", pr)
+        self.assertIn("head=o:feat/2", pr)
+        self.assertNotIn("if a pull request is open from `feat/2`,", pr)
+        self.assertIn("Never update a pull request whose branch is in a fork", pr)
 
     def test_uses_the_agreed_model_for_each_step(self):
         r = run([ticket(2)])
@@ -467,7 +480,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
             self.assertEqual(r["calls"], [])
 
     def test_fix_loops_run_one_at_a_time(self):
-        # Each fix loop checks out, commits and pushes in the one working tree.
+        # Each fix loop's steps fetch into the refs that every worktree of the clone shares.
         r = run([ticket(2), ticket(3), ticket(4)])
         self.assertIsNone(r["error"])
         self.assertEqual(len(self.loops(r)), 3)
@@ -694,8 +707,8 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertTrue(any("push" in x.lower() for x in texts), texts)
 
     def test_the_sync_agent_never_needs_a_branch_another_worktree_holds(self):
-        # IT-F7: the last fix loop leaves its PR's branch checked out in the session's tree, and git refuses
-        # to check out a branch another worktree holds. The sync agent works on a detached head and pushes
+        # IT-F7: git refuses to check out a branch another worktree holds, and the person who started the run
+        # may have one of the stack's branches checked out. The sync agent works on a detached head and pushes
         # HEAD to the branch.
         r = run([ticket(2), ticket(3, [2])])
         text = " ".join(prompt(r, "sync stack").split())

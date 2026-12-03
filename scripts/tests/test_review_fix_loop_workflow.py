@@ -42,7 +42,7 @@ function canned(label, prompt) {
   if (label in SCENARIO.overrides) return SCENARIO.overrides[label];
   if (label === 'pr') {
     return { number: 7, url: 'https://example.test/o/r/pull/7', repo: 'o/r', headBranch: 'feat/x',
-             base: 'main', baseSha: 'b0', headSha: 'h0', draft: true, hasReviewer: true, canPush: true, workingRepo: 'o/r', decisions: [], deviations: [] };
+             base: 'main', baseSha: 'b0', headSha: 'h0', draft: true, hasReviewer: true, canPush: true, workingRepo: 'o/r', headRepo: 'o/r', decisions: [], deviations: [] };
   }
   if (label === 'trust') {
     return { automatedReviewers: SCENARIO.automatedReviewers || ['cipherstash-agent'], deviations: [] };
@@ -208,7 +208,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     # The pr agent's result for a ready pull request.
     READY_PR = {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "headBranch": "feat/x",
                 "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False, "hasReviewer": True, "canPush": True,
-                "workingRepo": "o/r", "decisions": [], "deviations": []}
+                "workingRepo": "o/r", "headRepo": "o/r", "decisions": [], "deviations": []}
 
     def setUp(self):
         if not NODE:
@@ -437,7 +437,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_the_same_repository_in_another_case_is_pushed_from_this_clone(self):
         same = {"number": 7, "url": "u", "repo": "O/R", "headBranch": "feat/x", "base": "main",
-                "headSha": "h0", "draft": False, "canPush": True, "workingRepo": "o/r",
+                "headSha": "h0", "draft": False, "canPush": True, "workingRepo": "o/r", "headRepo": "o/R",
                 "decisions": [], "deviations": []}
         r = run({"pr": same})
         self.assertEqual(r["out"]["stop"], "nothing open")
@@ -562,6 +562,74 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("git rev-parse --show-toplevel", fix)
         self.assertIn('"worktree"', fix)
         self.assertIn('"worktreeLeft"', fix)
+
+    def test_a_fork_pull_requests_fix_is_fetched_from_and_pushed_to_the_fork(self):
+        # PR #278 thread 4779739070: origin is the base repository. A fork's head branch is not there, so the
+        # fix step fetches it from the fork and pushes to the fork, never to a branch of the same name in origin.
+        fork = {"number": 7, "url": "u", "repo": "o/r", "headRepo": "c/r", "headBranch": "feat/x", "base": "main",
+                "baseSha": "b0", "headSha": "h0", "draft": True, "hasReviewer": True, "canPush": True,
+                "workingRepo": "o/r", "decisions": [], "deviations": []}
+        r = run({"pr": fork, "audit r1": audit("h0", finding("F1", "k1"))})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1"])
+        fix = prompt(r, "fix r1")
+        self.assertIn("git fetch https://github.com/c/r.git +refs/heads/feat/x:refs/remotes/pr-head/feat/x", fix)
+        self.assertIn("git switch --detach pr-head/feat/x", fix)
+        self.assertIn("git push https://github.com/c/r.git HEAD:feat/x", fix)
+        self.assertIn("git ls-remote https://github.com/c/r.git feat/x", fix)
+        self.assertNotIn("git push origin", fix)
+        self.assertNotIn("refs/remotes/origin/feat/x", fix)
+
+    def test_a_pull_request_whose_head_repository_was_not_read_stops_before_any_round(self):
+        # PR #278 thread 4779739070: without the head repository, the run cannot know where to push.
+        unknown = {"number": 7, "url": "u", "repo": "o/r", "headBranch": "feat/x", "base": "main",
+                   "headSha": "h0", "draft": False, "canPush": True, "workingRepo": "o/r",
+                   "decisions": [], "deviations": []}
+        r = run({"pr": unknown, "audit r1": audit("h0", finding("F1", "k1"))})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r), ["pr", "run report", "closing comment"])
+        self.assertEqual(r["out"]["stop"], "cannot push")
+        self.assertIn("head repository", prompt(r, "run report"))
+        self.assertIn("headRepo", prompt(r, "pr"))
+
+    def test_the_fix_agent_prepares_what_the_checks_need_before_review_fix(self):
+        # PR #278 thread 4779739083: a new worktree holds tracked files only, so review-fix's baseline would
+        # fail for want of installed dependencies and call that failure pre-existing.
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        fix = prompt(r, "fix r1")
+        prepare_at = fix.index("prepare what the repository's checks need")
+        self.assertLess(fix.index("git switch --detach origin/feat/x"), prepare_at)
+        self.assertLess(prepare_at, fix.index("`company-skills:review-fix` with"))
+        self.assertIn("without changing the lockfile", fix)
+        self.assertIn("is not a pre-existing failure", fix)
+
+    def test_the_detached_checkout_is_not_recorded_as_a_deviation(self):
+        # PR #278 thread 4779739090: the prompt asks for the detached checkout, so it is not a deviation.
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        fix = prompt(r, "fix r1")
+        self.assertNotIn("record that as a deviation", fix)
+        self.assertIn("meets review-fix's checkout rule", fix)
+
+    def test_fix_commits_that_were_not_pushed_are_kept_on_a_local_branch(self):
+        # PR #278 handed-over B1: the commits are made on a detached HEAD. Switching back would leave them
+        # unreferenced in a worktree the runtime then removes, so they go on a local branch first, which every
+        # worktree of the clone shares.
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        fix = prompt(r, "fix r1")
+        self.assertNotIn("so nothing is lost", fix)
+        keep_at = fix.index("git branch review-fix-loop/pr-7-r1 HEAD")
+        self.assertLess(keep_at, fix.index("switch this worktree back to the branch it started on"))
+        self.assertIn('"savedBranch"', fix)
+        unpushed = {"headSha": "h0", "pushed": False, "notPushedReason": "the remote branch moved", "fixed": ["F1"],
+                    "refuted": [], "needsDecision": [], "checks": [], "worktree": "/repo/.claude/worktrees/wf-fix-1",
+                    "worktreeLeft": False, "savedBranch": "review-fix-loop/pr-7-r1", "decisions": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "fix r1": unpushed})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["stop"], "nothing pushed")
+        self.assertEqual(r["out"]["rounds"][0]["savedBranch"], "review-fix-loop/pr-7-r1")
+        self.assertTrue(any("review-fix-loop/pr-7-r1" in t for t in texts(r, "deviation")))
+        self.assertIn("review-fix-loop/pr-7-r1", prompt(r, "run report"))
+        self.assertIn("review-fix-loop/pr-7-r1", self.closing(r))
 
     def test_a_worktree_the_runtime_left_behind_is_named_with_its_path(self):
         # Ticket #275: a fix worktree left changed is kept by the runtime, so the round's report names it.
@@ -756,7 +824,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_ready_pull_request_with_no_automated_reviewer_waits_for_ci_only(self):
         no_reviewer = {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "headBranch": "feat/x",
                        "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False, "hasReviewer": False, "canPush": True,
-                       "workingRepo": "o/r", "decisions": [], "deviations": []}
+                       "workingRepo": "o/r", "headRepo": "o/r", "decisions": [], "deviations": []}
         r = run({"pr": no_reviewer, "audit r1": audit("h0", finding("F1", "k1")),
                  "wait r1": waited("h1", draft=False, minutes=2)})
         self.assertIsNone(r["error"])
@@ -2061,7 +2129,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             "draft": {"audit r1": audit("h0", finding("F1", "k1")),
                       "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])},
             "ready": {"pr": {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "workingRepo": "o/r",
-                             "headBranch": "feat/x", "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False,
+                             "headRepo": "o/r", "headBranch": "feat/x", "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False,
                              "hasReviewer": True, "canPush": True, "decisions": [], "deviations": []},
                       "audit r1": audit("h0", finding("F1", "k1")),
                       "wait r1": waited("h1", attestation("h1")),

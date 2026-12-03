@@ -168,7 +168,7 @@ const CI = { type: 'string', enum: ['passed', 'failed', 'pending', 'none'] }
 const PR_SCHEMA = {
   type: 'object',
   properties: {
-    number: INT, url: STR, repo: STR, workingRepo: STR, headBranch: STR, base: STR, baseSha: STR, headSha: STR,
+    number: INT, url: STR, repo: STR, workingRepo: STR, headRepo: STR, headBranch: STR, base: STR, baseSha: STR, headSha: STR,
     draft: { type: 'boolean' }, open: { type: 'boolean' }, hasReviewer: { type: 'boolean' }, canPush: { type: 'boolean' }, cannotPushReason: STR,
     decisions: STRS, deviations: STRS,
   },
@@ -274,7 +274,7 @@ const FIX_SCHEMA = {
   type: 'object',
   properties: {
     headSha: STR, pushed: { type: 'boolean' }, notPushedReason: STR, fixed: STRS, refuted: STRS, needsDecision: STRS,
-    checks: CHECKS, worktree: STR, worktreeLeft: { type: 'boolean' }, decisions: STRS, deviations: STRS,
+    checks: CHECKS, worktree: STR, worktreeLeft: { type: 'boolean' }, savedBranch: STR, decisions: STRS, deviations: STRS,
   },
   required: ['headSha', 'pushed', 'fixed', 'refuted', 'needsDecision', 'checks', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
 }
@@ -330,8 +330,8 @@ the \`gh pr\` or \`gh repo\` subcommands or any other gh command that needs it.
    number from it. For a bare number, the owner/name is the working directory's repository from step 1.
 3. Run \`gh api repos/<owner>/<name>/pulls/<number> --jq '{number, html_url, state, draft, maintainer_can_modify,
    head: {ref: .head.ref, sha: .head.sha, repo: .head.repo.full_name}, base: {ref: .base.ref, sha: .base.sha, repo: .base.repo.full_name}}'\`.
-Return as "repo" the pull request's base repository as owner/name (base.repo), as "url" its html_url, and the
-head branch (head.ref), the base branch (base.ref), the head commit (head.sha), and the draft state. Set open to whether state is "open".
+Return as "repo" the pull request's base repository as owner/name (base.repo), as "headRepo" its head
+repository as owner/name (head.repo), as "url" its html_url, and the head branch (head.ref), the base branch (base.ref), the head commit (head.sha), and the draft state. Set open to whether state is "open".
 Return as baseSha the base commit the run trusts: the merge base of the pull request's base commit and the
 default branch's tip. Read the default branch with \`gh api repos/<owner>/<name> --jq .default_branch\`, run
 \`git fetch origin <default branch> <base.sha>\`, then \`git merge-base <base.sha> origin/<default branch>\`.
@@ -351,6 +351,10 @@ say why in cannotPushReason.`, {
 const rounds = []
 let stop = null
 let head = null
+// Where the fix step fetches the head branch from and pushes it to, and the ref it fetches it into. origin is
+// the base repository, so a fork's head branch is reached through the fork's own URL.
+let headRemote = 'origin'
+let headRef = null
 let ci = null
 let open = []
 let reportOnly = []
@@ -385,7 +389,13 @@ if (!pr) {
   } else if (!same(pr.workingRepo, pr.repo)) {
     pr.canPush = false
     pr.cannotPushReason = `the working directory is a clone of ${pr.workingRepo}, not of the pull request's repository ${pr.repo}`
+  } else if (pr.canPush && !pr.headRepo) {
+    pr.canPush = false
+    pr.cannotPushReason = `the pull request's head repository was not read, so it is not known where to push`
   }
+  const fork = !!pr.headRepo && !same(pr.headRepo, pr.repo)
+  if (fork) headRemote = `https://github.com/${pr.headRepo}.git`
+  headRef = `${fork ? 'pr-head' : 'origin'}/${pr.headBranch}`
   if (!pr.canPush) {
     stop = 'cannot push'
     note('read', 'decision', [`Stopped before any round: this run cannot push to ${pr.headBranch}${pr.cannotPushReason ? `: ${pr.cannotPushReason}` : '.'}`])
@@ -996,31 +1006,42 @@ ${EXPAND}
    committed. Read no other file in it: the others hold feedback this run does not act on.
    Then record where this worktree started: its branch (\`git branch --show-current\`) and its commit
    (\`git rev-parse HEAD\`).
-   Then put this worktree on the pull request's head commit, detached: run \`git fetch origin
-   +refs/heads/${pr.headBranch}:refs/remotes/origin/${pr.headBranch}\` and \`git switch --detach
-   origin/${pr.headBranch}\`. Never check out \`${pr.headBranch}\` itself: git refuses a branch another worktree
-   holds, and the person who started this run may have it checked out in their own clone.
+   Then put this worktree on the pull request's head commit, detached: run \`git fetch ${headRemote}
+   +refs/heads/${pr.headBranch}:refs/remotes/${headRef}\` and \`git switch --detach
+   ${headRef}\`. Never check out \`${pr.headBranch}\` itself: git refuses a branch another worktree
+   holds, and the person who started this run may have it checked out in their own clone.${headRemote === 'origin' ? '' : `
+   The head branch is in the fork ${pr.headRepo}, not in origin, so fetch it from and push it to that URL only.`}
+   Then prepare what the repository's checks need. This worktree holds only tracked files: no installed
+   dependencies, build outputs or local settings. Do what the repository's contributing guide or agent
+   instructions say its checks need, such as installing dependencies without changing the lockfile
+   (\`npm ci\`, \`pnpm install --frozen-lockfile\`), and record what you ran as a decision. Copy no secret or
+   \`.env\` file from another worktree. A check that fails here because something it needs is missing, not
+   because of the code, is not a pre-existing failure: if you cannot make it run, push nothing, and say why
+   in "notPushedReason".
 2. Run \`company-skills:review-fix\` with the handoff file's path as its only argument. It reads that file's JSON
    array of findings and ends with verified fixes in the working tree and its checks passing. It never commits.
    This worktree, detached on the head commit of \`${pr.headBranch}\`, is the checkout of the pull request it
-   needs. Do not run \`gh pr checkout\` or switch to the branch for it: where review-fix asks for the head
-   branch checked out, keep the detached checkout, and record that as a deviation.
+   needs. Do not run \`gh pr checkout\` or switch to the branch for it: this detached checkout meets review-fix's
+   checkout rule, so it is not a deviation.
 3. Commit the files review-fix names, by path, as new signed commits with conventional messages, following
    \`company-skills:authoring-pull-requests\`'s rules for commits and any commit rules in the repository's
    CONTRIBUTING.md. Push them to \`${pr.headBranch}\` only, from this worktree, with
-   \`git push origin HEAD:${pr.headBranch}\`. If the remote branch has commits you do not have, fetch them as in
-   step 1 and merge \`origin/${pr.headBranch}\` in when that loses nothing, and record it as a decision; when it
+   \`git push ${headRemote} HEAD:${pr.headBranch}\`. If the remote branch has commits you do not have, fetch them as in
+   step 1 and merge \`${headRef}\` in when that loses nothing, and record it as a decision; when it
    would lose work, push nothing and record why as a deviation. Do not reply to or resolve threads.
-   This step may be a rerun of one whose push already went through. Before committing, run \`git fetch origin
-   ${pr.headBranch}\` and compare \`git ls-remote origin ${pr.headBranch}\` with ${head}, the head this round
+   This step may be a rerun of one whose push already went through. Before committing, run \`git fetch ${headRemote}
+   ${pr.headBranch}\` and compare \`git ls-remote ${headRemote} ${pr.headBranch}\` with ${head}, the head this round
    audited. If the remote branch has moved past it to a commit this step made for these findings, the push
    already went through: commit nothing more for them, and return pushed true with that commit's full sha.
 4. Return pushed true and the new head commit's full sha (\`git rev-parse HEAD\`) only once the push went
    through. When there was nothing to commit and no commit of this step is on the remote branch, or the push
    did not go through, return pushed false, and say why in "notPushedReason".
-5. Last, pushed or not, switch this worktree back to the branch it started on (\`git switch <that branch>\`), or
-   to its starting commit when it started on no branch (\`git checkout <that commit>\`). Your pushed commits
-   are on the remote \`${pr.headBranch}\`, so nothing is lost. Do not switch when the worktree has uncommitted
+5. Last, pushed or not, keep any commit of this step that is not on the remote \`${pr.headBranch}\`: after a fetch as
+   in step 1, if \`git log ${headRef}..HEAD\` lists any, run \`git branch review-fix-loop/pr-${pr.number}-r${round} HEAD\`
+   (adding \`-2\`, \`-3\` and so on when that name is taken) and return the name as "savedBranch". Every worktree
+   of the clone shares its branches, so the commits outlive this worktree, which the runtime may remove.
+   Then switch this worktree back to the branch it started on (\`git switch <that branch>\`), or
+   to its starting commit when it started on no branch (\`git checkout <that commit>\`). Do not switch when the worktree has uncommitted
    changes: leave them where they are, and say so in deviations. This worktree never holds
    \`${pr.headBranch}\`, so a worktree left this way does not stop the next round.
    Return "worktree", this worktree's absolute path (\`git rev-parse --show-toplevel\`), and "worktreeLeft":
@@ -1059,6 +1080,10 @@ ${JSON.stringify(keep, null, 2)}`, {
     entry.fixed = []
     entry.fixedNotPushed = fix.fixed
     entry.notPushedReason = String(fix.notPushedReason || '').trim()
+    entry.savedBranch = String(fix.savedBranch || '').trim() || null
+    if (entry.savedBranch) {
+      note(`fix r${round}`, 'deviation', [`Round ${round}'s unpushed commits are kept on the local branch ${entry.savedBranch}, for a person to push or delete.`])
+    }
     if (fix.fixed.length) {
       note(`fix r${round}`, 'deviation', [`The fixer reported fixing ${fix.fixed.join(', ')} but pushed nothing${entry.notPushedReason ? `: ${entry.notPushedReason}` : ', and gave no reason'}. They are not counted as fixed.`])
     }
@@ -1209,6 +1234,9 @@ const awaiting = rounds.filter(r => r.awaitingCi && r.awaitingCi.length)
 const notPushed = last && last.pushed === false && (last.fixedNotPushed || []).length
   ? ` Its fixer reported fixing ${last.fixedNotPushed.join(', ')}, but nothing was pushed${last.notPushedReason ? `: ${last.notPushedReason.replace(/\.?$/, '.')}` : ', and it gave no reason.'} Those fixes are not on the pull request.`
   : ''
+const saved = last && last.pushed === false && last.savedBranch
+  ? ` Its unpushed commits are kept on the local branch \`${last.savedBranch}\`, for a person to push or delete.`
+  : ''
 const why = {
   'nothing open': 'Nothing that keeps the run going is open: no confirmed critical or major finding about the change, and no failing CI.',
   'CI still running': `No confirmed critical or major finding about the change is open, but CI was still running on ${head}
@@ -1218,7 +1246,7 @@ say to check CI on ${head}, and to run the fix loop again if it fails.`,
 read from GitHub which workflows they come from, or each one ran from a workflow missing at the base commit or changed
 by the pull request. So nothing was fixed for them. Do not call the head clean: name the failing checks, say a person
 should read their logs, and say that any CI finding an earlier round fixed may have come back.`,
-  'nothing pushed': `Round ${rounds.length} pushed nothing, so another round would have audited the same head.${notPushed}`,
+  'nothing pushed': `Round ${rounds.length} pushed nothing, so another round would have audited the same head.${notPushed}${saved}`,
   'fixed finding came back': `A finding a round pushed a fix for came back open. Name each one: ${cameBack.map(f => `${f.id} (${f.claim}), ${pushedOrFixed(f)}`).join('; ')}.`,
   'round cap': `The run stopped at its cap of ${MAX_ROUNDS} round(s) with findings still open. List each open finding, and
 say to rethink the approach: more rounds of the same fixes are unlikely to close them.`,
@@ -1265,7 +1293,7 @@ const item = f => `- \`${f.id}\` ${f.severity}${f.preExisting ? ', pre-existing'
 // The comment's opening sentence, written to the person reading the pull request. `why` is for the report agent.
 const lead = {
   'nothing open': why,
-  'nothing pushed': `Round ${rounds.length} pushed nothing, so the run stopped rather than audit the same head again.${notPushed}`,
+  'nothing pushed': `Round ${rounds.length} pushed nothing, so the run stopped rather than audit the same head again.${notPushed}${saved}`,
   'fixed finding came back': 'The run stopped because a finding that an earlier round fixed came back open.',
   'round cap': `The run stopped at its cap of ${MAX_ROUNDS} round(s) with findings still open.`,
   'cannot push': why,

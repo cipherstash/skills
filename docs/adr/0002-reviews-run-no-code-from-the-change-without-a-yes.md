@@ -1,6 +1,6 @@
 # Reviews run no code from the change without a yes
 
-Status: accepted, 2026-11-26. Amended 2026-11-27: who runs checks, and which tools wait for a yes. Amended 2026-11-30: where the yes comes from, after ADR 0013. Amended 2026-12-01: the yes is read only where the base meets the default branch.
+Status: superseded by [ADR 0017](0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md), 2026-12-03. Accepted, 2026-11-26. Amended 2026-11-27: who runs checks, and which tools wait for a yes. Amended 2026-11-30: where the yes comes from, after ADR 0013. Amended 2026-12-01: the yes is read only where the base meets the default branch.
 
 CI runs the check suite, and CI is the hard gate on every pull request. An agent is never responsible for running checks. A review confirms that each check is in place and quotes CI's results.
 

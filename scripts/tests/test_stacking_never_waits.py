@@ -34,9 +34,10 @@ class OtherAuthorsCommitsTest(unittest.TestCase):
         self.assertIn("git log --format='%h %an <%ae> %s' <recorded commit>..origin/<branch>", text)
         self.assertIn("If any of them is not the user's or yours, stop before the cherry-pick", text)
 
-    def test_the_merge_path_says_an_unsigned_merged_commit_stops_at_the_signature_check(self):
+    def test_the_rebase_path_says_an_unsigned_commit_of_theirs_stops_at_the_signature_check(self):
         text = skill_section("2. Check before every rebase or push")
-        self.assertIn("A merged commit keeps its author and its signature", text)
+        self.assertIn("their commits keep their author and signature. If one is unsigned, the signature check", text)
+        self.assertNotIn("git merge --no-edit", text)
 
     def test_the_signature_check_shows_authors(self):
         text = skill_section("2. Check before every rebase or push")

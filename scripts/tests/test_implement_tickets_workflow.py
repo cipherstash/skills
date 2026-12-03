@@ -59,7 +59,7 @@ function canned(label, prompt) {
     return { headSha: 'b' + n, handoffPath: '', unresolved: [], needsDecision: [], ci: 'passed',
              counts: { total: 0, unresolved: 0, addressed: 0, refuted: 0, needsDecision: 0 }, deviations: [] };
   }
-  if (label === 'sync stack') return { merges: [], decisions: [], deviations: [] };
+  if (label === 'sync stack') return { rebases: [], decisions: [], deviations: [] };
   if (label === 'run report') return { status: 'ok', report: 'report' };
   throw new Error('no canned result for ' + label);
 }
@@ -156,6 +156,17 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertLess(r["calls"].index(next(c for c in r["calls"] if c["label"] == "pr #2")),
                         r["calls"].index(next(c for c in r["calls"] if c["label"] == "build #3")))
         self.assertIn("sync stack", labels(r, "sync"))
+
+    def test_stack_phase_rebases_and_stops_on_a_conflict(self):
+        # ADR 0015, amended for #284: fixes move up by rebase and a leased push, and a conflict is never resolved.
+        r = run([ticket(2), ticket(3, [2])])
+        p = prompt(r, "sync stack")
+        self.assertIn("git rebase --onto origin/<base>", p)
+        self.assertIn("--force-with-lease=<branch>:<its recorded commit>", p)
+        self.assertIn("run `git rebase --abort`", p)
+        self.assertIn("Never resolve a conflict", p)
+        self.assertNotIn("merge, never rebase", p)
+        self.assertNotIn("keep both sides", p)
 
     def test_runs_at_most_four_agents_at_once(self):
         r = run([ticket(n) for n in range(2, 12)])

@@ -74,7 +74,7 @@ class StackGotchaTest(unittest.TestCase):
         gotchas = read(SKILL_DIR / "references" / "gotchas.md")
         self.assertNotIn("- **Fix where the line was added.**", gotchas)
         self.assertNotIn("- **Fix a PR's findings on its own branch.**", gotchas)
-        for title in ("Review each PR", "Merge fixes through the stack"):
+        for title in ("Review each PR", "Rebase fixes through the stack"):
             _, _, body = build_step(title)
             with self.subTest(step=title):
                 self.assertIn(f"**{STACK_GOTCHA[:-1]}**", body)

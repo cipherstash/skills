@@ -4,6 +4,8 @@ Status: accepted, 2026-12-03. Supersedes [ADR 0002](0002-reviews-run-no-code-fro
 
 CI is the complete, trusted record of a change's builds, checks, tests, and every other deterministic gate. An agent is never that record, because an agent cannot be relied on to follow its instructions.
 
+This ADR applies to reviews only. Building or fixing a change still runs its code as usual.
+
 A review checks that CI meets the standards the practices skill sets. Each check is in place, configured as the practices say, and its result for the reviewed head commit is quoted. A check that is not in place is reported as missing.
 
 A review may run a tool only to understand the code, such as a type checker to see a type error, or Go's exported-API comparison. Its output is context for a finding, never a pass or a fail.

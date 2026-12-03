@@ -94,7 +94,7 @@ Every design step posts its result as a comment on the parent ticket, and this r
 
 8. **Build each ticket** in dependency order, with one branch and one draft PR per ticket. Base each branch on the branch of the ticket that blocks it. A ticket with two blockers branches from one and merges the other in. Start each ticket with `tdd`. Use the `authoring-pull-requests` skill for commits and the PR body, with two changes for a stack:
    - its `<base>` is the blocking ticket's branch, for both the signature range and the PR;
-   - a stacked branch is never re-signed by rebase. If a commit needs a new signature, stop and report it.
+   - a stacked branch is never re-signed with authoring-pull-requests' `git rebase --force-rebase origin/<base>`, because that replays the branches below too. If a commit needs a new signature, stop and report it.
 
    A ticket's PR changes only its own skill directories, its own CI job, and its own drift test, as the pull request rules in [CONTRIBUTING.md](../../../CONTRIBUTING.md#shared-rules-for-every-language) say, so other languages can build at the same time. It leaves shared files alone: CONTRIBUTING.md, GLOSSARY.md, this skill, the README, the catalogs, and the plugin manifests. A gap found in shared text gets its own ticket. It has two exceptions: the release ticket PR updates the README, the catalogs, and the company-skills dependencies, as [references/tickets.md](references/tickets.md) says. The main PR bumps the version, as step 12 says.
 

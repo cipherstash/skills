@@ -57,7 +57,7 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
    1. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push.
    2. Check out each branch with `git switch <branch>`. If a local branch already exists and `git rev-parse <branch>` differs from its record, stop before any change, and report the branch and both commits.
-   3. From the bottom up, rebase each branch that needs it onto the local branch below, which may already be rebased: `git switch <branch> && git rebase <branch below>`.
+   3. From the bottom up, check each pair again on the local branches with `git merge-base --is-ancestor <branch below> <branch>`, because a rebase lower down changes the branch below. When it exits 1, list the commits the rebase would replay with `git log --format='%h %an %s' <branch below>..<branch>`. If any of them has the same author and subject as a commit in `git log --format='%h %an %s' origin/<base>..<branch below>`, the branch below was rewritten after this branch was made from it, and the rebase would bring back the old copy. Stop before any push or base change, and report both lists. Otherwise run `git switch <branch> && git rebase <branch below>`.
    4. Push the rebased branches, as [Push rebased branches](#push-rebased-branches) says.
 
    Then, for each pull request, from the bottom up, use the base and head that item 3 read:
@@ -129,10 +129,10 @@ Use these steps for a fix on any branch of the stack, and when the trunk moves.
 
    When the trunk moves, rebase onto it instead with `git rebase --update-refs origin/<base>`.
    When the fix is on the top branch, there is nothing to rebase.
-4. Check every pair from the bottom up with `git merge-base --is-ancestor <branch below> <branch>`. Each must exit 0.
+4. Check every pair from the bottom up with `git merge-base --is-ancestor <branch below> <branch>`. Each must exit 0. If one does not, such as a branch with no commits of its own, which the rebase does not move, stop before any push, and report the pair. Nothing on GitHub has changed.
 5. Push, as [Push rebased branches](#push-rebased-branches) says.
 
-No base changes, so the stack on GitHub stays as it was. GitHub keeps a pull request's approvals when the rebase does not change its diff.
+No base changes, so the stack on GitHub stays as it was. GitHub's [reference on stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests) says approvals are kept when a rebase does not change the diff.
 
 ## Push rebased branches
 

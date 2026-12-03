@@ -693,17 +693,21 @@ ${JSON.stringify(edges, null, 2)}
 
 Follow the \`company-skills:stacking-pull-requests\` skill's rules for a rebase: \`commit.gpgsign\` must print \`true\`
 (otherwise rebase nothing, and record it), the signature check runs before each push, and you never write a bare \`--force\`.
+Its one-push procedure is for a single line of branches. This stack can branch, so rebase and push one entry at a time, as below.
 Start with \`git fetch origin\`, and record \`git rev-parse origin/<branch>\` for every branch and base above. Then, for
 each entry in order, where its base is not \`${BASE}\`:
+- Run \`git fetch origin\`, so its base is GitHub's current commit. If \`origin/<branch>\` is no longer its recorded commit,
+  someone else pushed: record "push refused" with their commits, mark every entry stacked on it "skipped", and go on with the others.
 - If the branch already contains \`origin/<base>\`, it is "up to date".
-- Otherwise rebase only the branch's own commits onto its base: \`git switch <branch>\`, then
-  \`git rebase --onto origin/<base> $(git merge-base origin/<branch> <base's recorded commit>)\`.
+- Otherwise start from GitHub's copy, never a stale local one: \`git switch -C <branch> <its recorded commit>\`. Then rebase only the
+  branch's own commits onto its base: \`git rebase --onto origin/<base> $(git merge-base <its recorded commit> <base's recorded commit>)\`.
+  If \`git rev-list --merges\` over that range prints anything (a second blocker merged in), add \`--rebase-merges\`, so the
+  merge is kept and the blocker's commits are not copied.
 - If the rebase conflicts, run \`git rebase --abort\` and record the branch, the commits and the files that conflict.
   Never resolve a conflict. Mark every entry stacked on that branch "skipped", and go on with the others.
 - Rerun the checks (${plan.checks.map(c => '`' + c + '`').join('; ') || 'the repository checks'}), then push with
   \`git push --force-with-lease=<branch>:<its recorded commit> origin <branch>\`. If GitHub refuses the push,
   someone else pushed: record "push refused" with their commits, and mark every entry stacked on it "skipped".
-- Run \`git fetch origin\` before the next entry, so its base is the branch you just pushed.
 Do not touch \`${BASE}\`. After each branch, pushed or not, run \`git switch --detach\`, so no branch stays checked out in this worktree.`, {
     label: 'sync stack', phase: 'Stack', model: OPUS, isolation: 'worktree', schema: SYNC_SCHEMA,
   })

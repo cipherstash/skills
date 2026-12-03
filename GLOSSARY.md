@@ -117,7 +117,7 @@ A step that has a skill wait for a person's yes before it takes an action. No co
 _Avoid_: Confirmation step, go-ahead, check-in
 
 **Stop**:
-The way a skill ends early instead of asking. It takes no further action and reports what it found, what it had already done, and what would let it go on. A skill stops on a required input that is missing, and on something unexpected that it cannot settle without losing work, such as commits someone else pushed. Where an action loses nothing, such as merging those commits in, the skill takes it and reports it instead.
+The way a skill ends early instead of asking. It takes no further action and reports what it found, what it had already done, and what would let it go on. A skill stops on a required input that is missing, and on something unexpected that it cannot settle without losing work, such as commits someone else pushed. Where an action loses nothing, such as putting local commits on top of those commits, the skill takes it and reports it instead.
 _Avoid_: Pause, ask, wait
 
 **Handoff file**:

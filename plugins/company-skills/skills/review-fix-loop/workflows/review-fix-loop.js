@@ -13,7 +13,8 @@ export const meta = {
 // Arguments (short values only)
 //   pr          pull request number or URL (required)
 //   rounds      the round cap: rounds that fix and push (default 3)
-//   waitRounds  on a draft, times to wait for CI on a pushed commit while it is still running (default 3)
+//   waitRounds  in a round that waits for CI only (a draft, no automated reviewer, or a draft state never
+//               read), times to wait for CI on a pushed commit while it is still running (default 3)
 //   reviewer    the login of the repository's automated reviewer (default cipherstash-agent, the account
 //               .github/workflows/claude-review.yml reviews as)
 //
@@ -23,7 +24,8 @@ export const meta = {
 // next audit uses CI alone and a deviation is logged. On a draft, or in a repository with no automated
 // reviewer (no .github/workflows/claude-review.yml on the base branch), it waits for CI only, and the
 // report says those fixes were not reviewed. A finding counts as fixed once CI on its commit is known,
-// passed or failed: a failing check is a finding the next round fixes. The head
+// and only when it passed: a fix whose CI failed is reported as pushed, CI failed, and the failing check is
+// a finding the next round fixes. The head
 // the last round pushed is audited once more, so the report says what is open on it. The run stops when
 // nothing that keeps it going is open, when a round pushes nothing, when a finding a round fixed comes
 // back open, or at the cap. With nothing else open while CI is still running on the head, it stops saying
@@ -269,6 +271,7 @@ if (!pr) {
 const isCi = f => /^ci\b/i.test(f.source || '')
 const pushedOrFixed = f => f.awaitingCi
   ? `pushed in round ${f.fixedInRound} but not counted as fixed, as CI on that commit was never known`
+  : f.ciFailed ? `pushed in round ${f.fixedInRound}, CI failed`
   : `fixed in round ${f.fixedInRound}`
 const keepsGoing = f => isCi(f) || ((f.severity === 'critical' || f.severity === 'major') && !f.preExisting)
 // The round each finding was pushed in, and its id there, by its stable key.
@@ -335,8 +338,10 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   ci = audit.ci || (wait && wait.ci) || 'unknown'
   // Fixes whose CI was still running after the wait count once this audit knows CI on that same commit.
   if (prev && prev.awaitingCi && prev.awaitingCi.length && sameSha(head, prev.head) && ciKnown(audit.ci, prev.waitedMinutes)) {
-    note(`audit r${round}`, 'decision', [`CI on ${head} is now ${audit.ci}, so round ${prev.round}'s fixes count as fixed: ${prev.awaitingCi.join(', ')}.`])
-    prev.fixed = [...prev.fixed, ...prev.awaitingCi]
+    const ciFailed = audit.ci === 'failed'
+    note(`audit r${round}`, 'decision', [`CI on ${head} is now ${audit.ci}, so round ${prev.round}'s fixes count as ${ciFailed ? 'pushed, CI failed' : 'fixed'}: ${prev.awaitingCi.join(', ')}.`])
+    if (ciFailed) prev.ciFailed = [...(prev.ciFailed || []), ...prev.awaitingCi]
+    else prev.fixed = [...prev.fixed, ...prev.awaitingCi]
     prev.awaitingCi = []
   }
   if (ci === 'pending') note(`audit r${round}`, 'deviation', [`CI was still running on ${head} when it was audited.`])
@@ -381,7 +386,7 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   cameBack = found.filter(f => fixedIn[f.key]).map(f => {
     const { round: r, id } = fixedIn[f.key]
     const was = rounds.find(x => x.round === r)
-    return { ...f, fixedInRound: r, awaitingCi: !!(was && (was.awaitingCi || []).includes(id)) }
+    return { ...f, fixedInRound: r, awaitingCi: !!(was && (was.awaitingCi || []).includes(id)), ciFailed: !!(was && (was.ciFailed || []).includes(id)) }
   })
   if (cameBack.length) {
     stop = 'fixed finding came back'
@@ -431,7 +436,7 @@ ${JSON.stringify(keep, null, 2)}`, {
   note(`fix r${round}`, 'decision', fix.decisions)
   note(`fix r${round}`, 'deviation', fix.deviations)
   if (fix.needsDecision.length) note(`fix r${round}`, 'decision', fix.needsDecision.map(x => `Needs a person: ${x}`))
-  Object.assign(entry, { fixed: fix.fixed, awaitingCi: [], refuted: fix.refuted, needsDecision: fix.needsDecision, pushed: fix.pushed, checks: fix.checks })
+  Object.assign(entry, { fixed: fix.fixed, awaitingCi: [], ciFailed: [], refuted: fix.refuted, needsDecision: fix.needsDecision, pushed: fix.pushed, checks: fix.checks })
   if (!fix.pushed) {
     note(`fix r${round}`, 'decision', [`Stopped: round ${round} pushed nothing, so another round would audit the same head.`])
     stop = 'nothing pushed'
@@ -505,10 +510,14 @@ ${RULES}
     head = String(got.headSha).trim()
     entry.head = head
   }
-  // A finding counts as fixed only once CI on its commit is known, passed or failed. A fix whose CI is
-  // still running is not reported as done; a failing check becomes a finding of the next round.
+  // A finding counts as fixed only once CI on its commit passed. A fix whose CI is still running is not
+  // reported as done. A fix whose CI failed is reported as pushed, CI failed, and the failing check becomes
+  // a finding of the next round.
   if (!got || !ciKnown(got.ci, waitedMinutes) || !sameSha(got.headSha, head)) {
     entry.awaitingCi = entry.fixed
+    entry.fixed = []
+  } else if (got.ci === 'failed') {
+    entry.ciFailed = entry.fixed
     entry.fixed = []
   }
   entry.draft = draft
@@ -542,6 +551,8 @@ const unreviewed = summary.notReviewed.map(r => `Round ${r.round}'s fixes at ${r
   : r.why === 'no reviewer' ? 'the repository has no automated reviewer (no .github/workflows/claude-review.yml on the base branch)'
   : r.why === 'no attestation' ? `no review attestation for that commit arrived ${waitedFor(r)}`
   : 'no wait agent read the pull request\'s draft state'}.`).join('\n')
+const ciFailedFixes = rounds.filter(r => r.ciFailed && r.ciFailed.length)
+  .map(r => `Round ${r.round}'s ${r.ciFailed.join(', ')} at ${r.head}.`).join('\n')
 const awaiting = rounds.filter(r => r.awaitingCi && r.awaitingCi.length)
   .map(r => `Round ${r.round}'s ${r.awaitingCi.join(', ')} at ${r.head}: CI on that commit was ${r.wait ? r.wait.ci : 'not reported'}.`).join('\n')
 const why = {
@@ -562,6 +573,9 @@ Why it stopped: ${why}
 ${unreviewed ? `\nSay which fixes no automated review looked at:\n${unreviewed}\n` : ''}${awaiting ? `
 Report these findings (awaitingCi) as pushed but not fixed: a finding is not fixed until CI on its commit is known.
 ${awaiting}
+` : ''}${ciFailedFixes ? `
+Report these findings (ciFailed) as "pushed, CI failed", not fixed: CI failed on the commit that fixed them.
+${ciFailedFixes}
 ` : ''}
 Report each entry in the ledger below, a decision or a deviation, with its analysis and impact. Then, for the
 person: every finding with its outcome in each round (each round's "findings" and the ids it fixed); what is still open, including the minor and pre-existing

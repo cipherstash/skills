@@ -609,6 +609,48 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(entry["fixed"], ["F1"])
         self.assertEqual(entry["awaitingCi"], [])
 
+    def test_a_fix_whose_ci_failed_is_reported_as_pushed_ci_failed_not_fixed(self):
+        # Decision D7: a fix whose CI failed is "pushed, CI failed", and the round goes on.
+        failed = waited("h1", ci="failed", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+                 "audit r2": audit("h1", ci="failed", failing=["test"])}, rounds=1)
+        self.assertIsNone(r["error"])
+        entry = r["out"]["rounds"][0]
+        self.assertEqual(entry["fixed"], [])
+        self.assertEqual(entry.get("ciFailed"), ["F1"])
+        report = prompt(r, "run report")
+        self.assertIn("pushed, CI failed", report)
+        self.assertNotIn('"fixed": [ "F1" ]', report)
+
+    def test_a_failing_check_after_a_fix_still_starts_the_next_round(self):
+        failed = waited("h1", ci="failed", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+                 "audit r2": audit("h1", ci="failed", failing=["test"])})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
+        self.assertEqual(r["out"]["rounds"][0].get("ciFailed"), ["F1"])
+
+    def test_a_fix_awaiting_ci_whose_ci_then_fails_is_not_counted_as_fixed(self):
+        pending = waited("h1", ci="pending", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "wait r1": pending, "wait r1.2": pending, "wait r1.3": pending,
+                 "audit r2": audit("h1", ci="failed", failing=["test"])}, rounds=1)
+        entry = r["out"]["rounds"][0]
+        self.assertEqual(entry["fixed"], [])
+        self.assertEqual(entry["awaitingCi"], [])
+        self.assertEqual(entry.get("ciFailed"), ["F1"])
+        self.assertFalse(any("count as fixed" in t for t in texts(r, "decision")))
+
+    def test_a_finding_whose_fix_failed_ci_that_comes_back_is_reported_as_pushed_ci_failed(self):
+        failed = waited("h1", ci="failed", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+                 "audit r2": audit("h1", finding("F9", "k1"), ci="failed", failing=["test"])})
+        self.assertEqual(r["out"]["stop"], "fixed finding came back")
+        self.assertTrue(any("pushed in round 1, CI failed" in t for t in texts(r, "deviation")))
+        report = prompt(r, "run report")
+        self.assertNotIn("fixed in round 1", report)
+        self.assertIn("pushed in round 1, CI failed", report)
+
     def test_waits_again_while_ci_is_pending(self):
         pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": pending})

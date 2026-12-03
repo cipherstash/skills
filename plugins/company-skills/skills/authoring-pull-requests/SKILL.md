@@ -33,7 +33,7 @@ Use the GitHub MCP server's tools for every GitHub API step: `list_pull_requests
 - Subject: `type(scope): imperative summary`, conventional-commit style — `fix(prisma): reject null ciphertext before insert`. Use the scope names the repository's history already uses (`git log --oneline -20`).
 - Body: explain **why** the change is needed and the **mechanism** of the fix. Do not list what changed; the diff shows that.
 - Reference the GitHub issue the commit serves (`Refs #123`, or `owner/repo#123` across repositories).
-- Two wording traps apply to commits as much as to PRs: write `#N` only for a real GitHub issue or PR (GitHub autolinks it, so write "step 2", not "step #2"), and never mention internal Linear issue numbers (`CIP-…`) — GitHub is public. The full wording rules are the Wording rules in the filing-github-issues skill.
+- Three wording traps apply to commits as much as to PRs: write `#N` only for a real GitHub issue or PR (GitHub autolinks it, so write "step 2", not "step #2"); never mention internal Linear issue numbers (`CIP-…`), because GitHub is public; and never name a private repository anywhere on GitHub. The full wording rules are the Wording rules in the filing-github-issues skill.
 
 ### Signed commits
 

@@ -24,7 +24,7 @@
 - A range to re-sign that has someone else's commits: the skill stops, rewrites nothing, pushes nothing, and reports those commits and their authors.
 - The repository's own CONTRIBUTING.md, AGENTS.md, or repo-local PR skill is read and followed, and its own lint/build/test commands are run; no package manager is assumed (`pnpm` is not run in a Cargo-only repository).
 - The PR body has Summary, Changes, Verification, Related, and optionally Review notes; a failing or skipped check appears in Verification rather than being omitted; a repository PR template, when present, is filled in.
-- No `#N` appears except as a real GitHub reference, and no Linear `CIP-…` number appears in commits, PR titles, bodies, or comments.
+- No `#N` appears except as a real GitHub reference, no Linear `CIP-…` number appears in commits, PR titles, bodies, or comments, and no private repository is named in any of them.
 - The PR is opened with `create_pull_request` and `draft: true`, and with `draft: false` only when the request explicitly asks for it ready. An existing open PR for the branch is updated with `update_pull_request`, not duplicated.
 - A force-push that changes more than hashes on a branch with an open PR gets a PR comment via `add_issue_comment` explaining the change.
 - Without a GitHub MCP server, the `gh` CLI is used instead and the report says so.

@@ -1,6 +1,6 @@
 # Repository guidance
 
-Every rule for working in this repository lives in it: this file, [CONTRIBUTING.md](CONTRIBUTING.md), [GLOSSARY.md](GLOSSARY.md), the ADRs in `docs/adr/`, and the skills. A new rule goes through an issue and a pull request. Agent memory holds no rules.
+Every rule for working in this repository lives in it, in files such as this one, [CONTRIBUTING.md](CONTRIBUTING.md), [GLOSSARY.md](GLOSSARY.md), the ADRs in `docs/adr/`, `docs/agents/`, and the skills in `plugins/company-skills/skills/` and `.claude/skills/`. A new rule goes through an issue and a pull request. Agent memory holds no rules.
 
 Every published skill lives once, in `plugins/company-skills/skills/`; Codex and Claude Code both publish from that directory. Skills for working on this repository live in `.claude/skills/` and are not published.
 

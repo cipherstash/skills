@@ -560,14 +560,29 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_reviewer_override_changes_the_account_that_counts(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1", attestation("h1", author="other-bot"))}, reviewer="other-bot")
+                 "wait r1": waited("h1", attestation("h1", author="other-bot"))}, reviewer="other-bot",
+                review_agents=["other-bot"])
         self.assertIsNone(r["error"])
         self.assertEqual(r["out"]["rounds"][0]["review"], "https://example.test/o/r/pull/7#review-1")
         self.assertIn("other-bot", prompt(r, "wait r1"))
-        for bad in ("", 3):
+        for bad in ("", 3, "@", " @ "):
             r = run(reviewer=bad)
             self.assertIn("args.reviewer", r["error"], bad)
             self.assertEqual(r["calls"], [])
+
+    def test_a_reviewer_given_with_an_at_sign_matches_its_attestation(self):
+        # The trust check strips the @, so the attestation match and the wait must use the same login.
+        for given in ("@cipherstash-agent", " @cipherstash-agent "):
+            with self.subTest(given=given):
+                r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                         "wait r1": waited("h1", attestation("h1"))}, reviewer=given)
+                self.assertIsNone(r["error"])
+                self.assertEqual(labels(r, "wait"), ["wait r1"])
+                self.assertEqual(r["out"]["rounds"][0]["review"], "https://example.test/o/r/pull/7#review-1")
+                self.assertEqual(r["out"]["reviewer"]["login"], "cipherstash-agent")
+                self.assertTrue(r["out"]["reviewer"]["trusted"])
+                self.assertNotIn("@cipherstash-agent", prompt(r, "wait r1"))
+                self.assertIn("the account cipherstash-agent,", prompt(r, "wait r1"))
 
     def test_waits_that_return_early_keep_waiting_until_30_minutes_have_passed(self):
         quick = waited("h1", minutes=0)
@@ -1314,11 +1329,22 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_github_actions_is_never_an_automated_reviewer(self):
         # Every GITHUB_TOKEN workflow posts as github-actions[bot], and a pull_request workflow runs the
         # pull request's own definition, so a change could post planted findings as that account.
-        r = run({"audit r1": audit("h0")}, review_agents=["cipherstash-agent", "github-actions[bot]"],
-                reviewer="github-actions[bot]")
-        self.assertIsNone(r["error"])
-        self.assertEqual(r["out"]["automatedReviewers"], ["cipherstash-agent"])
-        self.assertTrue(any("github-actions[bot]" in t for t in texts(r, "deviation")))
+        for login in ("github-actions[bot]", "github-actions"):
+            for named in (True, False):
+                with self.subTest(login=login, named=named):
+                    planted = finding("G1", "kg", severity="critical", author=login, type="Bot")
+                    r = run({"audit r1": audit("h0", planted)},
+                            review_agents=["cipherstash-agent"] + ([login] if named else []),
+                            reviewer=login, permissions={login: "admin"})
+                    self.assertIsNone(r["error"])
+                    self.assertEqual(r["out"]["automatedReviewers"], ["cipherstash-agent"])
+                    self.assertEqual(labels(r, "fix"), [])
+                    self.assertEqual([f["id"] for f in r["out"]["untrusted"]], ["G1"])
+                    self.assertFalse(r["out"]["reviewer"]["trusted"])
+                    self.assertIn("any workflow can post as it", r["out"]["reviewer"]["why"])
+                    # Its permission is never asked about: no answer could make it trusted.
+                    self.assertEqual(labels(r, "permissions"), [])
+                    self.assertTrue(any(login in t for t in texts(r, "deviation")))
 
     def test_the_trusted_base_commit_is_the_merge_base_with_the_default_branch(self):
         # A stacked pull request's base is the head of another unmerged pull request, which could add a
@@ -1380,14 +1406,93 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r, "fix"), [])
         self.assertTrue(any("not a GitHub login" in t for t in texts(r, "deviation")))
 
-    def test_the_named_reviewer_is_trusted_even_when_the_trust_read_fails(self):
-        for overrides, kw in (({"trust": None}, {}), ({}, {"review_agents": []}),
-                              ({}, {"reviewer": "my-bot", "review_agents": []})):
-            with self.subTest(overrides=overrides, kw=kw):
-                login = kw.get("reviewer", "cipherstash-agent")
-                r = run({**overrides, "audit r1": audit("h0", finding("R1", "kr", severity="critical", author=login))}, **kw)
+    def test_the_reviewer_is_trusted_without_a_permission_check_when_a_review_workflow_names_it(self):
+        for login in ("cipherstash-agent", "my-bot"):
+            with self.subTest(login=login):
+                r = run({"audit r1": audit("h0", finding("R1", "kr", severity="critical", author=login))},
+                        reviewer=login, review_agents=[login], permissions={login: "none"})
                 self.assertIsNone(r["error"])
                 self.assertIn('"R1"', prompt(r, "fix r1"))
+                self.assertEqual(labels(r, "permissions"), [])
+                self.assertEqual(r["out"]["reviewer"], {"login": login, "trusted": True, "why": "named by a review workflow at b0"})
+
+    def test_the_reviewer_is_trusted_with_write_access_when_no_review_workflow_names_it(self):
+        for permission in ("write", "admin"):
+            for overrides, kw in (({"trust": None}, {}), ({}, {"review_agents": []}),
+                                  ({}, {"reviewer": "my-bot", "review_agents": ["cipherstash-agent"]})):
+                with self.subTest(permission=permission, overrides=overrides, kw=kw):
+                    login = kw.get("reviewer", "cipherstash-agent")
+                    r = run({**overrides, "audit r1": audit("h0", finding("R1", "kr", severity="critical", author=login))},
+                            permissions={login: permission}, **kw)
+                    self.assertIsNone(r["error"])
+                    self.assertIn(f"- @{login}", prompt(r, "permissions reviewer"))
+                    self.assertIn('"R1"', prompt(r, "fix r1"))
+                    self.assertIn(login, r["out"]["automatedReviewers"])
+                    self.assertTrue(r["out"]["reviewer"]["trusted"])
+                    self.assertIn(permission, r["out"]["reviewer"]["why"])
+                    # Checked once, in the Read phase, and never asked about again.
+                    self.assertEqual(labels(r, "permissions"), ["permissions reviewer"])
+
+    def test_the_reviewer_without_write_access_or_a_review_workflow_naming_it_is_not_trusted(self):
+        # A mistyped or stale reviewer login must not let whoever owns that account steer the loop. The
+        # `permission` field never gives maintain or triage, so those answers are checks that failed.
+        for permission in ("read", "none", "404", "failed", None, "maintain", "triage"):
+            with self.subTest(permission=permission):
+                r = run({"audit r1": audit("h0", finding("R1", "kr", severity="critical", author="cipherstash-agnet"))},
+                        reviewer="cipherstash-agnet", permissions={"cipherstash-agnet": permission})
+                self.assertIsNone(r["error"])
+                self.assertEqual(labels(r, "fix"), [])
+                self.assertEqual([f["id"] for f in r["out"]["untrusted"]], ["R1"])
+                self.assertNotIn("cipherstash-agnet", r["out"]["automatedReviewers"])
+                reviewer = r["out"]["reviewer"]
+                self.assertEqual(reviewer["login"], "cipherstash-agnet")
+                self.assertFalse(reviewer["trusted"])
+                shown = permission if permission in ("read", "none", "404", "failed") else "failed"
+                self.assertIn(shown, reviewer["why"])
+                self.assertIn("no review workflow at b0 names it", reviewer["why"])
+                # The report is told it was not trusted and why, and a deviation says so.
+                self.assertIn("cipherstash-agnet", prompt(r, "run report"))
+                self.assertIn('"reviewer"', prompt(r, "run report"))
+                self.assertTrue(any("cipherstash-agnet" in t and "not trusted" in t for t in texts(r, "deviation")))
+                # Its permission is not checked again in a round.
+                self.assertEqual(labels(r, "permissions"), ["permissions reviewer"])
+
+    def test_a_ready_round_with_an_untrusted_reviewer_waits_for_ci_only(self):
+        # Its reviews are never acted on, so waiting 30 minutes a round for its attestation gains nothing.
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "wait r1": waited("h1", attestation("h1", author="cipherstash-agnet"), minutes=2)},
+                reviewer="cipherstash-agnet", permissions={"cipherstash-agnet": "read"})
+        self.assertIsNone(r["error"])
+        self.assertFalse(r["out"]["reviewer"]["trusted"])
+        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        wait = prompt(r, "wait r1")
+        self.assertIn("do not wait for a review", wait)
+        self.assertIn("cipherstash-agnet is not trusted", wait)
+        self.assertNotIn("## Review attestation", wait)
+        self.assertFalse(any("attestation" in t for t in texts(r, "deviation")))
+        self.assertIsNone(r["out"]["rounds"][0]["review"])
+        self.assertEqual(r["out"]["rounds"][0]["fixed"], ["F1"])
+        self.assertIn("cipherstash-agnet, is not trusted, so h1 gets no automated review", prompt(r, "audit r2"))
+        self.assertEqual(r["out"]["notReviewed"],
+                         [{"round": 1, "head": "h1", "fixes": ["F1"], "why": "untrusted reviewer"}])
+        report = prompt(r, "run report")
+        self.assertIn("no review was waited for because the reviewer account cipherstash-agnet is not trusted", report)
+
+    def test_a_failed_reviewer_permission_check_is_not_trusted_and_is_a_deviation(self):
+        r = run({"permissions reviewer": None,
+                 "audit r1": audit("h0", finding("R1", "kr", severity="critical", author="my-bot"))},
+                reviewer="my-bot")
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), [])
+        self.assertFalse(r["out"]["reviewer"]["trusted"])
+        self.assertTrue(any("my-bot" in t and "not trusted" in t for t in texts(r, "deviation")))
+
+    def test_the_reviewer_permission_check_reads_github_over_rest_only(self):
+        r = run(reviewer="my-bot")
+        text = prompt(r, "permissions reviewer")
+        self.assertIn("gh api repos/o/r/collaborators/<login>/permission", text)
+        self.assertIn("GraphQL", text)
+        self.assertIn("- @my-bot", text)
 
     def test_a_ci_label_from_the_audit_is_not_trusted_on_round_one_when_github_names_other_checks(self):
         fake = finding("C9", "ci:lint", source="CI")

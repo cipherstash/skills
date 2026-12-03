@@ -16,13 +16,15 @@ export const meta = {
 //   waitRounds  in a round that waits for CI only (a draft, no automated reviewer, or a draft state never
 //               read), times to wait for CI on a pushed commit while it is still running (default 3)
 //   reviewer    the login of the repository's automated reviewer (default cipherstash-agent, the account
-//               .github/workflows/claude-review.yml reviews as)
+//               .github/workflows/claude-review.yml reviews as). Its reviews are acted on only when a review
+//               workflow at the base commit names it or it has write access.
 //
 // A round audits the feedback on the head, fixes the confirmed critical and major findings and failing
 // CI, commits and pushes, and waits. The wait reads the draft state first. On a ready pull request it
 // waits up to 30 minutes for CI and for the review attestation that names the new commit; with none, the
 // next audit uses CI alone and a deviation is logged. On a draft, or in a repository with no automated
-// reviewer (no .github/workflows/claude-review.yml on the base branch), it waits for CI only, and the
+// reviewer (no .github/workflows/claude-review.yml on the base branch) or an untrusted reviewer account,
+// it waits for CI only, and the
 // report says those fixes were not reviewed. A finding counts as fixed once CI on its commit is known,
 // and only when it passed: a fix whose CI failed is reported as pushed, CI failed, and the failing check is
 // a finding the next round fixes. The head
@@ -44,7 +46,8 @@ export const meta = {
 // The run acts only on trusted feedback (ADR 0014): comments from people with write access to the
 // repository (admin or write, as GitHub's collaborator permission API reports it), comments from
 // the repository's automated reviewers, and failing CI. Everything else goes to the report and never to
-// review-fix.
+// review-fix. The reviewer account counts as an automated reviewer only when a review workflow at the base
+// commit names it or it has write access, so a mistyped login is not trusted; github-actions[bot] never does.
 // ---------------------------------------------------------------------------
 
 const A = args || {}
@@ -57,8 +60,11 @@ const WAIT_ROUNDS = A.waitRounds ?? 3
 if (!Number.isInteger(WAIT_ROUNDS) || WAIT_ROUNDS < 1) {
   throw new Error(`review-fix-loop needs args.waitRounds to be a whole number of 1 or more, not ${JSON.stringify(A.waitRounds)}`)
 }
-const REVIEWER = A.reviewer ?? 'cipherstash-agent'
-if (typeof REVIEWER !== 'string' || !REVIEWER.trim()) {
+// The reviewer's login, normalised once: trimmed and without a leading @, so the trust check, the wait and
+// the attestation match all compare the same login.
+const REVIEWER = typeof (A.reviewer ?? 'cipherstash-agent') === 'string'
+  ? (A.reviewer ?? 'cipherstash-agent').trim().replace(/^@/, '').trim() : ''
+if (!REVIEWER) {
   throw new Error(`review-fix-loop needs args.reviewer to be the automated reviewer's login, not ${JSON.stringify(A.reviewer)}`)
 }
 // On a ready pull request a round waits up to 30 minutes for the automated review of its commit, in
@@ -87,7 +93,7 @@ const sameSha = (a, b) => {
 const attests = (rv, sha) => {
   const heading = String(rv.heading || '').trim()
   const author = String(rv.author || '').trim().toLowerCase()
-  return author === REVIEWER.trim().toLowerCase() && /^## Review attestation$/.test(heading) && sameSha(rv.reviewedCommit, sha)
+  return author === REVIEWER.toLowerCase() && /^## Review attestation$/.test(heading) && sameSha(rv.reviewedCommit, sha)
 }
 const minutes = n => { const v = Math.round(n * 10) / 10; return `${v} minute${v === 1 ? '' : 's'}` }
 // What a round that got no attestation says about how long it waited.
@@ -401,6 +407,59 @@ const automatedReviewers = new Set()
 // A Map, so a login such as "constructor" is not mistaken for a key every object has.
 const permissions = new Map()
 
+// Read each login's permission on the repository from GitHub's collaborator permission API, over REST only,
+// and keep it in permissions: admin and write are trusted. A login the check could not answer for
+// is kept as "failed", not trusted and not asked about again, and is a deviation.
+const checkPermissions = async (logins, label, phase) => {
+  const [owner, name] = pr.repo.split('/')
+  const res = await ask(`Read each GitHub account's permission on the repository ${pr.repo}. Do not change anything.
+${RULES}
+
+Use \`gh api\` with GitHub's REST API only: GraphQL is refused in some sessions, so never call GitHub's GraphQL
+endpoint, and never use the \`gh pr\` or \`gh repo\` subcommands or any other gh command that needs it.
+For each login run \`gh api repos/${owner}/${name}/collaborators/<login>/permission --jq .permission\`, and return
+the login with its permission exactly as that field gives it: admin, write, read or none. The field is the base
+role: it reports the maintain role as write and the triage role as read. Do not read \`role_name\` or any other field.
+- A 404 is GitHub's answer for an account with no access it can show: return "404".
+- Any other failure, such as a 403, a missing scope, a network error or an answer you cannot read, means you
+  could not check it: return "failed", and give the login and the reason as a deviation.
+Return exactly one entry for each login below, and no other login.
+
+Logins:
+${logins.map(l => `- @${l}`).join('\n')}`, {
+    label, phase, model: SONNET, schema: PERMISSIONS_SCHEMA,
+  })
+  if (!res) {
+    for (const l of logins) permissions.set(l, { permission: 'failed', trusted: false })
+    note(label, 'deviation', [`The permission check failed, so ${logins.map(l => `@${l}`).join(', ')} are not trusted for the rest of the run.`])
+    return
+  }
+  note(label, 'deviation', res.deviations)
+  const answers = new Map()
+  for (const p of res.permissions || []) {
+    const l = String((p && p.login) || '').trim().replace(/^@/, '').toLowerCase()
+    const v = String((p && p.permission) || '').trim().toLowerCase()
+    answers.set(l, [...(answers.get(l) || []), v])
+  }
+  const missed = []
+  for (const l of logins) {
+    const said = [...new Set(answers.get(l) || [])]
+    // One answer GitHub can give, or the check failed: no answer, two answers, or one it cannot give.
+    if (said.length === 1 && ANSWERS.has(said[0])) {
+      permissions.set(l, { permission: said[0], trusted: WRITE_ACCESS.has(said[0]) })
+    } else {
+      permissions.set(l, { permission: 'failed', trusted: false })
+      missed.push(`@${l}${said.length ? ` (answered ${said.map(s => JSON.stringify(s)).join(', ')})` : ''}`)
+    }
+  }
+  if (missed.length) {
+    note(label, 'deviation', missed.map(l => `The permission of ${l} could not be checked, so their comments are not trusted for the rest of the run.`))
+  }
+}
+// The account whose attestation each round waits for (the reviewer setting), and whether the run trusts it:
+// { login, trusted, why }. Null when the run stopped before the trust read.
+let reviewerTrust = null
+
 if (!stop) {
   const trust = await ask(`Read which accounts post automated reviews on pull request #${pr.number} of ${pr.repo}, as
 the base commit's review workflows name them. Do not change anything: no checkout, commit or push, and no GitHub writes.
@@ -416,7 +475,7 @@ pull request's head, or its branch: the pull request can change those, and it mu
     label: 'trust', phase: 'Read', model: SONNET, schema: TRUST_SCHEMA,
   })
   if (!trust) {
-    note('trust', 'deviation', [`The agent that reads the review workflows failed, so the only automated reviewer trusted is ${REVIEWER}: people with write access and CI are still trusted.`])
+    note('trust', 'deviation', ['The agent that reads the review workflows failed, so no review workflow names an automated reviewer: the reviewer account is trusted only with write access, and people with write access and CI are still trusted.'])
   } else {
     note('trust', 'deviation', trust.deviations)
     for (const l of trust.automatedReviewers) {
@@ -425,8 +484,30 @@ pull request's head, or its branch: the pull request can change those, and it mu
       else note('trust', 'deviation', [`Ignored a review agent that is not a GitHub login: ${l}`])
     }
   }
-  // The account whose attestation each round waits for is always an automated reviewer.
-  if (LOGIN.test(REVIEWER.trim())) addReviewer(REVIEWER.trim())
+  // The account whose attestation each round waits for counts as an automated reviewer only when a review
+  // workflow at the base commit names it or it has write access, so a mistyped or stale login is not trusted.
+  // github-actions[bot] never counts, whatever its permission.
+  const login = REVIEWER
+  const key = login.toLowerCase()
+  const unnamed = trust ? `no review workflow at ${pr.baseSha} names it` : `the review workflows at ${pr.baseSha} could not be read`
+  if (SHARED_BOT.test(login)) {
+    reviewerTrust = { login, trusted: false, why: 'any workflow can post as it, so it is never trusted' }
+  } else if (automatedReviewers.has(key)) {
+    reviewerTrust = { login, trusted: true, why: `named by a review workflow at ${pr.baseSha}` }
+  } else if (!LOGIN.test(login)) {
+    reviewerTrust = { login, trusted: false, why: `it is not a GitHub login, and ${unnamed}` }
+  } else {
+    await checkPermissions([key], 'permissions reviewer', 'Read')
+    const p = permissions.get(key)
+    if (p.trusted) {
+      addReviewer(login)
+      reviewerTrust = { login, trusted: true, why: `${unnamed}, but it has ${p.permission} permission on ${pr.repo}` }
+    } else {
+      reviewerTrust = { login, trusted: false, why: `${unnamed}, and its permission on ${pr.repo} is ${p.permission}, not admin or write` }
+    }
+  }
+  if (reviewerTrust.trusted) note('trust', 'decision', [`The reviewer account ${login} is trusted: ${reviewerTrust.why}.`])
+  else note('trust', 'deviation', [`The reviewer account ${login} is not trusted, so its reviews are not acted on and no round waits for one: ${reviewerTrust.why}.`])
 }
 
 const loginOf = a => String((a && a.login) || '').trim().replace(/^@/, '').toLowerCase()
@@ -608,6 +689,7 @@ for (let round = 1; !stop; round++) {
     : prev.review ? `The review attestation for ${prev.head} arrived (${prev.review}); audit its findings with the rest of the feedback.`
     : prev.draft ? `The pull request is a draft, so ${prev.head} gets no automated review; audit CI and the feedback already on the pull request.`
     : prev.noReviewer ? `The repository has no automated reviewer, so ${prev.head} gets no automated review; audit CI and the feedback already on the pull request.`
+    : prev.untrustedReviewer ? `The reviewer account, ${REVIEWER}, is not trusted, so ${prev.head} gets no automated review; audit CI and the feedback already on the pull request.`
     : prev.draft === false ? `No review attestation for ${prev.head} arrived ${waitedFor(prev)}; audit CI and the feedback already on the pull request.`
     : ''
 
@@ -802,52 +884,7 @@ ${refs.map(r => {
   // Check the permission of each comment author this run has not checked yet: once per login per run.
   const unknown = [...new Set([...found, ...(audit.needsDecision || []), ...addressedThreads].map(f => commentAuthor.get(refOf(f.key))).filter(a => a && !isApp(a) && !isReviewer(a)).map(loginOf))]
     .filter(l => l && LOGIN.test(l) && !permissions.has(l))
-  if (unknown.length) {
-    const [owner, name] = pr.repo.split('/')
-    const res = await ask(`Read each GitHub account's permission on the repository ${pr.repo}. Do not change anything.
-${RULES}
-
-Use \`gh api\` with GitHub's REST API only: GraphQL is refused in some sessions, so never call GitHub's GraphQL
-endpoint, and never use the \`gh pr\` or \`gh repo\` subcommands or any other gh command that needs it.
-For each login run \`gh api repos/${owner}/${name}/collaborators/<login>/permission --jq .permission\`, and return
-the login with its permission exactly as that field gives it: admin, write, read or none. The field is the base
-role: it reports the maintain role as write and the triage role as read. Do not read \`role_name\` or any other field.
-- A 404 is GitHub's answer for an account with no access it can show: return "404".
-- Any other failure, such as a 403, a missing scope, a network error or an answer you cannot read, means you
-  could not check it: return "failed", and give the login and the reason as a deviation.
-Return exactly one entry for each login below, and no other login.
-
-Logins:
-${unknown.map(l => `- @${l}`).join('\n')}`, {
-      label: `permissions r${round}`, phase: 'Round', model: SONNET, schema: PERMISSIONS_SCHEMA,
-    })
-    if (!res) {
-      for (const l of unknown) permissions.set(l, { permission: 'failed', trusted: false })
-      note(`permissions r${round}`, 'deviation', [`The permission check failed, so ${unknown.map(l => `@${l}`).join(', ')} are not trusted for the rest of the run.`])
-    } else {
-      note(`permissions r${round}`, 'deviation', res.deviations)
-      const answers = new Map()
-      for (const p of res.permissions || []) {
-        const l = String((p && p.login) || '').trim().replace(/^@/, '').toLowerCase()
-        const v = String((p && p.permission) || '').trim().toLowerCase()
-        answers.set(l, [...(answers.get(l) || []), v])
-      }
-      const missed = []
-      for (const l of unknown) {
-        const said = [...new Set(answers.get(l) || [])]
-        // One answer GitHub can give, or the check failed: no answer, two answers, or one it cannot give.
-        if (said.length === 1 && ANSWERS.has(said[0])) {
-          permissions.set(l, { permission: said[0], trusted: WRITE_ACCESS.has(said[0]) })
-        } else {
-          permissions.set(l, { permission: 'failed', trusted: false })
-          missed.push(`@${l}${said.length ? ` (answered ${said.map(s => JSON.stringify(s)).join(', ')})` : ''}`)
-        }
-      }
-      if (missed.length) {
-        note(`permissions r${round}`, 'deviation', missed.map(l => `The permission of ${l} could not be checked, so their comments are not trusted for the rest of the run.`))
-      }
-    }
-  }
+  if (unknown.length) await checkPermissions(unknown, `permissions r${round}`, 'Round')
 
   // Resolve what this audit of the pushed commit found addressed, now that CI on it is reconciled and the
   // commenters are known.
@@ -962,7 +999,9 @@ ${JSON.stringify(keep, null, 2)}`, {
   let waitedMinutes = 0
   // With no automated reviewer in the repository, a ready pull request waits for CI only, as a draft does.
   const noReviewer = pr.hasReviewer === false
-  const forReview = () => draft === false && !noReviewer
+  // An untrusted reviewer account's reviews are never acted on, so the round waits for CI only too.
+  const untrustedReviewer = !noReviewer && !(reviewerTrust && reviewerTrust.trusted)
+  const forReview = () => draft === false && !noReviewer && !untrustedReviewer
   for (let w = 1; ; w++) {
     waits = w
     const slice = forReview() ? Math.max(1, Math.min(WAIT_SLICE, Math.ceil(REVIEW_MINUTES - waitedMinutes))) : WAIT_SLICE
@@ -971,7 +1010,8 @@ ${RULES}
 
 1. First read the pull request's draft state with \`gh api repos/${pr.repo}/pulls/${pr.number} --jq '{draft, head: .head.sha}'\`, and return it as "draft".
 2. Wait up to ${slice} minutes for the check runs on head ${head} to finish${noReviewer ? `. The repository has no
-   automated reviewer, so do not wait for a review.` : ` and, when the pull request is not
+   automated reviewer, so do not wait for a review.` : untrustedReviewer ? `. The reviewer account ${REVIEWER} is not
+   trusted, so do not wait for a review.` : ` and, when the pull request is not
    a draft, for the repository's automated reviewer, the account ${REVIEWER}, to review that commit: a submitted
    review by ${REVIEWER} whose body starts with the heading "## Review attestation" and whose reviewed commit is
    ${head}.`} Use the Monitor tool with an until-loop if you have one. Otherwise check with Bash, \`sleep 120\`
@@ -1024,6 +1064,7 @@ ${RULES}
   }
   entry.draft = draft
   if (noReviewer) entry.noReviewer = true
+  else if (untrustedReviewer) entry.untrustedReviewer = true
   entry.review = review ? review.url : null
 }
 
@@ -1045,6 +1086,8 @@ const summary = {
     untrusted: [...permissions].filter(([, p]) => !p.trusted).map(([login, p]) => ({ login, permission: p.permission })),
   },
   automatedReviewers: [...automatedReviewers],
+  // The reviewer setting's account, whether the run trusted it, and why.
+  reviewer: reviewerTrust,
   stop, head, audited, ci, maxRounds: MAX_ROUNDS,
   rounds: rounds.map(({ wait, ...r }) => ({ ...r, ciAfterPush: wait ? wait.ci : null })),
   open: open.map(brief),
@@ -1058,13 +1101,15 @@ const summary = {
   // attestation in time.
   notReviewed: rounds.filter(r => r.pushed && !r.review)
     .map(r => {
-      const why = r.draft ? 'draft' : r.noReviewer ? 'no reviewer' : r.draft === false ? 'no attestation' : 'draft state unknown'
+      const why = r.draft ? 'draft' : r.noReviewer ? 'no reviewer' : r.untrustedReviewer && r.draft === false ? 'untrusted reviewer'
+        : r.draft === false ? 'no attestation' : 'draft state unknown'
       return { round: r.round, head: r.head, fixes: [...r.fixed, ...r.awaitingCi], why, ...(why === 'no attestation' ? { waitedMinutes: r.waitedMinutes } : {}) }
     }),
 }
 const unreviewed = summary.notReviewed.map(r => `Round ${r.round}'s fixes at ${r.head} (${r.fixes.join(', ') || 'none'}) were not reviewed: ${
   r.why === 'draft' ? 'the pull request was a draft, which gets no automated review'
   : r.why === 'no reviewer' ? 'the repository has no automated reviewer (no .github/workflows/claude-review.yml on the base branch)'
+  : r.why === 'untrusted reviewer' ? `no review was waited for because the reviewer account ${REVIEWER} is not trusted`
   : r.why === 'no attestation' ? `no review attestation for that commit arrived ${waitedFor(r)}`
   : 'no wait agent read the pull request\'s draft state'}.`).join('\n')
 const ciFailedFixes = rounds.filter(r => r.ciFailed && r.ciFailed.length)
@@ -1108,7 +1153,9 @@ person: every finding with its outcome in each round (each round's "findings" an
 findings the run reported and never fixed (reportOnly), the feedback from outside the trusted sources with its
 authors, which the run never acted on and a person should read (untrusted, and untrustedQuestions for
 questions it raised), and the findings that need a person's decision; who the run trusted (trust: the rule, write access, and the
-comment authors it found trusted and untrusted with their permission; automatedReviewers; and CI); CI's
+comment authors it found trusted and untrusted with their permission; automatedReviewers; reviewer: whether the account the
+rounds wait for a review from was trusted, and why, saying plainly when it was not trusted, since its reviews were then not acted
+on and the reviewer setting may be wrong; and CI); CI's
 state on the head; and that the pull request's draft state was left as it was, with no review requested,
 no approval and no merge.
 

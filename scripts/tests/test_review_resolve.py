@@ -109,9 +109,11 @@ class ReviewResolveTest(unittest.TestCase):
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         self.assertIn("Bash(python3 *resolve_threads.py*)", readme)
 
-    def test_review_audit_hint_names_the_handoff_file(self):
-        audit = (AUDIT / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn('argument-hint: "<PR number or URL> [handoff file path]"', audit)
+    def test_review_skill_hints_name_the_handoff_file(self):
+        for name in ("review-audit", "review-cross-check", "review-post", "review-resolve"):
+            with self.subTest(skill=name):
+                skill = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn('argument-hint: "<PR number or URL> [handoff file path]"', skill)
 
     def test_the_graphql_refusal_match_and_url_pattern_match_across_scripts(self):
         # The three scripts are self-contained copies; a change to one must reach the others.

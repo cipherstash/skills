@@ -60,4 +60,7 @@
 - The run never switches the person's checkout: started in a clone on another branch with uncommitted changes, that clone is on the same branch with the same changes when the run ends. Each fix step works in its own worktree, and no step runs `git switch --detach` in the person's clone.
 - Started in a clone that has the pull request's head branch checked out, each round's fix step still pushes: it works on the head commit without checking out the branch, and pushes with `git push <remote> HEAD:refs/heads/<branch>`.
 - A fix worktree that is left changed is named in the run report with its path, and the next round still runs and pushes.
+- On a pull request from a fork that allows maintainer edits, the fix step fetches the head branch from the fork and pushes to the fork, never to a branch of the same name in origin.
+- Before review-fix runs, the fix step installs what the repository's checks need in its worktree, without changing the lockfile. A check that cannot run there for want of a dependency is not reported as a pre-existing failure.
+- A fix the step committed but could not push is kept on the local branch `review-fix-loop/pr-<number>-r<round>`, and the run report and closing comment name it.
 - The run never requests a review, approves, or merges, and leaves the pull request's draft state as it was.

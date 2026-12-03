@@ -129,6 +129,7 @@ const ask = async (prompt, opts) => {
 
 const RULES = `
 Rules for every step of this run:
+- Follow the repository's instructions for agents and its CONTRIBUTING.md.
 - We value correctness first, then performance, then code quality.
 - Continue without asking anyone (ADR 0013). Use your best judgement to unblock yourself, and record every
   judgement call in "decisions" and every point where you did not do what a skill or this prompt says
@@ -160,10 +161,10 @@ const PR_SCHEMA = {
   type: 'object',
   properties: {
     number: INT, url: STR, repo: STR, workingRepo: STR, gitDir: STR, headBranch: STR, base: STR, baseSha: STR, headSha: STR,
-    draft: { type: 'boolean' }, hasReviewer: { type: 'boolean' }, canPush: { type: 'boolean' }, cannotPushReason: STR,
+    draft: { type: 'boolean' }, open: { type: 'boolean' }, hasReviewer: { type: 'boolean' }, canPush: { type: 'boolean' }, cannotPushReason: STR,
     decisions: STRS, deviations: STRS,
   },
-  required: ['number', 'url', 'repo', 'workingRepo', 'gitDir', 'headBranch', 'base', 'baseSha', 'headSha', 'draft', 'hasReviewer', 'canPush', 'decisions', 'deviations'],
+  required: ['number', 'url', 'repo', 'workingRepo', 'gitDir', 'headBranch', 'base', 'baseSha', 'headSha', 'draft', 'open', 'hasReviewer', 'canPush', 'decisions', 'deviations'],
 }
 
 const TRUST_SCHEMA = {
@@ -301,10 +302,10 @@ the \`gh pr\` or \`gh repo\` subcommands or any other gh command that needs it.
    \`gh api repos/<owner>/<name> --jq '{full_name, push: .permissions.push}'\`. Return its full_name as "workingRepo".
 2. Find the pull request. "${ARGS.pr}" is a pull request URL or a bare number. For a URL, take the owner/name and the
    number from it. For a bare number, the owner/name is the working directory's repository from step 1.
-3. Run \`gh api repos/<owner>/<name>/pulls/<number> --jq '{number, html_url, draft, maintainer_can_modify,
+3. Run \`gh api repos/<owner>/<name>/pulls/<number> --jq '{number, html_url, state, draft, maintainer_can_modify,
    head: {ref: .head.ref, sha: .head.sha, repo: .head.repo.full_name}, base: {ref: .base.ref, sha: .base.sha, repo: .base.repo.full_name}}'\`.
 Return as "repo" the pull request's base repository as owner/name (base.repo), as "url" its html_url, and the
-head branch (head.ref), the base branch (base.ref), the head commit (head.sha), and the draft state.
+head branch (head.ref), the base branch (base.ref), the head commit (head.sha), and the draft state. Set open to whether state is "open".
 Return as "gitDir" the absolute path of the clone's common git directory, the output of
 \`cd "$(git rev-parse --git-common-dir)" && pwd\` in the working directory.
 Return as baseSha the base commit the run trusts: the merge base of the pull request's base commit and the
@@ -352,7 +353,11 @@ if (!pr) {
   // Every later step acts on the working directory's repository, so a pull request of another repository
   // would be checked out, fixed and pushed in the wrong place.
   const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
-  if (!pr.workingRepo) {
+  // A merged or closed pull request can keep its head branch, and fixes pushed there would land nowhere.
+  if (pr.open === false) {
+    pr.canPush = false
+    pr.cannotPushReason = `the pull request is not open: it was closed or merged`
+  } else if (!pr.workingRepo) {
     pr.canPush = false
     pr.cannotPushReason = `the working directory's repository was not read, so it is not known to be a clone of ${pr.repo}`
   } else if (!same(pr.workingRepo, pr.repo)) {
@@ -568,7 +573,7 @@ async function resolveAddressed(round, prev, audit, auditFile) {
   const pushedNotFixedBy = a => [...rounds].reverse().find(r => r.pushed
     && (r.findings || []).some(f => (r.pushedNotFixed || []).includes(f.id) && ident(f) === ident({ key: a.key })))
   const notFixed = []
-  const threads = withThread.filter(trustedComment).filter(a => {
+  const fixed = withThread.filter(trustedComment).filter(a => {
     if (fixedBy(a)) return true
     const pushedIn = pushedNotFixedBy(a)
     if (pushedIn) {
@@ -578,15 +583,30 @@ async function resolveAddressed(round, prev, audit, auditFile) {
     if (audit.ci === 'passed') return true
     notFixed.push(`${a.thread} (CI on ${audit.headSha} is ${audit.ci || 'not reported'}, not passed)`)
     return false
-  }).map(a => {
+  })
+  // A thread is resolved only when every finding the audit found addressed on it may be: one held back above,
+  // as untrusted or not yet fixed, keeps the whole thread open.
+  const heldBack = new Set(withThread.filter(a => !fixed.includes(a)).map(a => a.thread))
+  // Several addressed findings can share one thread. The thread goes to review-resolve once, with one reply:
+  // the latest fix this run pushed for any of them, as that commit addressed the whole thread, or else the
+  // first fixing commit the audit found.
+  const byThread = new Map()
+  for (const a of fixed.filter(x => !heldBack.has(x.thread))) {
     const by = fixedBy(a)
     const found = a.fixingCommit && SHA.test(String(a.fixingCommit).trim()) ? String(a.fixingCommit).trim() : null
     if (a.fixingCommit && !found) note(`resolve r${round}`, 'deviation', [`The audit gave ${a.thread} a fixing commit that is not a sha, so its reply names none.`])
-    const fixingCommit = by ? by.head : found
+    const entry = { a, by, fixingCommit: by ? by.head : found }
+    const seen = byThread.get(a.thread)
+    if (!seen) { byThread.set(a.thread, { ids: [a.id], entry }); continue }
+    seen.ids.push(a.id)
+    const old = seen.entry
+    if (by ? !old.by || by.round > old.by.round : !old.by && !old.fixingCommit && entry.fixingCommit) seen.entry = entry
+  }
+  const threads = [...byThread.values()].map(({ ids, entry: { a, by, fixingCommit } }) => {
     const reply = by ? `Fixed in ${fixingCommit}, audited at ${audit.headSha}.`
       : fixingCommit ? `Fixed in ${fixingCommit}, found addressed at ${audit.headSha} by the fix loop's audit.`
       : `Found addressed at ${audit.headSha} by the fix loop's audit, which found no single fixing commit.`
-    return { id: a.id, thread: a.thread, fixingCommit, fixedByThisRun: !!by, reply }
+    return { id: ids.join(', '), thread: a.thread, fixingCommit, fixedByThisRun: !!by, reply }
   })
   if (notFixed.length) {
     note(`resolve r${round}`, 'deviation', [`Found addressed but not resolved, as the fix does not count as fixed until CI passes: ${notFixed.join(', ')}. A later audit of a commit this run pushes can resolve them; if the run ends first, they are left for review-resolve.`])

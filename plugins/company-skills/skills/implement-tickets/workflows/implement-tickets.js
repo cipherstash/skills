@@ -115,7 +115,8 @@ const RELEASE = `When your work ends, pushed or not, run \`git switch --detach\`
 
 const RULES = `
 Rules for every step of this run:
-- The spec and the ticket define the work. Each step below names the repository rules and skills it needs.
+- Follow the repository's AGENTS.md, CONTRIBUTING.md and any CLAUDE.md, and the spec and ticket.
+  Each step below also names the skills it needs.
 - We value correctness first, then performance, then code quality.
 - Continue without asking the user. Use your best judgement to unblock yourself, and record every
   judgement call in "decisions" and every point where you did not do what a skill or this prompt says

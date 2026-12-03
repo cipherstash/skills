@@ -57,5 +57,7 @@
 - A confirmed finding that the last round's fixer refuted, with no audit after it, is listed apart from the open findings, for a person to check.
 - A rerun of a step whose post already went through posts nothing new: the closing comment and each thread reply are skipped when the same account already posted the same text.
 - Every GitHub read uses `gh api` (REST), never `gh pr view` or `gh repo view`, so the run works where GraphQL is refused.
-- When the run ends, the working directory is on a detached HEAD, so `implement-tickets` can check the pull request's branch out in another worktree.
+- The run never switches the person's checkout: started in a clone on another branch with uncommitted changes, that clone is on the same branch with the same changes when the run ends. Each fix step works in its own worktree, and no step runs `git switch --detach` in the person's clone.
+- Started in a clone that has the pull request's head branch checked out, each round's fix step still pushes: it works on the head commit without checking out the branch, and pushes with `git push origin HEAD:<branch>`.
+- A fix worktree that is left changed is named in the run report with its path, and the next round still runs and pushes.
 - The run never requests a review, approves, or merges, and leaves the pull request's draft state as it was.

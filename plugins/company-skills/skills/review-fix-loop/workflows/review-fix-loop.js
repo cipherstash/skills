@@ -1158,7 +1158,7 @@ const summary = {
   notReviewed: rounds.filter(r => r.pushed && !r.review)
     .map(r => {
       const why = notReviewedWhy(r)
-      return { round: r.round, head: r.head, fixes: [...r.fixed, ...r.awaitingCi], why, ...(why === 'no attestation' ? { waitedMinutes: r.waitedMinutes } : {}) }
+      return { round: r.round, head: r.head, fixes: [...r.fixed, ...r.awaitingCi, ...(r.ciFailed || [])], why, ...(why === 'no attestation' ? { waitedMinutes: r.waitedMinutes } : {}) }
     }),
 }
 const unreviewed = summary.notReviewed.map(r => `Round ${r.round}'s fixes at ${r.head} (${r.fixes.join(', ') || 'none'}) were not reviewed: ${

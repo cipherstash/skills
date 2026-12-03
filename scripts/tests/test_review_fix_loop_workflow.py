@@ -738,6 +738,16 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("pushed, CI failed", report)
         self.assertNotIn('"fixed": [ "F1" ]', report)
 
+    def test_a_draft_rounds_fix_whose_ci_failed_is_listed_as_not_reviewed(self):
+        # D7: the fixes a round pushed that no review looked at include those whose CI failed, so the
+        # report does not say the round pushed no fix.
+        failed = waited("h1", ci="failed", draft=True)
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+                 "audit r2": audit("h1", ci="failed", failing=["test"])}, rounds=1)
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["notReviewed"], [{"round": 1, "head": "h1", "fixes": ["F1"], "why": "draft"}])
+        self.assertIn("(F1) were not reviewed", prompt(r, "run report"))
+
     def test_a_failing_check_after_a_fix_still_starts_the_next_round(self):
         failed = waited("h1", ci="failed", draft=True)
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,

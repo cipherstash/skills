@@ -756,6 +756,31 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(r["out"]["stop"], "cannot push")
         self.assertIn("does not allow maintainer edits", prompt(r, "run report"))
 
+    def test_a_pull_request_that_is_not_open_stops_before_any_round(self):
+        # A merged or closed pull request whose head branch still exists would otherwise get fixes pushed to a
+        # dead branch. The read asks GitHub for the state, and only an open pull request is fixed.
+        r = run()
+        self.assertIn("state,", prompt(r, "pr"))
+        closed = {"number": 7, "url": "u", "repo": "o/r", "headBranch": "feat/x", "base": "main", "baseSha": "b0",
+                  "headSha": "h0", "draft": False, "hasReviewer": True, "canPush": True, "workingRepo": "o/r",
+                  "open": False, "decisions": [], "deviations": []}
+        r = run({"pr": closed})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r), ["pr", "run report", "closing comment"])
+        self.assertEqual(r["out"]["stop"], "cannot push")
+        self.assertIn("is not open", prompt(r, "run report"))
+
+    def test_every_step_with_the_run_rules_is_told_to_follow_the_repository_rules(self):
+        # A nested agent may not load CLAUDE.md on its own, so the rules each step gets name the repository's.
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])})
+        ruled = [c for c in r["calls"] if "Rules for every step of this run" in c["prompt"]]
+        # The rule names no AGENTS.md or CLAUDE.md, so no agent goes there looking for whom to trust.
+        self.assertIn("fix r1", [c["label"] for c in ruled])
+        for c in ruled:
+            with self.subTest(c["label"]):
+                self.assertIn("Follow the repository's instructions for agents and its CONTRIBUTING.md", c["prompt"])
+
     def test_a_failed_audit_stops_with_a_deviation(self):
         r = run({"audit r1": None})
         self.assertEqual(r["out"]["stop"], "audit failed")
@@ -1636,6 +1661,29 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("T-alice", text)
         self.assertNotIn("T-outsider", text)
         self.assertTrue(any("T-outsider" in t and "not from a trusted source" in t for t in texts(r)))
+
+    def test_two_addressed_findings_on_one_thread_give_the_resolve_agent_that_thread_once(self):
+        # Two findings raised in one thread, fixed in different rounds: the thread goes to review-resolve once,
+        # with one reply naming the later fix, the commit that addressed the whole thread.
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F2", "k2")),
+                 "audit r3": audit("h2", addressed=[addressed("A1", "k1", "T1"), addressed("A2", "k2", "T1")])})
+        self.assertIsNone(r["error"])
+        text = prompt(r, "resolve r3")
+        self.assertEqual(text.count('"thread": "T1"'), 1)
+        self.assertIn('"id": "A1, A2", "thread": "T1", "fixingCommit": "h2", "fixedByThisRun": true', text)
+        self.assertIn('"reply": "Fixed in h2, audited at h2."', text)
+
+    def test_a_thread_with_one_finding_that_may_not_be_resolved_stays_open(self):
+        # One finding on T1 is trusted and fixed, the other is from an untrusted commenter: the shared thread
+        # is held back whole, so resolving it never closes the untrusted comment.
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1"), addressed("AM", "km", "T1"),
+                                                    addressed("A2", "k-old", "T2")])},
+                comment_authors={ref_of("km"): {"login": "mallory", "type": "User"}})
+        self.assertIsNone(r["error"])
+        self.assertEqual(self.resolved_threads(r, 2), ["T2"])
+        self.assertTrue(any("T1" in t and "not resolved" in t for t in texts(r, "deviation")))
 
     def test_a_finding_the_fixer_refuted_is_not_listed_as_confirmed_and_open(self):
         # RFL-F11: the fixer refutes B1 and pushes nothing. The closing comment must not list B1 under

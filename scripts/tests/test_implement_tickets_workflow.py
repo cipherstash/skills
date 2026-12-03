@@ -201,6 +201,15 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         isolated = {c["label"] for c in r["calls"] if c["isolation"] == "worktree"}
         self.assertEqual(isolated, {"build #2"})
 
+    def test_every_step_with_the_run_rules_is_told_to_follow_the_repository_rules(self):
+        # A nested agent may not load CLAUDE.md on its own, so the rules each step gets name the repository's.
+        r = run([ticket(2)])
+        ruled = [c for c in r["calls"] if "Rules for every step of this run" in c["prompt"]]
+        self.assertTrue(ruled)
+        for c in ruled:
+            with self.subTest(c["label"]):
+                self.assertIn("Follow the repository's AGENTS.md, CONTRIBUTING.md and any CLAUDE.md", c["prompt"])
+
     def test_refuses_a_dependency_cycle_before_building(self):
         r = run([ticket(2, [3]), ticket(3, [2])])
         self.assertIn("cycle", r["error"])

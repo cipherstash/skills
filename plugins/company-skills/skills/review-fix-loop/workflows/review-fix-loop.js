@@ -31,6 +31,11 @@ export const meta = {
 // back open, or at the cap. With nothing else open while CI is still running on the head, or failing only in
 // checks the run does not trust, it stops saying so, not calling the head clean.
 //
+// Still to come, from the later tickets of this stack (ADR 0014 already describes them):
+// Until #273 a commenter is trusted as a member of the team named below, not for write access.
+// Until #274 the reviewer account counts as an automated reviewer whatever its access.
+// Until #275 the fix step checks out the head branch in the session's clone, not in a worktree of its own.
+//
 // An audit that ran on the commit the previous round pushed is followed by review-resolve, which resolves
 // the threads that audit found addressed, each with a reply naming its fixing commit. No thread is
 // resolved on any other audit, so nothing is closed on the fixer's word alone. At the end, after the run

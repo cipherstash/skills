@@ -1,6 +1,6 @@
 # Step: testing and coverage
 
-Area 3, high priority. Read this, and golang-practices' `references/testing.md`, before judging the change's tests. The practices reference holds the rules for writing tests. This file says what to look for in a change, what evidence shows it, and what is not a finding.
+Area 3, high priority. Read this, and golang-practices' `references/testing.md`, before judging the change's tests. The practices reference holds the rules for writing tests. This file says what to look for in a change, what evidence shows it, and what is not a finding. The review reads the tests and runs none of them: their results and the coverage figure are CI's, as `checks.md` describes.
 
 ## Contents
 
@@ -13,7 +13,7 @@ Area 3, high priority. Read this, and golang-practices' `references/testing.md`,
 
 ## New code without tests
 
-Report each function, method, or branch the change adds or alters that no test runs, when a plausible regression there would go unnoticed: a calculation, a parser, an error path, a boundary. Name the function and the regression a test would catch, for example "a `Backoff` that stopped capping the delay would pass every test".
+Report each function, method, or branch the change adds or alters that no test calls, as read from the test files, when a plausible regression there would go unnoticed: a calculation, a parser, an error path, a boundary. Name the function and the regression a test would catch, for example "a `Backoff` that stopped capping the delay would pass every test".
 
 Report a test the change deletes or weakens, such as a removed case or a loosened assertion, when the behaviour it covered still exists. If the deleted test caught a defect the change introduces, fold this into that defect's finding as part of its cause.
 
@@ -21,17 +21,13 @@ When the change removes or weakens a check of the Go check suite in CI, report i
 
 ## The race detector
 
-Tests run with `-race`, as `checks.md` sets out. The run is shared with the concurrency step. A race-enabled pass covers only the paths the tests ran. When the change adds concurrent code that no test runs concurrently, say so here: the race detector cannot see it.
+The Go check suite runs the tests with `-race` in CI, and `checks.md` quotes that run's result. Its race reports are evidence for the concurrency step. A race-enabled pass in CI covers only the paths the tests ran. When the change adds concurrent code that no test calls concurrently, say so here: the race detector cannot see it.
 
 ## Coverage figure and untested functions
 
-`checks.md` runs the tests with `-coverprofile` into a file in a temporary directory outside the repository, then `go tool cover -func=<file>`. From that output, report:
+The coverage figure is CI's: quote the total from CI's log for the head commit, with the packages it covers, as `checks.md` describes. When CI has no coverage report for the head commit, write `CI has none` or `CI has no result for the head commit`, and give no figure. Coverage is a figure, not a verdict: a percentage below some target is not a finding.
 
-- the total, from its `total:` line, as the coverage figure, with the packages it covers;
-- every function in a changed file at `0.0%`, by name and `file:line`, which is the first line of the function;
-- for a changed function that is partly covered, whether the changed lines are among those run, when that matters to a finding. `go tool cover -html` shows this, but it opens a browser: read the profile's lines for that file instead, where each block ends with a count of `0` when it never ran.
-
-A profile is still written when tests fail, so the figure stands with the failure noted beside it. If the tests were not run, the coverage figure is a limit: write `not run` and the reason. Coverage is a figure, not a verdict: a percentage below some target is not a finding.
+Find untested code by reading. For each function the change adds or alters, look in the test files of its package for a call to it, direct or through the functions the tests call. A function no test reaches is untested. When CI's log or a coverage report it publishes names a function at `0.0%`, quote that too.
 
 ## Tests that cannot fail
 
@@ -45,9 +41,10 @@ Report a test the change adds that cannot fail for the defect it names:
 
 ## Evidence
 
-- The coverage profile and `go tool cover -func` output: quote the lines for the functions you name.
+- The test files read: name the function no test calls, and the test files searched.
+- CI's coverage total and any per-function report it publishes, quoted for the head commit.
 - The diff of the test files: quote a deleted case or a weakened assertion.
-- To show that a test cannot fail, you may break the code in the temporary worktree and run the test, then put the code back, as `checks.md` describes. Say that you did.
+- To show that a test cannot fail, quote its assertion and the code it checks, and name the defect it would miss.
 
 ## Not a finding
 

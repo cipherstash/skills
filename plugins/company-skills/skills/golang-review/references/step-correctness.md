@@ -33,9 +33,9 @@ The trigger is the input; the consequence is what the function returns or does t
 ## Evidence
 
 - Reading: quote the doc comment or caller that states the contract, and the line that breaks it.
-- A failing test in the temporary worktree: to show an edge case, you may add a test there that calls the function with that input, as `checks.md` describes, and quote its output. Say that the test was written for the review.
+- A failing test in CI's log on the head commit, quoted with its file and line. The review writes no test of its own, as `checks.md` says: name the input and trace the path it takes instead.
 - `go vet` reports some of these: unreachable code, impossible comparisons, and `printf` mismatches. `staticcheck`, when installed, reports more, such as a nil dereference after a nil check.
-- Coverage from the testing step shows which branches no test runs. An edge case on an untested branch is more likely to be wrong; it is not a finding by itself.
+- The testing step's reading of which branches no test runs, and CI's coverage figure, point at likely gaps. An edge case on an untested branch is more likely to be wrong; it is not a finding by itself.
 
 ## Not a finding
 

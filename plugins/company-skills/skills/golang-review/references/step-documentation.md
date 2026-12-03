@@ -23,7 +23,7 @@ Report text the change makes wrong:
 
 - a doc comment on a changed function that no longer matches what it does, its parameters, its errors, or its concurrency safety;
 - README, `doc.go`, or other documentation in the repository that describes the changed behaviour, flags, configuration, or API as it was before the change. Search the repository's Markdown files and doc comments for the changed identifiers, flags, and settings by name;
-- a testable example (`ExampleX`) whose `// Output:` the change makes wrong. The test run shows that as a failure.
+- a testable example (`ExampleX`) whose `// Output:` the change makes wrong. CI's test run shows that as a failure, and reading the example against the changed code shows it too.
 
 A stale comment is a finding when a reader would be misled: quote the stale text and the line that contradicts it. When the stale text describes a defect another step reports, mention it there instead.
 

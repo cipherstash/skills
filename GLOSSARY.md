@@ -147,7 +147,7 @@ A check that a language's `checks.md` pins and that CI runs on every `pull_reque
 _Avoid_: Optional check, soft gate, non-blocking check
 
 **Execution surface**:
-The files and flags through which a change runs its own code when a tool builds, lints, or tests it, such as Python's `conftest.py`, Rust's `build.rs`, or Go's `-toolexec`. Each language's skills list theirs. When a change touches its execution surface, an agent runs no tool that would run the change's code without a yes from the request, or from `AGENTS.md` or `CLAUDE.md` at the base commit, read on the default branch (ADR 0002).
+The files and flags through which a tool that a review runs for context would run code from the repository, such as an oxlint JavaScript plugin or Go's `-toolexec`. Each language's skills list theirs. A review runs none of the change's code: it never runs the change's tests, builds it, or runs its package scripts. When a change touches a context tool's execution surface, the review does not run that tool and records why (ADR 0017).
 _Avoid_: Attack surface, hooks
 
 **Grill**:

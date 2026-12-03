@@ -93,7 +93,7 @@ class ContributingLinksTest(unittest.TestCase):
         links = set(relative_links(section(self.text, "Language skills")))
         for target in (
             "docs/adr/0001-one-check-suite-policy-for-every-language.md",
-            "docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md",
+            "docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md",
             "docs/adr/0003-settle-shared-language-decisions-once.md",
             "docs/adr/0006-advisory-checks-report-without-blocking.md",
             "GLOSSARY.md#language-skills",

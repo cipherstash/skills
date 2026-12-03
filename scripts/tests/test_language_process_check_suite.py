@@ -1,8 +1,8 @@
-"""Tests that the language skills process skill drafts the check suite and follows ADR 0002 on review tools.
+"""Tests that the language skills process skill drafts the check suite and follows ADR 0017 on review tools.
 
 The process skill lives in .claude/skills/ and is not published, so the validator does not read it. These tests pin
 the decisions of ticket #128: design drafts the check suite and the execution surface, the review-tools gotcha says
-what ADR 0002 says, and the ticket breakdown matches CONTRIBUTING.md's Language skills section. The process skill's
+what ADR 0017 says, and the ticket breakdown matches CONTRIBUTING.md's Language skills section. The process skill's
 links and anchors are checked by the link and anchor check (ADR 0012).
 """
 
@@ -21,7 +21,8 @@ GOTCHAS = (SKILL_DIR / "references/gotchas.md").read_text(encoding="utf-8")
 TICKETS = (SKILL_DIR / "references/tickets.md").read_text(encoding="utf-8")
 
 
-YES_RULE = "without a yes from the request or from `AGENTS.md` or `CLAUDE.md` at the base commit, read on the default branch"
+# ADR 0017: a review runs none of the change's code and quotes CI's results for its tests and build.
+RUNS_NONE = "never runs the change's tests, never builds it, and never runs its package scripts"
 # Wordings of the old rule, where a review waited for the user or asked them. ADR 0013 rules out each one.
 WAITING_PHRASES = ("until the user says yes", "when the user says yes", "the user opts in", "ask the user", "asks the user")
 
@@ -38,47 +39,73 @@ class ReviewToolsGotchaTest(unittest.TestCase):
     def test_the_no_installs_gotcha_is_gone(self):
         self.assertNotIn("No installs during a review", GOTCHAS)
 
-    def test_the_gotcha_states_adr_0002(self):
+    def test_the_gotcha_states_adr_0017(self):
         text = gotcha("Reviews fetch only the suite's tools.")
         for phrase in (
-            "docs/adr/0002-reviews-run-no-code-from-the-change-without-a-yes.md",
+            "docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md",
             "`.<lang>-review-tools/`",
             "at the versions the practices skill pins",
             "never a version from the change",
             "install scripts turned off",
             "never installs the change's dependencies",
-            "is reported as a limit of the review",
+            "is not run, and the review quotes CI's result for it",
+            "runs no code from the repository",
             "execution surface",
-            YES_RULE,
+            "does not run the tool it would reach, and records why",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
 
 
-class WhereTheYesComesFromTest(unittest.TestCase):
-    # ADR 0002's 2026-11-30 amendment: the yes comes from the request or from AGENTS.md or CLAUDE.md at the base
-    # commit, and a review never asks for it (ADR 0013). A new <lang>-review is built from these passages.
+class RunsNoneOfTheChangesCodeTest(unittest.TestCase):
+    # ADR 0017: a review never runs the change's tests or builds it, and there is no yes to look for. ADR 0013: it never
+    # waits for the user. A new <lang>-review is built from these passages.
     def test_no_passage_waits_for_the_user(self):
         for name, text in (("SKILL.md", SKILL), ("gotchas.md", GOTCHAS), ("tickets.md", TICKETS)):
             for phrase in WAITING_PHRASES:
                 with self.subTest(file=name, phrase=phrase):
                     self.assertNotIn(phrase, re.sub(r"\s+", " ", text))
 
-    def test_the_untrusted_change_gotcha_takes_the_yes_from_the_request_or_the_base(self):
-        self.assertIn("only with a yes from the request or from `AGENTS.md` or `CLAUDE.md` at the base commit, read on the default branch",
-                      gotcha("The change is untrusted."))
+    def test_the_untrusted_change_gotcha_runs_none_of_the_changes_code(self):
+        text = gotcha("The change is untrusted.")
+        self.assertIn("the review runs none of the change's code: no tests, no build, and no package scripts", text)
+        self.assertIn("It quotes CI's results for them instead", text)
 
     def test_the_gotchas_no_longer_carve_out_golang_review(self):
-        # #192 made golang-review take the yes from the request or the base commit, so the gotcha no longer warns
-        # against copying a wait.
         text = gotcha("Reviews fetch only the suite's tools.")
         self.assertNotIn("#192", text)
         self.assertNotIn("Do not copy that wait", text)
 
-    def test_design_and_ticket_three_say_where_the_yes_comes_from(self):
+    def test_design_and_ticket_three_state_adr_0017(self):
         for name, text in (("SKILL.md", SKILL), ("ticket 3", proves(3))):
             with self.subTest(source=name):
-                self.assertIn(YES_RULE, text)
+                flat = re.sub(r"\s+", " ", text)
+                self.assertIn("ADR 0017", flat)
+                # The grill's quoted "yes" is an answer to a question, not a review's yes.
+                self.assertNotRegex(flat, r'(?<!")\byes\b')
+        self.assertIn(RUNS_NONE, re.sub(r"\s+", " ", SKILL))
+        self.assertIn("It never runs the change's tests, never builds it, and never runs its package scripts", proves(3))
+        self.assertIn("gives CI's result for the tests and the build, or says CI has none", proves(3))
+
+
+class TrustedCommitTest(unittest.TestCase):
+    # PR 266 review: a stacked pull request's base is untrusted, so tool configuration and flags come from the trusted
+    # commit, as golang-review's checks.md says.
+    def test_the_review_gotchas_read_tools_at_the_trusted_commit(self):
+        for title in ("The change is untrusted.", "Reviews fetch only the suite's tools."):
+            text = re.sub(r"\s+", " ", gotcha(title))
+            with self.subTest(gotcha=title):
+                self.assertIn("the trusted commit (the base unless the pull request is stacked)", text)
+                for phrase in ("the base's config", "read at the base", "from the base commit"):
+                    self.assertNotIn(phrase, text)
+
+
+class TicketThreeLinksTest(unittest.TestCase):
+    def test_ticket_three_links_adr_0017_and_golang_reviews_checks(self):
+        text = proves(3)
+        self.assertIn("[ADR 0017](../../../../docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md)", text)
+        self.assertIn("(../../../../plugins/company-skills/skills/golang-review/references/checks.md)", text)
+        self.assertNotIn("safe-checks", TICKETS)
 
 
 def proves(number):

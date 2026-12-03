@@ -1167,12 +1167,19 @@ const sections = [
   [`Pushed in ${head}, which no audit checked, and CI on that commit failed, so not counted as fixed`, ciFailedUnaudited.map(item)],
   [`Refuted by round ${unaudited ? unaudited.round : 0}'s fixer, which no audit checked`, refutedUnaudited.map(item)],
   ['Fixed in an earlier round and open again', cameBack.map(f => `${item(f)}, fixed in round ${f.fixedInRound}`)],
+  // Left for a person, a settled finding is already in the next section.
+  ['Refuted by an earlier round\'s fixer and listed open again, not sent to the fixer again',
+    settledOpen.filter(f => f.outcome === 'refuted').map(f => `${item(f)}, refuted in round ${f.settledInRound}`)],
   ['Needs a person\'s decision', [...needsDecisionBy.values()].map(d => d.from === 'fix' ? fixerNeed(d) : `- \`${d.id}\`: ${d.question}`)],
   ['Minor, reported and not fixed', reportOnly.filter(f => !f.preExisting).map(item)],
   ['Pre-existing, about code this pull request does not change, reported and not fixed', reportOnly.filter(f => f.preExisting).map(item)],
   // Authors in code spans, so the comment notifies no one.
   ['From outside the trusted sources, never acted on: a person should read these', [
-    ...untrusted.map(f => `${item(f)}, from ${(f.authors || []).map(a => `\`${loginOf(a)}\``).join(', ') || 'an unknown author'}`),
+    // Authors as GitHub reports them, never as the audit does.
+    ...untrusted.map(f => {
+      const by = isCi(f) ? '' : loginOf(commentAuthor.get(refOf(f.key)) || '')
+      return `${item(f)}, from ${by ? `\`${by}\`` : isCi(f) ? 'a check the run does not trust' : 'an unknown author'}`
+    }),
     ...untrustedQuestions.map(d => {
       const by = loginOf(commentAuthor.get(refOf(d.key)) || '')
       return `- \`${d.id}\`: ${d.question}, from ${by ? `\`${by}\`` : 'an unknown author'}`

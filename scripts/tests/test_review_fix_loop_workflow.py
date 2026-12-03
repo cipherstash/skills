@@ -1119,6 +1119,16 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertFalse(any("`F2`" in line for line in self.section(r, "Open")))
         self.assertTrue(any("`F1`" in line for line in self.section(r, "Open")))
 
+    def test_a_refuted_finding_listed_open_again_is_in_the_closing_comment(self):
+        fix = {"headSha": "h1", "pushed": True, "fixed": ["F2"], "refuted": ["F1"], "needsDecision": [],
+               "checks": [], "decisions": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "fix r1": fix,
+                 "audit r2": audit("h1", finding("F7", "k1"))})
+        self.assertEqual(r["out"]["stop"], "nothing open")
+        refuted = self.section(r, "Refuted by an earlier round")
+        self.assertTrue(refuted and any("`F7`" in line and "round 1" in line for line in refuted), refuted)
+        self.assertEqual(self.raw_closing(r).count("`F7`"), 1)
+
     def test_a_finding_that_came_back_is_listed_once(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "audit r2": audit("h1", finding("F9", "k1"))})
         self.assertEqual(self.raw_closing(r).count("`F9`"), 1)
@@ -1235,6 +1245,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertTrue(lines and any("`U1`" in l and "claim U1" in l and "mallory" in l for l in lines), lines)
         self.assertTrue(any("`Q1`" in l and "drop it?" in l and "eve" in l for l in lines), lines)
         self.assertNotIn("@mallory", self.raw_closing(r))
+
+    def test_the_closing_comment_names_untrusted_authors_as_github_reports_them(self):
+        # The audit reads every comment, so the author it reports can be planted; GitHub's read is the record.
+        r = run({"audit r1": audit("h0", finding("U1", "ku", author="alice"))},
+                comment_authors={ref_of("ku"): {"login": "mallory", "type": "User"}})
+        lines = self.section(r, "From outside the trusted sources")
+        self.assertTrue(lines and any("`U1`" in l and "mallory" in l for l in lines), lines)
+        self.assertFalse(any("alice" in l for l in lines), lines)
 
     def test_an_unaudited_rounds_ci_failed_and_refuted_findings_are_not_listed_as_open(self):
         fix = {"headSha": "h1", "pushed": True, "fixed": ["F1"], "refuted": ["F2"], "needsDecision": [],

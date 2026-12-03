@@ -23,7 +23,7 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
    - `tickets 12,13` sets `tickets: [12, 13]`;
    - `base <branch>` sets `base`;
    - `rounds <n>` sets `maxFixRounds`, the fix loop's round cap on each PR. Leave it out for the default of 3, the fix loop's own;
-   - `agents <n>` sets `agents` as a number: how many agents run at once, with a default of 4. When what follows `agents` is not a number, pass it as the text typed, such as `"lots"`, and never correct it. When nothing follows `agents`, or another setting's keyword does, pass `""` and parse that keyword as its own setting. Either way the script stops the run before any agent starts and names the bad value. The runtime's own cap still applies on top: it may run fewer agents than asked;
+   - `agents <n>` sets `agents` as a number: how many agents run at once, with a default of 4. When what follows `agents` is not a number, pass it as the text typed, such as `"lots"`, and never correct it. When nothing follows `agents`, or another setting's keyword does, pass `""`, and parse that keyword as its own setting. Either way the script stops the run before any agent starts and names the bad value. The runtime's own cap still applies on top: it may run fewer agents than asked;
    - `routine on` or `routine off` sets `routine` to true or false. Leave it out to let the run check for `.github/workflows/claude-review.yml`.
 
    With no spec and no tickets, stop and say the run needs the spec issue number, and start nothing. Pass `args` as a JSON object, not a string.
@@ -34,6 +34,8 @@ Each PR's Fix phase is one `review-fix-loop` run (ADR 0014), so every PR is fixe
 
 The run's agents push and post with nobody present: `git push` of each ticket branch, and `gh api` POST and PATCH calls that open and update PRs, post reviews and post comments. An unattended run needs those allowed in the person's permission settings. Otherwise the run stops at a permission prompt or a refusal, and a build whose push was refused is reported as a failed build.
 
-A resume reruns most of the run. The runtime replays saved results in the order agents started, but this run starts agents in the order earlier ones finish, so a resume can stop matching and run the remaining steps again. The steps that build, open pull requests and post the independent review check for their own earlier work first, so a rerun mostly finds it instead of repeating it, but it still costs agents. To carry on after a run stopped, a fresh run with `base <branch>` picks up the open pull requests instead: it continues each ticket's open pull request on that base.
+A resume reruns most of the run. The runtime replays saved results in the order agents started. The run starts agents as earlier ones finish, so a resume can stop matching and run the remaining steps again. The build, pull request, and independent review steps look for their own earlier work first. A rerun then mostly finds that work instead of repeating it, but it still costs agents.
+
+To carry on after a run stopped, a fresh run with `base <branch>` picks up the open pull requests instead. It continues each ticket's open pull request on that base.
 
 Never merge a PR, mark one ready, or change its tickets while the run is going. The workflow's own rules apply to every agent it starts.

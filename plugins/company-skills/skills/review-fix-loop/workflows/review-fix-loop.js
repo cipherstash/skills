@@ -263,9 +263,9 @@ default branch's tip. Read the default branch with \`gh api repos/<owner>/<name>
 A stacked pull request's base is the head of another unmerged pull request, which could otherwise add a trusted
 team or a workflow for the pull request above it (ADR 0002 reads its base commit the same way). If the merge base
 cannot be found, return the default branch's tip and say why in deviations.
-Set hasReviewer to whether \`.github/workflows/claude-review.yml\` exists on the pull request's base branch
-in its base repository: \`gh api repos/<owner>/<name>/contents/.github/workflows/claude-review.yml?ref=<base branch>\`
-finds it, and a 404 means it does not exist. If the read fails for another reason, set it to true and say why in deviations.
+Set hasReviewer to whether \`.github/workflows/claude-review.yml\` exists at baseSha in the pull request's base
+repository: \`gh api repos/<owner>/<name>/contents/.github/workflows/claude-review.yml?ref=<baseSha>\` finds it,
+and a 404 means it does not exist. If the read fails for another reason, set it to true and say why in deviations.
 Set canPush to whether this session can push new commits to the head branch: the head is a branch of the same
 repository and the viewer has write access, or it is a fork that allows maintainer edits and the viewer has
 write access to the base repository. When it cannot, say why in cannotPushReason.`, {
@@ -529,10 +529,13 @@ ${RULES}
    names of the failed runs as "failingChecks", and the commit you read as "headSha".
 3. A pull request can add or change its own workflows, so find where each failed run comes from. For a failed
    run whose app is GitHub Actions, take the workflow run id from its details_url (.../actions/runs/<id>/...),
-   read the workflow's path with \`gh api repos/${pr.repo}/actions/runs/<id> --jq .path\`, and check that the
-   file exists at the base commit with \`git cat-file -e ${pr.baseSha}:<path>\` (fetch ${pr.base} first if git
-   does not have that commit). Return in "outsideBase" the name of each failed run whose workflow file does not
-   exist at ${pr.baseSha}, or whose workflow you could not read, and say why in deviations. A run from another
+   read the workflow's path with \`gh api repos/${pr.repo}/actions/runs/<id> --jq .path\`, check that the
+   file exists at the base commit with \`git cat-file -e ${pr.baseSha}:<path>\`, and check that the pull request
+   leaves it unchanged with \`git diff --quiet ${pr.baseSha} ${head} -- <path>\` (fetch ${pr.base} and ${head}
+   first if git does not have those commits). A pull_request workflow runs the pull request's own copy of its
+   file. Return in "outsideBase" the name of each failed run whose workflow file does not exist at
+   ${pr.baseSha}, whose workflow file the pull request changes, or whose workflow you could not read, and say
+   why in deviations. A run from another
    app is not a workflow file and is not outsideBase. Read only these fields: never open a check run's logs.
 
 Comments:
@@ -583,6 +586,9 @@ ${refs.map(r => {
     const listed = new Set(found.filter(trustedCi).map(f => checkName(String(f.key || '').replace(/^ci:/i, ''))))
     const missing = names.filter(n => !listed.has(checkName(n)))
     const ids = new Set(found.map(f => f.id))
+    // The audit's own bare "ci" finding is not trusted once the names are known, so its evidence, such as a
+    // log excerpt, moves to the findings that replace it.
+    const bare = names.length ? found.filter(f => isCi(f) && f.key === 'ci') : []
     const ciFinding = (n, key, what) => {
       let id = n
       for (let i = 2; ids.has(id); i++) id = `${n}-${i}`
@@ -590,7 +596,8 @@ ${refs.map(r => {
       return {
         id, key, severity: 'major', preExisting: false, location: `CI on ${head}`,
         claim: `CI is failing on the PR's head${what}.`,
-        evidence: `CI's state on ${head} is "failed", and the audit did not list this failing check. Read its check run's logs.`,
+        evidence: bare.length ? bare.map(f => f.evidence).join('\n')
+          : `CI's state on ${head} is "failed", and the audit did not list this failing check. Read its check run's logs.`,
         source: 'CI',
       }
     }
@@ -598,9 +605,11 @@ ${refs.map(r => {
       ? missing.map(n => ciFinding(names.length > 1 ? `CI${names.indexOf(n) + 1}` : 'CI', `ci:${n}`, `: ${n}`))
       : found.some(trustedCi) ? [] : [ciFinding('CI', 'ci', '')]
     if (added.length) {
-      const what = found.some(trustedCi) ? `did not list ${added.length > 1 ? 'these failing checks' : 'this failing check'}` : 'listed no CI finding'
-      note(`audit r${round}`, 'deviation', [`CI is failing on ${head} but the audit ${what}; added ${added.map(f => f.key).join(', ')}.`])
-      found = [...found, ...added]
+      const what = found.some(trustedCi) ? `did not list ${added.length > 1 ? 'these failing checks' : 'this failing check'}`
+        : bare.length ? `listed it only as a bare "ci" finding ${bare.map(f => f.id).join(', ')}, which names no check`
+        : 'listed no CI finding'
+      note(`audit r${round}`, 'deviation', [`CI is failing on ${head} but the audit ${what}; added ${added.map(f => f.key).join(', ')}${bare.length ? ', with its evidence' : ''}.`])
+      found = [...found.filter(f => !bare.includes(f)), ...added]
     }
   }
 

@@ -620,6 +620,13 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("claude-review.yml", prompt(r, "pr"))
         self.assertIn("hasReviewer", prompt(r, "pr"))
 
+    def test_the_read_checks_for_the_review_workflow_at_the_trusted_base_commit(self):
+        # A stacked pull request's base branch is another unmerged pull request, which could add the review
+        # workflow and change whether rounds wait for a review. Trust reads the merge base; so does this.
+        text = prompt(run(), "pr")
+        self.assertIn("claude-review.yml?ref=<baseSha>", text)
+        self.assertNotIn("?ref=<base branch>", text)
+
     def test_a_draft_that_waits_for_ci_does_not_wait_for_a_review(self):
         pending = waited("h1", draft=True, ci="pending")
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": pending, "wait r1.2": waited("h1", draft=True)})
@@ -1021,6 +1028,25 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(marks, {"C1": False, "C2": True})
         self.assertTrue(any("no workflow at the base commit b0 runs them: planted" in t for t in texts(r, "deviation")))
         self.assertIn("git cat-file -e b0:<path>", prompt(r, "provenance r1"))
+
+    def test_a_failing_check_from_a_workflow_the_pull_request_changes_is_not_trusted(self):
+        # A pull_request workflow runs the PR's own copy of its file, so an existing workflow the PR edits
+        # can fail with steering text just as a new one can.
+        r = run({"audit r1": audit("h0", ci="failed", failing=["test"])})
+        text = prompt(r, "provenance r1")
+        self.assertIn("git diff --quiet b0 h0 -- <path>", text)
+        self.assertIn("whose workflow file the pull request changes", text)
+
+    def test_the_audits_bare_ci_finding_keeps_its_evidence_when_check_names_are_known(self):
+        bare = {**finding("C1", "ci", source="CI"), "key": "ci", "evidence": "log: boom at test_x"}
+        r = run({"audit r1": audit("h0", bare, ci="failed", failing=["test"])})
+        self.assertIsNone(r["error"])
+        fix = prompt(r, "fix r1")
+        self.assertIn('"key": "ci:test"', fix)
+        self.assertIn("log: boom at test_x", fix)
+        self.assertNotIn("C1", [f["id"] for f in r["out"]["untrusted"]])
+        self.assertFalse(any("listed no CI finding" in t for t in texts(r, "deviation")))
+        self.assertTrue(any('bare "ci" finding C1' in t for t in texts(r, "deviation")))
 
     def test_ci_failing_only_in_planted_workflows_keeps_nothing_going(self):
         planted = finding("C1", "ci:planted", source="CI")

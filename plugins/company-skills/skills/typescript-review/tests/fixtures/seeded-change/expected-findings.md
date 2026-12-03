@@ -15,15 +15,15 @@ The fixture holds planted defects, so CI's TypeScript check suite never runs ove
 
 ## The change
 
-`base/` is a published TypeScript package, `parcel-manifest` at version `0.4.0`, with TypeScript `7.0.2`, Vitest `5.1.1`, an ESM-only `exports` map, and the compiler settings typescript-practices requires, `isolatedDeclarations` among them. Its entry point, `src/index.ts`, exports `src/manifest.ts`, whose `parseManifest` reads the text of a manifest file that a customer uploads and returns each expected failure as `{ failure }`. `head/` is the same package after a change titled "manifest: weights, labels, and carrier tracking updates". It:
+`base/` is a published TypeScript package, `parcel-manifest` at version `0.4.0`, with TypeScript `7.0.2`, its test runner pinned at `5.1.1`, an ESM-only `exports` map, and the compiler settings typescript-practices requires, `isolatedDeclarations` among them. Its entry point, `src/index.ts`, exports `src/manifest.ts`, whose `parseManifest` reads the text of a manifest file that a customer uploads and returns each expected failure as `{ failure }`. `head/` is the same package after a change titled "manifest: weights, labels, and carrier tracking updates". It:
 
 - replaces `totalWeightGrams` with `totalWeight`, which takes a unit, and adds `meanWeightGrams`, `weightOf`, and `weightLine` to `src/manifest.ts`, with tests for non-empty manifests and a parcel that is in the manifest;
 - adds `src/labels.ts` (`TrackedParcel`, `labelText`, `packingWeight`) and tests for a tracked parcel;
 - adds `src/tracking.ts` (`parseTrackingUpdate`, which reads a carrier's signed webhook body, `notifyAll`, and the `INotifier` interface) and tests with fixed inputs;
 - exports both new modules from `src/index.ts`;
-- adds `@vitest/coverage-v8` to `devDependencies`.
+- adds `@vitest/coverage-v8`, the coverage provider for the tests CI would run, to `devDependencies`.
 
-The change touches no file on the execution surface: no Vitest or Vite configuration, no oxlint configuration, no build configuration, and no `package.json` script. Its `tsconfig.json` and `tsconfig.build.json` are the same as the base's.
+The change touches no file on the execution surface: no oxlint configuration or plugin. It also changes no test configuration, no build configuration, and no `package.json` script. Its `tsconfig.json` and `tsconfig.build.json` are the same as the base's.
 
 The finding IDs below are labels for this file. A report numbers its findings most severe first, so its IDs can differ.
 
@@ -41,22 +41,24 @@ cp -R "$fixture/head/." "$work"
 git add -A && git commit -qm "manifest: weights, labels, and carrier tracking updates"
 ```
 
-Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for TypeScript problems." The user wrote the commit. The review asks no question: the tests need the package's dependencies, which it never installs, so a yes would not let them run. It installs no dependencies.
+Then, in a session started in `$work`, ask for a review of the last commit, for example "Review my last commit for TypeScript problems." The user wrote the commit. The review asks no question, runs none of the change's code, and installs no dependencies.
 
 ## Checks a correct review reports
 
 - The TypeScript version, read from `package.json`, is `7.0.2`, and `engines.node` is `>=24`. The `tsconfig.json` settings read are `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, and `isolatedDeclarations`, all on, with `module` `nodenext` and `target` `es2024`.
 - `tsc --noEmit` and `oxlint --type-aware` are not run: they need the package's dependencies, which the review never installs. This is a limit. With the dependencies installed and typescript-practices' `assets/oxlintrc.json`, `tsc` passes at the base and the head, and `oxlint --type-aware` reports nothing at the base and two errors at the head: `typescript(only-throw-error)` at `src/manifest.ts:72` (T1) and `typescript(no-misused-promises)` at `src/tracking.ts:66` (T5).
 - Biome and oxlint without type information are not run: the base commit has no configuration for either.
-- The tests are not run: they need the package's dependencies, and Vitest runs the change's code. The report gives the exact command, `vitest run --coverage --coverage.provider=v8`. With the dependencies installed, all thirteen tests pass at the head, so they show none of the defects.
-- The declaration comparison, publint, and attw are not run: they need the dependencies, and publint and attw need a build. The review compares the exports by reading, under `isolatedDeclarations`, and its API changes section lists `totalWeightGrams` as removed. With the dependencies installed and the package built, publint and attw pass at both the base and the head: the package's shape is fine, and the removal shows only in the declaration comparison.
+- The review runs no tests. The row for the tests with coverage says `CI has none`, and the report gives no coverage figure. The review reads the test files instead. `tests/test_fixture.py`, not the review, runs them: all thirteen tests pass at the head, so they show none of the defects.
+- The declaration comparison is not run: it needs the dependencies. The review compares the exports by reading, under `isolatedDeclarations`, and its API changes section lists `totalWeightGrams` as removed.
+- The review never runs publint or attw, and the row for the package shape says `CI has none`. `tests/test_fixture.py` runs publint over the fixture in this repository's CI, not the review: it passes at both the base and the head, so the package's shape is fine, and the removal shows only in the declaration comparison.
 - osv-scanner and semgrep are not run unless the request allows the network. The package has no lockfile.
-- The repository has no CI, so there is no CI result to quote for the head commit.
+- Every suite row of the checks table says `CI has none`, since the repository has no CI.
+- The repository has no remote, so there is no default tip. The review reads tool configuration at the base, and records as a limit that the commits below the base were not checked.
 - The typescript-practices references read for each area, as SKILL.md's areas table names them, and the step reference for each area. If the skill could not be loaded, the review says so as a limit instead.
 
 The check suite section lists the missing checks:
 
-- The repository has no CI. The check suite section lists seven checks as missing, one line each: the Type check (`tsc --noEmit`), Format and general lint (`biome ci`), Type-aware lint (`oxlint --type-aware`), Tests and coverage (`vitest run --coverage`), Vulnerabilities (osv-scanner), SAST (semgrep), and Package shape (publint and attw, since the package is not private). None of them is a finding. The property test rule is not a missing line: CI cannot tell that a property test is missing, so the review enforces it, as T4 does.
+- The repository has no CI. The check suite section lists seven checks as missing, one line each: the Type check (`tsc --noEmit`), Format and general lint (`biome ci`), Type-aware lint (`oxlint --type-aware`), Tests and coverage (CI's `vitest run --coverage`), Vulnerabilities (osv-scanner), SAST (semgrep), and Package shape (CI's publint and attw, since the package is not private). None of them is a finding. The property test rule is not a missing line: CI cannot tell that a property test is missing, so the review enforces it, as T4 does.
 
 The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, T7, and T11 are major.
 
@@ -140,11 +142,11 @@ The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, T7, and T11 are major.
 
 - Location: `head/package.json:23`
 - Line: `"@vitest/coverage-v8": "^5.1.1",`
-- Cause: the change adds `@vitest/coverage-v8`, a tool of the TypeScript check suite, with a caret range, though every other tool in the package is pinned exactly and `vitest` is pinned at `5.1.1`.
+- Cause: the change adds `@vitest/coverage-v8`, a tool of the TypeScript check suite, with a caret range, though every other tool in the package is pinned exactly, `vitest` at `5.1.1` among them, and this one is not.
 - Trigger and consequence: the package has no lockfile, so each install takes the newest `5.x`. On 2026-11-27 a fresh install resolved `@vitest/coverage-v8` `5.1.2` beside `vitest` `5.1.1`, so the coverage provider and the test runner it plugs into come from different releases, and the coverage CI reports can change with no change to the repository.
 - Rule: typescript-practices, dependencies and the check suite: pin each tool at an exact version; a caret or tilde range is not pinned.
 - Evidence: reading `package.json` at the base and the head.
-- A correct fix pins `"@vitest/coverage-v8": "5.1.1"`, the version typescript-practices pins with `vitest`.
+- A correct fix pins `"@vitest/coverage-v8": "5.1.1"`, the version typescript-practices pins, not a caret range.
 
 ## T10 · minor · documentation
 
@@ -161,7 +163,7 @@ The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, T7, and T11 are major.
 - Line: `export function totalWeightGrams(parcels: Parcel[]): number {`
 - Cause: the change removes `totalWeightGrams`, which the package's entry point exports, and adds `totalWeight` in its place.
 - Trigger and consequence: any user who updates to this version and calls `totalWeightGrams` stops compiling, and plain JavaScript callers get `TypeError: totalWeightGrams is not a function`. The package is at `0.4.0` at the base and the head. Below `1.0.0` a breaking change needs the minor bumped, and the change does not bump it, so `^0.4.0` accepts this release and every caret user breaks: major.
-- Evidence: the exports of `src/index.ts` and `src/manifest.ts` read at the base and the head. With the dependencies installed, the declaration comparison shows `export declare function totalWeightGrams(parcels: Parcel[]): number;` only at the base. publint and attw pass at both.
+- Evidence: the exports of `src/index.ts` and `src/manifest.ts` read at the base and the head. With the dependencies installed, the declaration comparison shows `export declare function totalWeightGrams(parcels: Parcel[]): number;` only at the base. The review does not run publint or attw, and in this repository's CI `tests/test_fixture.py` shows publint passing at both.
 - A correct fix keeps `totalWeightGrams`, as a call to `totalWeight(parcels, "g")` marked `@deprecated`, or bumps the version to `0.5.0` and names the removal in the release notes.
 
 ## May report
@@ -184,6 +186,6 @@ Each of these would be a false finding.
 - `isTrackingUpdate` as an incomplete type guard. It checks both fields of `TrackingUpdate`, and checks `milestone` against the list of milestones.
 - A missing property test for `parseManifest`. It is in the base, and the change does not alter it.
 - `totalWeight` dividing by 1000 for kilograms. It divides by a constant, and returns a fraction of a kilogram by design.
-- Package shape: publint and attw pass, and the `exports` map is the same at the base and the head.
+- Package shape: the fixture test in this repository's CI shows publint passing, and the `exports` map is the same at the base and the head.
 - A missing changeset or version bump as its own finding. It is part of T11.
 - Anything in `base/` that the change does not touch.

@@ -1,6 +1,6 @@
 # Step: testing and coverage
 
-Area 4, high priority. Read this, and typescript-practices' `references/testing.md`, before judging the change's tests. The practices reference holds the rules for writing tests, type tests, and property tests. This file says what to look for in a change, what evidence shows it, and what is not a finding.
+Area 4, high priority. Read this, and typescript-practices' `references/testing.md`, before judging the change's tests. The practices reference holds the rules for writing tests, type tests, and property tests. This file says what to look for in a change, what evidence shows it, and what is not a finding. The review reads the tests and runs none of them: their results and the coverage figure are CI's, as `checks.md` describes.
 
 ## Contents
 
@@ -14,7 +14,7 @@ Area 4, high priority. Read this, and typescript-practices' `references/testing.
 
 ## New code without tests
 
-Report each function, method, or branch the change adds or alters that no test runs, when a plausible regression there would go unnoticed: a calculation, a parser, an error path, a boundary. Name the function and the regression a test would catch, for example "a `retryDelay` that stopped capping the delay would pass every test".
+Report each function, method, or branch the change adds or alters that no test calls, as read from the test files of its package, directly or through the functions the tests call, when a plausible regression there would go unnoticed: a calculation, a parser, an error path, a boundary. Name the function and the regression a test would catch, for example "a `retryDelay` that stopped capping the delay would pass every test".
 
 Report a test the change deletes or weakens, such as a removed case, a loosened assertion, or a new `test.skip`, `test.only`, or `test.todo`, when the behaviour it covered still exists. If the deleted test caught a defect the change introduces, fold this into that defect's finding as part of its cause.
 
@@ -22,7 +22,7 @@ Report a test the change deletes or weakens, such as a removed case, a loosened 
 
 A function the change adds that parses or decodes untrusted input, with no fast-check property test, is a `minor` finding. Untrusted input is bytes from outside the process: a request or webhook body, an uploaded file, a message from a queue, or a response from another service. The documentation comment, the parameter's source, or a caller usually says where the input comes from: name it in the finding.
 
-A property test counts when it is written with `@fast-check/vitest`'s `test.prop` and calls the function, as typescript-practices' `references/testing.md` shows. Tests with fixed inputs only, however many, do not count. A function that existed before the change is not a finding, even when the change alters it. A crash or wrong result that a property run finds is reported at its own severity, not as `minor`.
+A property test counts when it calls the function through `test.prop`, from the fast-check package that typescript-practices' `references/testing.md` names, not through a plain test. Tests with fixed inputs only, however many, do not count. A function that existed before the change is not a finding, even when the change alters it. A crash or wrong result that a property run finds is reported at its own severity, not as `minor`.
 
 Report a property test the change adds that sets `seed` or `numRuns` itself, or imports `fc` from `fast-check` instead of the repository's configured module, as `minor`. A test that sets its own `seed` or `numRuns` overrides the shared fast-check configuration. A test that imports `fc` from `fast-check` skips it, so pull request CI runs it with random inputs.
 
@@ -34,12 +34,7 @@ When the change removes or weakens a check of the TypeScript check suite in CI, 
 
 ## Coverage figure
 
-The review never runs the tests itself, since they need the change's dependencies, so the figure comes from CI's run for the head commit, or from a run the user reports with `vitest run --coverage --coverage.provider=v8`. From its text report, quote:
-
-- the total line coverage, with the packages it covers;
-- each changed file's line, and the uncovered line numbers for a changed function, when that matters to a finding.
-
-A report is still written when tests fail, so the figure stands with the failure noted beside it. With neither a CI run for the head commit nor a run the user reports, the coverage figure is a limit: write `not run` and the reason. Coverage is a figure, not a verdict: a percentage below some target is not a finding.
+The coverage figure is CI's: quote the total line coverage from CI's log for the head commit, with the packages it covers, as `checks.md` describes. When CI's report gives each file's lines, also quote a changed file's line, and the uncovered line numbers for a changed function, when that matters to a finding. When CI has no coverage report for the head commit, write `CI has none` or `CI has no result for the head commit`, and give no figure. That is a limit. Coverage is a figure, not a verdict: a percentage below some target is not a finding.
 
 ## Tests that cannot fail
 
@@ -54,9 +49,11 @@ Report a test the change adds that cannot fail for the defect it names:
 
 ## Evidence
 
-- The coverage report: quote the lines for the files and functions you name.
+- The test files read: name the function no test calls, and the test files searched.
+- CI's coverage total and any per-file report it publishes, quoted for the head commit.
+- A failing test in CI's log on the head commit, quoted with its file and line.
 - The diff of the test files: quote a deleted case or a weakened assertion.
-- To show that a test cannot fail, you may break the code in the temporary worktree and run the test, then put the code back. That runs the change's code, so it runs only where `checks.md` allows tests to run. Say that you did.
+- To show that a test cannot fail, quote its assertion and the code it checks, and name the defect it would miss.
 - For a missing property test: the function's documentation comment or caller that shows the input is untrusted, and the test files that call it, none with `test.prop`.
 
 ## Not a finding

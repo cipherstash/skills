@@ -23,25 +23,28 @@ Skills: `typescript-review`, `typescript-practices`
 
 ## Checks
 
-| Check | Scope | Outcome |
+| Check or tool | Scope | Outcome |
 | --- | --- | --- |
+| Type check, in CI | `.` | CI passed: job `typescript / typecheck` on the head commit, `<run URL>` |
+| Format and general lint, in CI | `.` | CI passed: job `typescript / biome` on the head commit, `<run URL>` |
+| Type-aware lint, in CI | `.` | CI failed: job `typescript / lint` on the head commit, `typescript(no-unsafe-member-access)` at `packages/billing/src/invoice.ts:21`, `<run URL>` |
+| Tests and coverage, in CI | `packages/billing` | CI passed: job `typescript / test` on the head commit, `<run URL>`. Coverage 88.4% of lines |
+| Vulnerabilities, in CI | | CI has none |
+| SAST, in CI | `.` | CI passed: job `typescript / semgrep` on the head commit, `<run URL>` |
+| Package shape, in CI | `packages/billing` | CI passed: job `typescript / package` on the head commit, `<run URL>` |
 | `tsc --noEmit -p packages/billing/tsconfig.json --checkers 4 --incremental false --composite false` | `packages/billing` | not run: needs the change's dependencies, which the review does not install |
-| `biome ci --config-path=<worktree>` (2.6.9, fetched) | changed files | failed: `lint/suspicious/noExplicitAny` at `packages/billing/src/invoice.ts:18` |
-| `oxlint -c .oxlintrc.json --disable-nested-config` (1.95.0, fetched) | changed files | passed; type-aware rules not run |
+| `biome ci --config-path=<worktree>` (2.6.9, fetched) | changed files | ran: `lint/suspicious/noExplicitAny` at `packages/billing/src/invoice.ts:18` |
+| `oxlint -c .oxlintrc.json --disable-nested-config` (1.95.0, fetched) | changed files | ran: no output; type-aware rules not run |
 | `oxlint --type-aware` | changed files | not run: needs the change's dependencies, which the review does not install |
-| `vitest run --coverage` | `packages/billing` | not run: needs the change's dependencies, which the review does not install. Command: `vitest run --coverage --coverage.provider=v8` in `packages/billing` |
 | `osv-scanner` | | not run: needs osv.dev over the network |
 | `semgrep` | | not run: needs its rulesets over the network |
-| `publint --strict`, `attw --pack . --profile esm-only` | `packages/billing` | not run: needs a build and the change's dependencies, which the review does not install |
 | Declaration comparison | `packages/billing` | not run: needs the change's dependencies; compared by reading, see API changes |
-| Type check in CI | `.` | passed: job `typescript / typecheck` on the head commit, `<run URL>` |
-| Type-aware lint in CI | `.` | failed: job `typescript / lint` on the head commit, `typescript(no-unsafe-member-access)` at `packages/billing/src/invoice.ts:21`, `<run URL>` |
-| Tests and coverage in CI | `.` | passed: job `typescript / test` on the head commit, `<run URL>` |
+
+Reviews run none of the change's code: the tests, coverage, and package shape are CI's results on the head commit.
 
 ## Check suite in CI
 
 - osv-scanner: no workflow step runs it.
-- Package shape: not in place: `attw` runs with `|| true` (`.github/workflows/ci.yml:52`).
 
 ## API changes
 
@@ -64,7 +67,7 @@ Skills: `typescript-review`, `typescript-practices`
   10. Documentation: read `references/step-documentation.md`, typescript-practices `references/project-structure.md`
   11. Breaking changes: read `references/step-breaking-changes.md`, typescript-practices `references/project-structure.md`, typescript-practices `references/dependencies.md`
 - Areas not reviewed: none.
-- Limits: `tsc`, type-aware lint, the tests, publint, attw, and the declaration comparison not run locally, so type errors, unsafe `any` values, test failures, and package shape rest on CI's results and reading; osv-scanner and semgrep not run.
+- Limits: `tsc`, type-aware lint, and the declaration comparison not run locally, so type errors and unsafe `any` values rest on CI's results and reading; osv-scanner and semgrep not run locally, and CI has no vulnerability check, so known vulnerabilities were not checked.
 
 ## Findings
 
@@ -109,10 +112,10 @@ REQUEST_CHANGES: <one to three sentences: what blocks the change, and any limit 
 
 - **Reviewed**: full SHAs for base and head. For uncommitted changes, write `HEAD <SHA> plus uncommitted changes`. A snapshot has no commit for `review-post` to post against, so say the user must commit before posting.
 - **TypeScript version** and **Compiler settings**: one line each per package when the change touches several, with the file each came from. Write `not found` where a package names no `typescript` version, and say the review used TypeScript 7.0.
-- **Checks**: one row per check, with the exact command, the tool's version, and the scope. The outcome is `passed`, `failed: <evidence>`, or `not run: <reason>`, as `checks.md` defines them. A check that needs the change's dependencies gives the command the user can run. Each suite check CI ran on the head commit is its own row, with the job, CI's outcome, and the run's URL; write `no CI result for the head commit` with the reason when there is none. A local run of a suite tool is evidence for a finding, not the gate's result.
+- **Checks**: one row for each check of the TypeScript check suite, with one of the outcomes that [Recording outcomes](checks.md#recording-outcomes) defines, such as CI's outcome on the reviewed head commit with its job and the run's URL. The row for the tests gives CI's coverage total, and each failing test from CI's log with its file and line. Then one row per context tool, with the exact command, the tool's version, and the scope. Its outcome is `ran: no output`, `ran: <output>`, or `not run: <reason>`, as [Recording outcomes](checks.md#recording-outcomes) defines them. A context tool that needs the change's dependencies gives the command the user can run. A context tool's output is context for a finding, never a pass or a fail. The line below the table always says that reviews run none of the change's code, so a request for a test run gets its answer there.
 - **Check suite in CI**: one line for each suite check that is not in place in CI at the head, as `checks.md` describes under "The check suite in CI". Each line says what is missing. Write `All in place.` when none is missing. Write `not compared: <reason>` when the review could not compare CI with the suite. That is also a limit. A missing check is a line here, not a finding. A check the change removes or weakens is also a finding.
 - **API changes**: for each changed published package, every removed, renamed, or changed export and `exports` entry, the additions in one line, and the version note, as `step-breaking-changes.md` describes. Write `None.` when the public API is unchanged, `not published: the package is private` for a private package, and `not compared: <reason>` when the review could not compare it, which is also a limit. Leave the section out only when breaking changes are not in scope at the user's request.
-- **Coverage and limits**: every one of the eleven areas, once, as reviewed or not reviewed with the reason: `not in scope at the user's request`, cut for scope, or `step reference not read`. An area whose step reference was not read is not reviewed and has no findings. A reviewed area lists the files read for it in step 7: its step reference and each typescript-practices reference, by path. A typescript-practices reference the table names for a reviewed area but not read is a limit of that area. If the skill could not be loaded, write `typescript-practices not loaded:` and the references not read under limits. Every check not run is a limit, as is any change to the user's tree found in step 9.
+- **Coverage and limits**: every one of the eleven areas, once, as reviewed or not reviewed with the reason: `not in scope at the user's request`, cut for scope, or `step reference not read`. An area whose step reference was not read is not reviewed and has no findings. A reviewed area lists the files read for it in step 7: its step reference and each typescript-practices reference, by path. A typescript-practices reference the table names for a reviewed area but not read is a limit of that area. If the skill could not be loaded, write `typescript-practices not loaded:` and the references not read under limits. Every context tool not run is a limit, and so is each suite row that [Recording outcomes](checks.md#recording-outcomes) calls one, as is any change to the user's tree found in step 9.
 - **Findings**: most severe first, numbered `T1`, `T2`, and so on. A finding with no single line gives the files and says `design-level`. A deleted line gives the base line and says `deleted`. Write `Rule:` when the finding rests on a rule, and `Trigger and consequence:` when it rests on behaviour. Write both when both apply. With no findings, write `No findings.` and keep the coverage section, so the result is read as clean only within that coverage.
 - **Verdict**: the last section. `REQUEST_CHANGES` when any finding is critical or major, otherwise `APPROVE`. An `APPROVE` summary names the limits and areas not reviewed.
 

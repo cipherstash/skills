@@ -70,4 +70,4 @@ fc.configureGlobal({ seed: 42, numRuns: 100 });
 - Do not set `seed` or `numRuns` in a single test, so that one change moves them for every test.
 - Leave the module out of the build, with the tests.
 - Run random seeds and more runs in a scheduled job, never in pull request CI. When a run fails, fast-check prints the seed and the path of the failing input. Add that input to a plain test, then fix the code.
-- A repository that already has a Vitest configuration may call `fc.configureGlobal` from a file in its `setupFiles` instead. The configuration and its setup files run code during a test, so they are on the execution surface that [checks.md](checks.md) lists.
+- A repository that already has a Vitest configuration may call `fc.configureGlobal` from a file in its `setupFiles` instead. The configuration and its setup files run code during a test. CI runs them, and a review never does, as [checks.md](checks.md#the-execution-surface) says.

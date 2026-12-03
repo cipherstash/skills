@@ -30,7 +30,8 @@ State why the code runs often: it is in a loop over records or requests, a docum
 ## Evidence
 
 - Reading: quote the line and the loop or caller that makes it hot.
-- A benchmark, where cheap: you may add a `*.bench.ts` file in the temporary worktree and run `vitest bench` with a short run, and quote its numbers. It runs the change's code, so it runs only where `checks.md` allows tests to run. Say that it was written for the review.
+- Reading the work done per call: count the allocations, copies, and objects built on the path, and say the count is read, not measured. The review writes no benchmark and runs none, as `checks.md` says.
+- A benchmark in CI's log on the head commit, when the repository's CI runs one: quote its numbers and the run's URL.
 - `tsc --extendedDiagnostics` shows a type that slows the type-check, such as a deeply recursive conditional type. It needs the change's dependencies, as `tsc --noEmit` does.
 
 ## Severity

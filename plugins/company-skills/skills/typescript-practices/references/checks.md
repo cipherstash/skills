@@ -42,13 +42,19 @@ The oxlint-tsgolint pin moves with the TypeScript pin, in the same pull request.
 
 ## The execution surface
 
-Some files run their own code when the suite's tools build, lint, or test a change. A review runs no tool that would run such a file from the change without a yes, which it never asks for:
+typescript-review may run `tsc`, Biome, oxlint, osv-scanner, and semgrep to understand a change. It never runs the change's tests, never builds it, and never runs its package scripts: CI does those. The execution surface is the files that would make one of those tools run code from the repository:
 
-- Vitest and Vite configuration files (`vitest.config.*`, `vite.config.*`, `vitest.workspace.*`), and the setup and global setup files they name.
-- oxlint JavaScript plugins named in oxlint's configuration (`jsPlugins`, at the top level or in `overrides`). oxlint's configuration is on the surface too when it is a TypeScript file, `oxlint.config.ts` or `oxlint.config.mts`, since oxlint runs that file to read it.
-- Build configuration and `package.json` scripts, such as `tsup.config.*`, esbuild scripts, `prepare`, `prepack`, and `postpack`. publint and attw pack the package, and packing can run the `prepare`, `prepack`, and `postpack` scripts: attw's `--pack` runs `npm pack`, and publint packs with the package manager it detects in the repository. So they wait for the yes when a build is needed or the package has any of those scripts.
+- oxlint JavaScript plugins named in oxlint's configuration (`jsPlugins`, at the top level or in `overrides`), and the files they import. oxlint runs them while it lints.
+- oxlint's configuration when it is a TypeScript file, `oxlint.config.ts` or `oxlint.config.mts`, since oxlint runs that file to read it.
 
-`tsc --noEmit`, Biome, osv-scanner, and semgrep only read code.
+When a change adds, edits, renames, or deletes one of these files, a review does not run oxlint, and records it as not run with the reason. A review also does not run oxlint when the configuration it would use names `jsPlugins` or is a TypeScript file, since that is code from the repository too.
+
+Nothing else is on the surface:
+
+- `tsc` runs no code from the repository, whether it checks types or emits declaration files. The `plugins` in a `tsconfig` are language service plugins, which an editor loads and `tsc` does not.
+- Biome's plugins are GritQL patterns, which Biome matches against the code without running any of it.
+- osv-scanner reads lockfiles, and semgrep reads source and its rules.
+- The test runner's configuration and setup files (the Vitest and Vite files CI loads), build configuration such as `tsup.config.*`, and `package.json` scripts such as `prepare` and `prepack` are not on the surface. They run only when the tests run or the package is built or packed, which CI does and a review never does.
 
 ## When a check is in place
 

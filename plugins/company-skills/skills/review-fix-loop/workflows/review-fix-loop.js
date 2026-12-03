@@ -28,8 +28,8 @@ export const meta = {
 // a finding the next round fixes. The head
 // the last round pushed is audited once more, so the report says what is open on it. The run stops when
 // nothing that keeps it going is open, when a round pushes nothing, when a finding a round fixed comes
-// back open, or at the cap. With nothing else open while CI is still running on the head, it stops saying
-// so, not calling the head clean.
+// back open, or at the cap. With nothing else open while CI is still running on the head, or failing only in
+// checks the run does not trust, it stops saying so, not calling the head clean.
 //
 // The run acts only on trusted feedback (ADR 0014): comments from members of the team that AGENTS.md or
 // CLAUDE.md at the base commit names in a "Trusted team: @<org>/<team>" line, comments from the
@@ -159,7 +159,7 @@ const PROVENANCE_SCHEMA = {
     headSha: STR, ci: CI, failingChecks: STRS, outsideBase: STRS,
     comments: {
       type: 'array',
-      items: { type: 'object', properties: { ref: STR, login: STR, type: STR }, required: ['ref', 'login', 'type'] },
+      items: { type: 'object', properties: { ref: STR, login: STR, type: STR, on: STR }, required: ['ref', 'login', 'type', 'on'] },
     },
     deviations: STRS,
   },
@@ -261,7 +261,7 @@ Return as baseSha the base commit the run trusts: the merge base of the pull req
 default branch's tip. Read the default branch with \`gh api repos/<owner>/<name> --jq .default_branch\`, run
 \`git fetch origin <default branch> <baseRefOid>\`, then \`git merge-base <baseRefOid> origin/<default branch>\`.
 A stacked pull request's base is the head of another unmerged pull request, which could otherwise add a trusted
-team or a workflow for the pull request above it (ADR 0002 reads its base commit the same way). If the merge base
+team or a workflow for the pull request above it (ADR 0017 reads its base commit the same way). If the merge base
 cannot be found, return the default branch's tip and say why in deviations.
 Set hasReviewer to whether \`.github/workflows/claude-review.yml\` exists at baseSha in the pull request's base
 repository: \`gh api repos/<owner>/<name>/contents/.github/workflows/claude-review.yml?ref=<baseSha>\` finds it,
@@ -395,12 +395,20 @@ const refOf = key => {
 }
 // Author of each comment ref, as the provenance step read it from GitHub.
 const commentAuthor = new Map()
+// Whether the pull request or issue API URL GitHub gives for a comment is this pull request's: review comments
+// and reviews give .../pulls/<n>, issue comments .../issues/<n>.
+const onThisPr = url => {
+  const m = String(url || '').trim().match(/\/repos\/([^/]+\/[^/]+)\/(?:pulls|issues)\/(\d+)$/)
+  return !!m && m[1].toLowerCase() === String(pr.repo || '').toLowerCase() && Number(m[2]) === Number(pr.number)
+}
 
 // ---------------------------------------------------------------------------
 // Rounds
 // ---------------------------------------------------------------------------
 // What keeps the run going: confirmed critical and major findings about the PR's own change, and failing CI.
-const isCi = f => /^ci\b/i.test(f.source || '') && !(f.authors || []).length
+// A CI finding is told by its key, "ci" or "ci:<check name>", which can never name a comment, whatever
+// authors the audit lists for it.
+const isCi = f => /^ci(:|$)/i.test(String(f.key || '').trim())
 // The round's own view of CI, set before its findings are filtered: CI's state on the head, and the failing
 // checks the wait agent saw on that same head (null when it saw none).
 let ciFailing = false
@@ -465,12 +473,12 @@ For each unresolved finding also return:
   comment that raised it, with "#2", "#3" and so on after it when one comment raised several, or
   "ci:<check name>" for a failing check.
 - "severity": normalised to critical, major or minor, as review-audit does.
-For each finding that needs a person's decision, return its "id", its "question", and its "key", the URL of
-the comment that raised it, given the same way as an unresolved finding's.
 - "preExisting": true when the finding is about code the pull request does not change (outside the diff
   \`origin/${pr.base}...<head>\`), false otherwise.
 - "authors": the author of each comment the finding comes from, as {"login", "type"}, with the login and the
   user type ("User" or "Bot") exactly as GitHub's API reports them. An empty list for a failing check.
+For each finding that needs a person's decision, return its "id", its "question", and its "key", the URL of
+the comment that raised it, given the same way as an unresolved finding's.
 ${!prev ? '' : !wait ? `No agent reported CI on the head. Check CI's state on the PR's current head once; do not wait for it.`
   : wait.ci === 'failed' ? `CI is failing on the head: ${wait.failingChecks.join(', ')}.` : ''}
 ${reviewNote}
@@ -521,14 +529,15 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
 Do not change anything or post anything. Never print or read a comment's body: read only the fields below.
 ${RULES}
 
-1. For each comment below, run the command given for it and return its ref, login and type in "comments".
-   Leave out a comment the command cannot read, and say why in deviations.
-2. Read the check runs on ${head} with \`gh api repos/${pr.repo}/commits/${head}/check-runs --paginate --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'\`.
+1. For each comment below, run the command given for it and return its ref, login, type, and "on", the
+   pull request or issue API URL the command prints third, in "comments". Leave out a comment the command
+   cannot read, and say why in deviations.
+2. Read the check runs on ${head} with \`gh api repos/${pr.repo}/commits/${head}/check-runs --paginate --jq '.check_runs[] | [.name, .status, .conclusion, .app.slug, .details_url] | @tsv'\`.
    Return "ci": "failed" if any completed run failed, timed out or was cancelled, "pending" if none failed and
    any is not completed, "passed" if all passed or were skipped, and "none" if there are no runs. Return the
    names of the failed runs as "failingChecks", and the commit you read as "headSha".
 3. A pull request can add or change its own workflows, so find where each failed run comes from. For a failed
-   run whose app is GitHub Actions, take the workflow run id from its details_url (.../actions/runs/<id>/...),
+   run whose app slug is \`github-actions\`, take the workflow run id from its details_url (.../actions/runs/<id>/...),
    read the workflow's path with \`gh api repos/${pr.repo}/actions/runs/<id> --jq .path\`, check that the
    file exists at the base commit with \`git cat-file -e ${pr.baseSha}:<path>\`, and check that the pull request
    leaves it unchanged with \`git diff --quiet ${pr.baseSha} ${head} -- <path>\` (fetch ${pr.base} and ${head}
@@ -543,7 +552,7 @@ ${refs.map(r => {
   const id = r.replace(/^\D+/, '')
   const api = r.startsWith('discussion_r') ? `repos/${pr.repo}/pulls/comments/${id}`
     : r.startsWith('issuecomment-') ? `repos/${pr.repo}/issues/comments/${id}` : `repos/${pr.repo}/pulls/${pr.number}/reviews/${id}`
-  return `- ${r}: \`gh api ${api} --jq '[.user.login, .user.type] | @tsv'\``
+  return `- ${r}: \`gh api ${api} --jq '[.user.login, .user.type, (.pull_request_url // .issue_url)] | @tsv'\``
 }).join('\n') || '(none)'}`, {
       label: `provenance r${round}`, phase: 'Round', model: HAIKU, schema: PROVENANCE_SCHEMA,
     })
@@ -555,7 +564,9 @@ ${refs.map(r => {
         const ref = String(c.ref || '').trim()
         if (!refs.includes(ref)) continue
         const login = String(c.login || '').trim().replace(/^@/, '')
-        if (LOGIN.test(login)) commentAuthor.set(ref, { login, type: c.type })
+        // Comment ids are repository-wide, so a comment counts only when GitHub places it on this pull request.
+        if (!onThisPr(c.on)) note(`provenance r${round}`, 'deviation', [`${ref} is not on pull request #${pr.number} (GitHub places it at ${JSON.stringify(c.on || '')}), so it is not trusted.`])
+        else if (LOGIN.test(login)) commentAuthor.set(ref, { login, type: c.type })
         else note(`provenance r${round}`, 'deviation', [`The author of ${ref} is not a GitHub login, so it is not trusted: ${JSON.stringify(c.login)}`])
       }
     }
@@ -580,14 +591,15 @@ ${refs.map(r => {
   // One finding per failing check, keyed "ci:<check name>" as the audit keys its own, so a check fixed in
   // one round is recognised when it fails again, whichever path listed it. Each failing check the audit did
   // not list gets its own finding. With no names known, one "ci" finding, only when the audit listed none.
-  // The names the wait agent saw on this head come first, so the added findings pass trustedCi.
+  // The names come from the run's own read of the check runs on this head, so the added findings pass trustedCi.
   if (ciFailing) {
     const names = failingChecks ? own.failingChecks : []
     const listed = new Set(found.filter(trustedCi).map(f => checkName(String(f.key || '').replace(/^ci:/i, ''))))
     const missing = names.filter(n => !listed.has(checkName(n)))
     const ids = new Set(found.map(f => f.id))
-    // The audit's own bare "ci" finding is not trusted once the names are known, so its evidence, such as a
-    // log excerpt, moves to the findings that replace it.
+    // The audit's own bare "ci" finding is not trusted once the names are known, and the named findings
+    // replace it. Its evidence stays out of them: it can come from any failing check, one that a workflow
+    // missing at the base commit ran included.
     const bare = names.length ? found.filter(f => isCi(f) && f.key === 'ci') : []
     const ciFinding = (n, key, what) => {
       let id = n
@@ -596,8 +608,7 @@ ${refs.map(r => {
       return {
         id, key, severity: 'major', preExisting: false, location: `CI on ${head}`,
         claim: `CI is failing on the PR's head${what}.`,
-        evidence: bare.length ? bare.map(f => f.evidence).join('\n')
-          : `CI's state on ${head} is "failed", and the audit did not list this failing check. Read its check run's logs.`,
+        evidence: `CI's state on ${head} is "failed", and the audit did not list this failing check. Read its check run's logs.`,
         source: 'CI',
       }
     }
@@ -608,10 +619,15 @@ ${refs.map(r => {
       const what = found.some(trustedCi) ? `did not list ${added.length > 1 ? 'these failing checks' : 'this failing check'}`
         : bare.length ? `listed it only as a bare "ci" finding ${bare.map(f => f.id).join(', ')}, which names no check`
         : 'listed no CI finding'
-      note(`audit r${round}`, 'deviation', [`CI is failing on ${head} but the audit ${what}; added ${added.map(f => f.key).join(', ')}${bare.length ? ', with its evidence' : ''}.`])
-      found = [...found.filter(f => !bare.includes(f)), ...added]
+      note(`audit r${round}`, 'deviation', [`CI is failing on ${head} but the audit ${what}; added ${added.map(f => f.key).join(', ')}.`])
     }
+    found = [...found.filter(f => !bare.includes(f)), ...added]
   }
+  // CI is failing on the head, but the run trusts none of it: the run could not read the failing checks'
+  // workflows, or a workflow missing at the base commit or changed by the pull request ran every one.
+  // Nothing is fixed for it, and the run never calls the head clean.
+  // The run's own read of the check runs on this head, when it has one, decides; otherwise any report of failure.
+  const ciUntrusted = !ciFailing && (ciRead ? ciRead.ci === 'failed' : ci === 'failed' || (!!seen && seen.ci === 'failed'))
 
   // Check team membership once for each comment author this run has not seen yet. With no team, nobody is.
   const unknown = [...new Set([...found, ...(audit.needsDecision || [])].map(f => commentAuthor.get(refOf(f.key))).filter(a => a && !isApp(a) && !isReviewer(a)).map(loginOf))]
@@ -679,7 +695,7 @@ ${unknown.map(l => `- @${l}`).join('\n')}`, {
     break
   }
   // With CI still running, its result on the head is not known, so the head is not reported clean.
-  if (!keep.length) { stop = ci === 'pending' ? 'CI still running' : 'nothing open'; break }
+  if (!keep.length) { stop = ciUntrusted ? 'CI failing, not trusted' : ci === 'pending' ? 'CI still running' : 'nothing open'; break }
   if (round > MAX_ROUNDS) {
     stop = 'round cap'
     note('rounds', 'deviation', [`${keep.length} finding(s) still open after ${MAX_ROUNDS} round(s): ${keep.map(f => f.id).join(', ')}`])
@@ -827,7 +843,8 @@ const summary = {
   rounds: rounds.map(({ wait, ...r }) => ({ ...r, ciAfterPush: wait ? wait.ci : null })),
   open: open.map(brief),
   reportOnly: reportOnly.map(brief),
-  untrusted: untrusted.map(f => ({ ...brief(f), authors: (f.authors || []).map(loginOf) })),
+  // Authors as GitHub reports them, never as the audit does: unknown when the run did not read the comment.
+  untrusted: untrusted.map(f => ({ ...brief(f), authors: isCi(f) ? [] : [loginOf(commentAuthor.get(refOf(f.key))) || 'unknown'] })),
   untrustedQuestions: untrustedQuestions.map(d => ({ id: d.id, question: d.question, key: d.key, author: loginOf(commentAuthor.get(refOf(d.key)) || '') })),
   cameBack: cameBack.map(f => ({ ...brief(f), fixedInRound: f.fixedInRound, awaitingCi: f.awaitingCi })),
   needsDecision,
@@ -853,6 +870,10 @@ const why = {
   'CI still running': `No confirmed critical or major finding about the change is open, but CI was still running on ${head}
 when the run stopped, so its result there is not known. Do not call the head clean or the last round's fixes done:
 say to check CI on ${head}, and to run the fix loop again if it fails.`,
+  'CI failing, not trusted': `CI is failing on ${head}, but the run trusted none of the failing checks: it could not
+read from GitHub which workflows they come from, or each one ran from a workflow missing at the base commit or changed
+by the pull request. So nothing was fixed for them. Do not call the head clean: name the failing checks, say a person
+should read their logs, and say that any CI finding an earlier round fixed may have come back.`,
   'nothing pushed': `Round ${rounds.length} pushed nothing, so another round would have audited the same head.`,
   'fixed finding came back': `A finding a round pushed a fix for came back open. Name each one: ${cameBack.map(f => `${f.id} (${f.claim}), ${pushedOrFixed(f)}`).join('; ')}.`,
   'round cap': `The run stopped at its cap of ${MAX_ROUNDS} round(s) with findings still open. List each open finding, and

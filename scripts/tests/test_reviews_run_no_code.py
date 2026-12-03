@@ -24,32 +24,50 @@ ADR_0017 = "docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-c
 PROCESS = REPO / ".claude/skills/building-language-skills"
 
 # Commands and phrases that run the change's code: its tests, its build, its package scripts, or an install of its
-# dependencies. One list for every language, so a review skill in any language is held to it.
+# dependencies. One list for every language, so a review skill in any language is held to it. Commands are matched in
+# lowercase, as they are typed, so "a Go tool" in prose is the language, not `go tool`. Tool and phrase names that prose
+# capitalises match in any case.
 RUNS_CODE = [
-    r"\bgo (test|build|run|generate|tool)\b",
-    r"\bmake (test|build|check|all)\b",
-    r"-coverprofile\b",
-    r"\bgo tool cover\b",
-    r"\bcoverage (profile|report)\b",
-    r"\brace-enabled\b",
-    r"\brun(s|ning)? (the change's|its|the|their) (own )?tests\b",
-    r"\b(npm|pnpm|yarn|bun) (test|run|install|ci)\b",
-    r"\bvitest\b",
-    r"\bpublint\b",
-    r"\battw\b",
-    r"\btsc (-b|--build)\b",
-    r"\bpytest\b",
-    r"\b(tox|nox)\b",
-    r"\bpip install\b",
-    r"\buv (run|sync)\b",
-    r"\bcargo (test|build|run|nextest|bench)\b",
+    r"go (test|build|run|generate|tool)",
+    r"make (test|build|check|all)",
+    r"-coverprofile",
+    r"(?i:coverage (profile|report))",
+    r"(?i:race-enabled)",
+    r"(?i:run(s|ning)? (the change's|its|the|their) (own )?tests)",
+    r"(npm|pnpm|yarn|bun) (test|run|install|ci)",
+    r"(?i:vitest)",
+    r"(?i:publint)",
+    r"(?i:attw)",
+    r"tsc (-b|--build)",
+    r"(?i:pytest)",
+    r"(tox|nox)",
+    r"pip install",
+    r"uv (run|sync)",
+    r"cargo (test|build|run|nextest|bench)",
 ]
-RUNS_CODE_RE = re.compile("|".join(f"(?:{p})" for p in RUNS_CODE), re.I)
+# A match is a whole word that is not part of a package name or path, such as `@vitest/coverage-v8` or
+# `@fast-check/vitest`: no `@`, `/`, letter, digit, `_` or `-` touches it on either side.
+RUNS_CODE_RE = re.compile("|".join(f"(?<![@/\\w-])(?:{p})(?![/\\w-])" for p in RUNS_CODE))
+# A package named beside its version, as in "`vitest` `5.1.1`" or "`vitest` at `5.1.1`", is not a command.
+VERSION_AFTER_RE = re.compile(r"`?\s*(?:at\s+)?`v?\d+\.\d+")
+# ADR 0017 lets a review fetch its check suite's own tools into `.<lang>-review-tools/`; that install is not the
+# change's dependencies.
+REVIEW_TOOLS_RE = re.compile(r"\.[a-z]+-review-tools\b")
+
+
+def names_a_command(clause):
+    """Return whether a clause names a command or phrase that runs the change's code."""
+    if REVIEW_TOOLS_RE.search(clause):
+        return False
+    return any(not VERSION_AFTER_RE.match(clause, m.end()) for m in RUNS_CODE_RE.finditer(clause))
 
 # A clause that names one of those may stay when it says the review does not run it, or that the result is CI's.
-NOT_RUN_OR_CI_RE = re.compile(r"\b(never|not|no|none|nothing|cannot|neither|nor)\b|n't\b|\bCI\b|\bworkflows?\b", re.I)
+NOT_RUN_RE = re.compile(r"\b(never|not|no|none|nothing|cannot|neither|nor)\b|n't\b", re.I)
+CI_RE = re.compile(r"\bCI\b|\bworkflows?\b", re.I)
 # The one kind of heading whose list says what the review does not run, such as "Commands the review never runs".
 NEVER_RUNS_HEADING_RE = re.compile(r"^#+ .*\bnever runs?\b", re.I)
+# Code spans and command-line flags are left out before looking for a negation, though not for CI, so the "no" in `--no-save` is not one.
+CODE_OR_FLAG_RE = re.compile(r"`[^`]*`|(?<![\w-])--?[A-Za-z][\w-]*")
 # A comma-separated part that is only code spans, as in a list of commands, takes its clause from the part before it.
 LIST_ITEM_RE = re.compile(r"^\s*(?:(?:and|or)\s+)?(?:`[^`]*`\s*(?:\([^)]*\))?\s*)+[.!?]?\s*$")
 
@@ -139,7 +157,8 @@ def runs_code(text):
         if YES_RE.search(sentence) or HELD_BACK_RE.search(sentence):
             found.append(sentence.strip())
         elif RUNS_CODE_RE.search(sentence) and not NEVER_RUNS_HEADING_RE.match(heading):
-            if any(RUNS_CODE_RE.search(c) and not NOT_RUN_OR_CI_RE.search(c) for c in clauses(sentence)):
+            if any(names_a_command(c) and not (NOT_RUN_RE.search(CODE_OR_FLAG_RE.sub(" ", c)) or CI_RE.search(c))
+                   for c in clauses(sentence)):
                 found.append(sentence.strip())
     return found
 
@@ -159,6 +178,11 @@ class DetectorTest(unittest.TestCase):
             "## The check suite in CI\n\n1. Run `go test -race ./...`.",
             "Then run `make test` to see the failures.",
             "Run `go tool mockgen` first.",
+            # A "no" inside a flag or a code span is not a negation.
+            "Install the dependencies with `npm install --ignore-scripts --no-save`.",
+            "Install them with npm install --no-save.",
+            "Run `vitest` in the worktree.",
+            "Then run `npx vitest@5.1.1 run` here.",
         ):
             with self.subTest(text=text):
                 self.assertEqual(len(runs_code(text)), 1)
@@ -176,6 +200,16 @@ class DetectorTest(unittest.TestCase):
             '- "Review PR 12 and run its tests." The review gives CI\'s result.',
             "The base workflow runs `go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...`.",
             "It runs none of the change's code: no `go test`, `go build`, or `go generate`.",
+            # A package name is not a command, and "Go" in prose is the language.
+            "The change adds `@vitest/coverage-v8`, a tool of the TypeScript check suite, with a caret range.",
+            "The change adds `@fast-check/vitest` with a caret range.",
+            "osv-scanner is a Go tool of it.",
+            "Go test files end in `_test.go`.",
+            # A package named beside its version is not a command.
+            "Every other tool is pinned exactly, `vitest` at `5.1.1` among them.",
+            "A fresh install resolved `@vitest/coverage-v8` `5.1.2` beside `vitest` `5.1.1`.",
+            # ADR 0017 lets a review fetch its suite's own tools into `.<lang>-review-tools/`.
+            "```sh\nnpm install --prefix=<worktree>/.typescript-review-tools --ignore-scripts <package>@<version>\n```",
         ):
             with self.subTest(text=text):
                 self.assertEqual(runs_code(text), [])

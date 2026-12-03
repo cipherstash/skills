@@ -68,6 +68,8 @@ A run two days later found the old behaviour. A group merge in `cipherstash/stac
 No run since has checked which behaviour holds now.
 To be sure of one merge commit for each pull request, merge them one at a time from the bottom.
 
+Do not do that in a spec's main stack or feature stack where a version bump check runs. Only the bottom pull request has the bump, so the next one fails the check once it targets the default branch. Merge those stacks from the top.
+
 GitHub's pages disagree on whether a group merge is all or nothing.
 The reference page and the `gh stack` command reference call it a single operation.
 The troubleshooting page says that a failure stops the merge at that pull request, and the pull requests below it that merged stay merged.

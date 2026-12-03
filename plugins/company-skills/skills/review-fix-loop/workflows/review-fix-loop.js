@@ -33,8 +33,8 @@ export const meta = {
 // back open, or at the cap. With nothing else open while CI is still running on the head, or failing only in
 // checks the run does not trust, it stops saying so, not calling the head clean.
 //
-// Still to come, from the later tickets of this stack (ADR 0014 already describes them):
-// Until #275 the fix step checks out the head branch in the session's clone, not in a worktree of its own.
+// The fix step runs in its own git worktree, which the workflow runtime makes for it, on the head commit
+// detached, so the person's checkout is never switched and no worktree holds the head branch.
 //
 // An audit that ran on the commit the previous round pushed is followed by review-resolve, which resolves
 // the threads that audit found addressed, each with a reply naming its fixing commit or saying the audit

@@ -12,8 +12,6 @@ In Claude Code, to build a spec's approved tickets into a chain of reviewed PRs,
 
 ## Agent skills
 
-After a grill, make the spec with the `to-spec` skill and its tickets with `to-tickets`, following every step of each, then build the tickets with `/company-skills:implement-tickets`.
-
 ### Issue tracker
 
 Issues are tracked in GitHub Issues on `cipherstash/skills`. See `docs/agents/issue-tracker.md`.

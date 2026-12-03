@@ -4,9 +4,9 @@
 
 ## Should activate
 
-- `/company-skills:implement-tickets 56`: starts the workflow with `{spec: 56}`.
+- `/company-skills:implement-tickets 56`: starts the workflow with `{spec: 56, fixLoop: "<plugin>/skills/review-fix-loop/workflows/review-fix-loop.js"}`, the fix loop's absolute path in the installed plugin. Every case below passes `fixLoop` the same way.
 - `/company-skills:implement-tickets 56 plan`: starts it with `{spec: 56, planOnly: true}` and returns the plan without building.
-- `/company-skills:implement-tickets tickets 57,58 base feat/x rounds 3`: starts it with `{tickets: [57, 58], base: "feat/x", maxFixRounds: 3}`.
+- `/company-skills:implement-tickets tickets 57,58 base feat/x rounds 5`: starts it with `{tickets: [57, 58], base: "feat/x", maxFixRounds: 5}`, and each PR's fix loop runs at most 5 rounds.
 - `/company-skills:implement-tickets 56 routine off`: starts it with `{spec: 56, routine: false}`.
 - `/company-skills:implement-tickets` with no arguments: stops, says the run needs the spec issue number, and starts nothing.
 
@@ -18,12 +18,20 @@
 
 ## Expected behavior
 
-- In a session whose working directory is any repository, not only this one, the command resolves the script from the installed skill's directory and calls the Workflow tool with that absolute `scriptPath` and `args` as a JSON object.
-- If the script is missing from the skill's directory, the skill stops and names the path it checked. It never searches the working directory for a copy.
+- In a session whose working directory is any repository, not only this one, the command resolves both scripts from the installed plugin, its own and `review-fix-loop`'s, and calls the Workflow tool with its own absolute `scriptPath` and `args` as a JSON object, with `fixLoop` set to the fix loop's absolute path.
+- If either script is missing from the installed plugin, the skill stops and names the path it checked. It never searches the working directory for a copy.
 - In Codex, the skill says that workflows need Claude Code and stops.
 - When the run ends, the reply gives the run report and lists each PR with its place in the chain, CI state, and open findings.
-- In a repository without `.github/workflows/claude-review.yml`, the run requests no review from `cipherstash-agent` and does not wait for one. A haiku step waits for CI only, and each fix round audits the independent review, the PR's threads and CI.
+- In a repository without `.github/workflows/claude-review.yml`, the run requests no review from `cipherstash-agent` and does not wait for one. A haiku step waits for CI only, and the fix loop audits the posted independent review, the PR's threads and CI.
 - Without the `mattpocock-skills` plugin, the build and review agents follow its `tdd` and `code-review` steps themselves and record a deviation.
-- The independent reviewer and each audit agent write their findings for review-fix to separate temporary files outside the repository. The fix agent receives the producer's absolute path and passes it as the only argument to `review-fix`. The audit reads the independent review from its original file in every round. When `review-fix` ends with the fixes in the working tree, the agent commits and pushes them with `authoring-pull-requests`, to the PR's head branch only.
-- A run with nobody present reaches its run report without any agent waiting for a person: `review-fix` checks out the PR's branch on its own, and no prompt pre-approves its steps.
+- Each PR's Fix phase is one `review-fix-loop` run, started as a nested workflow with that PR and the round cap: 3 by default, or the `rounds <n>` the command gave. implement-tickets runs no `review-audit` or `review-fix` rounds of its own.
+- Before the fix loop starts, the independent review is posted to the PR with `review-post`, so the fix loop audits its findings with the rest of the PR's feedback.
+- The run report lists each fix loop's open findings, findings that came back, findings that need a person, and its decisions and deviations, with links to the fix loop's own run report and PR comment.
+- A fix loop that fails is a deviation in the run report, and its PR is reported as not fixed. The other PRs carry on.
+- The independent reviewer writes its findings to a temporary file outside the repository, and `review-post` is given that file's path, never the findings themselves.
+- A run with nobody present reaches its run report without any agent waiting for a person.
+- An agent that throws (stalls, schema failures, or a spent budget) counts as one that returned nothing: its ticket is not built, or keeps its open PR in the report, and the tickets stacked on it are not built. Other tickets carry on.
+- A build that says done but pushed nothing is a failed build, reported as a push that may have been refused. No PR agent runs for it.
+- An open PR whose branch is in a fork is never continued or pushed to.
+- If the working directory is a clone of a different repository from the one the run builds for, the run stops before any build and names both.
 - The session never merges a PR, marks one ready, or changes its tickets while the run is going.

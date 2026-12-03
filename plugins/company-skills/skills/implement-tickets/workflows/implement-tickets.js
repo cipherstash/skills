@@ -1,12 +1,12 @@
 export const meta = {
   name: 'implement-tickets',
-  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one stacked draft PR each, independent review, the Claude review routine where the repository has it, review-audit and review-fix rounds, then a run report',
-  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, tickets?, base?, repo?, maxFixRounds?, waitRounds?, routine?, planOnly?}',
+  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in a chain, an independent review posted to the PR, the Claude review routine where the repository has it, then the review-fix-loop workflow on each PR, then a run report',
+  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, routine?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
-    { title: 'Review', detail: 'independent review by an agent that did not write the code' },
-    { title: 'Fix', detail: 'Claude review routine (if any), review-audit, review-fix red first, until nothing is open' },
+    { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for the Claude review routine (if any) and CI' },
+    { title: 'Fix', detail: 'the review-fix-loop workflow on each PR, with the round cap (ADR 0014); each runs as its own nested workflow, so its agents show there and this phase lists none' },
     { title: 'Stack', detail: 'rebase each branch onto the fixed branch it is stacked on, in stack order' },
     { title: 'Report', detail: 'run-report with every decision and deviation' },
   ],
@@ -17,9 +17,13 @@ export const meta = {
 //   spec          spec issue number (required unless tickets is given)
 //   tickets       ticket issue numbers to build (default: the spec's sub-issues labelled ready-for-agent)
 //   base          integration branch every unblocked ticket branches from (default: the default branch)
+//   fixLoop       absolute path of the review-fix-loop skill's workflows/review-fix-loop.js (required unless
+//                 planOnly). The Fix phase runs it as a nested workflow on each PR, so every PR is fixed
+//                 under the fix loop's rules (ADR 0014).
 //   repo          owner/name (default: the repository of the working directory)
-//   maxFixRounds  review-audit + review-fix rounds per PR (default 2)
-//   waitRounds    times to wait for the Claude review routine and CI per round (default 3)
+//   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 3, as the fix loop's)
+//   waitRounds    times to wait for the Claude review routine and CI before the fix loop (default 3); also
+//                 passed to the fix loop, when given, for its CI waits on a draft
 //   routine       request and wait for the Claude review routine (default: whether the repository has
 //                 .github/workflows/claude-review.yml). When false, nothing requests a routine review or
 //                 waits for one: a haiku wait step waits for CI only, and the audit covers the
@@ -28,11 +32,32 @@ export const meta = {
 // ---------------------------------------------------------------------------
 
 const A = args || {}
+// Type checks first, so a direct caller's wrong type stops here with the argument's name.
+if (A.tickets != null && !(Array.isArray(A.tickets) && A.tickets.every(n => Number.isInteger(n) && n > 0))) {
+  throw new Error(`implement-tickets needs args.tickets to be an array of issue numbers, such as [57, 58], not ${JSON.stringify(A.tickets)}`)
+}
+if (A.routine != null && typeof A.routine !== 'boolean') {
+  throw new Error(`implement-tickets needs args.routine to be true or false, not ${JSON.stringify(A.routine)}`)
+}
+if (A.fixLoop != null && !absolutePath(A.fixLoop)) {
+  throw new Error(`implement-tickets needs args.fixLoop to be an absolute path, not ${JSON.stringify(A.fixLoop)}`)
+}
 if (!A.spec && !(A.tickets && A.tickets.length)) {
   throw new Error('implement-tickets needs args.spec (spec issue number) or args.tickets (ticket numbers)')
 }
-const MAX_FIX_ROUNDS = A.maxFixRounds ?? 2
+const MAX_FIX_ROUNDS = A.maxFixRounds ?? 3
+if (!Number.isInteger(MAX_FIX_ROUNDS) || MAX_FIX_ROUNDS < 1) {
+  throw new Error(`implement-tickets needs args.maxFixRounds to be a whole number of 1 or more, not ${JSON.stringify(A.maxFixRounds)}`)
+}
+if (!A.fixLoop && !A.planOnly) {
+  throw new Error('implement-tickets needs args.fixLoop (the absolute path of review-fix-loop\'s workflows/review-fix-loop.js)')
+}
 const WAIT_ROUNDS = A.waitRounds ?? 3
+// Checked here, before any build, as the fix loop checks it: a bad value would otherwise fail every PR's
+// fix loop after its build, review and wait had run.
+if (!Number.isInteger(WAIT_ROUNDS) || WAIT_ROUNDS < 1) {
+  throw new Error(`implement-tickets needs args.waitRounds to be a whole number of 1 or more, not ${JSON.stringify(A.waitRounds)}`)
+}
 
 // At most 4 agents run at once, whatever the host allows.
 const MAX_PARALLEL = 4
@@ -52,9 +77,18 @@ function limit(fn) {
   })
 }
 const run = (prompt, opts) => limit(() => agent(prompt, opts))
+// The fix loop runs its agents one after another, so a nested run holds one of the 4 slots while it runs.
+// Fix loops also run one at a time: each checks out its PR's branch, commits and pushes in the one working
+// tree, so two at once would commit one PR's fixes on the other's branch.
+let fixLoops = Promise.resolve()
+const runFixLoop = loopArgs => {
+  const next = fixLoops.then(() => limit(() => workflow({ scriptPath: A.fixLoop }, loopArgs)))
+  fixLoops = next.catch(() => {})
+  return next
+}
 
-// Models: opus where correctness is decided (code, review, audit, fix); sonnet for
-// reading and writing prose; haiku for polling.
+// Models: opus where correctness is decided (code, review); sonnet for reading and writing prose,
+// and posting the review; haiku for polling. The fix loop picks its own models.
 const OPUS = 'opus'
 const SONNET = 'sonnet'
 const HAIKU = 'haiku'
@@ -64,6 +98,16 @@ const ledger = []
 const note = (ticket, step, kind, items) => {
   for (const text of items || []) ledger.push({ ticket, step, kind, text })
 }
+// agent() throws after 6 stalls, 5 schema failures or a spent budget. A step after Plan treats a throw
+// as an agent that returned nothing, so a retry or a ticket stacked above it goes the way it would then.
+const tryRun = async (ticket, step, prompt, opts) => {
+  try {
+    return await run(prompt, opts)
+  } catch (e) {
+    note(ticket, step, 'deviation', [`The ${opts.label} agent threw: ${e && e.message}`])
+    return null
+  }
+}
 
 // A worktree keeps its branch checked out, and git refuses to check out a branch another worktree holds,
 // so every agent that checks out a branch detaches when its work ends, pushed or not, freeing it for the next agent's worktree.
@@ -71,7 +115,7 @@ const RELEASE = `When your work ends, pushed or not, run \`git switch --detach\`
 
 const RULES = `
 Rules for every step of this run:
-- Follow the repository's AGENTS.md, CONTRIBUTING.md and any CLAUDE.md, and the spec and ticket.
+- The spec and the ticket define the work. Each step below names the repository rules and skills it needs.
 - We value correctness first, then performance, then code quality.
 - Continue without asking the user. Use your best judgement to unblock yourself, and record every
   judgement call in "decisions" and every point where you did not do what a skill or this prompt says
@@ -110,6 +154,7 @@ const PLAN_SCHEMA = {
   type: 'object',
   properties: {
     repo: STR,
+    workingRepo: STR,
     defaultBranch: STR,
     spec: { type: 'object', properties: { number: INT, title: STR, url: STR } },
     tickets: {
@@ -120,7 +165,7 @@ const PLAN_SCHEMA = {
           number: INT, title: STR, url: STR, state: STATE,
           labels: STRS,
           blockedBy: { type: 'array', items: INT },
-          openPr: { type: ['object', 'null'], properties: { number: INT, url: STR, branch: STR, merged: { type: 'boolean' } } },
+          openPr: { type: ['object', 'null'], properties: { number: INT, url: STR, branch: STR, headRepo: STR, merged: { type: 'boolean' } } },
         },
         required: ['number', 'title', 'state', 'labels', 'blockedBy'],
       },
@@ -219,38 +264,10 @@ const WAIT_SCHEMA = {
   required: ['headSha', 'routineReviewLanded', 'ci', 'failingChecks', 'deviations'],
 }
 
-const AUDIT_SCHEMA = {
+const POST_SCHEMA = {
   type: 'object',
-  properties: {
-    headSha: STR,
-    unresolved: FINDINGS,
-    handoffPath: STR,
-    needsDecision: { type: 'array', items: { type: 'object', properties: { id: STR, question: STR }, required: ['id', 'question'] } },
-    resolvable: STRS,
-    ci: { type: 'string', enum: ['passed', 'failed', 'pending', 'none'] },
-    counts: {
-      type: 'object',
-      properties: { total: INT, unresolved: INT, addressed: INT, refuted: INT, needsDecision: INT },
-      required: ['total', 'unresolved', 'addressed', 'refuted', 'needsDecision'],
-    },
-    deviations: STRS,
-  },
-  required: ['headSha', 'unresolved', 'handoffPath', 'needsDecision', 'ci', 'counts', 'deviations'],
-}
-
-const FIX_SCHEMA = {
-  type: 'object',
-  properties: {
-    headSha: STR,
-    pushed: { type: 'boolean' },
-    fixed: STRS,
-    refuted: STRS,
-    needsDecision: STRS,
-    checks: CHECKS,
-    decisions: STRS,
-    deviations: STRS,
-  },
-  required: ['headSha', 'pushed', 'fixed', 'refuted', 'needsDecision', 'checks', 'decisions', 'deviations'],
+  properties: { posted: { type: 'boolean' }, url: STR, login: STR, decisions: STRS, deviations: STRS },
+  required: ['posted', 'login', 'decisions', 'deviations'],
 }
 
 const SYNC_SCHEMA = {
@@ -292,16 +309,21 @@ Repository: ${A.repo || 'the GitHub repository of the current working directory 
 ${A.spec ? `Spec issue: #${A.spec}.` : 'No spec issue was given.'}
 ${ticketScope}
 
-1. Read the spec issue and every ticket in scope: body, labels, state, comments. Use the GitHub MCP tools
-   (load them with ToolSearch). Follow docs/agents/issue-tracker.md if the repository has one.
-2. For each ticket, list its blockers from GitHub's native issue dependencies (blocked_by), and from any
+1. Read the spec issue and every ticket in scope: body, labels, state, comments. Use GitHub's REST API with
+   \`gh api\`: \`repos/<owner>/<name>/issues/<n>\`, \`.../issues/<n>/comments\`, the spec's
+   \`.../issues/<n>/sub_issues\`, and \`repos/<owner>/<name>/pulls?state=open\`. GraphQL may be refused, so do not
+   use \`gh issue\` or \`gh pr\` commands, even where docs/agents/issue-tracker.md names them.
+2. For each ticket, list its blockers from GitHub's native issue dependencies
+   (\`gh api repos/<owner>/<name>/issues/<n>/dependencies/blocked_by\`), and from any
    "Blocked by: #n" line in its body. For each blocker, record its state, and the branch of its merged or
    open PR if it has one. State is exactly "open" or "closed"; put anything else you know in "note".
 3. Record any PR already open for a ticket (it closes or references the ticket), so the run updates it
-   instead of opening a second.
+   instead of opening a second. Record as headRepo the owner/name of the repository its head branch is in
+   (\`head.repo.full_name\`); a PR from a fork has a head branch outside this repository.
 4. List the checks a change in this repository must pass, as exact commands, from AGENTS.md,
    CONTRIBUTING.md, CI workflows and the spec.
-5. Record the default branch.
+5. Record the default branch, and as workingRepo the owner/name of the working directory's \`origin\` remote
+   (\`git remote get-url origin\`), which is where the build agents fetch and push.
 6. Set reviewRoutine to whether \`.github/workflows/claude-review.yml\` exists on the default branch of the
    repository (the Claude review routine).
 Return every ticket in scope, including ones that are closed or not labelled ready-for-agent, with their
@@ -324,6 +346,7 @@ if (A.routine !== undefined) {
   note(null, 'plan', 'deviation', ['The plan did not report whether .github/workflows/claude-review.yml exists; Claude review routine off.'])
 }
 const REPO = plan.repo
+const sameRepo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
 const explicit = !!(A.tickets && A.tickets.length)
 const inScope = plan.tickets.filter(t => {
   const ok = t.state === 'open' && (explicit || t.labels.includes('ready-for-agent'))
@@ -351,6 +374,11 @@ for (const t of inScope) visit(t.number, [])
 log(`${inScope.length} ticket(s) to build on ${BASE}: ${inScope.map(t => '#' + t.number).join(', ') || 'none'}`)
 if (A.planOnly || !inScope.length) {
   return { plan, base: BASE, inScope: inScope.map(t => t.number), ledger }
+}
+// Builds fetch and push to origin of the working directory, while PRs open on the requested repository.
+const requestedRepo = A.repo || REPO
+if (requestedRepo && plan.workingRepo && !sameRepo(requestedRepo, plan.workingRepo)) {
+  throw new Error(`implement-tickets was asked to build in ${requestedRepo}, but the working directory is a clone of ${plan.workingRepo}; start the run from a clone of ${requestedRepo}. Nothing was built.`)
 }
 
 // ---------------------------------------------------------------------------
@@ -401,11 +429,16 @@ function openTicket(t) {
       blockerPrs[b] = r
     }
     const { base, mergeIn } = baseFor(t, blockerPrs)
-    // A merged PR is history: a new PR continues the ticket.
-    const openPr = t.openPr && !t.openPr.merged ? t.openPr : null
+    // A merged PR is history: a new PR continues the ticket. A PR whose branch is in another repository
+    // (a fork), or whose repository the plan did not report, is not this run's to push to.
+    let openPr = t.openPr && !t.openPr.merged ? t.openPr : null
+    if (openPr && !sameRepo(openPr.headRepo, REPO)) {
+      note(t.number, 'build', 'decision', [`Did not continue PR #${openPr.number}: its branch is in ${openPr.headRepo || 'a repository the plan did not report'}, not ${REPO}.`])
+      openPr = null
+    }
 
     // Build: tdd in its own worktree.
-    const build = await run(`Implement ticket #${t.number} ("${t.title}") of ${REPO} with test-driven development.
+    const build = await tryRun(t.number, 'build', `Implement ticket #${t.number} ("${t.title}") of ${REPO} with test-driven development.
 ${RULES}
 
 Ticket: ${t.url || '#' + t.number}. ${plan.spec ? `Spec: #${plan.spec.number} (${plan.spec.url || ''}).` : ''}
@@ -414,6 +447,8 @@ Read the ticket and spec in full before you write code. Their acceptance criteri
 Branch: you are in a fresh git worktree. Run \`git fetch origin ${base}${mergeIn.map(b => ' ' + b).join('')}\`, then create a
 branch for this ticket from \`origin/${base}\`${openPr ? `, or check out the existing PR branch \`${openPr.branch}\` and continue it` : ''}.
 Name it with a type prefix and the ticket number, for example \`feat/${t.number}-<slug>\`.
+An earlier try at this step may have pushed already: list \`git ls-remote --heads origin '*/${t.number}-*'\` first. If a
+branch for this ticket already exists on origin, check it out and continue it instead of creating a second one.
 ${mergeIn.length ? `This ticket has more than one blocker: merge ${mergeIn.map(b => '`origin/' + b + '`').join(', ')} into your branch first.` : ''}
 
 How to work (this is the mattpocock-skills:implement procedure, which agents cannot invoke themselves):
@@ -430,6 +465,7 @@ How to work (this is the mattpocock-skills:implement procedure, which agents can
    (signed, conventional messages). Push the branch to origin. Do not open the PR; the next agent does.
    ${RELEASE}
 
+Return as headSha the commit you pushed, read back from origin; return no headSha if the push did not go through.
 Mark each acceptance criterion met or not met, with its evidence. If you cannot make progress, return
 status "blocked" with the reason; still push any commits worth keeping.`, {
       label: `build #${t.number}`, phase: 'Build', model: OPUS, isolation: 'worktree', schema: BUILD_SCHEMA,
@@ -441,9 +477,14 @@ status "blocked" with the reason; still push any commits worth keeping.`, {
       note(t.number, 'build', 'deviation', [`Blocked: ${build.blocker || 'no reason given'}`])
       return null
     }
+    // No pushed head means no PR can open: a refused or prompted push still lets the agent say done.
+    if (!build.headSha) {
+      note(t.number, 'build', 'deviation', [`The build reported done but pushed nothing; the push may have been refused. No PR was opened for ${build.branch || 'its branch'}.`])
+      return null
+    }
 
     // Open (or update) the draft PR, stacked on its base.
-    const pr = await run(`Open or update the draft pull request for ticket #${t.number} of ${REPO}.
+    const pr = await tryRun(t.number, 'pr', `Open or update the draft pull request for ticket #${t.number} of ${REPO}.
 ${RULES}
 
 Branch \`${build.branch}\` is pushed with the ticket's commits; its base is \`${build.base}\`.
@@ -484,7 +525,7 @@ function finishTicket(t) {
     let head = pr.headSha
 
     // Independent review: a fresh agent that did not write the code.
-    const review = await run(`Review pull request #${pr.number} of ${REPO} (ticket #${t.number}) independently.
+    const review = await tryRun(t.number, 'review', `Review pull request #${pr.number} of ${REPO} (ticket #${t.number}) independently.
 ${RULES}
 
 You did not write this code. Review only this ticket's own commits: the diff \`origin/${pr.base}...origin/${o.branch}\` at
@@ -502,61 +543,54 @@ departure from preference with no consequence and no cited rule is not a finding
 not review as limits. ${HANDOFF}`, {
       label: `review #${t.number}`, phase: 'Review', model: OPUS, schema: REVIEW_SCHEMA,
     })
-    let pending = []
-    let handoffPath = review && review.handoffPath
-    const reviewPath = handoffPath
+    let reviewFindings = []
+    const reviewPath = review && absolutePath(review.handoffPath) ? review.handoffPath : ''
     if (review) {
       note(t.number, 'review', 'decision', review.decisions)
       note(t.number, 'review', 'deviation', review.deviations)
       note(t.number, 'review', 'deviation', review.limits.map(l => `Review limit: ${l}`))
-      pending = review.findings
+      reviewFindings = review.findings
     } else {
-      note(t.number, 'review', 'deviation', [`The independent review agent failed; only ${USE_ROUTINE ? 'the routine review, PR threads and CI were' : 'PR threads and CI were'} audited.`])
+      note(t.number, 'review', 'deviation', [`The independent review agent failed; the fix loop audits only ${USE_ROUTINE ? 'the routine review, PR threads and CI' : 'PR threads and CI'}.`])
     }
 
-    const rounds = []
-    let audited = false
-    let ci = null
-    for (let round = 1; round <= MAX_FIX_ROUNDS; round++) {
-      const entry = { round }
-      rounds.push(entry)
-      // Fix the independent review's findings first (round 1), then whatever the audit finds open.
-      if (pending.length) {
-        if (!absolutePath(handoffPath)) {
-          note(t.number, `fix r${round}`, 'deviation', ['Open findings have no absolute handoff path.'])
-          break
-        }
-        const fix = await run(`Fix the review findings on pull request #${pr.number} of ${REPO}.
+    // The fix loop audits only the feedback on the PR, so the independent review is posted there first.
+    let postedAs = ''
+    if (review) {
+      const post = await tryRun(t.number, 'post review', `Post the independent review of pull request #${pr.number} of ${REPO} (ticket #${t.number}).
 ${RULES}
 
-1. Run \`company-skills:review-fix\` with \`${handoffPath}\` as its only argument. It reads that file's
-   JSON array of findings, checks out the PR's head branch \`${o.branch}\`, and ends with verified fixes
-   in the working tree and its checks passing.
-2. Then commit and push the fixes with \`company-skills:authoring-pull-requests\`, to \`${o.branch}\` only,
-   with two changes for a stack: its <base> is \`${o.base}\` for the signature range, and you never
-   re-sign the branch by rebase (if a commit needs a new signature, record a deviation instead).
-   Leave the PR's title, body and links unchanged: skip its step that updates an open PR, and make
-   no \`company-skills:linking-github-issues\` call. Do not reply to or resolve threads. ${RELEASE}`, {
-          label: `fix #${t.number} r${round}`, phase: 'Fix', model: OPUS, isolation: 'worktree', schema: FIX_SCHEMA,
-        })
-        if (!fix) {
-          note(t.number, `fix r${round}`, 'deviation', ['The fix agent failed.'])
-          entry.fix = null
-          break
-        }
-        note(t.number, `fix r${round}`, 'decision', fix.decisions)
-        note(t.number, `fix r${round}`, 'deviation', fix.deviations)
-        if (fix.needsDecision.length) note(t.number, `fix r${round}`, 'decision', fix.needsDecision.map(x => `Needs a person: ${x}`))
-        if (fix.pushed) head = fix.headSha
-        else note(t.number, `fix r${round}`, 'deviation', ['The fix agent pushed nothing; the head is unchanged.'])
-        entry.fix = { fixed: fix.fixed.length, refuted: fix.refuted.length, needsDecision: fix.needsDecision.length }
+Use \`company-skills:review-post\` to post it as one review on ${pr.url || 'the PR'}. The reviewed commit is ${review.reviewedSha}.
+An earlier try at this step may have posted already: list the PR's reviews first. If a review of ${review.reviewedSha} from
+this run's independent review is already posted, post nothing more, return posted true with its URL and login, and
+record a decision.
+The source is this run's independent review agent on model ${OPUS}${review.skillsUsed.length ? `, using ${review.skillsUsed.map(x => '`' + x + '`').join(', ')}` : ''}. Post even with no findings: the review attestation records that the
+commit was reviewed. If the PR's head is no longer ${review.reviewedSha}, post the summary-only attestation
+review-post offers for that case, and record a deviation. Do not change code, resolve threads or reply to them,
+request a review, or change the PR's draft state.
+Return in login the GitHub login, without the @, of the account the review was posted as (the review's author,
+or \`gh api user --jq .login\`), or an empty string if nothing was posted.
+${reviewPath ? `The review's findings are in \`${reviewPath}\`: pass review-post that file's path, never the findings themselves.`
+  : `Write the findings below to a file in your scratchpad directory, or another directory outside the repository,
+and pass review-post that file's path, never the findings themselves:
+${JSON.stringify(reviewFindings, null, 2)}`}`, {
+        label: `post review #${t.number}`, phase: 'Review', model: SONNET, schema: POST_SCHEMA,
+      })
+      if (!post) note(t.number, 'post review', 'deviation', ['The agent that posts the independent review failed; the fix loop cannot see its findings.'])
+      else {
+        note(t.number, 'post review', 'decision', post.decisions)
+        note(t.number, 'post review', 'deviation', post.deviations)
+        if (post.posted) postedAs = String(post.login || '').trim().replace(/^@/, '').toLowerCase()
+        if (!post.posted) note(t.number, 'post review', 'deviation', ['The independent review was not posted; the fix loop cannot see its findings.'])
       }
+    }
 
-      // Monitor: wait for CI on the current head, and for the Claude review routine's review when it is on.
-      // Polling is haiku's job, so this step runs with the routine off too; it then only waits for CI.
-      let wait = null
-      for (let w = 1; w <= WAIT_ROUNDS; w++) {
-        const got = await run(USE_ROUTINE ? `Check pull request #${pr.number} of ${REPO} for the Claude review routine's review and CI.
+    // Wait for CI on the PR's first head, and for the Claude review routine's review when it is on, so
+    // the fix loop's first audit sees them. The fix loop never requests a review, and on a draft it waits
+    // for CI only. Polling is haiku's job, so this step runs with the routine off too.
+    let wait = null
+    for (let w = 1; w <= WAIT_ROUNDS; w++) {
+      const got = await tryRun(t.number, 'wait', USE_ROUTINE ? `Check pull request #${pr.number} of ${REPO} for the Claude review routine's review and CI.
 Do not change anything except as step 1 says.
 1. If no review from \`cipherstash-agent\` is requested or submitted for head ${head}, and no comment whose
    first line starts "@cipherstash-agent review" was posted after that head was pushed, start the Claude
@@ -565,109 +599,90 @@ Do not change anything except as step 1 says.
    for its check runs to finish. Use the Monitor tool with an until-loop if you have one. Otherwise check
    with Bash, \`sleep 120\` between checks. If waiting is blocked, check once and return.
 3. Return the current head, whether that review landed (and its URL), CI's state and the failing checks.`
-          : `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
+        : `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
 1. Wait up to 15 minutes for the check runs on the PR's current head to finish. Use the Monitor tool with an
    until-loop if you have one. Otherwise check with Bash, \`sleep 120\` between checks. If waiting is
    blocked, check once and return.
 2. Return the current head, CI's state and the failing checks. Return routineReviewLanded false: this
    repository has no Claude review routine.`, {
-          label: `wait #${t.number} r${round}.${w}`, phase: 'Fix', model: HAIKU, schema: WAIT_SCHEMA,
-        })
-        if (!got) continue
-        wait = got
-        note(t.number, `wait r${round}`, 'deviation', wait.deviations)
-        if ((wait.routineReviewLanded || !USE_ROUTINE) && wait.ci !== 'pending') break
-      }
-      if (USE_ROUTINE && (!wait || !wait.routineReviewLanded)) {
-        note(t.number, `wait r${round}`, 'deviation', [`The Claude review routine had not reviewed ${head} after ${WAIT_ROUNDS} waits; audited without it.`])
-      }
-      if (!wait) note(t.number, `wait r${round}`, 'deviation', [`No wait agent reported CI on ${head}; the audit checks it once.`])
-
-      // Audit every piece of review feedback on the PR against its head.
-      const audit = await run(`Audit the review feedback on pull request #${pr.number} of ${REPO} with \`company-skills:review-audit\`.
-${RULES}
-
-Audit every thread, review body and comment, from people and bots, against the PR's current head. Read the
-code each verdict rests on. Do not resolve threads, post, or push. Reconcile your counts: total must equal
-unresolved + addressed + refuted + needsDecision.
-${reviewPath ? `Audit the independent review findings from \`${reviewPath}\` against the head too, keeping their ids.` : ''}
-${!wait ? `No agent has reported CI on the head. Check CI's state on the PR's current head once; do not wait for it.
-Add each failing check as an unresolved finding with its log excerpt as evidence and source "CI".`
-  : wait.ci === 'failed' ? `CI is failing on the head: ${wait.failingChecks.join(', ')}. Add each failing check as an unresolved finding with its log excerpt as evidence and source "CI".` : ''}
-Report CI's state on the head as "ci". For the unresolved findings only: ${HANDOFF}`, {
-        label: `audit #${t.number} r${round}`, phase: 'Fix', model: OPUS, schema: AUDIT_SCHEMA,
+        label: `wait #${t.number}.${w}`, phase: 'Review', model: HAIKU, schema: WAIT_SCHEMA,
       })
-      if (!audit) {
-        note(t.number, `audit r${round}`, 'deviation', ['The review-audit agent failed.'])
-        break
-      }
-      note(t.number, `audit r${round}`, 'deviation', audit.deviations)
-      const c = audit.counts
-      if (c.total !== c.unresolved + c.addressed + c.refuted + c.needsDecision) {
-        note(t.number, `audit r${round}`, 'deviation', [`Audit counts do not reconcile: ${JSON.stringify(c)}`])
-      }
-      if (audit.needsDecision.length) {
-        note(t.number, `audit r${round}`, 'decision', audit.needsDecision.map(d => `Needs a person: ${d.id}: ${d.question}`))
-      }
-      audited = true
-      entry.audit = c
-      head = audit.headSha
-      handoffPath = audit.handoffPath
-      pending = audit.unresolved
-      // The audit reads CI after the wait, so its state wins. The script gates on CI itself rather than
-      // trusting the audit to have listed every failing check: a failing CI with no CI finding gets one.
-      if (!audit.ci) note(t.number, `audit r${round}`, 'deviation', [`The audit did not report CI's state on ${head}.`])
-      ci = audit.ci || (wait && wait.ci) || 'unknown'
-      entry.ci = ci
-      if (ci === 'pending') note(t.number, `audit r${round}`, 'deviation', [`CI was still running on ${head} when it was audited.`])
-      if (ci === 'failed' && !pending.some(f => /^ci\b/i.test(f.source || ''))) {
-        const checks = wait && wait.ci === 'failed' && wait.failingChecks.length ? wait.failingChecks.join(', ') : ''
-        note(t.number, `audit r${round}`, 'deviation', [`CI is failing on ${head} but the audit listed no CI finding; added one.`])
-        const ciFinding = {
-          id: 'CI', severity: 'major', location: `CI on ${head}`,
-          claim: `CI is failing on the PR's head${checks ? `: ${checks}` : ''}.`,
-          evidence: `CI's state on ${head} is "failed", and the audit listed no CI finding. Read the failing check runs' logs.`,
-          source: 'CI',
-        }
-        const hadFindings = pending.length > 0
-        pending = [...pending, ciFinding]
-        if (round < MAX_FIX_ROUNDS && (!hadFindings || absolutePath(handoffPath))) {
-          const prepared = await run(`Prepare the CI handoff for PR #${pr.number}. Start with
-${hadFindings ? `the array read from \`${handoffPath}\`` : 'an empty array'}. Append this finding:
-${JSON.stringify(ciFinding)}
-Write the resulting array to a new private temporary file outside the repository accessible to the next agent.
-Return its absolute path as handoffPath.`, {
-            label: `CI handoff #${t.number} r${round}`, phase: 'Fix', model: HAIKU,
-            schema: { type: 'object', properties: { handoffPath: STR }, required: ['handoffPath'] },
-          })
-          handoffPath = prepared && prepared.handoffPath
-        }
-      }
-      if (!pending.length) break
-      if (round === MAX_FIX_ROUNDS) {
-        note(t.number, 'fix', 'deviation', [`${pending.length} finding(s) still open after ${MAX_FIX_ROUNDS} rounds: ${pending.map(f => f.id).join(', ')}`])
+      if (!got) continue
+      wait = got
+      note(t.number, 'wait', 'deviation', wait.deviations)
+      if ((wait.routineReviewLanded || !USE_ROUTINE) && wait.ci !== 'pending') break
+    }
+    if (USE_ROUTINE && (!wait || !wait.routineReviewLanded)) {
+      note(t.number, 'wait', 'deviation', [`The Claude review routine had not reviewed ${head} after ${WAIT_ROUNDS} waits; the fix loop audits without it.`])
+    }
+    if (!wait) note(t.number, 'wait', 'deviation', [`No wait agent reported CI on ${head}; the fix loop checks it.`])
+
+    // Fix: the fix loop works the PR's feedback through, round after round, under its own rules.
+    // Always a URL: a bare number would be read against the checkout's repository, which may not be REPO.
+    const loopArgs = { pr: pr.url || `https://github.com/${REPO}/pull/${pr.number}`, rounds: MAX_FIX_ROUNDS }
+    if (A.waitRounds !== undefined) loopArgs.waitRounds = A.waitRounds
+    let loop = null
+    try {
+      loop = await runFixLoop(loopArgs)
+      if (!loop) note(t.number, 'fix loop', 'deviation', [`The fix loop returned nothing for PR #${pr.number}; its feedback was not worked through.`])
+    } catch (e) {
+      note(t.number, 'fix loop', 'deviation', [`The fix loop failed on PR #${pr.number}: ${e && e.message}`])
+    }
+    const criteriaOpen = build.criteria.filter(x => !x.met).map(x => x.criterion)
+    if (!loop) {
+      return {
+        ticket: t.number, status: 'not fixed', ci: (wait && wait.ci) || 'unknown',
+        pr: pr.url, branch: o.branch, base: o.base, head, criteriaOpen, openFindings: [], fixLoop: null,
       }
     }
-
-    // Clean needs CI seen to pass, or no CI at all: a head whose CI is still running, or was never
-    // reported, has not been shown to pass, however few findings the audit left open.
+    for (const e of loop.ledger || []) note(t.number, `fix loop: ${e.step}`, e.kind, [e.text])
+    const brief = f => ({ id: f.id, severity: f.severity, location: f.location, claim: f.claim })
+    // A came-back finding that still keeps the run going is in both open and cameBack: list it once.
+    const openKeys = new Set((loop.open || []).map(f => f.key))
+    const openFindings = [...(loop.open || []), ...(loop.cameBack || []).filter(f => !openKeys.has(f.key))].map(brief)
+    // The fix loop acts only on trusted feedback (ADR 0014). If the account the independent review was
+    // posted as is not trusted, the fix loop filed those findings under untrusted and never fixed them.
+    const ownUntrusted = postedAs
+      ? (loop.untrusted || []).filter(f => (f.authors || []).some(a => String(a).trim().replace(/^@/, '').toLowerCase() === postedAs))
+      : []
+    if (ownUntrusted.length) {
+      note(t.number, 'fix loop', 'deviation', [`The independent review was posted as @${postedAs}, which the fix loop does not trust, so its findings were not acted on: ${ownUntrusted.map(f => `${f.id} (${f.location}: ${f.claim})`).join('; ')}.`])
+    }
+    const ci = loop.ci || 'unknown'
+    // Clean needs the fix loop to have stopped with nothing open, and CI seen to pass or no CI at all: a
+    // head whose CI is still running, or was never reported, has not been shown to pass.
     const ciOk = ci === 'passed' || ci === 'none'
     return {
       ticket: t.number,
-      status: pending.length ? 'open findings' : !audited ? 'not audited' : ciOk ? 'clean' : `ci ${ci}`,
+      status: openFindings.length ? 'open findings'
+        : loop.stop !== 'nothing open' ? `stopped: ${loop.stop}`
+        : ciOk ? 'clean' : `ci ${ci}`,
       ci,
-      pr: pr.url, branch: o.branch, base: o.base, head,
-      criteriaOpen: build.criteria.filter(x => !x.met).map(x => x.criterion),
-      openFindings: pending.map(f => ({ id: f.id, severity: f.severity, location: f.location, claim: f.claim })),
-      rounds,
+      pr: pr.url, branch: o.branch, base: o.base, head: loop.head || head,
+      criteriaOpen,
+      openFindings,
+      fixLoop: {
+        stop: loop.stop, rounds: (loop.rounds || []).length, maxRounds: MAX_FIX_ROUNDS,
+        reportUrl: loop.report ? loop.report.reportUrl || null : null,
+        commentUrl: loop.comment ? loop.comment.url || null : null,
+        cameBack: (loop.cameBack || []).map(f => f.id),
+        needsDecision: loop.needsDecision || [],
+        reportOnly: (loop.reportOnly || []).map(brief),
+        untrusted: loop.untrusted || [],
+        notReviewed: loop.notReviewed || [],
+      },
     }
   })()
   return finished[t.number]
 }
 
-const results = await Promise.all(inScope.map(t => finishTicket(t).catch(e => {
+const results = await Promise.all(inScope.map(t => finishTicket(t).catch(async e => {
   note(t.number, 'run', 'deviation', [`Ticket chain threw: ${e && e.message}`])
-  return { ticket: t.number, status: 'failed' }
+  // A PR that opened before the throw stays in the result, so the report still names it.
+  const o = opened[t.number] ? await opened[t.number].catch(() => null) : null
+  return o
+    ? { ticket: t.number, status: 'failed', pr: o.pr.url, branch: o.branch, base: o.base, head: o.pr.headSha }
+    : { ticket: t.number, status: 'failed' }
 })))
 
 // ---------------------------------------------------------------------------
@@ -686,7 +701,7 @@ if (stacked.length) {
     .map(n => results.find(r => r.ticket === n))
     .filter(r => r && r.branch)
     .map(r => ({ ticket: r.ticket, branch: r.branch, base: r.base }))
-  sync = await run(`Rebase fixes up the PR stack of ${REPO}, in this order. Each entry's branch is stacked on its base.
+  sync = await tryRun(null, 'stack', `Rebase fixes up the PR stack of ${REPO}, in this order. Each entry's branch is stacked on its base.
 ${RULES}
 
 ${JSON.stringify(edges, null, 2)}
@@ -694,6 +709,7 @@ ${JSON.stringify(edges, null, 2)}
 Follow the \`company-skills:stacking-pull-requests\` skill's rules for a rebase: \`commit.gpgsign\` must print \`true\`
 (otherwise rebase nothing, and record it), the signature check runs before each push, and you never write a bare \`--force\`.
 Its one-push procedure is for a single line of branches. This stack can branch, so rebase and push one entry at a time, as below.
+Never check out a branch itself: another worktree may hold it, and git refuses a branch another worktree holds.
 Start with \`git fetch origin\`, and record \`git rev-parse origin/<branch>\` for every branch and base above. Then, for
 each entry in order, where its base is not \`${BASE}\`:
 - Run \`git fetch origin\`, so its base is GitHub's current commit. If \`origin/<branch>\` is no longer its recorded commit,
@@ -702,19 +718,34 @@ each entry in order, where its base is not \`${BASE}\`:
 - If \`git rev-list --merges origin/<base>..<its recorded commit>\` prints anything, a second blocker was merged into the branch.
   A rebase would copy that blocker's commits or keep a stale merge, so do not rebase it: record it as "skipped" with the
   merge commit, mark every entry stacked on it "skipped", and go on with the others.
-- Otherwise start from GitHub's copy, never a stale local one: \`git switch -C <branch> <its recorded commit>\`, then
-  \`git rebase origin/<base>\`. Git skips the commits whose change \`origin/<base>\` already has.
+- Otherwise start from GitHub's copy, never a stale local one, detached: \`git switch --detach origin/<branch>\`, which
+  the check above found is still its recorded commit, then \`git rebase origin/<base>\`. Git skips the commits whose
+  change \`origin/<base>\` already has.
 - If the rebase conflicts, run \`git rebase --abort\` and record the branch, the commits and the files that conflict.
   Never resolve a conflict. Mark every entry stacked on that branch "skipped", and go on with the others.
 - Rerun the checks (${plan.checks.map(c => '`' + c + '`').join('; ') || 'the repository checks'}), then push with
-  \`git push --force-with-lease=<branch>:<its recorded commit> origin <branch>\`. If GitHub refuses the push,
-  someone else pushed: record "push refused" with their commits, and mark every entry stacked on it "skipped".
-Do not touch \`${BASE}\`. After each branch, pushed or not, run \`git switch --detach\`, so no branch stays checked out in this worktree.`, {
+  \`git push --force-with-lease=<branch>:<its recorded commit> origin HEAD:refs/heads/<branch>\`, and return the pushed
+  commit as that rebase's headSha. If GitHub refuses the push, someone else pushed: record "push refused" with their
+  commits, and mark every entry stacked on it "skipped".
+Do not touch \`${BASE}\`. After each branch, pushed or not, stay detached
+(\`git switch --detach\`), so no branch stays checked out in this worktree.`, {
     label: 'sync stack', phase: 'Stack', model: OPUS, isolation: 'worktree', schema: SYNC_SCHEMA,
   })
   if (sync) {
     note(null, 'stack', 'decision', sync.decisions)
     note(null, 'stack', 'deviation', sync.deviations)
+    // A rebase pushed after the fix loop moves that ticket's head to a commit no review saw and whose CI is
+    // unknown, so the ticket is no longer clean.
+    const plainBranch = b => String(b || '').trim().replace(/^origin\//, '')
+    for (const m of sync.rebases || []) {
+      if (!m.headSha || m.result !== 'rebased') continue
+      const r = results.find(x => x.branch && plainBranch(x.branch) === plainBranch(m.branch))
+      if (!r || r.head === m.headSha) continue
+      r.head = m.headSha
+      r.ci = 'unknown'
+      if (r.status === 'clean') r.status = 'stack rebase not reviewed'
+      note(r.ticket, 'stack', 'deviation', [`The stack sync rebased ${m.branch} onto ${m.onto} at ${m.headSha}, after the fix loop: no review saw that commit and its CI is unknown.`])
+    }
   } else {
     note(null, 'stack', 'deviation', ['The stack sync agent failed; fixes were not rebased up the stack.'])
   }
@@ -730,9 +761,13 @@ const summary = {
   skipped: plan.tickets.filter(t => !byNum[t.number]).map(t => t.number),
   stackSync: sync ? sync.rebases : null,
 }
-const report = await run(`Write the run report for this implementation run with \`company-skills:run-report\`.
+const report = await tryRun(null, 'report', `Write the run report for this implementation run with \`company-skills:run-report\`.
 The run was unattended. Every entry below is a decision or a deviation from it; report each one with its
-analysis and impact. Then, for the person: each PR, its place in the stack, its CI state and open findings;
+analysis and impact. Entries whose step starts "fix loop:" come from the review-fix-loop run on that ticket's PR.
+Then, for the person: each PR, its place in the chain, its CI state and open findings; for each PR, what its
+fix loop did (fixLoop: why it stopped, its rounds and cap, the findings that came back, the findings that need
+a person's decision, the minor and pre-existing findings it reported and never fixed, the feedback from outside
+the trusted sources, the fixes no automated review looked at, and links to its own run report and PR comment);
 the merge order for the stack; and what waits on them (decisions, reviews, merges).
 Do not change any code, PR, or issue.
 

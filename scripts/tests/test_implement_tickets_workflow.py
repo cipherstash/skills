@@ -185,11 +185,31 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
                         r["calls"].index(next(c for c in r["calls"] if c["label"] == "build #3")))
         self.assertIn("sync stack", labels(r, "sync"))
 
-    def test_runs_at_most_four_agents_at_once(self):
+    def test_without_the_agents_setting_runs_at_most_four_agents_at_once(self):
         r = run([ticket(n) for n in range(2, 12)])
         self.assertIsNone(r["error"])
         self.assertEqual(r["peak"], 4)
         self.assertEqual(len(labels(r, "build")), 10)
+
+    def test_agents_setting_raises_how_many_agents_run_at_once(self):
+        r = run([ticket(n) for n in range(2, 32)], agents=12)
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["peak"], 12)
+        self.assertEqual(len(labels(r, "build")), 30)
+
+    def test_a_bad_agents_value_stops_before_any_agent(self):
+        for bad in (0, -1, 1.5, "lots", "", "12", True, [4]):
+            with self.subTest(agents=bad):
+                r = run([ticket(2)], agents=bad)
+                self.assertIsNotNone(r["error"])
+                self.assertIn("args.agents", r["error"])
+                self.assertIn(json.dumps(bad), r["error"])
+                self.assertEqual(r["calls"], [])
+
+    def test_the_pr_step_updates_a_pr_an_earlier_try_opened(self):
+        r = run([ticket(2)])
+        pr = " ".join(prompt(r, "pr #2").split())
+        self.assertIn("if a pull request is open from `feat/2`, update that one instead of opening a second", pr)
 
     def test_uses_the_agreed_model_for_each_step(self):
         r = run([ticket(2)])
@@ -717,6 +737,21 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         front = text.split("---")[1]
         self.assertIn("name: implement-tickets", front)
         self.assertIn("disable-model-invocation: true", front)
+
+    def test_skill_passes_the_agents_setting_as_a_number(self):
+        text = self.SKILL.read_text()
+        hint = next(line for line in text.split("---")[1].splitlines() if line.startswith("argument-hint:"))
+        self.assertIn("[agents <n>]", hint)
+        body = " ".join(text.split("---", 2)[2].split())
+        self.assertIn("`agents <n>` sets `agents` as a number", body)
+        self.assertIn("default of 4", body)
+        self.assertIn("runtime's own cap still applies", body)
+        self.assertIn("When nothing follows `agents`, or another setting's keyword does, pass `\"\"`", body)
+
+    def test_skill_says_what_a_resume_does(self):
+        body = " ".join(self.SKILL.read_text().split("---", 2)[2].split())
+        self.assertIn("A resume reruns most of the run", body)
+        self.assertIn("a fresh run with `base <branch>` picks up the open pull requests", body)
 
     def test_skill_resolves_the_script_from_its_own_directory(self):
         text = self.SKILL.read_text()

@@ -257,6 +257,17 @@ class SharedTextTest(unittest.TestCase):
         self.assertIn("run code from the repository", entry)
         self.assertNotRegex(entry, r"\byes\b")
 
+    def test_fix_loop_docs_cite_adr_0017(self):
+        adr = flat(read(REPO / "docs/adr/0014-the-fix-loop-acts-only-on-trusted-feedback.md"))
+        self.assertIn("ADR 0017", adr)
+        self.assertNotIn("ADR 0002", adr)
+        text = read(REPO / "GLOSSARY.md")
+        entry = re.search(r"^\*\*Trusted feedback\*\*:\n(.+?)(?:\n\n|\Z)", text, re.M | re.S)
+        self.assertIsNotNone(entry)
+        entry = flat(entry.group(1))
+        self.assertIn("ADR 0017", entry)
+        self.assertNotIn("ADR 0002", entry)
+
     def test_contributing_language_rules_follow_adr_0017(self):
         contributing = read(REPO / "CONTRIBUTING.md")
         body = section(contributing, "Language skills")

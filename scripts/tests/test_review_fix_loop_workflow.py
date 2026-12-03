@@ -88,7 +88,8 @@ function canned(label, prompt) {
   if (label.startsWith('fix')) {
     const ids = [...prompt.matchAll(/"id": "([^"]+)"/g)].map(m => m[1]);
     return { headSha: 'h' + round(label), pushed: true, fixed: ids, refuted: [], needsDecision: [],
-             checks: [], decisions: [], deviations: [] };
+             checks: [], worktree: '/repo/.claude/worktrees/fix-' + round(label), worktreeLeft: false,
+             decisions: [], deviations: [] };
   }
   if (label.startsWith('wait')) {
     return { headSha: 'h' + round(label), draft: true, ci: 'passed', failingChecks: [], reviews: [], deviations: [] };
@@ -502,6 +503,112 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # ADR 0014: only the fix step runs in its own worktree, which the runtime gives it.
         isolated = {c["label"] for c in r["calls"] if c["isolation"] == "worktree"}
         self.assertEqual(isolated, {"fix r1"})
+
+    def test_every_fix_agent_runs_in_its_own_worktree_and_no_other_agent_does(self):
+        # Spec #272, ticket #275: the runtime gives each fix step a fresh worktree, so the person's
+        # checkout is never switched. Every other step only reads, or writes to GitHub.
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F2", "k2"), addressed=[addressed("A1", "k1", "T1")])})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
+        isolated = [c["label"] for c in r["calls"] if c["isolation"] == "worktree"]
+        self.assertEqual(isolated, ["fix r1", "fix r2"])
+        for c in r["calls"]:
+            if not c["label"].startswith("fix"):
+                self.assertIsNone(c["isolation"], c["label"])
+
+    def test_the_fix_agent_works_detached_on_the_head_and_pushes_head_to_the_branch(self):
+        # Ticket #275, PR #278 review F1: git refuses a branch another worktree holds, and a person who runs
+        # the loop by hand usually has the head branch checked out in their own clone. So the fix agent never
+        # checks the branch out: it works on the remote head commit, detached, in its own worktree, and
+        # pushes HEAD to the branch. Once it is done, it goes back to where its worktree started, so the
+        # runtime can remove a worktree left unchanged.
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        fix = prompt(r, "fix r1")
+        self.assertIn("You run in your own git worktree", fix)
+        self.assertIn("git branch --show-current", fix)
+        self.assertIn("git switch --detach FETCH_HEAD", fix)
+        self.assertIn("Never check out `feat/x` itself", fix)
+        self.assertIn("Do not run `gh pr checkout`", fix)
+        self.assertNotIn("check out the pull request's head branch", fix)
+        self.assertIn("HEAD:refs/heads/feat/x", fix)
+        self.assertNotIn("plain `git push`", fix)
+        start_at = fix.index("git branch --show-current")
+        detach_at = fix.index("git switch --detach FETCH_HEAD")
+        review_fix_at = fix.index("`company-skills:review-fix` with")
+        push_at = fix.index("HEAD:refs/heads/feat/x")
+        back_at = fix.index("switch this worktree back to the branch it started on")
+        self.assertLess(start_at, detach_at)
+        self.assertLess(detach_at, review_fix_at)
+        self.assertLess(review_fix_at, push_at)
+        self.assertLess(push_at, back_at)
+        self.assertIn("pushed or not", fix)
+        self.assertIn("Never change the session's own working directory", fix)
+
+    def test_a_fix_worktree_left_changed_does_not_stop_the_next_round(self):
+        # PR #278 review F2: round 1's fix worktree is left changed, so the runtime keeps it. It never held
+        # the head branch, so round 2's fix agent still works on the head, detached, and pushes.
+        left = {"headSha": "h1", "pushed": True, "fixed": ["F1"], "refuted": [], "needsDecision": [], "checks": [],
+                "worktree": "/repo/.claude/worktrees/wf-fix-1", "worktreeLeft": True,
+                "decisions": [], "deviations": ["uncommitted changes in a.go"]}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F2", "k2"), addressed=[addressed("A1", "k1", "T1")]),
+                 "fix r1": left})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
+        self.assertEqual(r["out"]["stop"], "nothing open")
+        self.assertEqual(r["out"]["head"], "h2")
+        self.assertEqual(r["out"]["worktreesLeft"], [{"round": 1, "path": "/repo/.claude/worktrees/wf-fix-1"}])
+        for label in ("fix r1", "fix r2"):
+            fix = prompt(r, label)
+            self.assertIn("git switch --detach FETCH_HEAD", fix, label)
+            self.assertIn("HEAD:refs/heads/feat/x", fix, label)
+            self.assertNotIn("check out the pull request's head branch", fix, label)
+
+    def test_the_fix_agent_reports_its_worktree_and_whether_it_left_it_changed(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        fix = prompt(r, "fix r1")
+        self.assertIn("git rev-parse --show-toplevel", fix)
+        self.assertIn('"worktree"', fix)
+        self.assertIn('"worktreeLeft"', fix)
+
+    def test_a_worktree_the_runtime_left_behind_is_named_with_its_path(self):
+        # Ticket #275: a fix worktree left changed is kept by the runtime, so the round's report names it.
+        left = {"headSha": "h1", "pushed": True, "fixed": ["F1"], "refuted": [], "needsDecision": [], "checks": [],
+                "worktree": "/repo/.claude/worktrees/wf-fix-1", "worktreeLeft": True,
+                "decisions": [], "deviations": ["uncommitted changes in a.go"]}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "fix r1": left})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["worktreesLeft"], [{"round": 1, "path": "/repo/.claude/worktrees/wf-fix-1"}])
+        self.assertEqual(r["out"]["rounds"][0]["worktreeLeft"], "/repo/.claude/worktrees/wf-fix-1")
+        self.assertTrue(any("/repo/.claude/worktrees/wf-fix-1" in t and "git worktree remove" in t
+                            for t in texts(r, "deviation")))
+        report = prompt(r, "run report")
+        self.assertIn("/repo/.claude/worktrees/wf-fix-1", report)
+        self.assertIn("worktreesLeft", report)
+
+    def test_a_worktree_left_unchanged_is_not_named(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["worktreesLeft"], [])
+        self.assertFalse(any("worktree" in t for t in texts(r)))
+
+    def test_a_fix_agent_that_does_not_say_it_left_its_worktree_unchanged_is_named_as_maybe_left(self):
+        # The runtime keeps a changed worktree and says nothing back, so without the agent's word the
+        # worktree may remain: the report names it rather than say nothing.
+        silent = {"headSha": "h1", "pushed": True, "fixed": ["F1"], "refuted": [], "needsDecision": [], "checks": [],
+                  "worktree": "/repo/.claude/worktrees/wf-fix-1", "decisions": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "fix r1": silent})
+        self.assertEqual(r["out"]["worktreesLeft"], [{"round": 1, "path": "/repo/.claude/worktrees/wf-fix-1"}])
+        # A failed fix agent gives no path, so the report says how to find the worktree.
+        for name, kw in {"returns nothing": {"overrides": {"fix r1": None}},
+                         "throws": {"throws": ["fix r1"]}}.items():
+            with self.subTest(name):
+                overrides = {"audit r1": audit("h0", finding("F1", "k1")), **kw.get("overrides", {})}
+                r = run(overrides, throws=kw.get("throws"))
+                self.assertIsNone(r["error"])
+                self.assertEqual(r["out"]["worktreesLeft"], [{"round": 1, "path": None}])
+                self.assertTrue(any("git worktree list" in t for t in texts(r, "deviation")))
 
     def test_fix_pushes_new_commits_to_the_head_branch_only(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
@@ -2115,23 +2222,33 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                 self.assertIn("git remote get-url origin", read)
                 self.assertIn("gh api repos/<owner>/<name>/pulls/<number>", read)
 
-    def test_the_run_leaves_the_working_tree_detached_when_it_ends(self):
-        # IT-F7: implement-tickets checks the pull request branches out in another worktree once the fix loop
-        # ends, which git refuses while a branch is still checked out in this one.
+    def test_no_step_detaches_or_switches_the_sessions_checkout(self):
+        # Ticket #275: the fix step works in its own worktree, so the session's checkout is never switched,
+        # and nothing needs detaching at the end. The closing comment step only posts. The fix step detaches
+        # only inside its own worktree (PR #278 review F1), so only steps that run in the session's tree are
+        # checked here.
         scenarios = {
             "clean": {},
             "one round": {"audit r1": audit("h0", finding("F1", "k1"))},
             "failed audit": {"audit r1": None},
+            "failed closing comment": {"audit r1": audit("h0", finding("F1", "k1")), "closing comment": None},
         }
         for name, overrides in scenarios.items():
             with self.subTest(name):
                 r = run(overrides)
+                self.assertIsNone(r["error"])
                 self.assertEqual(labels(r)[-1], "closing comment")
-                text = self.closing(r)
-                self.assertIn("git switch --detach", text)
-                self.assertIn("whether or not the comment was posted", text)
-        r = run({"closing comment": None})
-        self.assertTrue(any("git switch --detach" in t for t in texts(r, "deviation")))
+                for c in r["calls"]:
+                    if c["isolation"] == "worktree":
+                        continue
+                    self.assertNotIn("git switch --detach", c["prompt"], c["label"])
+                    self.assertNotIn("detached", c["prompt"], c["label"])
+                for t in texts(r):
+                    self.assertNotIn("git switch --detach", t)
+        # The closing comment's result schema has no "detached" field either.
+        source = SCRIPT.read_text()
+        schema = source[source.index("const COMMENT_SCHEMA"):]
+        self.assertNotIn("detached", schema[:schema.index("\n}\n")])
 
 class ReviewFixLoopSkillTest(unittest.TestCase):
     SKILL = SKILL_DIR / "SKILL.md"
@@ -2168,6 +2285,17 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("admin or write", text)
         self.assertIn("maintain role as write and the triage role as read", text)
         self.assertNotIn("write, maintain or admin", text)
+
+    def test_skill_says_the_loop_never_switches_the_persons_checkout(self):
+        # Ticket #275: the fix step works in its own worktree, and nothing detaches at the end.
+        text = " ".join(self.SKILL.read_text().split())
+        self.assertIn("never switches the person's checkout", text)
+        self.assertIn("its own git worktree", text)
+        self.assertNotIn("detached HEAD", text)
+        self.assertNotIn("git switch --detach", text)
+        cases = " ".join((SKILL_DIR / "tests" / "prompts.md").read_text().split())
+        self.assertNotIn("detached HEAD", cases)
+        self.assertIn("never switches the person's checkout", cases)
 
     def test_no_trusted_team_line_is_left_in_the_skill_agents_md_the_readme_or_the_prompts(self):
         for path in (self.SKILL, ROOT / "AGENTS.md", ROOT / "README.md", SKILL_DIR / "tests" / "prompts.md"):

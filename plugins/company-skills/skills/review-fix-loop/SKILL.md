@@ -21,3 +21,5 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
 4. When it finishes, give the person its run report: why it stopped, what each round fixed, and what is still open, including the minor and pre-existing findings it reported and never fixed.
 
 The run never requests a review, never force-pushes or rebases, never approves or merges, and leaves the pull request's draft state as it was. The workflow's own rules apply to every agent it starts.
+
+Each round's fix step makes signed commits and runs `git push` to the pull request's head branch, and the other steps run `gh` to read the pull request and its checks. The person's permission settings decide whether those commands may run, so an unattended run needs them allowed. Otherwise the run can stop at a permission prompt. A refused push ends the round, and the run report says why.

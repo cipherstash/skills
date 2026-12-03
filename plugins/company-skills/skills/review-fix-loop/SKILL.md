@@ -1,7 +1,7 @@
 ---
 name: review-fix-loop
-description: Runs the review-fix-loop workflow, which works one pull request's review feedback through in rounds. Each round audits the feedback on the head, fixes the confirmed critical and major findings and failing CI, pushes new signed commits to the pull request's branch, and waits for CI, until nothing that keeps it going is open, a round pushes nothing, a fixed finding comes back, or the round cap. Ends with a run report. Claude Code only. Started by the person, never by the model.
-argument-hint: "<PR number or URL> [rounds <n>]"
+description: Runs the review-fix-loop workflow, which works one pull request's review feedback through in rounds. Each round audits the feedback on the head, fixes the confirmed critical and major findings and failing CI, pushes new signed commits to the pull request's branch, and waits for CI and, on a ready pull request, the automated review of the new commit, until nothing that keeps it going is open, a round pushes nothing, a fixed finding comes back, or the round cap. Ends with a run report. Claude Code only. Started by the person, never by the model.
+argument-hint: "<PR number or URL> [rounds <n>] [waits <n>] [reviewer <login>]"
 disable-model-invocation: true
 ---
 
@@ -15,11 +15,13 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
 2. Build `args` from the command's arguments. They carry short values only:
    - a bare number or a pull request URL is `pr`;
    - `rounds <n>` sets `rounds`, the round cap. Leave it out for the default of 3.
+   - `waits <n>` sets `waitRounds`, how many times a round on a draft waits for CI while it is still running. Leave it out for the default of 3.
+   - `reviewer <login>` sets `reviewer`, the account whose review attestation counts as the automated review. Leave it out for the default, `cipherstash-agent`.
 
    With no pull request number or URL, stop, say the run needs one, and start nothing. Pass `args` as a JSON object, not a string, with each count as a JSON number: `rounds 5` is `"rounds": 5`, not `"rounds": "5"`, which the script refuses.
 3. Call the Workflow tool with `scriptPath` set to the script's absolute path and `args`. Say in one line that it has started, on which pull request, and with what round cap.
-4. When it finishes, give the person its run report: why it stopped, what each round fixed, and what is still open, including the minor and pre-existing findings it reported and never fixed.
+4. When it finishes, give the person its run report: why it stopped, what each round fixed, which fixes no automated review looked at, and what is still open, including the minor and pre-existing findings it reported and never fixed.
 
-The run never requests a review, never force-pushes or rebases, never approves or merges, and leaves the pull request's draft state as it was. The workflow's own rules apply to every agent it starts.
+The run never requests a review: the repository's automated reviewer reviews each push to a ready pull request on its own, and a round waits up to 30 minutes for that review. In a repository with no `.github/workflows/claude-review.yml` on the base branch, a round waits for CI only, as on a draft, and the report says those fixes were not reviewed. It never force-pushes or rebases, never approves or merges, and leaves the pull request's draft state as it was. The workflow's own rules apply to every agent it starts.
 
 Each round's fix step makes signed commits and runs `git push` to the pull request's head branch, and the other steps run `gh` to read the pull request and its checks. The person's permission settings decide whether those commands may run, so an unattended run needs them allowed. Otherwise the run can stop at a permission prompt. A refused push ends the round, and the run report says why.

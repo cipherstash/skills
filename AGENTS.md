@@ -10,6 +10,10 @@ To build a language's skills (`<lang>-practices`, `<lang>-review`, and its check
 
 In Claude Code, to build a spec's approved tickets into a chain of reviewed PRs, a person types `/company-skills:implement-tickets <spec number>`. The published `implement-tickets` skill starts the workflow script that ships inside it, so company-skills 0.16.0 or later must be installed. The installed copy is cached, so to try an edit to the script, start the session with `claude --plugin-dir <clone>/plugins/company-skills`. Codex cannot run it.
 
+`review-fix-loop` acts only on comments from members of this team, the automated reviewers, and CI:
+
+Trusted team: @cipherstash/developers
+
 ## Agent skills
 
 ### Issue tracker

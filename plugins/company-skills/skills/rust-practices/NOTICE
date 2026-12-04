@@ -49,6 +49,76 @@ posted on cipherstash/skills#63 (design step 3).
   ownership.md, stated in prose, with the fix for defect U6 from
   skills/rust-engineer/references/async.md (a field that is not Unpin is
   polled through Pin<Box<T>>).
+- references/ownership-and-traits.md is adapted from skills/rust-engineer/
+  references/ownership.md and traits.md. The borrowed-parameter rules and
+  sealed traits are kept, in examples/ownership-and-traits/. These changes
+  are made:
+  - upstream's string slicing, &self.summarise()[..50] in SKILL.md, which
+    panics on a short string or inside a multi-byte character, is replaced
+    by a preview function that cuts at a character boundary, and a rule
+    that string slicing never panics (defect U1);
+  - the WindowsMut example, whose slice was always empty and which failed
+    the borrow checker, is dropped (defect U8);
+  - the nightly-only const traits section is dropped (defect U9);
+  - the rule on standard traits cites the Rust API Guidelines' C-CONV-TRAITS
+    and C-SEALED.
+- references/async.md is adapted from skills/rust-engineer/references/
+  async.md and the async rules of the company rust-sdk-dx skill. These
+  changes are made:
+  - the select! example has one fn main, no .unwrap(), and a cancellation
+    token, and lives in examples/async-tasks/ (defect U4); the stream
+    example with duplicate imports is not ported (defect U5);
+  - a future that holds a tokio Sleep stores it as Pin<Box<Sleep>>
+    (defect U6);
+  - CPU-bound work goes to spawn_blocking or a dedicated pool, never
+    tokio::spawn (defect U11);
+  - native async fn in traits replaces the async-trait advice (defect U12);
+  - std::sync::Mutex is preferred unless the lock is held across .await, as
+    Tokio's documentation says, replacing rust-sdk-dx's advice to use
+    tokio::sync in async code (defect C4).
+- references/fuzzing.md is adapted from the fuzzing section of skills/
+  rust-engineer/references/testing.md. The target imports
+  std::hint::black_box (defect U10), sits in a detached fuzz/ workspace with
+  a committed corpus, and fuzzes the token decoder of examples/security/.
+- references/testing.md drops upstream's advice to run cargo test
+  --all-features in CI, to measure coverage with tarpaulin, and to aim for
+  high coverage, for nextest and cargo-llvm-cov with no threshold (defect
+  U13). The mockall guidance is not ported.
+- references/performance.md adapts Microsoft M-HOTPATH, M-THROUGHPUT,
+  M-YIELD-POINTS and M-MIMALLOC-APPS.
+
+These references are rewritten from the company convention skills
+rust-sdk-dx, rust-security and rust-testing, which are now aliases for this
+skill, with the defects of the same audit fixed:
+
+- references/api-design.md and references/documentation.md come from
+  rust-sdk-dx. The typestate builder's build() has a real body that checks
+  the settings (defect C1) and returns BuilderError (defect C2);
+  #[must_use] is not added to functions that return Result (defect C3);
+  the reason for impl Into<String> is the simpler call site, not saving an
+  allocation (defect C5); the module doc example compiles and runs as a
+  doctest (defect C6); the advice to prefer interior mutability is removed
+  (defect C7). The naming rules paraphrase the Rust API Guidelines and cite
+  their C-* IDs.
+- references/security-secrets.md, references/security-crypto.md and
+  references/serialization.md come from rust-security. Stored credentials
+  use Argon2id, with bcrypt named only as a legacy option (defect C8); the
+  RNG rule names rand::rng() and the older thread_rng() (defect C9); the
+  constant-time hex encoding returns a zeroizing string (defect C10). The
+  examples use zeroize in place of vitaminc, and base64ct alone in place of
+  base64ct with rmp_serde, so the examples workspace needs no aws-lc build.
+- references/testing.md, references/testing-mocks.md,
+  references/stress-testing.md and references/napi-testing.md come from
+  rust-testing. The examples follow the expectation-style naming rule
+  (defect C11); fake is pinned with rand 0.9 (defect C12); test modules
+  rely on the lint block's cfg_attr(test, ...) lines, and lift any other
+  lint with #[expect] and a reason, not #[allow(clippy::unwrap_used)]
+  (defect C13). The paused-time example tests a poll loop apart from HTTP,
+  the stress test checks a token cache without an Axum server, and the
+  napi-rs error mapping is tested as plain Rust, without the napi crate.
+- Each reference aims under 100 lines and quotes its examples from the
+  compiled examples workspace (defect C14).
+
 - references/checks.md, the templates in assets/, examples/, and tests/
   are new. assets/lints.toml carries the security lint block of the
   company rust-security skill.

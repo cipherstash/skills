@@ -18,6 +18,7 @@ REPO = language_drift.REPO
 PRACTICES = REPO / "plugins/company-skills/skills/rust-practices"
 CHECKS = PRACTICES / "references/checks.md"
 EXAMPLES = "plugins/company-skills/skills/rust-practices/examples"
+FUZZ = f"{EXAMPLES}/fuzz"
 WORKFLOW = language_drift.yaml.safe_load((REPO / ".github/workflows/validate.yml").read_text(encoding="utf-8"))
 SUITE_JOB = "rust-check-suite"
 SUITE = WORKFLOW["jobs"].get(SUITE_JOB, {"steps": []})
@@ -230,10 +231,23 @@ class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
         self.assertEqual(install[0]["with"].get("fallback"), "none")
 
     def test_covers_every_cargo_workspace(self):
-        # Every check runs over the examples workspace only, so a workspace anywhere else would go unchecked. Fixtures
-        # with planted defects, which a later rust-review ticket adds under its tests/fixtures/, are left out.
+        # The checks run over the examples workspace and its detached fuzz workspace only, so a workspace anywhere else
+        # would go unchecked. Fixtures with planted defects, which a later rust-review ticket adds under its
+        # tests/fixtures/, are left out.
         roots = {root for root in workspace_roots() if "/tests/fixtures/" not in f"/{root}/"}
-        self.assertEqual(roots, {EXAMPLES})
+        self.assertEqual(roots, {EXAMPLES, FUZZ})
+
+    def test_checks_the_detached_fuzz_workspace_too(self):
+        # A detached workspace has its own Cargo.lock, so the examples workspace's checks do not reach it. Its targets
+        # are no_main binaries with tests, doctests and docs turned off, which leaves these checks to run there.
+        self.assertRuns(r"^cargo fmt --all --check$", directory=FUZZ)
+        self.assertRuns(r"^cargo deny --all-features --locked --config \.\./\.\./assets/deny\.toml check$", directory=FUZZ)
+        self.assertRuns(r"^cargo shear$", directory=FUZZ)
+        pattern = r"^cargo clippy --workspace --all-targets --all-features --locked\b"
+        self.assertRuns(pattern, directory=FUZZ)
+        for step in steps_running(pattern):
+            with self.subTest(step=language_drift.step_label(step)):
+                self.assertTrue(denies_warnings(step), "clippy must fail on warnings")
 
     def test_imports_no_other_languages_drift_test(self):
         # The shared helper is the only test module this one may import: a helper another language's drift test

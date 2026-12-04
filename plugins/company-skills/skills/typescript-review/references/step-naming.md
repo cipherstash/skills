@@ -25,7 +25,7 @@ Group repeats of one problem into one finding that lists every location.
 
 ## Formatting
 
-Biome formats every file, so formatting is Biome's to report, not the reviewer's. Run it as `checks.md` describes, with the trusted commit's configuration, and report each file it says is not formatted, quoting its diff. Never run Biome with `--write`. When Biome could not run, do not report layout by reading: record the limit.
+Biome formats every file, so formatting is Biome's to report, not the reviewer's. Run it as `context-tools.md` describes, with the trusted commit's configuration, and report each file it says is not formatted, quoting its diff. Never run Biome with `--write`. When Biome could not run, do not report layout by reading: record the limit.
 
 ## Severity
 

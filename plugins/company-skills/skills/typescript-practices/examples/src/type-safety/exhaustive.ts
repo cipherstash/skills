@@ -4,10 +4,7 @@ type ErrorState = { status: "error"; error: Error };
 /** The state of a request, told apart by `status`. */
 export type RequestState = LoadingState | SuccessState | ErrorState;
 
-/**
- * Renders a request's state. The switch handles every `status`, so the
- * compiler reports a new one that it misses.
- */
+/** Renders a request's state, with a case for every `status`. */
 export function renderState(state: RequestState): string {
   switch (state.status) {
     case "loading":

@@ -86,7 +86,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn(f"{self.version} adds `typescript-practices`", section)
 
     def test_uninstall_note_covers_typescript_pro_installed_as_a_dependency(self):
-        # 0.12.0 to 0.18.0 installed typescript-pro as a company-skills dependency. On Claude Code 2.1.332, once the
+        # 0.13.0 to 0.18.0 installed typescript-pro as a company-skills dependency. On Claude Code 2.1.332, once the
         # catalog drops it, `claude plugin prune` refuses to run ("cannot determine orphans") until it is uninstalled.
         section = readme_section(self.readme, "Bundled language practice skills")
         note = after(section, "removes the bundled `typescript-pro` plugin")

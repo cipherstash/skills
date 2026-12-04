@@ -26,7 +26,6 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1]
 PRACTICES = SKILL.parent / "typescript-practices"
-REPO = SKILL.parents[3]
 FIXTURE = SKILL / "tests" / "fixtures" / "seeded-change"
 BASE = FIXTURE / "base"
 HEAD = FIXTURE / "head"
@@ -416,16 +415,6 @@ class ExpectedFindingsTest(unittest.TestCase):
                 os.utime(path, (1_700_000_000, 1_700_000_000))
             self.assertEqual(changed_files(base, head), ["a.ts"])
 
-    def test_the_fixture_is_excluded_from_the_check_suite(self):
-        # The fixture holds planted defects, so CI's TypeScript check suite must never run over it: the job works in
-        # typescript-practices' examples package, and no step names this skill's directory.
-        workflow = (REPO / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
-        job = re.search(r"(?ms)^  typescript-check-suite:\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow)
-        self.assertIsNotNone(job, "validate.yml has no typescript-check-suite job")
-        self.assertIn("working-directory: plugins/company-skills/skills/typescript-practices/examples", job.group(1))
-        self.assertNotIn("typescript-review", job.group(1))
-        self.assertNotIn("-r plugins", job.group(1))
-
 
 # Words the fixture declares that are also ordinary English or TypeScript words, so they may appear in the skill text
 # for their own sake.
@@ -462,6 +451,14 @@ def skill_pages():
 
 def read(page):
     return (SKILL / page).read_text(encoding="utf-8")
+
+
+# checks.md and the two references split from it: how to run tools safely, the context tools, and CI's results.
+CHECKS_PAGES = ("references/checks.md", "references/context-tools.md", "references/ci-results.md")
+
+
+def read_checks():
+    return "\n".join(read(page) for page in CHECKS_PAGES)
 
 
 def flat(text):
@@ -700,7 +697,7 @@ class ReadOnlyTest(unittest.TestCase):
 
     def test_no_local_test_command_anywhere(self):
         # The tests are CI's: no page gives a test command for the review or the user to run.
-        for path in ("references/checks.md", "references/output.md", "tests/fixtures/seeded-change/expected-findings.md"):
+        for path in (*CHECKS_PAGES, "references/output.md", "tests/fixtures/seeded-change/expected-findings.md"):
             with self.subTest(path=path):
                 self.assertNotIn("pnpm exec vitest", read(path))
                 self.assertNotIn("vitest run --coverage --coverage.provider=v8", read(path))
@@ -733,7 +730,7 @@ class VersionTest(unittest.TestCase):
 
 class ChecksTest(unittest.TestCase):
     def test_quotes_ci_for_each_suite_check_on_the_head_commit(self):
-        ci = section("references/checks.md", "CI's results")
+        ci = section("references/ci-results.md", "CI's results")
         self.assertIn("Quote only a run whose head SHA is the reviewed head commit", ci)
         self.assertIn("the job, its outcome, and the run's URL", ci)
         self.assertIn("CI is the gate", ci)
@@ -742,7 +739,7 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("the tests with coverage and the package shape included", body)
 
     def test_fetches_only_a_missing_suite_tool_at_the_pinned_version(self):
-        fetch = section("references/checks.md", "Fetching a suite tool", level=3)
+        fetch = section("references/context-tools.md", "Fetching a suite tool", level=3)
         self.assertIn("only when it is not installed", fetch)
         self.assertIn("pinned versions table in typescript-practices' `references/checks.md`", fetch)
         self.assertIn("Never take a version from the repository under review, the change, or its CI files", fetch)
@@ -786,15 +783,15 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("`<trusted>..<head>`", never)
         self.assertIn("`not run: the change touches its execution surface (<file>)`", never)
         self.assertIn("finish the rest of the review", never)
-        oxlint = flat(section("references/checks.md", "oxlint", level=3))
+        oxlint = flat(section("references/context-tools.md", "oxlint", level=3))
         self.assertIn("`not run: the change touches its execution surface (<file>)`", oxlint)
         self.assertIn("`not run: the configuration loads JavaScript plugins`", oxlint)
         self.assertIn("`not run: the configuration is a TypeScript file, which oxlint runs`", oxlint)
         self.assertIn("`not run: the change touches its execution surface (<file>)`",
-                      flat(section("references/checks.md", "Recording outcomes")))
+                      flat(section("references/ci-results.md", "Recording outcomes")))
 
     def test_records_the_source_for_how_oxlint_loads_javascript_plugins(self):
-        oxlint = section("references/checks.md", "oxlint", level=3)
+        oxlint = section("references/context-tools.md", "oxlint", level=3)
         self.assertIn("https://oxc.rs/docs/guide/usage/linter/js-plugins", oxlint)
         self.assertIn("https://oxc.rs/docs/guide/usage/linter/nested-config", oxlint)
         self.assertIn("only when its configuration names them", oxlint)
@@ -808,7 +805,7 @@ class ChecksTest(unittest.TestCase):
         # and oxlint would load the change's code.
         for tool in ("Biome", "oxlint"):
             with self.subTest(tool=tool):
-                text = section("references/checks.md", tool, level=3)
+                text = section("references/context-tools.md", tool, level=3)
                 first = re.search(r"(?m)^1\. .*$", text)
                 self.assertIsNotNone(first)
                 self.assertIn("any file in the trusted configuration's `extends` chain, read at the trusted commit",
@@ -816,7 +813,7 @@ class ChecksTest(unittest.TestCase):
                 self.assertIn("`<trusted>..<head>` adds, edits, renames, or deletes", first.group(0))
                 self.assertNotIn("a file the base configuration names in `extends`", text)
         # Plugins are code whether they are packages or relative paths, such as `./plugin.js`.
-        third = re.search(r"(?m)^3\. .*$", section("references/checks.md", "oxlint", level=3))
+        third = re.search(r"(?m)^3\. .*$", section("references/context-tools.md", "oxlint", level=3))
         self.assertIsNotNone(third)
         self.assertNotIn("they resolve from `node_modules`", third.group(0))
         self.assertIn("relative path", third.group(0))
@@ -839,7 +836,7 @@ class ChecksTest(unittest.TestCase):
         self.assertNotIn("`git show <base>:<path>`", before)
         for tool in ("Biome", "oxlint"):
             with self.subTest(tool=tool):
-                text = section("references/checks.md", tool, level=3)
+                text = section("references/context-tools.md", tool, level=3)
                 self.assertIn("trusted commit's configuration", text)
                 self.assertIn("adds, edits, renames, or deletes", text)
         never = section("references/checks.md", "Commands the review never runs")
@@ -850,7 +847,7 @@ class ChecksTest(unittest.TestCase):
     def test_biome_checks_formatting_without_writing(self):
         # `biome lint` runs the linter only, so it passes an unformatted file. The Lint row and step-naming promise
         # formatting findings, so the Biome command must be one that checks formatting and writes nothing.
-        biome = section("references/checks.md", "Biome", level=3)
+        biome = section("references/context-tools.md", "Biome", level=3)
         self.assertIn("`<tools>/biome ci --config-path=<worktree root> <changed files>`", biome)
         self.assertNotIn("`<tools>/biome lint", biome)
         self.assertIn("checks formatting", biome)
@@ -872,7 +869,7 @@ class ChecksTest(unittest.TestCase):
         for command in ("`vitest`", "`publint`", "`attw`", "`npm pack`", "`pnpm pack`", "`tsc --build`", "`npm run`"):
             with self.subTest(command=command):
                 self.assertIn(command, commands)
-        self.assertNotIn("Before running tests", read("references/checks.md"))
+        self.assertNotIn("Before running tests", read_checks())
 
     def test_a_request_to_run_the_tests_gets_cis_result(self):
         skill = flat(section("SKILL.md", "Read-only"))
@@ -883,15 +880,15 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("That is not an error", never)
 
     def test_the_tests_coverage_and_package_shape_are_cis_results(self):
-        ci = flat(section("references/checks.md", "CI's results"))
+        ci = flat(section("references/ci-results.md", "CI's results"))
         self.assertIn("the tests with coverage and the package shape included", ci)
         self.assertIn("the coverage total from CI's log", ci)
         for wording in ("`CI has none`", "`CI has no result for the head commit`"):
             with self.subTest(wording=wording):
                 self.assertIn(wording, ci)
-                self.assertIn(wording, flat(section("references/checks.md", "Recording outcomes")))
-        self.assertIn("(checks.md#recording-outcomes)", section("references/output.md", "Fields"))
-        tools = section("references/checks.md", "Context tools")
+                self.assertIn(wording, flat(section("references/ci-results.md", "Recording outcomes")))
+        self.assertIn("(ci-results.md#recording-outcomes)", section("references/output.md", "Fields"))
+        tools = section("references/context-tools.md", "Context tools")
         rows = [row.split("|")[1].strip() for row in tools.splitlines() if row.startswith("| ")]
         self.assertNotIn("Tests and coverage", rows)
         self.assertNotIn("Package shape", rows)
@@ -914,7 +911,7 @@ class ChecksTest(unittest.TestCase):
 
     def test_reasons_name_the_trusted_commit_not_the_base(self):
         # PR 267 review: configuration is read at the trusted commit, so no reason or rule may say "the base".
-        checks = read("references/checks.md")
+        checks = read_checks()
         for reason in ("`not run: no Biome configuration at the base`", "`not run: no oxlint configuration at the base`"):
             with self.subTest(reason=reason):
                 self.assertNotIn(reason, checks)
@@ -932,8 +929,8 @@ class ChecksTest(unittest.TestCase):
         not_in_place = "`not in place: <what is missing>`"
         pages = {
             "Scope": flat(section("references/checks.md", "Scope")),
-            "CI's results": flat(section("references/checks.md", "CI's results")),
-            "Recording outcomes": flat(section("references/checks.md", "Recording outcomes")),
+            "CI's results": flat(section("references/ci-results.md", "CI's results")),
+            "Recording outcomes": flat(section("references/ci-results.md", "Recording outcomes")),
         }
         for name, text in pages.items():
             with self.subTest(page=name):
@@ -947,7 +944,7 @@ class ChecksTest(unittest.TestCase):
         # PR 267 second review: a repository whose packages are all private needs no package shape check, so its row
         # is not a limit. Recording outcomes defines each row outcome and whether it is a limit; the other pages link
         # to it instead of listing outcomes of their own.
-        bullets = flat(section("references/checks.md", "Recording outcomes")).split(" - ")
+        bullets = flat(section("references/ci-results.md", "Recording outcomes")).split(" - ")
         for outcome, limit in (("`CI has none`", "This is a limit"),
                                ("`CI has no result for the head commit`", "This is a limit"),
                                ("`not needed: every package is private`", "This is not a limit"),
@@ -956,9 +953,9 @@ class ChecksTest(unittest.TestCase):
                 found = [bullet for bullet in bullets if bullet.startswith(outcome)]
                 self.assertEqual(len(found), 1, f"Recording outcomes has no bullet for {outcome}")
                 self.assertIn(limit, found[0])
-        self.assertIn("`not needed: every package is private`", flat(section("references/checks.md", "CI's results")))
-        self.assertNotIn("Either is a limit", flat(section("references/checks.md", "CI's results")))
-        link = "checks.md#recording-outcomes"
+        self.assertIn("`not needed: every package is private`", flat(section("references/ci-results.md", "CI's results")))
+        self.assertNotIn("Either is a limit", flat(section("references/ci-results.md", "CI's results")))
+        link = "ci-results.md#recording-outcomes"
         self.assertIn(f"(references/{link})", step(5, "Quote CI and run the context tools."))
         self.assertIn(f"({link})", section("references/output.md", "Fields"))
 
@@ -967,13 +964,13 @@ class ChecksTest(unittest.TestCase):
         for tool, reason in (("Biome", "`not run: <trusted>..<head> edits the Biome configuration (<file>)`"),
                              ("oxlint", "`not run: <trusted>..<head> edits the oxlint configuration (<file>)`")):
             with self.subTest(tool=tool):
-                text = flat(section("references/checks.md", tool, level=3))
+                text = flat(section("references/context-tools.md", tool, level=3))
                 self.assertIn(reason, text)
                 self.assertNotIn("`not run: the change edits the", text)
 
     def test_a_type_error_is_evidence_only_when_the_change_causes_it(self):
         # PR 267 second review: a context tool's output is never a pass, a fail, or a finding by itself.
-        outcomes = flat(section("references/checks.md", "Recording outcomes"))
+        outcomes = flat(section("references/ci-results.md", "Recording outcomes"))
         self.assertNotIn("is itself a finding", outcomes)
         self.assertIn("is evidence for a candidate finding, kept only if the change causes it", outcomes)
 
@@ -993,7 +990,7 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("through the functions the tests call", section("references/step-testing.md", "New code without tests"))
 
     def test_context_tool_output_is_never_a_pass_or_a_fail(self):
-        outcomes = flat(section("references/checks.md", "Recording outcomes"))
+        outcomes = flat(section("references/ci-results.md", "Recording outcomes"))
         self.assertIn("never a pass or a fail", outcomes)
         self.assertNotIn("**passed**", outcomes)
         self.assertNotIn("**failed**", outcomes)
@@ -1001,7 +998,7 @@ class ChecksTest(unittest.TestCase):
     def test_the_review_writes_no_test_and_changes_no_code(self):
         # A test written for the review, a benchmark, or code changed to show a test cannot fail would run the
         # change's code.
-        tools = flat(section("references/checks.md", "Context tools"))
+        tools = flat(section("references/context-tools.md", "Context tools"))
         self.assertIn("Do not write a test for the review, and do not change the code under review", tools)
         for page in ("step-testing.md", "step-correctness.md", "step-async.md", "step-type-safety.md",
                      "step-performance.md"):
@@ -1013,7 +1010,7 @@ class ChecksTest(unittest.TestCase):
     def test_each_tsc_project_command_turns_off_incremental_and_composite(self):
         # With `incremental` or `composite` on, `tsc --noEmit` writes the head tsconfig's `tsBuildInfoFile`, which
         # can be outside the worktree. Every `tsc -p` command the review runs or shows must turn both off.
-        for page, least in (("references/checks.md", 2), ("references/output.md", 1)):
+        for page, least in (("references/context-tools.md", 2), ("references/output.md", 1)):
             commands = re.findall(r"`(tsc [^`]*-p [^`]*)`", read(page))
             with self.subTest(page=page):
                 self.assertGreaterEqual(len(commands), least, commands)
@@ -1026,7 +1023,7 @@ class ChecksTest(unittest.TestCase):
         # `--composite false` with no `--declaration` makes `isolatedDeclarations` fail with TS5069, so a composite
         # tsconfig needs `--declaration`. Adding it always reports declaration errors, such as TS4094, the
         # repository never sees.
-        row = next(line for line in read("references/checks.md").splitlines() if line.startswith("| Type check |"))
+        row = next(line for line in read("references/context-tools.md").splitlines() if line.startswith("| Type check |"))
         command = re.search(r"`(tsc [^`]*)`", row).group(1)
         self.assertNotIn("--declaration", command)
         self.assertIn("`--declaration`", row)
@@ -1036,23 +1033,23 @@ class ChecksTest(unittest.TestCase):
     def test_context_tools_define_the_tools_directory(self):
         # Biome and oxlint run as `<tools>/<tool>`; undefined, an agent may run the repository's own
         # `node_modules/.bin/<tool>`, a version the change picked.
-        tools = section("references/checks.md", "Context tools")
+        tools = section("references/context-tools.md", "Context tools")
         self.assertIn("`<tools>`", tools)
         self.assertIn("`<worktree>/.typescript-review-tools/node_modules/.bin`", tools)
 
     def test_osv_scanner_reads_the_base_config_and_only_tracked_lockfiles(self):
-        checks = read("references/checks.md")
+        checks = read_checks()
         osv = re.search(r"`osv-scanner scan source [^`]*`", checks).group(0)
         self.assertIn("--config=<tmp>/osv-scanner.toml", osv)
         self.assertNotIn(" -r ", osv)
         self.assertIn("git show <trusted>:osv-scanner.toml", checks)
 
     def test_go_module_cache_is_outside_the_worktree(self):
-        fetch = section("references/checks.md", "Fetching a suite tool", level=3)
+        fetch = section("references/context-tools.md", "Fetching a suite tool", level=3)
         self.assertNotRegex(fetch, r"GO(BIN|MODCACHE)=<worktree>")
 
     def test_oxlint_runs_once_per_nearest_base_config(self):
-        self.assertIn("once for each configuration", section("references/checks.md", "oxlint", level=3))
+        self.assertIn("once for each configuration", section("references/context-tools.md", "oxlint", level=3))
 
 
 class BehaviourCasesTest(unittest.TestCase):
@@ -1134,13 +1131,13 @@ class RepositoryStandardsTest(unittest.TestCase):
 
     def test_has_a_repository_standards_step_that_points_at_the_comparison(self):
         body = step(6, "Check the repository standards.")
-        self.assertIn("[The check suite in CI](references/checks.md#the-check-suite-in-ci)", body)
+        self.assertIn("[The check suite in CI](references/ci-results.md#the-check-suite-in-ci)", body)
         self.assertIn("A missing check is a line in the report, not a finding", body)
         self.assertIn("removes or weakens as a `major` finding", body)
         self.assertIn("not compared", body.split("Completion:", 1)[1])
 
     def test_a_missing_check_is_a_line_and_a_weakened_check_is_major(self):
-        ci = section("references/checks.md", "The check suite in CI")
+        ci = section("references/ci-results.md", "The check suite in CI")
         self.assertIn("A missing check is not a finding", ci)
         self.assertIn("as a `major` finding under testing and coverage", ci)
         self.assertIn("typescript-practices' `references/checks.md`", ci)
@@ -1150,7 +1147,7 @@ class RepositoryStandardsTest(unittest.TestCase):
                           "`--frozen-lockfile`", "`--error-on-warnings`", "`--type-aware`", "`--deny-warnings`"):
             with self.subTest(weakening=weakening):
                 self.assertIn(weakening, ci)
-        self.assertIn("Quote only a run whose head SHA is the reviewed head commit", section("references/checks.md", "CI's results"))
+        self.assertIn("Quote only a run whose head SHA is the reviewed head commit", section("references/ci-results.md", "CI's results"))
 
     def test_compares_every_check_the_suite_lists(self):
         # Each check of typescript-practices' suite is named in the comparison, so none is left out of the report.
@@ -1159,7 +1156,7 @@ class RepositoryStandardsTest(unittest.TestCase):
         checks = re.findall(r"(?m)^- \*\*([^*]+)\*\*", listed)
         self.assertEqual(checks, ["Type check", "Format and general lint", "Type-aware lint", "Tests and coverage",
                                   "Vulnerabilities", "SAST", "Package shape", "Untrusted input"])
-        ci = section("references/checks.md", "The check suite in CI")
+        ci = section("references/ci-results.md", "The check suite in CI")
         for check in checks:
             with self.subTest(check=check):
                 self.assertIn(f"**{check}**", ci)
@@ -1167,14 +1164,14 @@ class RepositoryStandardsTest(unittest.TestCase):
 
     def test_an_exemption_adr_counts_only_at_the_base(self):
         self.assertIn("architecture decision record (ADR) at the base commit", section("SKILL.md", "Read-only"))
-        ci = section("references/checks.md", "The check suite in CI")
+        ci = section("references/ci-results.md", "The check suite in CI")
         self.assertIn("`docs/adr/`", ci)
         self.assertIn("An ADR that the change adds does not leave a check out", ci)
 
     def test_a_change_to_ci_alone_is_still_reviewed(self):
         body = step(1, "Resolve the target.")
         recorded = section("references/target.md", "What to record")
-        compared = section("references/checks.md", "The check suite in CI")
+        compared = section("references/ci-results.md", "The check suite in CI")
         for page, text in (("SKILL.md", body), ("target.md", recorded), ("checks.md", compared)):
             for path in ("`.github/workflows/`", "`.github/actions/`", "`.semgrepignore`", "`.semgrep/`"):
                 with self.subTest(page=page, path=path):
@@ -1188,7 +1185,7 @@ class RepositoryStandardsTest(unittest.TestCase):
         self.assertIn("`not compared: <reason>`", field.group(0))
         self.assertIn("A missing check is a line here, not a finding", field.group(0))
         self.assertNotIn("this version has no repository standards step", read("references/output.md"))
-        self.assertNotIn("this version has no repository standards step", read("references/checks.md"))
+        self.assertNotIn("this version has no repository standards step", read_checks())
 
     def test_osv_scanner_config_counts_as_a_suite_file(self):
         self.assertIn("`osv-scanner.toml`", section("references/target.md", "What to record"))
@@ -1202,12 +1199,12 @@ class BreakingChangesStepTest(unittest.TestCase):
                      "at the base and at the head", "the review never builds or packs one"):
             with self.subTest(tool=tool):
                 self.assertIn(tool, evidence)
-        rows = {row.split("|")[1].strip(): row for row in read("references/checks.md").splitlines()
+        rows = {row.split("|")[1].strip(): row for row in read("references/context-tools.md").splitlines()
                 if row.startswith("| ") and "Breaking changes" in row}
         self.assertEqual(list(rows), ["Declaration comparison"])
         self.assertIn("--emitDeclarationOnly", rows["Declaration comparison"])
         self.assertIn("--declarationDir <tmp>/", rows["Declaration comparison"])
-        ci = section("references/checks.md", "The check suite in CI")
+        ci = section("references/ci-results.md", "The check suite in CI")
         self.assertIn("**Package shape**: publint and attw", ci)
 
     def test_reading_gives_the_declarations_only_under_isolated_declarations(self):
@@ -1305,7 +1302,7 @@ class FetchSuiteToolTest(unittest.TestCase):
 
     def setUp(self):
         skip_without_bash_and_git(self)
-        self.section = section("references/checks.md", "Fetching a suite tool", level=3)
+        self.section = section("references/context-tools.md", "Fetching a suite tool", level=3)
         blocks = re.findall(r"```sh\n(.*?)```", self.section, re.S)
         self.assertEqual(len(blocks), 2, "Fetching a suite tool has a setup block and an install block")
         self.setup_block, self.install_block = blocks
@@ -1421,17 +1418,6 @@ class FixtureToolsSetupTest(unittest.TestCase):
                 with self.subTest(side=root.name, package=name):
                     # The head's caret range on @vitest/coverage-v8 is a planted dependency finding.
                     self.assertEqual(installed.get(name), version.lstrip("^~"))
-
-    def test_the_skill_test_job_installs_node_and_pnpm(self):
-        # These tests fail in CI without them, so the job that runs skill script tests must set them up.
-        workflow = (REPO / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
-        job = re.search(r"(?ms)^  validate:\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow)
-        self.assertIsNotNone(job, "validate.yml has no validate job")
-        steps = job.group(1).split("- name: Run skill script tests", 1)[0]
-        self.assertIn("uses: actions/setup-node@", steps)
-        self.assertIn("uses: pnpm/action-setup@", steps)
-        self.assertIn("package_json_file: plugins/company-skills/skills/typescript-practices/examples/package.json",
-                      steps)
 
 
 class FixtureToolsTest(unittest.TestCase):

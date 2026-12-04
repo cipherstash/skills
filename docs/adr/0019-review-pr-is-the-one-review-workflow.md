@@ -51,6 +51,7 @@ So we decided that one workflow, `review-pr`, reviews a pull request, and every 
 
 - **Keep `review-code` (PR #34) as a skill that the session runs.** Rejected: the session may review by itself instead of delegating, and PR #48 found that "each review runs in its own agent" can only be an instruction there. A workflow script enforces it in code.
 - **Name it `code-review`.** Rejected: it clashes with Claude Code's built-in `code-review` (review of PR #34).
+- **A name that does not mention a pull request**, such as `review-change`, to fit CONTRIBUTING's rule that skills are named for what they are about. Rejected by the repository's owner: `review-pr` says what it reviews, #117 and PR #118 used it, and it verifies, cross-checks and posts findings like the other `review-` skills. CONTRIBUTING's naming rule names it as the exception.
 - **An unpublished script in `.claude/workflows/`** (#117). Rejected: implement-tickets is published and runs it as a nested workflow, so the script must ship in the plugin.
 - **Add a review step to `review-fix-loop`.** Rejected: ADR 0014 already rejected a second review design inside the fix loop.
 - **Pick reviewers by an agent's judgement alone** (PR #118). Rejected: two runs on one change can pick differently, and a missed reviewer goes unseen (#36).

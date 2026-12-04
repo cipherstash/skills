@@ -313,6 +313,15 @@ jobs:
       - name: Install semgrep
         working-directory: .
         run: python3 -m pip install semgrep==1.186.0
+      # rust-review's seeded-defect fixture tests. Their tool tests need cargo,
+      # clippy, rustfmt, cargo-deny and cargo-shear, installed above, and fail
+      # without them when RUST_REVIEW_FIXTURE_TOOLS is set. They copy the fixture
+      # to a temporary directory first, so no suite step covers its planted defects.
+      - name: rust-review fixture tools
+        working-directory: .
+        env:
+          RUST_REVIEW_FIXTURE_TOOLS: "1"
+        run: python3 -m unittest discover -s plugins/company-skills/skills/rust-review/tests
       # From the repository root, where the optional .semgrep/ rules live. The
       # unsafe-usage rule reports every unsafe block, which the lint baseline,
       # SAFETY comments and Miri gate instead.

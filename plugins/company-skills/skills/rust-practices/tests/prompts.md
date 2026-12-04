@@ -6,6 +6,7 @@ This is a background convention skill: it is applied while the agent writes Rust
 
 - "Add an error type to the `keys` crate for a missing key and an expired key." (a Rust library) The agent writes a `thiserror` enum marked `#[non_exhaustive]`, with lower-case messages, and reads `references/errors.md`.
 - "`decrypt` in our SDK calls `.expect()` when the header is short; make it fail properly." The agent returns a `Result` with a variant that says why, and removes the `expect()`.
+- "Add an error for when `decrypt` in our SDK fails." The agent returns one opaque error, with no separate variants for a bad MAC, bad padding or a wrong key, and follows rust-security, as `references/errors.md` says.
 - "Wrap the `io::Error` from reading the config file in our `ConfigError`." The agent adds a variant with `#[from]` and uses `?`.
 - "Our CLI just prints `No such file or directory`; make the error say which file." (a Rust binary) The agent adds context with `anyhow::Context` and `with_context`.
 - "Read the C string that the Node binding passes us in `ffi.rs`." The agent puts the `unsafe` code in one module allowed with `#[expect(unsafe_code, reason = ...)]`, checks the pointer for null, keeps the `unsafe` block to `CStr::from_ptr`, writes a `// SAFETY:` comment, and adds a Miri step for the crate if CI has none.

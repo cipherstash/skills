@@ -215,6 +215,21 @@ class ReferenceIndexTest(unittest.TestCase):
                 self.assertIn(f"](references/{name})", text)
 
 
+class ErrorRulesTest(unittest.TestCase):
+    # Distinct causes in variant fields and #[from] are the default. At a cryptographic or authentication boundary
+    # they would be an oracle, so both the rule list and errors.md must send that case to rust-security's one opaque
+    # error.
+    def test_skill_md_errors_rules_name_the_opaque_error_at_a_crypto_boundary(self):
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        errors = text.split("### Errors", 1)[1].split("\n### ", 1)[0]
+        self.assertRegex(errors, r"cryptographic or authentication boundary[^\n]*one opaque error[^\n]*rust-security")
+
+    def test_errors_md_names_the_opaque_error_at_a_crypto_boundary(self):
+        text = (REFERENCES / "errors.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"cryptographic or authentication boundary[^\n]*one opaque error[^\n]*rust-security")
+        self.assertIn("oracle", text)
+
+
 class ExamplesWorkspaceTest(unittest.TestCase):
     def test_targets_edition_2024_and_rust_1_89(self):
         package = workspace()["package"]
@@ -259,6 +274,17 @@ class AssetsTest(unittest.TestCase):
         ):
             with self.subTest(attribute=attribute):
                 self.assertIn(f"# {attribute}\n", text)
+
+    def test_the_lint_rule_allows_the_attribute_blocks_test_relaxations(self):
+        # The attribute block's cfg_attr(test, allow(...)) lines lift four lints for the whole crate in test builds.
+        # SKILL.md's lint rule must name that exception, or it contradicts the block it points to.
+        lints = (ASSETS / "lints.toml").read_text(encoding="utf-8")
+        relaxed = re.findall(r"^# #!\[cfg_attr\(test, allow\(([^)]+)\)\)\]$", lints, re.MULTILINE)
+        self.assertEqual(relaxed, ["clippy::unwrap_used", "clippy::expect_used", "clippy::panic", "unused_results"])
+        skill_md = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        rule = next(line for line in skill_md.splitlines() if "never for a whole crate" in line)
+        self.assertIn("cfg_attr(test", rule)
+        self.assertIn("test builds", rule)
 
     def test_deny_toml_configures_all_four_checks(self):
         config = read_toml(ASSETS / "deny.toml")

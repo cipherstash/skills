@@ -14,6 +14,8 @@ REPO = SKILL.parents[3]
 UPSTREAM = "typescript-pro"
 CATALOGS = (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json")
 BUNDLED_LISTS = ("CLAUDE_BUNDLED_PLUGINS", "CODEX_BUNDLED_PLUGINS")
+# The release that added typescript-practices and dropped typescript-pro. Later releases keep its README note.
+RELEASE = "0.24.0"
 
 
 def bundled_names(name: str) -> set[str]:
@@ -63,7 +65,6 @@ class ReadmeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.readme = (REPO / "README.md").read_text(encoding="utf-8")
-        cls.version = json.loads((REPO / "plugins/company-skills/plugin.json").read_text(encoding="utf-8"))["version"]
 
     def test_available_skills_lists_both_typescript_skills(self):
         rows = [line for line in readme_section(self.readme, "Available skills").splitlines() if line.startswith("| `")]
@@ -82,8 +83,8 @@ class ReadmeTests(unittest.TestCase):
         section = readme_section(self.readme, "Bundled language practice skills")
         self.assertIn(f"claude plugin uninstall {UPSTREAM}@company", section)
         self.assertIn("typescript-practices", section)
-        # The note names the release that drops typescript-pro, which is the version this branch ships.
-        self.assertIn(f"{self.version} adds `typescript-practices`", section)
+        # The note names the release that dropped typescript-pro.
+        self.assertIn(f"{RELEASE} adds `typescript-practices`", section)
 
     def test_uninstall_note_covers_typescript_pro_installed_as_a_dependency(self):
         # 0.13.0 to 0.18.0 installed typescript-pro as a company-skills dependency. On Claude Code 2.1.332, once the
@@ -98,12 +99,12 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("cannot determine orphans", note)
 
     def test_update_note_covers_every_release_that_listed_typescript_pro(self):
-        # The marketplace listed typescript-pro from 0.13.0 up to the last release before this one (0.23.5 on main),
+        # The marketplace listed typescript-pro from 0.13.0 up to the last release before RELEASE (0.23.5),
         # so a note ending at 0.23.0 tells a user on 0.23.1 to 0.23.5 to skip the uninstall (cipherstash/skills#234).
         note = after(self.readme, "from a release that listed `typescript-pro`").split("\n", 1)[0]
         self.assertTrue(
-            "0.13.0 to 0.23.5" in note or f"before {self.version}" in note,
-            f"the note must cover 0.13.0 to 0.23.5, or say any release before {self.version}: {note!r}",
+            "0.13.0 to 0.23.5" in note or f"before {RELEASE}" in note,
+            f"the note must cover 0.13.0 to 0.23.5, or say any release before {RELEASE}: {note!r}",
         )
 
     def test_prune_advice_says_to_uninstall_typescript_pro_first(self):

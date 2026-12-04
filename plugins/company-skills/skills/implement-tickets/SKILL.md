@@ -1,7 +1,7 @@
 ---
 name: implement-tickets
-description: Runs the implement-tickets workflow, which builds a spec's ready-for-agent tickets into a chain of draft PRs, reviews and fixes them, and writes a run report. Claude Code only. Started by the person, never by the model.
-argument-hint: "<spec issue number> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [routine on|off]"
+description: "Runs the implement-tickets workflow, which builds a spec's ready-for-agent tickets into a chain of draft PRs, reviews each one, works its review feedback through with the review-fix-loop workflow, and writes a run report. Claude Code only. Started by the person, never by the model."
+argument-hint: "<spec issue number> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [agents <n>] [routine on|off]"
 disable-model-invocation: true
 ---
 
@@ -11,17 +11,31 @@ Start the `implement-tickets` workflow in this skill's `workflows/implement-tick
 
 This runs in Claude Code only. Codex cannot run workflows. In Codex, say that and stop.
 
-1. Find the script. It ships with this skill, at `${CLAUDE_SKILL_DIR}/workflows/implement-tickets.js`. Claude Code fills in `${CLAUDE_SKILL_DIR}` with this skill's installed directory, which is also the "Base directory for this skill" shown when it loads. Never look for it in the working directory or its git checkout. If the file is not there, stop and say which path you checked.
+1. Find the scripts. Both ship with the company-skills plugin, in this skill's directory and its sibling `review-fix-loop`:
+   - `${CLAUDE_SKILL_DIR}/workflows/implement-tickets.js`, the script to start;
+   - `${CLAUDE_SKILL_DIR}/../review-fix-loop/workflows/review-fix-loop.js`, the fix loop its Fix phase runs on each PR.
+
+   Claude Code fills in `${CLAUDE_SKILL_DIR}` with this skill's installed directory, which is also the "Base directory for this skill" shown when it loads. Use the absolute path of each, with no `..` left in it. Never look for them in the working directory or its git checkout. If either file is not there, stop and say which path you checked.
 2. Build `args` from the command's arguments:
+   - `fixLoop` is always the fix loop script's absolute path from step 1;
    - a bare number is `spec`;
    - `plan` sets `planOnly: true`;
    - `tickets 12,13` sets `tickets: [12, 13]`;
    - `base <branch>` sets `base`;
-   - `rounds <n>` sets `maxFixRounds`;
+   - `rounds <n>` sets `maxFixRounds`, the fix loop's round cap on each PR. Leave it out for the default of 3, the fix loop's own;
+   - `agents <n>` sets `agents` as a number: how many agents run at once, with a default of 4. When what follows `agents` is not a number, pass it as the text typed, such as `"lots"`, and never correct it. When nothing follows `agents`, or another setting's keyword does, pass `""`, and parse that keyword as its own setting. Either way the script stops the run before any agent starts and names the bad value. The runtime's own cap still applies on top: it may run fewer agents than asked;
    - `routine on` or `routine off` sets `routine` to true or false. Leave it out to let the run check for `.github/workflows/claude-review.yml`.
 
    With no spec and no tickets, stop and say the run needs the spec issue number, and start nothing. Pass `args` as a JSON object, not a string.
-3. Call the Workflow tool with `scriptPath` set to the script's absolute path and `args`. Say in one line that it has started, and what it will build.
-4. When it finishes, give the person its run report. List each PR it opened or updated, with its place in the chain, CI state, and open findings.
+3. Call the Workflow tool with `scriptPath` set to the implement-tickets script's absolute path and `args`. Say in one line that it has started, and what it will build.
+4. When it finishes, give the person its run report. List each PR it opened or updated, with its place in the chain, CI state, and open findings, and why its fix loop stopped.
+
+Each PR's Fix phase is one `review-fix-loop` run (ADR 0014), so every PR is fixed under the fix loop's rules: it acts only on trusted feedback, never requests a review, and leaves the PR a draft. Before it starts, the run posts its independent review to the PR with `review-post`, so the fix loop audits those findings with the rest. The fix loop acts on them only when the account the run posts as is trusted; when it is not, the run records a deviation that those findings were not acted on. Each fix loop also writes its own run report and posts one comment on its PR.
+
+The run's agents push and post with nobody present: `git push` of each ticket branch, and `gh api` POST and PATCH calls that open and update PRs, post reviews and post comments. An unattended run needs those allowed in the person's permission settings. Otherwise the run stops at a permission prompt or a refusal, and a build whose push was refused is reported as a failed build.
+
+A resume reruns most of the run. The runtime replays saved results in the order agents started. The run starts agents as earlier ones finish, so a resume can stop matching and run the remaining steps again. The build, pull request, and independent review steps look for their own earlier work first. A rerun then mostly finds that work instead of repeating it, but it still costs agents.
+
+To carry on after a run stopped, a fresh run with `base <branch>` picks up the open pull requests instead. It continues each ticket's open pull request on that base.
 
 Never merge a PR, mark one ready, or change its tickets while the run is going. The workflow's own rules apply to every agent it starts.

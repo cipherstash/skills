@@ -228,6 +228,22 @@ class ExpectedFindingsTest(unittest.TestCase):
         length = int(re.search(r"pub const \w+: usize = (\d+);", text).group(1))
         self.assertGreater(length, len("M-7"))
 
+    def test_the_correctness_defects_multibyte_example_is_cut_inside_a_character(self):
+        # Slicing at byte LABEL_LEN panics only when that byte is inside a character, not at its start. So each
+        # non-ASCII ID the trigger names must be longer than LABEL_LEN bytes, with a UTF-8 continuation byte there.
+        f = finding("correctness and edge cases")
+        length = int(re.search(r"pub const \w+: usize = (\d+);",
+                               (HEAD / f["path"]).read_text(encoding="utf-8")).group(1))
+        trigger = re.search(r"(?m)^- Trigger and consequence: (.+)$", f["body"]).group(1)
+        # Meter IDs start with M, as `M-7` does; a quoted character on its own is not an ID.
+        examples = [word for word in re.findall(r"`([^`]+)`", trigger) if word.startswith("M") and not word.isascii()]
+        self.assertNotEqual(examples, [], "the trigger names an ID with a character that takes several bytes")
+        for example in examples:
+            with self.subTest(example=example):
+                encoded = example.encode("utf-8")
+                self.assertGreater(len(encoded), length, f"{example} is no longer than {length} bytes")
+                self.assertEqual(encoded[length] & 0xC0, 0x80, f"byte {length} of {example} starts a character")
+
     def test_the_testing_defect_is_a_new_untrusted_input_parser_with_no_test_or_fuzz_target(self):
         f = finding("testing and coverage")
         self.assertEqual((f["side"], f["severity"]), ("head", "minor"))

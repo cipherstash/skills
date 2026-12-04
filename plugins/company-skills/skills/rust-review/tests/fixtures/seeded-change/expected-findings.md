@@ -79,7 +79,7 @@ The check suite section lists every check of the suite as missing, since the rep
 - Location: `head/src/labels.rs:7`
 - Line: `&meter[..LABEL_LEN]`
 - Cause: `short_label` slices the ID at byte `LABEL_LEN`, 4, whatever its length.
-- Trigger and consequence: its doc comment promises the whole ID when it is shorter, but a three-byte ID such as `M-7`, the fixture's own example, panics with a byte index out of range. So does an ID whose fourth byte falls inside a character that takes several bytes, such as `Mé-7`.
+- Trigger and consequence: its doc comment promises the whole ID when it is shorter, but a three-byte ID such as `M-7`, the fixture's own example, panics with a byte index out of range. So does an ID where byte 4, the cut, falls inside a character that takes several bytes, such as `M-1é`, where it is the second byte of `é`.
 - Rule: rust-practices ownership and traits, "Slicing a string never panics": never slice a string at a byte offset from a count; cut at a character with `char_indices`, or use `get(..n)`.
 - Evidence: read at `src/labels.rs:7`; the one test uses a six-byte ASCII ID. CI has no test result.
 - Fix: return `meter.char_indices().nth(LABEL_LEN).map_or(meter, |(end, _)| &meter[..end])`.

@@ -1,12 +1,12 @@
 ---
 name: typescript-practices
-description: "Applies CipherStash conventions for writing TypeScript, and the JavaScript files in a TypeScript repository — type safety, error handling, async code, testing, security, dependencies, performance, packages and exports, naming, documentation, the required compiler settings, and the TypeScript check suite. Use when writing or changing TypeScript or JavaScript code (.ts, .tsx, .mts, .cts, .js, .mjs, .cjs files, their tests, tsconfig.json, package.json, pnpm-workspace.yaml, or a package's lint and test configuration), such as adding a type, a type guard, a branded ID, a result union, an error, a promise or AbortSignal, a test or property test, a parser of untrusted input, a dependency, an exports entry, or a new package. Does not apply to other languages, or to reviewing a TypeScript change, which typescript-review does using this skill's references."
+description: "Applies CipherStash conventions for writing TypeScript, and the JavaScript files in a TypeScript repository — type safety, error handling, async code, testing, security, dependencies, performance, packages and exports, naming, documentation, the required compiler settings, and the TypeScript check suite. Use when writing or changing TypeScript or JavaScript code, however small (.ts, .tsx, .mts, .cts, .js, .mjs, .cjs files, their tests, tsconfig.json, package.json, pnpm-workspace.yaml, or a package's lint and test configuration), such as adding a type or union member, a type guard, a branded ID, a result union, an error, a promise or AbortSignal, a test or property test, a parser of untrusted input, a Uint8Array passed to a native binding, a dependency, an exports entry, or a new package, or fixing lint errors. Does not apply to other languages, or to reviewing a TypeScript change, which typescript-review does using this skill's references."
 user-invocable: false
 ---
 
 # TypeScript practices
 
-Rules for writing TypeScript, and the JavaScript files in a TypeScript repository. Apply them to every such change, and read the reference for each area the change touches before writing code in it.
+Rules for writing TypeScript, and the JavaScript files in a TypeScript repository. Apply them to every such change. Read the reference for each area the change touches before writing code in it, and read [references/checks.md](references/checks.md) before calling the change done.
 
 ## Rules
 
@@ -14,7 +14,7 @@ Rules for writing TypeScript, and the JavaScript files in a TypeScript repositor
 
 - The rules target TypeScript 7.0 and Node 24 at minimum. Read the repository's `typescript` version and `engines.node` before using a feature that needs a newer one.
 - If the repository's own guidance differs from these rules, follow the repository. Say that you did.
-- The TypeScript check suite in [references/checks.md](references/checks.md) lists the checks CI runs on every pull request. Before calling a change done, run any suite tool that helps you get it right. CI is the gate.
+- The TypeScript check suite in [references/checks.md](references/checks.md) lists the checks CI runs on every pull request. Read it before calling a change done, and run any suite tool that helps you get it right. CI is the gate.
 - Turn on `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax` in every `tsconfig`, plus `isolatedDeclarations` in a published package. Start a new package from the templates in `assets/`.
 - Format and lint with Biome and oxlint, through the suite.
 
@@ -73,7 +73,7 @@ Rules for writing TypeScript, and the JavaScript files in a TypeScript repositor
 
 ## References
 
-Read the reference for each area the change touches. Each one states the TypeScript and Node versions its examples target. Its examples are quoted from the [examples package](examples/package.json), where CI type-checks, lints, and tests them.
+Read the reference for each area the change touches, and `checks.md` before calling any change done. Each one states the TypeScript and Node versions its examples target. Its examples are quoted from the [examples package](examples/package.json), where CI type-checks, lints, and tests them.
 
 | Read | When the change involves |
 | --- | --- |
@@ -85,6 +85,6 @@ Read the reference for each area the change touches. Each one states the TypeScr
 | [references/dependencies.md](references/dependencies.md) | Adding, removing, or updating a dependency, `package.json` dependency fields, `pnpm-lock.yaml`, `pnpm-workspace.yaml` settings, install scripts, overrides, osv-scanner findings |
 | [references/performance.md](references/performance.md) | A change made for speed or memory, benchmarks and profiles, synchronous I/O, CPU-heavy work, batching native calls, slow type-checks |
 | [references/project-structure.md](references/project-structure.md) | A new package, `package.json` `type`, `files`, and `exports`, ESM or CommonJS, imports and module resolution, `tsconfig` files and `paths`, `isolatedDeclarations`, publint and attw, names, files, exports, and documentation comments |
-| [references/checks.md](references/checks.md) | The checks CI runs on every pull request: `tsc`, Biome, oxlint, Vitest with coverage, osv-scanner, semgrep, publint and attw, property tests for code that parses untrusted input, their pinned versions, and the files that run code during a check |
+| [references/checks.md](references/checks.md) | Calling any change done, and the checks CI runs on every pull request: `tsc`, Biome, oxlint, Vitest with coverage, osv-scanner, semgrep, publint and attw, property tests for code that parses untrusted input, their pinned versions, and the files that run code during a check |
 
 The templates in `assets/` are [tsconfig.json](assets/tsconfig.json), [biome.json](assets/biome.json), and [oxlintrc.json](assets/oxlintrc.json), for oxlint. Save the oxlint copy as `.oxlintrc.json` at the package or repository root: oxlint finds that name by itself, but not `oxlintrc.json`, and without it the type-aware rules are off.

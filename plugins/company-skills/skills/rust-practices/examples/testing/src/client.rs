@@ -1,6 +1,6 @@
 //! A client for a token endpoint, tested against a mocktail server.
 
-use crate::AuthError;
+use crate::{AuthError, Token};
 
 /// A client for the service's token endpoint.
 #[derive(Debug, Clone)]
@@ -24,11 +24,11 @@ impl TokenClient {
     ///
     /// Returns [`AuthError::InvalidClient`] for a 401, [`AuthError::AccessDenied`] for a 403,
     /// [`AuthError::Status`] for any other status but 200, and [`AuthError::Http`] when the request fails.
-    pub async fn fetch_token(&self) -> Result<String, AuthError> {
+    pub async fn fetch_token(&self) -> Result<Token, AuthError> {
         let url = format!("{}/oauth/token", self.base_url.trim_end_matches('/'));
         let response = self.http.post(url).send().await?;
         match response.status().as_u16() {
-            200 => Ok(response.text().await?),
+            200 => Ok(Token::new(response.text().await?)),
             401 => Err(AuthError::InvalidClient),
             403 => Err(AuthError::AccessDenied),
             status => Err(AuthError::Status(status)),
@@ -71,7 +71,8 @@ mod tests {
                 .expect("the fetch should succeed");
 
             assert_eq!(
-                token, "token-123",
+                token.expose(),
+                "token-123",
                 "the client should return the body as the token"
             );
         }

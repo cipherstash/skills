@@ -43,11 +43,15 @@ From [`testing/src/lib.rs`](../examples/testing/src/lib.rs):
 
         #[tokio::test]
         async fn returns_the_fetched_token() {
-            let cache = TokenCache::new(|| async { Ok("fresh".to_owned()) });
+            let cache = TokenCache::new(|| async { Ok(Token::new("fresh".to_owned())) });
 
             let token = cache.get().await.expect("the fetch should succeed");
 
-            assert_eq!(token, "fresh", "the cache should return what it fetched");
+            assert_eq!(
+                token.expose(),
+                "fresh",
+                "the cache should return what it fetched"
+            );
         }
 
         #[tokio::test]

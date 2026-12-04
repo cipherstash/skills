@@ -5,22 +5,25 @@ pub mod codes;
 pub mod poll;
 #[cfg(test)]
 mod stress_tests;
+pub mod token;
+
+use std::fmt;
 
 use tokio::sync::OnceCell;
 
 pub use codes::AuthError;
+pub use token::Token;
 
 /// Caches a token, fetching it once however many callers ask for it at the same time.
-#[derive(Debug)]
 pub struct TokenCache<F> {
     fetch: F,
-    token: OnceCell<String>,
+    token: OnceCell<Token>,
 }
 
 impl<F, Fut> TokenCache<F>
 where
     F: Fn() -> Fut,
-    Fut: Future<Output = Result<String, AuthError>>,
+    Fut: Future<Output = Result<Token, AuthError>>,
 {
     /// Creates an empty cache that calls `fetch` for its token.
     pub fn new(fetch: F) -> Self {
@@ -35,11 +38,17 @@ where
     /// # Errors
     ///
     /// Returns the fetch's error, and leaves the cache empty so the next call fetches again.
-    pub async fn get(&self) -> Result<&str, AuthError> {
-        self.token
-            .get_or_try_init(&self.fetch)
-            .await
-            .map(String::as_str)
+    pub async fn get(&self) -> Result<&Token, AuthError> {
+        self.token.get_or_try_init(&self.fetch).await
+    }
+}
+
+/// Says whether a token is cached, and prints neither the token nor the fetch.
+impl<F> fmt::Debug for TokenCache<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TokenCache")
+            .field("cached", &self.token.initialized())
+            .finish_non_exhaustive()
     }
 }
 
@@ -54,11 +63,15 @@ mod tests {
 
         #[tokio::test]
         async fn returns_the_fetched_token() {
-            let cache = TokenCache::new(|| async { Ok("fresh".to_owned()) });
+            let cache = TokenCache::new(|| async { Ok(Token::new("fresh".to_owned())) });
 
             let token = cache.get().await.expect("the fetch should succeed");
 
-            assert_eq!(token, "fresh", "the cache should return what it fetched");
+            assert_eq!(
+                token.expose(),
+                "fresh",
+                "the cache should return what it fetched"
+            );
         }
 
         #[tokio::test]
@@ -82,7 +95,7 @@ mod tests {
             let fetches = AtomicUsize::new(0);
             let cache = TokenCache::new(|| {
                 fetches.fetch_add(1, Ordering::SeqCst);
-                async { Ok("cached".to_owned()) }
+                async { Ok(Token::new("cached".to_owned())) }
             });
             cache.get().await.expect("the first fetch should succeed");
 
@@ -92,13 +105,30 @@ mod tests {
                 .expect("the cached token should be returned");
 
             assert_eq!(
-                token, "cached",
+                token.expose(),
+                "cached",
                 "the second call should return the cached token"
             );
             assert_eq!(
                 fetches.load(Ordering::SeqCst),
                 1,
                 "only the first call should fetch"
+            );
+        }
+
+        #[tokio::test]
+        async fn debug_prints_no_part_of_it() {
+            fn fetch() -> std::future::Ready<Result<Token, AuthError>> {
+                std::future::ready(Ok(Token::new("live-access-token".to_owned())))
+            }
+            let cache = TokenCache::new(fetch as fn() -> _);
+            cache.get().await.expect("the fetch should succeed");
+
+            let debug = format!("{cache:?}");
+
+            assert!(
+                !debug.contains("live-access-token"),
+                "the cache's Debug should not print the token, got: {debug}"
             );
         }
     }

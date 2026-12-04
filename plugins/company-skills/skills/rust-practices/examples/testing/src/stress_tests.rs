@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use crate::TokenCache;
+use crate::{Token, TokenCache};
 
 /// Counts fetches: how many are in flight now, the most ever in flight, and the total.
 #[derive(Debug, Clone, Default)]
@@ -47,14 +47,14 @@ async fn fetches_once_for_many_concurrent_callers() {
             // A slow fetch, so the callers overlap.
             tokio::time::sleep(Duration::from_millis(50)).await;
             counting.exit();
-            Ok("shared".to_owned())
+            Ok(Token::new("shared".to_owned()))
         }
     }));
 
     let handles: Vec<_> = (0..CONCURRENCY)
         .map(|_| {
             let cache = Arc::clone(&cache);
-            tokio::spawn(async move { cache.get().await.map(str::to_owned) })
+            tokio::spawn(async move { cache.get().await.map(|token| token.expose().to_owned()) })
         })
         .collect();
     for handle in handles {

@@ -38,7 +38,8 @@ From [`testing/src/client.rs`](../examples/testing/src/client.rs):
                 .expect("the fetch should succeed");
 
             assert_eq!(
-                token, "token-123",
+                token.expose(),
+                "token-123",
                 "the client should return the body as the token"
             );
         }
@@ -85,8 +86,36 @@ mod tests {
             "the third check should come two intervals in"
         );
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_an_interval_after_a_slow_check() {
+        let start = Instant::now();
+        let mut checks = 0;
+
+        let token = poll_until(Duration::from_secs(5), || {
+            checks += 1;
+            let slow = checks == 1;
+            let ready = checks == 3;
+            async move {
+                if slow {
+                    tokio::time::sleep(Duration::from_secs(20)).await;
+                }
+                ready.then_some("token")
+            }
+        })
+        .await;
+
+        assert_eq!(token, "token", "the poll should return the check's value");
+        assert_eq!(
+            start.elapsed(),
+            Duration::from_secs(25),
+            "the checks after a slow one should still come an interval apart"
+        );
+    }
 }
 ```
+
+The second test checks the poll loop's `MissedTickBehavior`. A `tokio::time::interval` runs every tick it missed at once by default, so after a slow check the next checks would all start together and could trip a rate limit, such as OAuth's `slow_down`. A poll loop sets `ticker.set_missed_tick_behavior(MissedTickBehavior::Delay)`, so each check comes an interval after the last.
 
 - Use `tokio::time`, not `std::thread::sleep` or `std::time::Instant`, in the code under test, or the paused clock cannot control it. Paused time needs tokio's `test-util` feature, as a dev-dependency.
 - The clock also moves forward while the test waits on real I/O, such as a request to a mock server. A client timeout can then fire at once. Test the timer logic apart from the I/O where you can, as above.

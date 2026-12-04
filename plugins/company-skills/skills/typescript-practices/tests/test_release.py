@@ -63,7 +63,8 @@ class ReadmeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.readme = (REPO / "README.md").read_text(encoding="utf-8")
-        cls.version = json.loads((REPO / "plugins/company-skills/plugin.json").read_text(encoding="utf-8"))["version"]
+        # The release that dropped typescript-pro. The README names it, so a later version bump must not change it.
+        cls.version = "0.24.0"
 
     def test_available_skills_lists_both_typescript_skills(self):
         rows = [line for line in readme_section(self.readme, "Available skills").splitlines() if line.startswith("| `")]

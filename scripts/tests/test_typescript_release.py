@@ -1,6 +1,7 @@
 # Tests that typescript-practices and typescript-review have replaced the bundled upstream typescript-pro plugin
 # (cipherstash/skills#151).
-# Run: python3 -m unittest discover -s tests (from the skill directory).
+# Moved from typescript-practices' tests (cipherstash/skills#287), because it reads the README, both catalogs and
+# scripts/validate.py, not the skill.
 #
 # typescript-practices adapts typescript-pro (see NOTICE). Once it ships, the company marketplace must not also offer
 # typescript-pro, because the two would compete to activate on TypeScript work.
@@ -9,9 +10,11 @@ import json
 import unittest
 from pathlib import Path
 
-SKILL = Path(__file__).resolve().parents[1]
-REPO = SKILL.parents[3]
+REPO = Path(__file__).resolve().parents[2]
+SKILL = REPO / "plugins/company-skills/skills/typescript-practices"
 UPSTREAM = "typescript-pro"
+# The release that added typescript-practices and typescript-review and dropped typescript-pro.
+RELEASE = "0.24.0"
 CATALOGS = (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json")
 BUNDLED_LISTS = ("CLAUDE_BUNDLED_PLUGINS", "CODEX_BUNDLED_PLUGINS")
 
@@ -63,7 +66,6 @@ class ReadmeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.readme = (REPO / "README.md").read_text(encoding="utf-8")
-        cls.version = json.loads((REPO / "plugins/company-skills/plugin.json").read_text(encoding="utf-8"))["version"]
 
     def test_available_skills_lists_both_typescript_skills(self):
         rows = [line for line in readme_section(self.readme, "Available skills").splitlines() if line.startswith("| `")]
@@ -82,8 +84,8 @@ class ReadmeTests(unittest.TestCase):
         section = readme_section(self.readme, "Bundled language practice skills")
         self.assertIn(f"claude plugin uninstall {UPSTREAM}@company", section)
         self.assertIn("typescript-practices", section)
-        # The note names the release that drops typescript-pro, which is the version this branch ships.
-        self.assertIn(f"{self.version} adds `typescript-practices`", section)
+        # The note names the release that drops typescript-pro.
+        self.assertIn(f"{RELEASE} adds `typescript-practices`", section)
 
     def test_uninstall_note_covers_typescript_pro_installed_as_a_dependency(self):
         # 0.13.0 to 0.18.0 installed typescript-pro as a company-skills dependency. On Claude Code 2.1.332, once the
@@ -102,8 +104,8 @@ class ReadmeTests(unittest.TestCase):
         # so a note ending at 0.23.0 tells a user on 0.23.1 to 0.23.5 to skip the uninstall (cipherstash/skills#234).
         note = after(self.readme, "from a release that listed `typescript-pro`").split("\n", 1)[0]
         self.assertTrue(
-            "0.13.0 to 0.23.5" in note or f"before {self.version}" in note,
-            f"the note must cover 0.13.0 to 0.23.5, or say any release before {self.version}: {note!r}",
+            "0.13.0 to 0.23.5" in note or f"before {RELEASE}" in note,
+            f"the note must cover 0.13.0 to 0.23.5, or say any release before {RELEASE}: {note!r}",
         )
 
     def test_prune_advice_says_to_uninstall_typescript_pro_first(self):

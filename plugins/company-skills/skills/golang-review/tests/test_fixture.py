@@ -786,10 +786,11 @@ class SkillTextTest(unittest.TestCase):
         self.assertIn("any `go.mod`", step.group(0))
 
     def test_requests_are_behaviour_cases_that_should_activate(self):
-        # CONTRIBUTING.md puts quoted requests under Should activate.
+        # CONTRIBUTING.md puts quoted requests under Should activate, and a run with nobody present under Expected
+        # behavior.
         text = (SKILL / "tests" / "prompts.md").read_text(encoding="utf-8")
         expected = text.split("\n## Expected behavior\n", 1)[1]
-        self.assertNotRegex(expected, r'(?m)^- "')
+        self.assertNotRegex(expected, r'(?m)^- "(?![^\n]*nobody present)')
         activate = text.split("\n## Should activate\n", 1)[1].split("\n## ", 1)[0]
         for pr in ("57", "61", "62", "63", "64"):
             with self.subTest(pr=pr):

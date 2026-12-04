@@ -1,6 +1,6 @@
 # Step: testing and coverage
 
-Area 4, high priority. Read this, and typescript-practices' `references/testing.md`, before judging the change's tests. The practices reference holds the rules for writing tests, type tests, and property tests. This file says what to look for in a change, what evidence shows it, and what is not a finding. The review reads the tests and runs none of them: their results and the coverage figure are CI's, as `checks.md` describes.
+Area 4, high priority. Read this, and typescript-practices' `references/testing.md`, before judging the change's tests. The practices reference holds the rules for writing tests, type tests, and property tests. This file says what to look for in a change, what evidence shows it, and what is not a finding. The review reads the tests and runs none of them: their results and the coverage figure are CI's, as `ci-results.md` describes.
 
 ## Contents
 
@@ -30,11 +30,11 @@ CI cannot tell that a property test is missing, so this rule is the review's to 
 
 ## A check of the suite removed or weakened
 
-When the change removes or weakens a check of the TypeScript check suite in CI, report it as `major`. `checks.md` describes this under "The check suite in CI". A check missing at the base and still missing at the head is a line in the report's check suite section, not a finding.
+When the change removes or weakens a check of the TypeScript check suite in CI, report it as `major`. `ci-results.md` describes this under "The check suite in CI". A check missing at the base and still missing at the head is a line in the report's check suite section, not a finding.
 
 ## Coverage figure
 
-The coverage figure is CI's: quote the total line coverage from CI's log for the head commit, with the packages it covers, as `checks.md` describes. When CI's report gives each file's lines, also quote a changed file's line, and the uncovered line numbers for a changed function, when that matters to a finding. When CI has no coverage report for the head commit, write `CI has none` or `CI has no result for the head commit`, and give no figure. That is a limit. Coverage is a figure, not a verdict: a percentage below some target is not a finding.
+The coverage figure is CI's: quote the total line coverage from CI's log for the head commit, with the packages it covers, as `ci-results.md` describes. When CI's report gives each file's lines, also quote a changed file's line, and the uncovered line numbers for a changed function, when that matters to a finding. When CI has no coverage report for the head commit, write `CI has none` or `CI has no result for the head commit`, and give no figure. That is a limit. Coverage is a figure, not a verdict: a percentage below some target is not a finding.
 
 ## Tests that cannot fail
 

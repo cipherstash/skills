@@ -35,7 +35,7 @@ The trigger is the input; the consequence is what the function returns or does t
 ## Evidence
 
 - Reading: quote the documentation comment or caller that states the contract, and the line that breaks it.
-- A failing test in CI's log on the head commit, quoted with its file and line. The review writes no test of its own, as `checks.md` says: name the input and trace the path it takes instead.
+- A failing test in CI's log on the head commit, quoted with its file and line. The review writes no test of its own, as `context-tools.md` says: name the input and trace the path it takes instead.
 - `tsc --noEmit` under the required compiler settings reports some of these: an index read used as defined, a missing `switch` member when the `default` has a `never` check, and an impossible comparison. It needs the change's dependencies, so it is usually a limit: quote CI's type check for the head commit instead, when there is one.
 - An edge case on a branch no test runs is more likely to be wrong; it is not a finding by itself.
 

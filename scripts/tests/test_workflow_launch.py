@@ -36,12 +36,24 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
             directory = Path(result.stdout.strip())
             self.assertEqual(directory.parent.resolve(), self.project.resolve())
             self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
-            self.assertEqual(sorted(p.stem for p in directory.iterdir()), sorted(expected))
+            self.assertEqual(sorted(p.stem for p in directory.glob("*.js")), sorted(expected))
             for workflow in expected:
                 filename = workflow + ".js"
                 source = self.install / workflow / "workflows" / filename
                 self.assertEqual((directory / filename).read_bytes(), source.read_bytes())
                 self.assertEqual((self.project / filename).read_text(), "stale checkout script")
+
+    def test_staged_directory_is_ignored_by_git(self):
+        def status():
+            return subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
+                                  cwd=self.project, capture_output=True, text=True, check=True).stdout
+
+        subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
+        before = status()
+        for name in (LOOP, TICKETS):
+            result = self.stage(name)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(status(), before, "staged scripts must not show as untracked files")
 
     def test_skill_commands_use_the_installed_helper_and_its_output(self):
         for name in (LOOP, TICKETS):

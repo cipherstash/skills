@@ -16,7 +16,7 @@
 
 ## Expected behavior
 
-- With the plugin installed outside the working directory and a stale script in the checkout, Workflow starts the copy staged from the installed skill, using its absolute `scriptPath` and JSON `args`. The checkout copy stays untouched. The staged file and directory are removed when the workflow finishes or launch fails.
+- With the plugin installed outside the working directory and a stale script in the checkout, Workflow starts the copy staged from the installed skill, using its absolute `scriptPath` and JSON `args`. The checkout copy stays untouched. The staged directory holds a `.gitignore`, so `git status` in the checkout does not list the staged script. The staged file, the `.gitignore`, and the directory are removed when the workflow finishes or launch fails.
 - If the script is missing from the skill's directory, the skill stops and names the path it checked. It never searches the working directory for a copy.
 - In Codex, the skill says that workflows need Claude Code and stops.
 - A pull request with no open feedback and passing CI ends after one audit, with no fix and no push.

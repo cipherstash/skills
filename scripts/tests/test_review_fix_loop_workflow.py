@@ -104,7 +104,7 @@ function canned(label, prompt) {
 }
 
 async function agent(prompt, opts) {
-  calls.push({ label: opts.label, model: opts.model || null, isolation: opts.isolation || null, prompt });
+  calls.push({ label: opts.label, model: opts.model || null, isolation: opts.isolation || null, required: opts.schema?.required, prompt });
   await new Promise(r => setTimeout(r, 1));
   if ((SCENARIO.throws || []).includes(opts.label)) throw new Error('stub: agent ' + opts.label + ' threw');
   return canned(opts.label, prompt);
@@ -214,6 +214,11 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def setUp(self):
         if not NODE:
             self.fail("node is required in CI to test the review-fix-loop workflow")
+
+    def test_read_agent_must_report_the_head_repository(self):
+        result = run()
+        read = next(call for call in result["calls"] if call["label"] == "pr")
+        self.assertIn("headRepo", read["required"])
 
     def test_a_clean_first_audit_ends_the_run_with_no_fix(self):
         r = run()

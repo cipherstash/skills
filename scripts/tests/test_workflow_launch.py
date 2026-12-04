@@ -1,0 +1,64 @@
+"""Stage the installed workflows from outside the project, as Claude Code must."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+SKILLS = Path(__file__).resolve().parents[2] / "plugins/company-skills/skills"
+LOOP = "review-fix-loop"
+TICKETS = "implement-tickets"
+HELPER = Path(LOOP, "scripts/stage-workflows.sh")
+
+
+class InstalledWorkflowLaunchTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.install = Path(temp.name) / "installed plugin"
+        self.project = Path(temp.name) / "user project"
+        self.project.mkdir()
+        for name in (LOOP, TICKETS):
+            shutil.copytree(SKILLS / name, self.install / name)
+            # An existing script in the project must never be selected or replaced.
+            (self.project / (name + ".js")).write_text("stale checkout script")
+
+    def stage(self, name):
+        return subprocess.run(["sh", self.install / HELPER, name], cwd=self.project,
+                              capture_output=True, text=True)
+
+    def test_stages_installed_scripts_for_direct_and_nested_calls(self):
+        for name, expected in [(LOOP, [LOOP]), (TICKETS, [LOOP, TICKETS])]:
+            result = self.stage(name)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            directory = Path(result.stdout.strip())
+            self.assertEqual(directory.parent.resolve(), self.project.resolve())
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(sorted(p.stem for p in directory.iterdir()), sorted(expected))
+            for workflow in expected:
+                filename = workflow + ".js"
+                source = self.install / workflow / "workflows" / filename
+                self.assertEqual((directory / filename).read_bytes(), source.read_bytes())
+                self.assertEqual((self.project / filename).read_text(), "stale checkout script")
+
+    def test_skill_commands_use_the_installed_helper_and_its_output(self):
+        for name in (LOOP, TICKETS):
+            body = (self.install / name / "SKILL.md").read_text()
+            relative_helper = "scripts/stage-workflows.sh"
+            if name == TICKETS:
+                relative_helper = "../review-fix-loop/" + relative_helper
+            self.assertIn(f'sh "${{CLAUDE_SKILL_DIR}}/{relative_helper}" {name}', body)
+            self.assertIn(f"`scriptPath` set to `<printed directory>/{name}.js`", body)
+            if name == TICKETS:
+                self.assertIn("Set `args.fixLoop` to `<printed directory>/review-fix-loop.js`", body)
+
+    def test_missing_installed_script_fails_without_leaving_partial_copies(self):
+        missing = self.install / TICKETS / "workflows" / (TICKETS + ".js")
+        missing.unlink()
+        before = set(self.project.iterdir())
+        result = self.stage(TICKETS)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(missing), result.stderr)
+        self.assertEqual(set(self.project.iterdir()), before)

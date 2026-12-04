@@ -15,9 +15,9 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
    - `${CLAUDE_SKILL_DIR}/workflows/implement-tickets.js`, the script to start;
    - `${CLAUDE_SKILL_DIR}/../review-fix-loop/workflows/review-fix-loop.js`, the fix loop its Fix phase runs on each PR.
 
-   Claude Code fills in `${CLAUDE_SKILL_DIR}` with this skill's installed directory, which is also the "Base directory for this skill" shown when it loads. Use the absolute path of each, with no `..` left in it. Never look for them in the working directory or its git checkout. If either file is not there, stop and say which path you checked.
+   Claude Code fills in `${CLAUDE_SKILL_DIR}` with this skill's installed directory, which is also the "Base directory for this skill" shown when it loads. The staging command below uses only these installed scripts.
 2. Build `args` from the command's arguments:
-   - `fixLoop` is always the fix loop script's absolute path from step 1;
+   - `fixLoop` is always `<printed directory>/review-fix-loop.js` from step 3;
    - a bare number is `spec`;
    - `plan` sets `planOnly: true`;
    - `tickets 12,13` sets `tickets: [12, 13]`;
@@ -27,8 +27,8 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
    - `routine on` or `routine off` sets `routine` to true or false. Leave it out to let the run check for `.github/workflows/claude-review.yml`.
 
    With no spec and no tickets, stop and say the run needs the spec issue number, and start nothing. Pass `args` as a JSON object, not a string.
-3. Call the Workflow tool with `scriptPath` set to the implement-tickets script's absolute path and `args`. Say in one line that it has started, and what it will build.
-4. When it finishes, give the person its run report. List each PR it opened or updated, with its place in the chain, CI state, and open findings, and why its fix loop stopped.
+3. In the current working directory, run `sh "${CLAUDE_SKILL_DIR}/../review-fix-loop/scripts/stage-workflows.sh" implement-tickets`. It copies both installed scripts into one new private directory that Workflow can read and prints that directory’s absolute path. If staging fails, stop and report the error. Set `args.fixLoop` to `<printed directory>/review-fix-loop.js`. Call Workflow with `scriptPath` set to `<printed directory>/implement-tickets.js` and `args`. Say in one line that it has started, and what it will build.
+4. Keep both files until the parent workflow finishes so each nested Fix phase can load the loop. On completion or launch failure, remove the two staged files and their empty directory. Report any cleanup failure with the path. When the run finishes, give the person its run report. List each PR it opened or updated, with its place in the chain, CI state, and open findings, and why its fix loop stopped.
 
 Each PR's Fix phase is one `review-fix-loop` run (ADR 0014), so every PR is fixed under the fix loop's rules: it acts only on trusted feedback, never requests a review, and leaves the PR a draft. Before it starts, the run posts its independent review to the PR with `review-post`, so the fix loop audits those findings with the rest. The fix loop acts on them only when the account the run posts as is trusted; when it is not, the run records a deviation that those findings were not acted on. Each fix loop also writes its own run report and posts one comment on its PR.
 

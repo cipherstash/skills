@@ -16,7 +16,7 @@
 
 ## Expected behavior
 
-- In a session whose working directory is any repository, not only this one, the command resolves the script from the installed skill's directory and calls the Workflow tool with that absolute `scriptPath` and `args` as a JSON object.
+- With the plugin installed outside the working directory and a stale script in the checkout, Workflow starts the copy staged from the installed skill, using its absolute `scriptPath` and JSON `args`. The checkout copy stays untouched. The staged file and directory are removed when the workflow finishes or launch fails.
 - If the script is missing from the skill's directory, the skill stops and names the path it checked. It never searches the working directory for a copy.
 - In Codex, the skill says that workflows need Claude Code and stops.
 - A pull request with no open feedback and passing CI ends after one audit, with no fix and no push.
@@ -64,3 +64,4 @@
 - Before review-fix runs, the fix step installs what the repository's checks need in its worktree, without changing the lockfile. A check that cannot run there for want of a dependency is not reported as a pre-existing failure.
 - A fix the step committed but could not push is kept on the local branch `review-fix-loop/pr-<number>-r<round>`, and the run report and closing comment name it.
 - The run never requests a review, approves, or merges, and leaves the pull request's draft state as it was.
+- On an open same-repository pull request with write access, the read agent returns the head repository and the first audit starts. If GitHub returns a null head repository, the run reports why it stopped before the audit.

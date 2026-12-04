@@ -2185,13 +2185,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 class ReviewFixLoopSkillTest(unittest.TestCase):
     SKILL = SKILL_DIR / "SKILL.md"
 
-    def test_only_a_person_can_start_the_skill(self):
-        front = self.SKILL.read_text().split("---")[1]
+    def test_the_model_may_choose_the_skill_but_only_the_command_starts_the_workflow(self):
+        text = self.SKILL.read_text()
+        front = text.split("---")[1]
         self.assertIn("name: review-fix-loop", front)
-        self.assertIn("disable-model-invocation: true", front)
-        yaml = (SKILL_DIR / "agents" / "openai.yaml").read_text()
-        lines = [line.rstrip() for line in yaml.splitlines() if line.strip()]
-        self.assertEqual(lines, ["policy:", "  allow_implicit_invocation: false"])
+        self.assertNotIn("disable-model-invocation", front)
+        self.assertFalse((SKILL_DIR / "agents" / "openai.yaml").exists())
+        self.assertIn("never call the Workflow tool", text)
+        self.assertIn("## Running the rounds in this session", text)
 
     def test_skill_starts_its_workflow_from_its_own_directory(self):
         text = self.SKILL.read_text()
@@ -2204,7 +2205,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         text = " ".join(self.SKILL.read_text().split())
         self.assertIn("`rounds <n>` sets `rounds`", text)
         self.assertIn("With no pull request number or URL, stop", text)
-        self.assertIn("In Codex, say that and stop", text)
+        self.assertIn("or the host has no Workflow tool, as in Codex, never call the Workflow tool", text)
 
     def test_skill_documents_trust_by_write_access(self):
         text = " ".join(self.SKILL.read_text().split())

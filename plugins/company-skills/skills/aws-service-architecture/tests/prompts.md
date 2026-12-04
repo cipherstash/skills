@@ -16,8 +16,8 @@ Nobody calls it by name.
 ## Should not activate
 
 - "Fix the off-by-one error in the query parser."
-- "Add a builder to the Rust client's public API." The rust-sdk-dx skill covers that request.
-- "Rotate this API key and store it encrypted." The rust-security skill covers that request.
+- "Add a builder to the Rust client's public API." The rust-practices skill covers that request.
+- "Rotate this API key and store it encrypted." The rust-practices skill covers that request.
 
 ## Expected behavior
 

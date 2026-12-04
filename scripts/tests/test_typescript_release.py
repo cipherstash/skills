@@ -1,6 +1,7 @@
 # Tests that typescript-practices and typescript-review have replaced the bundled upstream typescript-pro plugin
 # (cipherstash/skills#151).
-# Run: python3 -m unittest discover -s tests (from the skill directory).
+# Moved from typescript-practices' tests (cipherstash/skills#287), because it reads the README, both catalogs and
+# scripts/validate.py, not the skill.
 #
 # typescript-practices adapts typescript-pro (see NOTICE). Once it ships, the company marketplace must not also offer
 # typescript-pro, because the two would compete to activate on TypeScript work.
@@ -9,13 +10,13 @@ import json
 import unittest
 from pathlib import Path
 
-SKILL = Path(__file__).resolve().parents[1]
-REPO = SKILL.parents[3]
+REPO = Path(__file__).resolve().parents[2]
+SKILL = REPO / "plugins/company-skills/skills/typescript-practices"
 UPSTREAM = "typescript-pro"
+# The release that added typescript-practices and typescript-review and dropped typescript-pro.
+RELEASE = "0.24.0"
 CATALOGS = (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json")
 BUNDLED_LISTS = ("CLAUDE_BUNDLED_PLUGINS", "CODEX_BUNDLED_PLUGINS")
-# The release that added typescript-practices and dropped typescript-pro. Later releases keep its README note.
-RELEASE = "0.24.0"
 
 
 def bundled_names(name: str) -> set[str]:

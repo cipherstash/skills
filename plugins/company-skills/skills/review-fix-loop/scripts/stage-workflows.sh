@@ -1,6 +1,17 @@
 #!/bin/sh
 # Copy installed workflow scripts into Workflow's readable working directory.
-# Print the absolute directory on success. The caller removes it when the run ends.
+#
+# Input: one argument, implement-tickets or review-fix-loop. review-fix-loop stages
+# review-fix-loop.js; implement-tickets stages that and implement-tickets.js.
+# Output: a new directory .company-workflows.XXXXXXXX in the current directory, mode
+# 0700, holding the staged scripts and a .gitignore of '*'. Its absolute path is the
+# only line on stdout. The caller removes the scripts, the .gitignore, and the
+# directory when the run ends.
+# Dependencies: POSIX sh, mktemp, cp, rm, rmdir, and the installed plugin layout, with
+# this script in review-fix-loop/scripts/ beside the other skills' directories.
+# Failure: any other argument prints an error to stderr and exits 1 before creating
+# anything. A failed copy, or HUP, INT or TERM, removes the partial directory and exits
+# non-zero with nothing on stdout.
 set -eu
 case "${1-}" in
     implement-tickets|review-fix-loop) ;;

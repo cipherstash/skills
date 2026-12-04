@@ -17,9 +17,11 @@ export const meta = {
 //   spec          spec issue number (required unless tickets is given)
 //   tickets       ticket issue numbers to build (default: the spec's sub-issues labelled ready-for-agent)
 //   base          integration branch every unblocked ticket branches from (default: the default branch)
-//   fixLoop       absolute path of the review-fix-loop skill's workflows/review-fix-loop.js (required unless
-//                 planOnly). The Fix phase runs it as a nested workflow on each PR, so every PR is fixed
-//                 under the fix loop's rules (ADR 0014).
+//   fixLoop       absolute path of the review-fix-loop.js copy that review-fix-loop's
+//                 scripts/stage-workflows.sh staged, which Workflow can read (required unless planOnly).
+//                 The installed workflows/review-fix-loop.js is outside Workflow's readable directories.
+//                 The Fix phase runs it as a nested workflow on each PR, so every PR is fixed under the
+//                 fix loop's rules (ADR 0014).
 //   repo          owner/name (default: the repository of the working directory)
 //   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 3, as the fix loop's)
 //   waitRounds    times to wait for the Claude review routine and CI before the fix loop (default 3); also
@@ -52,7 +54,7 @@ if (!Number.isInteger(MAX_FIX_ROUNDS) || MAX_FIX_ROUNDS < 1) {
   throw new Error(`implement-tickets needs args.maxFixRounds to be a whole number of 1 or more, not ${JSON.stringify(A.maxFixRounds)}`)
 }
 if (!A.fixLoop && !A.planOnly) {
-  throw new Error('implement-tickets needs args.fixLoop (the absolute path of review-fix-loop\'s workflows/review-fix-loop.js)')
+  throw new Error('implement-tickets needs args.fixLoop (the absolute path of the review-fix-loop.js that review-fix-loop\'s scripts/stage-workflows.sh staged)')
 }
 const WAIT_ROUNDS = A.waitRounds ?? 3
 // Checked here, before any build, as the fix loop checks it: a bad value would otherwise fail every PR's

@@ -66,6 +66,16 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
             if name == TICKETS:
                 self.assertIn("Set `args.fixLoop` to `<printed directory>/review-fix-loop.js`", body)
 
+    def test_unknown_or_missing_workflow_name_is_refused_before_staging(self):
+        before = set(self.project.iterdir())
+        for args in (["review"], [""], []):
+            result = subprocess.run(["sh", self.install / HELPER, *args], cwd=self.project,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, args)
+            self.assertIn("Expected implement-tickets or review-fix-loop", result.stderr)
+            self.assertEqual(result.stdout, "", args)
+            self.assertEqual(set(self.project.iterdir()), before, args)
+
     def test_missing_installed_script_fails_without_leaving_partial_copies(self):
         missing = self.install / TICKETS / "workflows" / (TICKETS + ".js")
         missing.unlink()

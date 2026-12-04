@@ -15,22 +15,21 @@ claude plugin marketplace add cipherstash/skills
 claude plugin install company-skills@company
 ```
 
-The `company` marketplace also lists five plugins you can install alongside company-skills. Install the ones you want by name (checked with Claude Code 2.1.332):
+The `company` marketplace also lists four plugins you can install alongside company-skills. Install the ones you want by name (checked with Claude Code 2.1.332):
 
 ```sh
 claude plugin install differential-review@company
 claude plugin install insecure-defaults@company
 claude plugin install python-pro@company
 claude plugin install rust-engineer@company
-claude plugin install typescript-pro@company
 ```
 
 - the Trail of Bits `differential-review` and `insecure-defaults` plugins (see [Bundled Trail of Bits plugins](#bundled-trail-of-bits-plugins-and-plugin-dev))
-- the `python-pro`, `rust-engineer`, and `typescript-pro` language skills (see [Bundled language practice skills](#bundled-language-practice-skills))
+- the `python-pro` and `rust-engineer` language skills (see [Bundled language practice skills](#bundled-language-practice-skills))
 
 company-skills does not declare them as plugin dependencies. Claude Code disables a plugin while any dependency is missing, and a copy of company-skills synced from a claude.ai organisation arrives without its sibling plugins, so 0.12.0 to 0.18.0 failed to load in cloud sessions with `Dependency "differential-review" is not installed`. 0.18.1 removes the dependencies.
 
-Go practice and review come from company-skills' own `golang-practices` and `golang-review` skills.
+Go practice and review come from company-skills' own `golang-practices` and `golang-review` skills. TypeScript practice and review come from its `typescript-practices` and `typescript-review` skills.
 
 Inside a session, `/plugin marketplace add cipherstash/skills` and `/plugin install company-skills@company` do the same. Start a new session, then invoke a skill by its namespaced name, for example `/company-skills:review-fix`.
 
@@ -41,9 +40,9 @@ claude plugin marketplace update company
 claude plugin update company-skills@company
 ```
 
-Updating from a release before 0.15.0 leaves the removed `golang-pro` plugin installed but failing to load. Uninstall it as described in [Bundled language practice skills](#bundled-language-practice-skills).
+Updating from a release before 0.15.0 leaves the removed `golang-pro` plugin installed but failing to load. Uninstall it as described in [Bundled language practice skills](#bundled-language-practice-skills). Updating to 0.24.0 from a release that listed `typescript-pro` (0.13.0 or later, before 0.24.0) does the same to an installed `typescript-pro`, so uninstall it as that section describes too.
 
-Updating from 0.12.0 to 0.18.0 keeps the five plugins those releases installed as dependencies, but Claude Code now treats them as orphans, so `claude plugin prune` removes them. To keep one, run its `claude plugin install` line above, which marks it as installed by you. Checked with Claude Code 2.1.332 by updating 0.18.0 to 0.18.1.
+Updating from 0.12.0 to 0.18.0 keeps the plugins those releases installed as dependencies, but Claude Code now treats them as orphans. 0.13.0 to 0.18.0 also installed `typescript-pro`, which is no longer in the catalog, and while it is installed `claude plugin prune` removes nothing. So if you updated from one of those releases, first run `claude plugin uninstall typescript-pro@company`, as [Bundled language practice skills](#bundled-language-practice-skills) describes. Then `claude plugin prune` removes the rest. To keep one of them, run its `claude plugin install` line above, which marks it as installed by you. Checked with Claude Code 2.1.332 by updating 0.18.0 to 0.18.1.
 
 Updating company-skills does not update the bundled plugins. When a release moves the pinned commit of a bundled plugin, update that plugin by name as well:
 
@@ -52,7 +51,6 @@ claude plugin update differential-review@company
 claude plugin update insecure-defaults@company
 claude plugin update python-pro@company
 claude plugin update rust-engineer@company
-claude plugin update typescript-pro@company
 ```
 
 ### Codex
@@ -116,28 +114,40 @@ Installed users get a moved pin only when they update that plugin by name, for e
 
 ## Bundled language practice skills
 
-The `company` marketplace also lists three language skills from [Jeffallan's claude-skills repository](https://github.com/Jeffallan/claude-skills), each as its own plugin:
+The `company` marketplace also lists two language skills from [Jeffallan's claude-skills repository](https://github.com/Jeffallan/claude-skills), each as its own plugin:
 
 | Plugin | Provides |
 | --- | --- |
 | `python-pro` | The `python-pro` skill, with references on async patterns, packaging, the standard library, testing, and the type system |
 | `rust-engineer` | The `rust-engineer` skill, with references on async, error handling, ownership, testing, and traits |
-| `typescript-pro` | The `typescript-pro` skill, with references on advanced types, configuration, patterns, type guards, and utility types |
 
-They are reference material on language practice. Upstream wrote them for writing code, not reviewing it, so their descriptions also match requests to write Python, Rust, or TypeScript.
+They are reference material on language practice. Upstream wrote them for writing code, not reviewing it, so their descriptions also match requests to write Python or Rust.
 
-Upstream publishes all 67 of its skills as one plugin. Each entry here installs one skill instead: a `git-subdir` source pointing at that skill's directory, `skills/<name>`, with `"strict": false` and `"skills": ["./"]` so the directory loads as a plugin holding a single skill. All three are pinned to the commit of the upstream v0.4.20 release. No upstream files are copied into this repository. They are published by Jeffallan under the MIT licence.
+Upstream publishes all 67 of its skills as one plugin. Each entry here installs one skill instead: a `git-subdir` source pointing at that skill's directory, `skills/<name>`, with `"strict": false` and `"skills": ["./"]` so the directory loads as a plugin holding a single skill. Both are pinned to the commit of the upstream v0.4.20 release. No upstream files are copied into this repository. They are published by Jeffallan under the MIT licence.
 
 - **Claude Code:** install each by name, as shown under [Claude Code](#claude-code). Invoke one by its namespaced name, for example `/python-pro:python-pro`. Installing by name checked with Claude Code 2.1.332.
 - **Codex:** the Codex catalog does not list them, and they have not been tested there.
 
 Nothing auto-updates them. To move the pin, open a pull request that:
 
-1. Reviews the upstream changes to the three skill directories since the current SHA.
-2. Changes `sha` for all three entries in `.claude-plugin/marketplace.json` to the same new full 40-character commit SHA.
+1. Reviews the upstream changes to the two skill directories since the current SHA.
+2. Changes `sha` for both entries in `.claude-plugin/marketplace.json` to the same new full 40-character commit SHA.
 3. Bumps the plugin version in all three manifests, as described in [Releases](CONTRIBUTING.md#releases).
 
-Installed users receive the new commit only when they update each of the three plugins by name, as shown under [Claude Code](#claude-code).
+Installed users receive the new commit only when they update each of the two plugins by name, as shown under [Claude Code](#claude-code).
+
+0.24.0 adds `typescript-practices` and `typescript-review`, and removes the bundled `typescript-pro` plugin, which they replace. `typescript-practices` adapts its material and fixes the defects an audit found in it. If you installed `typescript-pro`, updating leaves it installed. It no longer loads, because the marketplace no longer lists it: `claude plugin list` reports it as failed to load, with `Plugin typescript-pro not found in marketplace company`. Uninstall it by name, so that two TypeScript skills do not compete on TypeScript work:
+
+```sh
+claude plugin uninstall typescript-pro@company
+```
+
+`claude plugin prune` does not remove it, however it was installed:
+
+- If you installed it by name, `claude plugin prune --dry-run` reports `Nothing to prune`.
+- If 0.13.0 to 0.18.0 installed it as a dependency of company-skills, `claude plugin prune` removes nothing and reports `cannot determine orphans: typescript-pro@company failed to load`. Once you uninstall `typescript-pro`, `claude plugin prune` works again and removes the other plugins those releases installed as dependencies.
+
+Checked with Claude Code 2.1.332 in two ways. First, by installing `typescript-pro` by name from this repository's catalog, then refreshing the marketplace to the catalog without it. Second, by installing company-skills 0.18.0, updating it to 0.18.1, then refreshing the marketplace to the catalog without `typescript-pro`.
 
 0.15.0 removes the bundled `golang-pro` plugin. company-skills' `golang-practices` and `golang-review` replace it. Updating an install from an earlier release leaves `golang-pro` installed. It no longer loads, because the marketplace no longer lists it: `claude plugin list` reports it as failed to load, with `Plugin golang-pro not found in marketplace company`. While it is installed, `claude plugin prune` removes nothing and reports `cannot determine orphans`. Uninstall it by name:
 
@@ -196,6 +206,8 @@ Each skill is authored once under `plugins/company-skills/skills/`. The portable
 | `rust-testing` | Conventions for Rust tests: nextest, scenario modules, fake data, mocktail, paused time | Automatic while writing Rust tests |
 | `golang-practices` | Conventions for writing Go: errors, concurrency, naming, interfaces, generics, testing, project structure, security, performance, dependencies and embedding wazero, with examples that compile and pass the race detector | Automatic while writing Go |
 | `golang-review` | Review a Go change against a ten-area checklist, from error handling and concurrency to security, dependencies and breaking changes, ending in a verdict. It quotes CI's results for the tests, coverage and every other check of the Go check suite, and runs none of the change's code. `go vet`, `gofmt`, `go mod tidy -diff` and an exported-API comparison give it context | Explicit or automatic |
+| `typescript-practices` | Conventions for writing TypeScript, and the JavaScript files in a TypeScript repository: type safety, errors, async code, testing, security, dependencies, performance, packages and exports, and the TypeScript check suite, with templates for `tsconfig.json`, `biome.json`, and oxlint, and examples that CI type-checks and tests | Automatic while writing TypeScript |
+| `typescript-review` | Review a TypeScript change against an eleven-area checklist, from error handling and type safety to security, dependencies and breaking changes, ending in a verdict. It quotes CI's results for the tests and every other check of the TypeScript check suite, never installs the change's dependencies, and runs none of the change's code. `tsc`, Biome, oxlint and a declaration comparison give it context | Explicit or automatic |
 | `aws-service-architecture` | Conventions for AWS services: ECS or Lambda, public by default, permission-based feature access, idempotent provisioning | Automatic while designing, building, or reviewing services |
 | `filing-github-issues` | File well-structured GitHub issues on CipherStash repos; stops at a draft only when you ask for one, and stops on a matching open or closed issue instead of filing a duplicate | Explicit or automatic |
 | `authoring-pull-requests` | Branch, commit, and open draft pull requests with a consistent structure; opens ready only when you ask, and stops, pushing nothing, when signing fails or a range to re-sign holds someone else's commits | Explicit or automatic |
@@ -204,15 +216,15 @@ Each skill is authored once under `plugins/company-skills/skills/`. The portable
 | `plain-language` | Write, rewrite, and review prose in plain language (ISO 24495 and GOV.UK), with a bundled checker; stops when the text is missing, and takes the conservative reader when the reader is unclear | Explicit or automatic |
 | `implement-tickets` | Build a spec's `ready-for-agent` tickets into a chain of draft PRs, review and fix each one, and write a run report | Claude Code only: a person types `/company-skills:implement-tickets <spec number>` |
 
-Code review skills (`review-*`) work with the findings of a code review: auditing a PR's existing feedback, resolving the threads it found addressed, cross-checking new findings against it, posting them, and fixing them. None of them performs the review itself. `golang-review` performs one for a Go change and reports findings in the severities they take.
+Code review skills (`review-*`) work with the findings of a code review: auditing a PR's existing feedback, resolving the threads it found addressed, cross-checking new findings against it, posting them, and fixing them. None of them performs the review itself. `golang-review` performs one for a Go change, and `typescript-review` for a TypeScript change, and each reports findings in the severities they take.
 
-Convention skills, such as the Rust skills (`rust-*`), `golang-practices`, and `aws-service-architecture`, carry rules rather than a workflow. Claude Code applies them automatically and hides them from the `/` menu. Codex selects them implicitly.
+Convention skills, such as the Rust skills (`rust-*`), `golang-practices`, `typescript-practices`, and `aws-service-architecture`, carry rules rather than a workflow. Claude Code applies them automatically and hides them from the `/` menu. Codex selects them implicitly.
 
 `review-post` posts when invoked: it shows the target pull request, the reviewed commit, the head, and the full draft, then posts without waiting for approval. To see the draft without posting, ask for a draft, such as "draft the review for PR 42". It always posts a comment review. A request to approve or to request changes still posts the findings as a comment review, and the verdict is left to a person in GitHub. It stops, and posts nothing more, when the head moved since the review, another review appears while it posts, you have a pending review of your own on the pull request, or the pull request, the findings, or the reviewed commit is missing. After a moved head, re-verify the findings with `review-cross-check`. To have Claude Code ask before every review and reply it posts, add a `permissions.ask` rule, as [CONTRIBUTING.md](CONTRIBUTING.md#where-a-wanted-approval-goes) shows, that matches the `gh api` calls it posts with: `"ask": ["Bash(gh api --method POST repos/*/pulls/*/reviews*)", "Bash(gh api --method POST repos/*/pulls/*/comments/*/replies*)"]`. The rules rely on the skill writing `--method POST` straight after `gh api`; on a GitHub Enterprise host it puts `--hostname` after the endpoint, so they still match. It never calls `gh pr review`.
 
 `review-resolve` resolves when invoked: invoking it is the request to resolve the threads a current `review-audit` report found addressed. It resolves them inside its script, `resolve_threads.py`, and posts a reply to a refuted thread only when the request asks. To have Claude Code ask first, add `permissions.ask` rules that match both: `"ask": ["Bash(python3 *resolve_threads.py*)", "Bash(gh api --method POST repos/*/pulls/*/comments/*/replies*)"]`. The first also matches the script's read-only head check, which it runs with no thread ids.
 
-`review-audit` and `review-cross-check` require Python 3, Git, and `gh` authenticated for the target repository; `review-resolve` requires Python 3 and `gh`, and Git when it runs `review-audit` or is given a bare PR number; `review-post` requires `gh` and `python3` or `jq`. `golang-review` requires Git and the Go toolchain to run its context tools, and the GitHub MCP server or `gh` to review a pull request; without them it reviews by reading and reports the checks it could not run. When `golangci-lint` or `govulncheck` is not installed, it fetches it from the Go module proxy at the version `golang-practices` pins. These are local CLI dependencies; the plugin does not bundle an MCP server.
+`review-audit` and `review-cross-check` require Python 3, Git, and `gh` authenticated for the target repository; `review-resolve` requires Python 3 and `gh`, and Git when it runs `review-audit` or is given a bare PR number; `review-post` requires `gh` and `python3` or `jq`. `golang-review` requires Git and the Go toolchain to run its context tools, and the GitHub MCP server or `gh` to review a pull request; without them it reviews by reading and reports the checks it could not run. When `golangci-lint` or `govulncheck` is not installed, it fetches it from the Go module proxy at the version `golang-practices` pins. `typescript-review` requires Git, and the GitHub MCP server or `gh` to review a pull request. When a tool of the TypeScript check suite is not installed, it fetches it with `npm`, or osv-scanner with the Go toolchain, at the version `typescript-practices` pins, with install scripts off. It never installs the change's own dependencies, so on a checkout without them it reports type checking and type-aware lint as limits of the review. These are local CLI dependencies; the plugin does not bundle an MCP server.
 
 `golang-review` never runs a change's tests and never builds it, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. CI is the record: the review quotes CI's result for the tests and coverage on the reviewed head commit, or says CI has none. A request such as "review PR 12 and run its tests" gets CI's result and a note that reviews run none of the change's code. When a change touches the files or flags that would make one of its context tools run code from the repository, such as cgo or a golangci-lint config, the review does not run that tool and says why.
 
@@ -264,6 +276,10 @@ The `golang-practices` script tests check that every Go block in the skill's ref
 
 The `golang-review` script tests check the skill's seeded-defect fixture, a sample change with at least one planted defect in each of the ten checklist areas. They check that every expected finding quotes the line it names, and that the base vets and passes with the race detector. They also reproduce each planted defect that a tool or a short probe can show, such as the race and a panic on empty input. Without Go, the Go checks in both skills' script tests are skipped locally with a message, and they fail in CI.
 
+The `typescript-practices` script tests check that every TypeScript or JavaScript block in the skill's references is quoted from a file in its examples package. They need no Node. A separate job runs the TypeScript check suite, listed in [`references/checks.md`](plugins/company-skills/skills/typescript-practices/references/checks.md), over the package.
+
+The `typescript-review` script tests check the skill's seeded-defect fixture, a sample change with one planted defect in each of the eleven checklist areas. They check that every expected finding quotes the line it names, that the base is clean, and that each planted defect comes from the change. They also check that no fixture answer appears in the skill's text. Their tool checks need Node and the pnpm version the examples package pins: without them they are skipped locally with a message, and they fail in CI.
+
 See the official [Codex skills documentation](https://developers.openai.com/codex/skills/) and [Claude Code plugin marketplace documentation](https://code.claude.com/docs/en/plugin-marketplaces) for current publishing and installation options.
 
 ## License
@@ -272,4 +288,4 @@ The repository is licensed under the MIT License; see [LICENSE](LICENSE).
 
 `plugins/code-improver` is a copy of Trail of Bits' `code-improver` plugin, licensed under CC BY-SA 4.0; see its [LICENSE](plugins/code-improver/LICENSE) and [UPSTREAM.md](plugins/code-improver/UPSTREAM.md).
 
-`plugins/company-skills/skills/plain-language` is licensed under the Apache License 2.0, and some of its content is public sector information under the Open Government Licence v3.0. See its [LICENSE](plugins/company-skills/skills/plain-language/LICENSE) and [NOTICE](plugins/company-skills/skills/plain-language/NOTICE). `plugins/company-skills/skills/golang-practices` adapts MIT-licensed material from [Jeffallan/claude-skills](https://github.com/Jeffallan/claude-skills); see its [LICENSE](plugins/company-skills/skills/golang-practices/LICENSE) and [NOTICE](plugins/company-skills/skills/golang-practices/NOTICE). The plugin manifests declare the combined SPDX expression `MIT AND Apache-2.0 AND OGL-UK-3.0`.
+`plugins/company-skills/skills/plain-language` is licensed under the Apache License 2.0, and some of its content is public sector information under the Open Government Licence v3.0. See its [LICENSE](plugins/company-skills/skills/plain-language/LICENSE) and [NOTICE](plugins/company-skills/skills/plain-language/NOTICE). `plugins/company-skills/skills/golang-practices` adapts MIT-licensed material from [Jeffallan/claude-skills](https://github.com/Jeffallan/claude-skills); see its [LICENSE](plugins/company-skills/skills/golang-practices/LICENSE) and [NOTICE](plugins/company-skills/skills/golang-practices/NOTICE). `plugins/company-skills/skills/typescript-practices` does the same; see its [LICENSE](plugins/company-skills/skills/typescript-practices/LICENSE) and [NOTICE](plugins/company-skills/skills/typescript-practices/NOTICE). The plugin manifests declare the combined SPDX expression `MIT AND Apache-2.0 AND OGL-UK-3.0`.

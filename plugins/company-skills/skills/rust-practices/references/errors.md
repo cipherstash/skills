@@ -38,6 +38,7 @@ pub enum ClientError {
 - Wrap an upstream error with `#[from]`, so `?` converts it. Use `#[error(transparent)]` when the upstream message says it all.
 - Keep error types `Send + Sync + 'static`, so callers can box them and send them across threads. They are when every wrapped error is.
 - Never put a secret, key or plaintext in an error message or field.
+- At a cryptographic or authentication boundary, such as decrypting data or verifying a token, return one opaque error, as [security-crypto.md](security-crypto.md#one-opaque-error-at-a-crypto-boundary) says, not the rules above on putting the cause in fields and wrapping with `#[from]`. Variants such as `BadMac`, `BadPadding` or `WrongKey` tell an attacker which check failed, which makes an oracle. Log the cause internally instead.
 
 A `?` converts the upstream error, and the doc comment lists the errors under `# Errors`, as every public function's does. From [`errors-library/src/lib.rs`](../examples/errors-library/src/lib.rs):
 

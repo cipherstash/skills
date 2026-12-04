@@ -17,11 +17,13 @@ Rules for writing Rust. Apply them to every such change, and read the reference 
 - The Rust check suite in [references/checks.md](references/checks.md) lists the checks CI runs on every pull request. Before calling a change done, run any suite tool that helps you get it right. CI is the gate.
 - Start a workspace's lints from the `[workspace.lints]` baseline in [assets/lints.toml](assets/lints.toml), and give each crate `[lints] workspace = true`. A crate that handles secrets also takes the attribute block in that file.
 - Start `deny.toml` from [assets/deny.toml](assets/deny.toml).
-- Lift a lint for one module or item only, with `#[expect(lint, reason = "...")]`, never for a whole crate.
+- Lift a lint for one module or item only, with `#[expect(lint, reason = "...")]`, never for a whole crate. The one exception is the secrets attribute block's `#![cfg_attr(test, allow(...))]` lines, which lift four lints for the whole crate in test builds only.
 
 ### Errors and APIs
 
 - A library returns a `thiserror` enum marked `#[non_exhaustive]`, never `anyhow::Error`, `Box<dyn Error>` or a string, in a public signature. An application may return `anyhow::Result`, with context.
+- Wrap an upstream error with `#[from]`. Write messages in lower case with no full stop. Keep secrets out of errors.
+- At a cryptographic or authentication boundary, such as decrypting or verifying a token, return one opaque error, as Secrets and cryptography below says. Separate causes there are an oracle.
 - Library code never panics: no `unwrap()`, `expect()`, `panic!()`, `todo!()` or `unimplemented!()`. Return a `Result`.
 - Give a type with more than two settings a builder. A required setting is part of the builder's type, and `build()` returns `Result<T, BuilderError>`.
 - Wrap domain identifiers in newtypes. Take `&str` and `&[T]`, not `&String` and `&Vec<T>`. Never slice a string at a byte offset that can fall inside a character.

@@ -17,7 +17,8 @@ undocumented_unsafe_blocks = "deny"
 
 # A crate that handles secrets, keys, tokens or cryptographic material also starts its lib.rs with this attribute
 # block, under the baseline. mem_forget is on because mem::forget skips Drop, so a zeroize-on-drop never runs. The
-# cfg_attr lines relax four lints in test builds only.
+# cfg_attr lines relax four lints for the whole crate, in test builds only. That is the one crate-wide lift SKILL.md
+# allows.
 #
 # #![deny(unsafe_code)]
 # #![warn(clippy::unwrap_used)]

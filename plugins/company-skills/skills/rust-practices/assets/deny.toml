@@ -18,6 +18,8 @@ allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
 confidence-threshold = 0.93
 # Crates with `publish = false` ship to nobody, so their own licence is not checked.
 private = { ignore = true }
+# libfuzzer-sys bundles LLVM's libFuzzer, under NCSA. Only a fuzz/ workspace depends on it.
+exceptions = [{ crate = "libfuzzer-sys", allow = ["NCSA"] }]
 
 [bans]
 # A wildcard version requirement lets any version in.

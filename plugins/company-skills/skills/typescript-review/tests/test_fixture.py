@@ -698,6 +698,14 @@ class ReadOnlyTest(unittest.TestCase):
         self.assertIn("Step 1 reviews a change that touches any of them, even when it changes no TypeScript file",
                       recorded)
 
+    def test_no_local_test_command_anywhere(self):
+        # The tests are CI's: no page gives a test command for the review or the user to run.
+        for path in ("references/checks.md", "references/output.md", "tests/fixtures/seeded-change/expected-findings.md"):
+            with self.subTest(path=path):
+                self.assertNotIn("pnpm exec vitest", read(path))
+                self.assertNotIn("vitest run --coverage --coverage.provider=v8", read(path))
+
+
 
 class VersionTest(unittest.TestCase):
     def test_reads_the_typescript_version_and_tsconfig_first(self):
@@ -710,6 +718,17 @@ class VersionTest(unittest.TestCase):
                 self.assertIn(setting, body)
         self.assertIn("`typescript`", body)
         self.assertIn("`engines.node`", body)
+
+    def test_relative_import_extension_covers_every_node_module_setting(self):
+        # tsc gives TS2835 for an extensionless relative import in an ES module under `module` node16, node18,
+        # node20, and nodenext alike.
+        for page, text in (("SKILL.md", step(3, "Read the TypeScript version and compiler settings.")),
+                           ("references/step-naming.md", read("references/step-naming.md"))):
+            with self.subTest(page=page):
+                self.assertIn("under `module` `node16`, `node18`, `node20` or `nodenext`, in an ES module file", text)
+
+    def test_step_3_records_strict_null_checks(self):
+        self.assertIn("`strictNullChecks`", section("SKILL.md", "Steps"))
 
 
 class ChecksTest(unittest.TestCase):
@@ -991,6 +1010,50 @@ class ChecksTest(unittest.TestCase):
                 self.assertNotIn("temporary worktree", text)
                 self.assertNotIn("allows tests to run", text)
 
+    def test_each_tsc_project_command_turns_off_incremental_and_composite(self):
+        # With `incremental` or `composite` on, `tsc --noEmit` writes the head tsconfig's `tsBuildInfoFile`, which
+        # can be outside the worktree. Every `tsc -p` command the review runs or shows must turn both off.
+        for page, least in (("references/checks.md", 2), ("references/output.md", 1)):
+            commands = re.findall(r"`(tsc [^`]*-p [^`]*)`", read(page))
+            with self.subTest(page=page):
+                self.assertGreaterEqual(len(commands), least, commands)
+            for command in commands:
+                with self.subTest(page=page, command=command):
+                    self.assertIn("--incremental false", command)
+                    self.assertIn("--composite false", command)
+
+    def test_type_check_adds_declaration_only_for_a_composite_tsconfig(self):
+        # `--composite false` with no `--declaration` makes `isolatedDeclarations` fail with TS5069, so a composite
+        # tsconfig needs `--declaration`. Adding it always reports declaration errors, such as TS4094, the
+        # repository never sees.
+        row = next(line for line in read("references/checks.md").splitlines() if line.startswith("| Type check |"))
+        command = re.search(r"`(tsc [^`]*)`", row).group(1)
+        self.assertNotIn("--declaration", command)
+        self.assertIn("`--declaration`", row)
+        self.assertIn("`composite: true`", row)
+        self.assertIn("`extends`", row)
+
+    def test_context_tools_define_the_tools_directory(self):
+        # Biome and oxlint run as `<tools>/<tool>`; undefined, an agent may run the repository's own
+        # `node_modules/.bin/<tool>`, a version the change picked.
+        tools = section("references/checks.md", "Context tools")
+        self.assertIn("`<tools>`", tools)
+        self.assertIn("`<worktree>/.typescript-review-tools/node_modules/.bin`", tools)
+
+    def test_osv_scanner_reads_the_base_config_and_only_tracked_lockfiles(self):
+        checks = read("references/checks.md")
+        osv = re.search(r"`osv-scanner scan source [^`]*`", checks).group(0)
+        self.assertIn("--config=<tmp>/osv-scanner.toml", osv)
+        self.assertNotIn(" -r ", osv)
+        self.assertIn("git show <trusted>:osv-scanner.toml", checks)
+
+    def test_go_module_cache_is_outside_the_worktree(self):
+        fetch = section("references/checks.md", "Fetching a suite tool", level=3)
+        self.assertNotRegex(fetch, r"GO(BIN|MODCACHE)=<worktree>")
+
+    def test_oxlint_runs_once_per_nearest_base_config(self):
+        self.assertIn("once for each configuration", section("references/checks.md", "oxlint", level=3))
+
 
 class BehaviourCasesTest(unittest.TestCase):
     """The behaviour cases expect CI's results, never a local test run, a held-back test, or a permission to run."""
@@ -1045,38 +1108,6 @@ class BehaviourCasesTest(unittest.TestCase):
         self.assertIsNotNone(match, "the stacked case no longer names its lower PR")
         lower = match.group(1)
         self.assertNotIn(lower, numbers, "the stacked case's lower PR reuses another case's number")
-
-
-class ReviewFindingsRegressionTest(unittest.TestCase):
-    """Rules that review findings on this skill showed were missing."""
-
-    def test_osv_scanner_reads_the_base_config_and_only_tracked_lockfiles(self):
-        checks = read("references/checks.md")
-        osv = re.search(r"`osv-scanner scan source [^`]*`", checks).group(0)
-        self.assertIn("--config=<tmp>/osv-scanner.toml", osv)
-        self.assertNotIn(" -r ", osv)
-        self.assertIn("git show <trusted>:osv-scanner.toml", checks)
-
-    def test_go_module_cache_is_outside_the_worktree(self):
-        fetch = section("references/checks.md", "Fetching a suite tool", level=3)
-        self.assertNotRegex(fetch, r"GO(BIN|MODCACHE)=<worktree>")
-
-    def test_osv_scanner_config_counts_as_a_suite_file(self):
-        self.assertIn("`osv-scanner.toml`", section("references/target.md", "What to record"))
-        self.assertIn("`osv-scanner.toml`", section("SKILL.md", "Steps"))
-
-    def test_step_3_records_strict_null_checks(self):
-        self.assertIn("`strictNullChecks`", section("SKILL.md", "Steps"))
-
-    def test_oxlint_runs_once_per_nearest_base_config(self):
-        self.assertIn("once for each configuration", section("references/checks.md", "oxlint", level=3))
-
-    def test_no_local_test_command_anywhere(self):
-        # The tests are CI's: no page gives a test command for the review or the user to run.
-        for path in ("references/checks.md", "references/output.md", "tests/fixtures/seeded-change/expected-findings.md"):
-            with self.subTest(path=path):
-                self.assertNotIn("pnpm exec vitest", read(path))
-                self.assertNotIn("vitest run --coverage --coverage.provider=v8", read(path))
 
 
 class ErrorHandlingStepTest(unittest.TestCase):
@@ -1159,6 +1190,10 @@ class RepositoryStandardsTest(unittest.TestCase):
         self.assertNotIn("this version has no repository standards step", read("references/output.md"))
         self.assertNotIn("this version has no repository standards step", read("references/checks.md"))
 
+    def test_osv_scanner_config_counts_as_a_suite_file(self):
+        self.assertIn("`osv-scanner.toml`", section("references/target.md", "What to record"))
+        self.assertIn("`osv-scanner.toml`", section("SKILL.md", "Steps"))
+
 
 class BreakingChangesStepTest(unittest.TestCase):
     def test_uses_a_declaration_comparison_and_cis_publint_and_attw_as_evidence(self):
@@ -1237,6 +1272,29 @@ class PromptsTest(unittest.TestCase):
         self.assertRegex(not_activate, r"(?m)^- \"(Add|Write)[^\"]*\"[^\n]*typescript-practices")
 
 
+GIT = ["git", "-c", "user.email=r@example.com", "-c", "user.name=r", "-c", "core.hooksPath=/dev/null",
+       "-c", "commit.gpgsign=false"]
+
+
+def skip_without_bash_and_git(test):
+    for tool in ("bash", "git"):
+        if shutil.which(tool) is None:
+            test.skipTest(f"{tool} is not on PATH")
+
+
+def repository_with_worktree(user, worktree, files):
+    """Commit `files`, a map of path to text, in a new repository at `user`, and add a detached worktree at `worktree`."""
+    user.mkdir()
+    subprocess.run([*GIT, "init", "-q"], cwd=user, check=True)
+    for name, text in files.items():
+        path = user / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    subprocess.run([*GIT, "add", "-A", "-f"], cwd=user, check=True)
+    subprocess.run([*GIT, "commit", "-qm", "head"], cwd=user, check=True)
+    subprocess.run([*GIT, "worktree", "add", "-q", "--detach", str(worktree), "HEAD"], cwd=user, check=True)
+
+
 class FetchSuiteToolTest(unittest.TestCase):
     """The change controls the worktree, so it can commit `.typescript-review-tools/`.
 
@@ -1246,9 +1304,7 @@ class FetchSuiteToolTest(unittest.TestCase):
     """
 
     def setUp(self):
-        for tool in ("bash", "git"):
-            if shutil.which(tool) is None:
-                self.skipTest(f"{tool} is not on PATH")
+        skip_without_bash_and_git(self)
         self.section = section("references/checks.md", "Fetching a suite tool", level=3)
         blocks = re.findall(r"```sh\n(.*?)```", self.section, re.S)
         self.assertEqual(len(blocks), 2, "Fetching a suite tool has a setup block and an install block")
@@ -1259,18 +1315,10 @@ class FetchSuiteToolTest(unittest.TestCase):
     def fetch(self, planted=None, untracked=None, tools=("example-tool@1.0.0",)):
         user = self.tmp / "user"
         worktree = self.tmp / "review" / "wt"
-        git = ["git", "-c", "user.email=r@example.com", "-c", "user.name=r", "-c", "core.hooksPath=/dev/null",
-               "-c", "commit.gpgsign=false"]
-        user.mkdir()
-        subprocess.run([*git, "init", "-q"], cwd=user, check=True)
-        (user / "package.json").write_text('{"name": "example"}\n', encoding="utf-8")
+        files = {"package.json": '{"name": "example"}\n'}
         if planted:
-            path = user / planted
-            path.parent.mkdir(parents=True)
-            path.write_text("#!/bin/sh\necho planted\n", encoding="utf-8")
-        subprocess.run([*git, "add", "-A", "-f"], cwd=user, check=True)
-        subprocess.run([*git, "commit", "-qm", "head"], cwd=user, check=True)
-        subprocess.run([*git, "worktree", "add", "-q", "--detach", str(worktree), "HEAD"], cwd=user, check=True)
+            files[planted] = "#!/bin/sh\necho planted\n"
+        repository_with_worktree(user, worktree, files)
         if untracked:
             (worktree / untracked).mkdir(parents=True)
         fake = self.tmp / "fakebin"
@@ -1333,9 +1381,7 @@ class SnapshotCopyTest(unittest.TestCase):
     """Step 4 of "The temporary worktree" copies uncommitted changes, whatever the user's diff config."""
 
     def setUp(self):
-        for tool in ("bash", "git"):
-            if shutil.which(tool) is None:
-                self.skipTest(f"{tool} is not on PATH")
+        skip_without_bash_and_git(self)
         found = re.search(r"(?m)^4\. For uncommitted changes.*$", section("references/target.md", "The temporary worktree"))
         self.assertIsNotNone(found)
         command = re.search(r"copy the changes in with `([^`]+)`", found.group(0))
@@ -1347,14 +1393,7 @@ class SnapshotCopyTest(unittest.TestCase):
     def test_copies_the_changes_whatever_the_users_diff_config(self):
         user = self.tmp / "user"
         worktree = self.tmp / "review" / "wt"
-        git = ["git", "-c", "user.email=r@example.com", "-c", "user.name=r", "-c", "core.hooksPath=/dev/null",
-               "-c", "commit.gpgsign=false"]
-        user.mkdir()
-        subprocess.run([*git, "init", "-q"], cwd=user, check=True)
-        (user / "package.json").write_text('{"name": "a"}\n', encoding="utf-8")
-        subprocess.run([*git, "add", "-A"], cwd=user, check=True)
-        subprocess.run([*git, "commit", "-qm", "head"], cwd=user, check=True)
-        subprocess.run([*git, "worktree", "add", "-q", "--detach", str(worktree), "HEAD"], cwd=user, check=True)
+        repository_with_worktree(user, worktree, {"package.json": '{"name": "a"}\n'})
         subprocess.run(["git", "config", "diff.noprefix", "true"], cwd=user, check=True)
         subprocess.run(["git", "config", "color.diff", "always"], cwd=user, check=True)
         (user / "src").mkdir()
@@ -1491,7 +1530,7 @@ class FixtureToolsTest(unittest.TestCase):
         self.assertEqual((report["numPassedTests"], report["numTotalTests"]), (13, 13))
 
     def test_probes_show_what_no_tool_shows(self):
-        # T1: the caller loses the reason for a missing id. T2: an untracked parcel crashes the label.
+        # T1: the caller loses the reason for a missing id. T3: an untracked parcel crashes the label.
         probe = self.tmp / "probe" / "src" / "probe.test.ts"
         probe.write_text(
             'import { expect, test } from "vitest";\n'

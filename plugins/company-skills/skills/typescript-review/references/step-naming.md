@@ -19,7 +19,7 @@ In names and exports the change adds or renames:
 - **Booleans**: a boolean not named as a question, such as `valid` for `isValid`.
 - **Files**: a new file not in `kebab-case`, or not named after what it exports.
 - **Exports**: a default export, other than in a file a tool requires to have one, such as the `vitest.config.ts` that CI's test run loads.
-- **Imports**: a type imported without `import type` or an inline `type` modifier, which `verbatimModuleSyntax` makes a compile error or a runtime import; a relative import without the `.js` extension under `module: "nodenext"`; `require` or `__dirname` in an ES module.
+- **Imports**: a type imported without `import type` or an inline `type` modifier, which `verbatimModuleSyntax` makes a compile error or a runtime import; a relative import without the `.js` extension under `module` `node16`, `node18`, `node20` or `nodenext`, in an ES module file; `require` or `__dirname` in an ES module.
 
 Group repeats of one problem into one finding that lists every location.
 

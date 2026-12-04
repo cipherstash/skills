@@ -1,15 +1,16 @@
 ---
 name: review-fix-loop
-description: "Runs the review-fix-loop workflow, which works one pull request's review feedback through in rounds. Each round audits the feedback on the head, fixes the confirmed critical and major findings and failing CI, pushes new signed commits to the pull request's branch, and waits for CI and, on a ready pull request, the automated review of the new commit. After each audit of a commit it pushed, it resolves the threads that audit found addressed. It runs until nothing that keeps it going is open, a round pushes nothing, a fixed finding comes back, or it reaches the round cap. Ends with a run report and one comment on the pull request. Claude Code only. Started by the person, never by the model."
+description: "Works one pull request's review feedback through in rounds until it stops. Each round audits the feedback on the head, fixes the confirmed critical and major findings and failing CI, pushes new signed commits to the pull request's branch, waits for CI and, on a ready pull request, the automated review of the new commit, then has review-resolve resolve the threads the next audit found addressed. It stops when nothing that keeps it going is open, a round pushes nothing, a fixed finding comes back, or at the round cap, and ends with a run report and one comment on the pull request. Use when asked to keep working a pull request's review feedback until it is clean, or to clean up the review feedback on pull requests implement-tickets opened. The typed command runs it as a multi-agent workflow in Claude Code; otherwise this session runs the rounds itself. Not for one pass of fixes (review-fix), a review, or an audit alone (review-audit)."
 argument-hint: "<PR number or URL> [rounds <n>] [waits <n>] [reviewer <login>]"
-disable-model-invocation: true
 ---
 
 # review-fix-loop
 
-Start the `review-fix-loop` workflow in this skill's `workflows/review-fix-loop.js`. The person typing this command is their opt-in to a multi-agent run on one pull request. The Workflow tool does the work. This session does not.
+When the person typed `/company-skills:review-fix-loop`, start the `review-fix-loop` workflow in this skill's `workflows/review-fix-loop.js`. Typing the command is their opt-in to a multi-agent run on one pull request. The Workflow tool does the work. This session does not.
 
-This runs in Claude Code only. Codex cannot run workflows. In Codex, say that and stop.
+When this skill was chosen for a request without the typed command, or the host has no Workflow tool, as in Codex, never call the Workflow tool. A multi-agent run needs the person's explicit opt-in, and choosing a skill is not one. Run the rounds in this session instead, as [Running the rounds in this session](#running-the-rounds-in-this-session) says.
+
+The steps below are for the typed command in Claude Code.
 
 1. Use the workflow shipped at `${CLAUDE_SKILL_DIR}/workflows/review-fix-loop.js`. Claude Code expands `${CLAUDE_SKILL_DIR}` to the installed skill directory.
 2. Build `args` from the command's arguments. They carry short values only:
@@ -21,6 +22,20 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
    With no pull request number or URL, stop, say the run needs one, and start nothing. Pass `args` as a JSON object, not a string, with each count as a JSON number: `rounds 5` is `"rounds": 5`, not `"rounds": "5"`, which the script refuses.
 3. In the current working directory, run `sh "${CLAUDE_SKILL_DIR}/scripts/stage-workflows.sh" review-fix-loop`. It copies the installed script into a new private directory that Workflow can read and prints that directory's absolute path. If staging fails, stop and report the error. Call Workflow with `scriptPath` set to `<printed directory>/review-fix-loop.js` and `args`. Say in one line that it has started, on which pull request, and with what round cap.
 4. Keep the staged file until Workflow finishes. On completion or launch failure, remove that file, the directory's `.gitignore`, and the empty directory. Report any cleanup failure with the path. When the run finishes, give the person its run report: why it stopped, what each round fixed, which fixes no automated review looked at, which threads it resolved, and what is still open, including the minor and pre-existing findings it reported and never fixed, and the feedback from outside the trusted sources that it never acted on. Name each entry in the returned `worktreesLeft`, a fix worktree that may remain, with its path. Then say what happened to the closing comment, which the run posts after the report and so the report does not cover. When the returned `comment.posted` is true, say the run posted one comment on the pull request that lists what is open and links the report, and give `comment.url`. Otherwise say no closing comment was posted. In both cases, name each entry in the returned `ledger` whose step is `closing comment`, such as a report with no link or gh's error.
+
+## Running the rounds in this session
+
+Without the Workflow tool, this session works the same loop, one step at a time, under the same rules as the workflow: [Trusted feedback](#trusted-feedback) and [Where it works](#where-it-works) apply unchanged. Take the pull request, and a round cap if the request names one, from the request. With no pull request named or plain from the conversation, stop and say the run needs one. The round cap is 3 unless the request names another number.
+
+Each round:
+
+1. Run `company-skills:review-audit` on the pull request's head. Keep only trusted feedback. What keeps the run going is the confirmed critical and major findings about the pull request's own change, and trusted failing CI. Minor and pre-existing findings go to the report only.
+2. If nothing keeps it going, stop. Write the confirmed findings that do to a handoff file under the repository's git directory, and run `company-skills:review-fix` with that file's path, in a git worktree of its own on the head commit, detached (`git worktree add --detach <path> <head>`), never in the person's checkout.
+3. Commit the fixes as new signed commits, following `company-skills:authoring-pull-requests`'s rules for commits, and push with `git push <remote> HEAD:refs/heads/<branch>`. Never force-push or rebase. If nothing was pushed, stop.
+4. Wait for CI on the new commit, and, on a ready pull request with a trusted automated reviewer, for its review attestation naming the commit, with the workflow's caps: up to 30 minutes on a ready pull request, otherwise up to 3 waits of 15 minutes. A fix counts as fixed only once CI on its commit has passed.
+5. Run `company-skills:review-audit` again on the new head, then `company-skills:review-resolve` with that report. If a finding a round fixed comes back open, stop.
+
+Stop at the round cap and list what is still open. Then remove each worktree you made, give the person the run report that step 4 of the workflow steps describes, and post the one closing comment on the pull request that lists what is open. No step waits for a person.
 
 ## Trusted feedback
 

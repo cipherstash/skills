@@ -1,16 +1,16 @@
 # Behavior cases
 
-`review-fix-loop` is started only by a person typing the command. Claude Code never loads it on its own (`disable-model-invocation: true`), and Codex never selects it implicitly (`agents/openai.yaml`). "Should activate" lists commands a person types.
-
 ## Should activate
 
 - `/company-skills:review-fix-loop 118`: starts the workflow with `{pr: 118}` and the default cap of 3 rounds.
 - `/company-skills:review-fix-loop https://github.com/cipherstash/skills/pull/118 rounds 5`: starts it with `{pr: "https://github.com/cipherstash/skills/pull/118", rounds: 5}`.
 - `/company-skills:review-fix-loop` with no arguments: stops, says the run needs a pull request number or URL, and starts nothing.
+- "Keep working PR 118's review feedback until it is clean", with no command typed: selects the skill, never calls the Workflow tool, and runs the rounds in this session with the default cap of 3.
+- "implement-tickets left PR 118 in a mess; work its review feedback through": the same, in this session.
 
 ## Should not activate
 
-- "Fix the review comments on PR 118" with no command typed: the model never starts a multi-agent run on its own. `review-fix` covers a one-off fix.
+- "Fix the review comments on PR 118": one pass of fixes, which `review-fix` covers. It asks for no rounds.
 - "Review PR 118": a review, which the fix loop never runs or requests.
 - "What feedback is still open on PR 118?": an audit, which `review-audit` does on its own.
 
@@ -18,7 +18,8 @@
 
 - With the plugin installed outside the working directory and a stale script in the checkout, Workflow starts the copy staged from the installed skill, using its absolute `scriptPath` and JSON `args`. The checkout copy stays untouched. The staged directory holds a `.gitignore`, so `git status` in the checkout does not list the staged script. The staged file, the `.gitignore`, and the directory are removed when the workflow finishes or launch fails.
 - If the script is missing from the skill's directory, the skill stops and names the path it checked. It never searches the working directory for a copy.
-- In Codex, the skill says that workflows need Claude Code and stops.
+- In Codex, or when the skill was chosen without the typed command, the session never calls the Workflow tool. It runs the rounds itself, under the same trusted-feedback, stop and worktree rules, and ends with the same run report and closing comment.
+- Chosen without the typed command and with no pull request named, the skill stops and says the run needs one.
 - A pull request with no open feedback and passing CI ends after one audit, with no fix and no push.
 - Each round fixes only the confirmed critical and major findings about the pull request's own change, and failing CI. Minor and pre-existing findings appear in the report and never reach `review-fix`.
 - Each round's findings pass to `review-fix` in a handoff file under the repository's git directory, which is never committed, and `review-fix` gets only that file's path.

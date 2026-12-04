@@ -2,6 +2,12 @@
 
 How to test an HTTP client with mocktail, and timers with tokio's paused clock. This reference targets edition 2024 with a minimum of Rust 1.89. Its examples are in the [examples workspace](../examples/Cargo.toml), with mocktail 0.3, reqwest 0.13 and tokio 1. The names and assertion rules in [testing.md](testing.md) apply here, as does its note on fake 4 with rand 0.9.
 
+## Contents
+
+- [A mocktail server per test](#a-mocktail-server-per-test)
+- [Swapping mocks during a test](#swapping-mocks-during-a-test)
+- [Paused time](#paused-time)
+
 ## A mocktail server per test
 
 Use mocktail to mock HTTP services. Keep a crate's existing mocking library if it already uses another. Each test starts its own `MockServer`, so no test sees another's mocks and the tests can run at once. Point the client under test at the server's URL:
@@ -44,6 +50,15 @@ From [`testing/src/client.rs`](../examples/testing/src/client.rs):
             );
         }
     }
+```
+
+The client returns the token in a type that zeroizes on drop and prints no part of itself, as [security-secrets.md](security-secrets.md#secret-types) says for every secret. The test reads its text through `expose`, which only code in the crate can call:
+
+From [`testing/src/token.rs`](../examples/testing/src/token.rs):
+
+```rust
+/// A bearer token. Its text is zeroized when it drops, and its `Debug` prints no part of it.
+pub struct Token(Zeroizing<String>);
 ```
 
 - Keep helpers at the top of the test module: response builders such as `fn token_json() -> serde_json::Value`, a `start_server`, and a `client_for` that injects the server's URL.

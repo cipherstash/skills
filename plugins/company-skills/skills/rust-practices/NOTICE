@@ -1,0 +1,58 @@
+Rust practices skill for Claude Code and Codex
+
+This directory contains material adapted from two sources, each distributed
+under the MIT License, both copied in LICENSE:
+
+- the rust-engineer skill in Jeffallan/claude-skills
+  (https://github.com/Jeffallan/claude-skills), path skills/rust-engineer,
+  at commit 36f3fe8052da7c57083783268c6ea3265d075265 (36f3fe8);
+- Microsoft's Pragmatic Rust Guidelines
+  (https://github.com/microsoft/rust-guidelines), at commit
+  28f83063c12243ff21247bf19f7d746328b5c293. Each rule adapted from them
+  cites its guideline ID.
+
+Modifications in this copy
+--------------------------
+
+CipherStash made these changes. The defect numbers are those of the audit
+posted on cipherstash/skills#63 (design step 3).
+
+- references/errors.md is adapted from skills/rust-engineer/references/
+  error-handling.md and the error handling rules of the company rust-sdk-dx
+  skill. These changes are made:
+  - upstream's "Use expect() with descriptive messages instead of unwrap()"
+    is replaced by the company rule that library code never panics, with
+    expect() named (defect U3);
+  - the hand-written ContextError and Context trait, which used Error as a
+    trait when only the thiserror::Error derive was in scope, are dropped.
+    The anyhow example imports anyhow::Context and compiles, and the
+    reference says not to write your own Context trait (defect U7);
+  - the anyhow example now builds its message with with_context, reads a
+    port number, and lives in examples/errors-app/;
+  - the try blocks section (nightly only), the manual Display and From
+    impls, the backtrace and Box<dyn Error> examples, and the Option and
+    Result combinator examples are not ported; the combinator rules are
+    stated in prose;
+  - the builder rule says build() returns Result<T, BuilderError>, and no
+    longer shows an example that returns the client's error type (defect
+    C2);
+  - the rules for libraries and applications cite Microsoft M-APP-ERROR,
+    M-BUILD-RESULT and M-FROM-ERROR.
+- The library error enum in examples/errors-library/ is the company
+  rust-sdk-dx example, with doc comments added, and std::io::Error in
+  place of reqwest::Error, so the examples workspace needs no HTTP client.
+- references/unsafe-and-ffi.md is new. Its rules on when unsafe is allowed,
+  on soundness, and on lint overrides adapt Microsoft M-UNSAFE,
+  M-UNSAFE-IMPLIES-UB, M-UNSOUND, M-LINT-OVERRIDE-EXPECT and
+  M-FFI-TRANSLATES. Its Pin rules are carried over from the "Pin and
+  Self-Referential Types" section of skills/rust-engineer/references/
+  ownership.md, stated in prose, with the fix for defect U6 from
+  skills/rust-engineer/references/async.md (a field that is not Unpin is
+  polled through Pin<Box<T>>).
+- references/checks.md, the templates in assets/, examples/, and tests/
+  are new. assets/lints.toml carries the security lint block of the
+  company rust-security skill.
+- SKILL.md is new: a rule list and an index of references. The upstream
+  frontmatter metadata, persona line, workflow, output templates, related
+  skills list, and nightly-only sections are not carried over. It targets
+  edition 2024 and Rust 1.89, not edition 2021 (defect U2).

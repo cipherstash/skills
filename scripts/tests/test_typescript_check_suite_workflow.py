@@ -8,12 +8,14 @@ list. The checks every language shares come from language_drift.DriftTests; the 
 import json
 import os
 import re
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import yaml
 
 import language_drift
-from test_go_check_suite_workflow import semgrep_ignored
 
 
 REPO = language_drift.REPO
@@ -61,6 +63,25 @@ TYPE_AWARE_RULES = (
     "typescript/only-throw-error",
     "typescript/switch-exhaustiveness-check",
 )
+
+
+def semgrep_ignored(patterns, paths):
+    """Return the paths that a .semgrepignore holding patterns skips, matched with git's .gitignore rules."""
+    with tempfile.TemporaryDirectory() as scratch:
+        # An empty repository, so that only these patterns apply: not this repository's .gitignore or a global one.
+        subprocess.run(["git", "init", "-q", scratch], check=True)
+        Path(scratch, ".gitignore").write_text(patterns, encoding="utf-8")
+        result = subprocess.run(
+            ["git", "-c", f"core.excludesFile={os.devnull}", "check-ignore", "--no-index", "--stdin"],
+            cwd=scratch,
+            input="\n".join(paths) + "\n",
+            capture_output=True,
+            text=True,
+        )
+    # check-ignore exits 0 when it lists a path, 1 when it lists none, and higher on an error.
+    if result.returncode > 1:
+        raise AssertionError(f"git check-ignore failed: {result.stderr}")
+    return result.stdout.splitlines()
 
 
 def read_json(path):

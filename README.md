@@ -40,9 +40,9 @@ claude plugin marketplace update company
 claude plugin update company-skills@company
 ```
 
-Updating from a release before 0.15.0 leaves the removed `golang-pro` plugin installed but failing to load. Uninstall it as described in [Bundled language practice skills](#bundled-language-practice-skills). Updating to 0.24.0 from a release that listed `typescript-pro` (0.13.0 to 0.23.0) does the same to an installed `typescript-pro`, so uninstall it as that section describes too.
+Updating from a release before 0.15.0 leaves the removed `golang-pro` plugin installed but failing to load. Uninstall it as described in [Bundled language practice skills](#bundled-language-practice-skills). Updating to 0.24.0 from a release that listed `typescript-pro` (0.13.0 or later, before 0.24.0) does the same to an installed `typescript-pro`, so uninstall it as that section describes too.
 
-Updating from 0.12.0 to 0.18.0 keeps the five plugins those releases installed as dependencies, but Claude Code now treats them as orphans. One of the five, `typescript-pro`, is no longer in the catalog, and while it is installed `claude plugin prune` removes nothing. So first run `claude plugin uninstall typescript-pro@company`, as [Bundled language practice skills](#bundled-language-practice-skills) describes. Then `claude plugin prune` removes the other four. To keep one of those four, run its `claude plugin install` line above, which marks it as installed by you. Checked with Claude Code 2.1.332 by updating 0.18.0 to 0.18.1.
+Updating from 0.12.0 to 0.18.0 keeps the plugins those releases installed as dependencies, but Claude Code now treats them as orphans. 0.13.0 to 0.18.0 also installed `typescript-pro`, which is no longer in the catalog, and while it is installed `claude plugin prune` removes nothing. So if you updated from one of those releases, first run `claude plugin uninstall typescript-pro@company`, as [Bundled language practice skills](#bundled-language-practice-skills) describes. Then `claude plugin prune` removes the rest. To keep one of them, run its `claude plugin install` line above, which marks it as installed by you. Checked with Claude Code 2.1.332 by updating 0.18.0 to 0.18.1.
 
 Updating company-skills does not update the bundled plugins. When a release moves the pinned commit of a bundled plugin, update that plugin by name as well:
 
@@ -145,7 +145,7 @@ claude plugin uninstall typescript-pro@company
 `claude plugin prune` does not remove it, however it was installed:
 
 - If you installed it by name, `claude plugin prune --dry-run` reports `Nothing to prune`.
-- If 0.12.0 to 0.18.0 installed it as a dependency of company-skills, `claude plugin prune` removes nothing and reports `cannot determine orphans: typescript-pro@company failed to load`. Once you uninstall `typescript-pro`, `claude plugin prune` works again and removes the other plugins those releases installed as dependencies.
+- If 0.13.0 to 0.18.0 installed it as a dependency of company-skills, `claude plugin prune` removes nothing and reports `cannot determine orphans: typescript-pro@company failed to load`. Once you uninstall `typescript-pro`, `claude plugin prune` works again and removes the other plugins those releases installed as dependencies.
 
 Checked with Claude Code 2.1.332 in two ways. First, by installing `typescript-pro` by name from this repository's catalog, then refreshing the marketplace to the catalog without it. Second, by installing company-skills 0.18.0, updating it to 0.18.1, then refreshing the marketplace to the catalog without `typescript-pro`.
 

@@ -12,6 +12,13 @@ pub struct MeterReading {
     pub watt_hours: u64,
 }
 
+impl MeterReading {
+    /// Returns the energy the meter recorded, in kilowatt-hours.
+    pub fn kilowatt_hours(&self) -> f64 {
+        self.watt_hours as f64 / 1000.0
+    }
+}
+
 /// Why a line of a meter log could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

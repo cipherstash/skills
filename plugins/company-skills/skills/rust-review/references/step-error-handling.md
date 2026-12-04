@@ -1,6 +1,6 @@
 # Step: error handling
 
-Area 1, high priority. Read this, and rust-practices' `references/errors.md`, before reviewing the change's error handling. The practices reference holds the rules and working examples. This file says what to look for in a change, what evidence shows it, and what is not a finding. The step finds defects by reading the code. The review never runs clippy: it quotes CI's clippy result on the head commit as evidence.
+Area 1, high priority. Read this, and rust-practices' `references/errors.md`, before reviewing the change's error handling. The practices reference holds the rules and working examples. This file says what to look for in a change, what evidence shows it, and what is not a finding. The step finds defects by reading the code. The review compiles nothing, so it never runs clippy: it quotes CI's clippy result on the head commit as evidence.
 
 ## Contents
 

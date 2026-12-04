@@ -92,7 +92,7 @@ At an HTTP boundary, return a generic 401, 403 or 500 with no detail. Other libr
 - **Stored credentials**, such as passwords and client secrets: store only a slow password hash, never the secret or a fast hash of it. Use Argon2id, with the parameters OWASP's Password Storage Cheat Sheet recommends. bcrypt is a legacy option, only for hashes that already exist; move them to Argon2id when each user next signs in.
 - **JWTs**: never grant access on an unverified claim. Read an unverified token only through a type, such as `UnverifiedJwt`, that makes its status plain. Every access decision uses a verified token.
 - **Tokens at rest**: encrypt them under a purpose-specific context, hold them in protected types, and expire them soon.
-- **Challenge verifiers**, such as PKCE: hold them in a protected type, and compare them in constant time.
+- **Challenge verifiers**, such as PKCE: hold them in a protected type, and compare them in constant time, with `Equatable` or `subtle::ConstantTimeEq` as [security-secrets.md](security-secrets.md#vitaminc-first) says.
 - **Brute force**: rate-limit every authentication endpoint.
 
 ## Randomness

@@ -1,0 +1,38 @@
+# The Rust lint baseline for every crate. Copy the [workspace.lints] tables into the workspace root's Cargo.toml, and
+# give each crate `[lints] workspace = true`. The check suite runs clippy with warnings as errors, so these lints, and
+# every clippy and rustc warning, fail the build.
+#
+# unsafe_code is deny, not forbid, so that one module can lift it with a reason:
+# #[expect(unsafe_code, reason = "...")] on that module. undocumented_unsafe_blocks then needs a `// SAFETY:` comment
+# on each unsafe block there.
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+undocumented_unsafe_blocks = "deny"
+
+# A crate that handles secrets, keys, tokens or cryptographic material also starts its lib.rs with this attribute
+# block, under the baseline. mem_forget is on because mem::forget skips Drop, so a zeroize-on-drop never runs. The
+# cfg_attr lines relax four lints for the whole crate, in test builds only. That is the one crate-wide lift SKILL.md
+# allows.
+#
+# #![deny(unsafe_code)]
+# #![warn(clippy::unwrap_used)]
+# #![warn(clippy::expect_used)]
+# #![warn(clippy::panic)]
+# #![warn(clippy::mem_forget)]
+# #![warn(clippy::print_stdout)]
+# #![warn(clippy::print_stderr)]
+# #![warn(clippy::dbg_macro)]
+# #![warn(clippy::todo)]
+# #![warn(clippy::unimplemented)]
+# #![warn(unreachable_pub)]
+# #![warn(unused_results)]
+# #![cfg_attr(test, allow(clippy::unwrap_used))]
+# #![cfg_attr(test, allow(clippy::expect_used))]
+# #![cfg_attr(test, allow(clippy::panic))]
+# #![cfg_attr(test, allow(unused_results))]

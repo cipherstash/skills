@@ -18,8 +18,10 @@ A function that waits on the network, a timer, a file, or a child process takes 
 
 ```ts
 /**
- * Calls `check` every `intervalMs` until it returns true. Rejects with an
- * `AbortError` when `signal` aborts, and never calls `check` after that.
+ * Calls `check` every `intervalMs` until it returns true. When `signal`
+ * aborts, rejects with the signal's reason, or with an `AbortError` whose
+ * `cause` is the reason if it aborts during the wait. Never calls `check`
+ * after the signal aborts.
  */
 export async function poll(
   check: (signal: AbortSignal) => Promise<boolean>,

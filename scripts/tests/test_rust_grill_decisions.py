@@ -1,7 +1,7 @@
 """Tests that the Rust grill's decisions are recorded in the shared text, from ticket #153's drafts as reviewed in #168.
 
-The Rust grill folded `rust-sdk-dx`, `rust-security` and `rust-testing` into `rust-practices` (ADR 0007), widened
-Rust's execution surface to any dependency change (ADR 0008), and gave Rust's check suite conditional checks
+The Rust grill folded `rust-sdk-dx`, `rust-security` and `rust-testing` into `rust-practices` (ADR 0007), decided that
+Rust reviews compile nothing (ADR 0008, rewritten for ADRs 0013 and 0017), and gave Rust's check suite conditional checks
 (ADR 0009, GLOSSARY.md **Conditional check**). A Rust PR may not write shared text, so these land on their own.
 With `rust-practices` coming, CONTRIBUTING.md no longer exempts Rust from the practices-skill rules.
 """
@@ -19,7 +19,7 @@ GLOSSARY = REPO / "GLOSSARY.md"
 TICKETS = REPO / ".claude/skills/building-language-skills/references/tickets.md"
 
 ADR_0007 = "docs/adr/0007-fold-the-rust-convention-skills-into-rust-practices.md"
-ADR_0008 = "docs/adr/0008-rust-reviews-ask-before-building-any-dependency-change.md"
+ADR_0008 = "docs/adr/0008-rust-reviews-compile-nothing.md"
 ADR_0009 = "docs/adr/0009-rust-check-suite-has-conditional-checks.md"
 
 
@@ -48,17 +48,28 @@ class AdrTest(unittest.TestCase):
             "deprecated aliases for one release, under **Renaming a skill**",
         ))
 
-    def test_adr_0008_puts_every_dependency_change_on_the_execution_surface(self):
-        self.assert_adr(ADR_0008, "Rust reviews ask before building any dependency change", (
-            "any added or changed dependency in `Cargo.toml` or `Cargo.lock`",
-            "Compiles run offline,",
-            "never with `cargo install`",
-            "**Trust dependencies once they are in the lockfile.** Rejected",
-            "Every Dependabot PR asks before clippy or tests run.",
-            "a crate that is not already cached is a limit of the review",
-            "it sets `RUSTUP_TOOLCHAIN` to its own pinned toolchain, sets `RUSTC`, and leaves `RUSTC_WRAPPER` and "
+    def test_adr_0008_rust_reviews_compile_nothing(self):
+        self.assert_adr(ADR_0008, "Rust reviews compile nothing", (
+            "So `rust-review` compiles nothing.",
+            "It quotes CI's result for each of them on the reviewed head commit.",
+            "Nothing grants a compile, and the review never asks for one (ADR 0013).",
+            "rustfmt `--check`, cargo-deny, cargo-shear, and semgrep",
+            "It never uses `cargo install`",
+            "It runs each tool by its path, never as `cargo <subcommand>`.",
+            "It sets `RUSTUP_TOOLCHAIN` to its own pinned toolchain, sets `RUSTC`, and leaves `RUSTC_WRAPPER` and "
             "`RUSTC_WORKSPACE_WRAPPER` empty",
+            "**Compile once the user says yes, and ask before building any dependency change.** Rejected",
         ))
+
+    def test_adr_0008_has_no_yes_and_no_question(self):
+        text = " ".join(read(REPO / ADR_0008).split())
+        for phrase in ("without a yes", "asks before", "until the user says yes", "Compiles run offline"):
+            with self.subTest(phrase=phrase):
+                self.assertNotIn(phrase, text)
+        for adr in ("0013-invoking-a-skill-is-the-request-for-its-outcome.md",
+                    "0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md"):
+            with self.subTest(adr=adr):
+                self.assertIn(f"]({adr})", text)
 
     def test_adr_0009_gives_rusts_suite_conditional_checks(self):
         self.assert_adr(ADR_0009, "Rust's check suite has conditional checks", (

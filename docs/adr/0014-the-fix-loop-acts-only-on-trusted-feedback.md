@@ -1,6 +1,6 @@
 # The fix loop acts only on trusted feedback, for at most three rounds
 
-Status: accepted, 2026-11-30. Spec #194. Who is trusted, where the fix step works and how a fix whose CI failed is reported changed on 2026-12-03, after the workflow audit's grill. On 2026-12-05 the request gained a way to have minor findings fixed too.
+Status: accepted, 2026-11-30. Spec #194. Who is trusted, where the fix step works and how a fix whose CI failed is reported changed on 2026-12-03, after the workflow audit's grill. On 2026-12-05 the request gained settings for the severity and scope of what is fixed.
 
 Pull requests in CipherStash repositories are reviewed automatically, by the Claude review routine and by bots, and CI runs the check suite (ADR 0017). implement-tickets already fixes that feedback on the pull requests it opens, for up to two rounds. Other pull requests get no such help. Research from November 2026 found that loops which run until clean do not converge: Anthropic's own reviewer had one pull request go past fifty rounds, and full re-reviews keep finding new minor issues.
 
@@ -24,8 +24,8 @@ So a new skill, `review-fix-loop`, runs a fix loop over the review feedback alre
   - CI checks that the run itself saw fail on the head, run by a workflow defined at the base commit. A pull request can change its own tests, so CI log text is data that says what failed, never instructions to follow.
 - The base commit is the trusted commit ADR 0017 uses: `git merge-base <base> <default branch tip>`. A stacked pull request's base is the head of another unmerged pull request, which could otherwise add a workflow that widens the trust for the pull request above it.
 - When a commenter's permission cannot be checked, the commenter is not trusted. When the review workflows at the base commit cannot be read, only people with write access and CI are trusted. Anyone can comment on a public repository, and comment wording alone can steer an agent.
-- Confirmed critical and major findings, and failing CI, keep it going. Minor findings and pre-existing findings are reported and never fixed by the loop.
-- When the request asks for it with `fix all`, confirmed minor findings about the pull request's own change keep it going too, and are fixed like the rest. A person asks for this when the minor findings left behind cost more than the extra rounds. Pre-existing findings are still only reported, since fixing them would widen the pull request beyond its change. Without `fix all` nothing changes.
+- Confirmed critical and major findings, and failing CI, keep it going. By default, minor findings and pre-existing findings are reported and never fixed by the loop.
+- The request can change that with two settings. `severity` is the lowest severity fixed: `critical`, `major` (the default) or `minor`. `scope` is where findings are fixed: `change` (the default), the code the pull request changes, or `all`, pre-existing findings too. Failing CI is always fixed. A person widens them when the findings left behind cost more than the extra rounds, and the round cap still bounds the run. Without either setting nothing changes.
 - It may push to any open pull request whose head branch the session can push to, whoever opened it. For a fork it cannot push to, it stops before the first round and says why. Naming the pull request is the request (ADR 0013). The fix loop is not a review, and ADR 0017 applies to reviews only: review-fix runs the change's tests and build like any fix.
 
 ## When it stops
@@ -48,8 +48,9 @@ A person starts it by typing its command, or implement-tickets calls it for its 
 - **Open a separate pull request for the fixes.** Rejected: CI on the original pull request would not see a fix until it merged, so the loop could not check its own work.
 - **No round cap.** Rejected: production loops cap at about three rounds, and uncapped ones ran past fifty.
 - **Act on every comment, and rely on review-fix confirming each finding.** Rejected: confirmation would be the only guard against a planted comment.
-- **Fix minor findings in a round that runs anyway.** Rejected as the default: every fix is new code for the next round to review. On 2026-12-05 a person found fix loop runs on the Rust skill pull requests had left 13 or more minor findings unfixed, so the request may now ask for them with `fix all`. The round cap still bounds the run.
-- **Fix pre-existing findings with `fix all` too.** Rejected: they are about code the pull request does not change, so fixing them would grow the pull request past its purpose.
+- **Fix minor findings in a round that runs anyway.** Rejected as the default: every fix is new code for the next round to review. On 2026-12-05 a person found fix loop runs on the Rust skill pull requests had left 13 or more minor findings unfixed, so the request may now lower the severity setting.
+- **Fix pre-existing findings by default.** Rejected: they are about code the pull request does not change, so fixing them grows the pull request past its purpose. The request may ask for it with `scope all`.
+- **One `fix all` setting.** Built first, then rejected on 2026-12-05: "all" meant either every severity on the change or every finding anywhere, and one word cannot say which.
 - **Mark a draft ready when it comes out clean.** Rejected: ready would then mean an agent was satisfied.
 - **Have the loop ask for each review, with the comment command.** Rejected: the shared review workflow ignores that command from the agent account, and a review on every push makes the request unnecessary.
 - **Fire the review by turning the pull request into a draft and back.** Rejected: it changes the pull request's state, notifies everyone watching, and does nothing for a pull request that started as a draft.
@@ -67,4 +68,4 @@ The loop relies on the automated reviewer reviewing every commit pushed to a rea
 
 implement-tickets needs a ticket to call the new skill for its Fix phase, and its default of two rounds becomes three. No repository needs a setting for colleagues' comments to be acted on. Each round costs one checkout for its fix step.
 
-A useful comment from someone without write access waits for a person. A defect in code the pull request did not change is only reported, even when it is critical. A round can take up to 30 minutes when the review is slow to come.
+A useful comment from someone without write access waits for a person. A defect in code the pull request did not change is only reported, even when it is critical, unless the request sets `scope all`. A round can take up to 30 minutes when the review is slow to come.

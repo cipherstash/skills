@@ -309,40 +309,70 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r, "fix"), [])
         self.assertEqual(r["out"]["stop"], "nothing open")
 
-    def test_fix_all_sends_minor_findings_to_review_fix_but_never_pre_existing_ones(self):
+    def test_severity_minor_sends_minor_findings_to_review_fix_but_not_pre_existing_ones(self):
         minor = finding("M1", "km", severity="minor")
         old = finding("P1", "kp", severity="critical", pre_existing=True)
-        for value in ("all", "ALL"):
-            with self.subTest(fix=value):
+        for value in ("minor", "MINOR"):
+            with self.subTest(severity=value):
                 r = run({"audit r1": audit("h0", finding("F1", "k1"), minor, old),
-                         "audit r2": audit("h1", old)}, fix=value)
+                         "audit r2": audit("h1", old)}, severity=value)
                 self.assertIsNone(r["error"])
                 fix = prompt(r, "fix r1")
-                self.assertIn("confirmed critical, major and minor findings", fix)
                 self.assertIn('"F1"', fix)
                 self.assertIn('"M1"', fix)
                 self.assertNotIn('"P1"', fix)
-                self.assertEqual(r["out"]["fix"], "all")
+                self.assertEqual((r["out"]["severity"], r["out"]["scope"]), ("minor", "change"))
                 self.assertEqual(r["out"]["stop"], "nothing open")
                 self.assertEqual([f["id"] for f in r["out"]["reportOnly"]], ["P1"])
 
-    def test_fix_all_lets_a_minor_finding_alone_keep_the_run_going(self):
+    def test_severity_minor_lets_a_minor_finding_alone_keep_the_run_going(self):
         r = run({"audit r1": audit("h0", finding("M1", "km", severity="minor")),
-                 "audit r2": audit("h1")}, fix="all")
+                 "audit r2": audit("h1")}, severity="minor")
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "fix"), ["fix r1"])
         self.assertEqual(r["out"]["rounds"][0]["fixed"], ["M1"])
 
-    def test_without_fix_all_the_run_says_it_fixes_critical_and_major_only(self):
+    def test_severity_critical_reports_major_findings_without_fixing_them(self):
+        r = run({"audit r1": audit("h0", finding("C1", "kc", severity="critical"), finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F1", "k1"))}, severity="critical")
+        self.assertIsNone(r["error"])
+        fix = prompt(r, "fix r1")
+        self.assertIn('"C1"', fix)
+        self.assertNotIn('"F1"', fix)
+        self.assertEqual([f["id"] for f in r["out"]["reportOnly"]], ["F1"])
+
+    def test_scope_all_fixes_pre_existing_findings_at_the_severity_setting(self):
+        old = finding("P1", "kp", severity="major", pre_existing=True)
+        old_minor = finding("P2", "kq", severity="minor", pre_existing=True)
+        r = run({"audit r1": audit("h0", old, old_minor), "audit r2": audit("h1", old_minor)}, scope="all")
+        self.assertIsNone(r["error"])
+        fix = prompt(r, "fix r1")
+        self.assertIn('"P1"', fix)
+        self.assertNotIn('"P2"', fix)
+        self.assertIn("pre-existing ones included", fix)
+        self.assertEqual((r["out"]["severity"], r["out"]["scope"]), ("major", "all"))
+        self.assertEqual([f["id"] for f in r["out"]["reportOnly"]], ["P2"])
+
+    def test_severity_minor_and_scope_all_fix_everything(self):
+        r = run({"audit r1": audit("h0", finding("M1", "km", severity="minor"),
+                                   finding("P1", "kp", severity="minor", pre_existing=True)),
+                 "audit r2": audit("h1")}, severity="minor", scope="all")
+        self.assertIsNone(r["error"])
+        fix = prompt(r, "fix r1")
+        self.assertIn('"M1"', fix)
+        self.assertIn('"P1"', fix)
+        self.assertEqual(r["out"]["reportOnly"], [])
+
+    def test_the_defaults_fix_critical_and_major_findings_about_the_change(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "audit r2": audit("h1")})
-        self.assertEqual(r["out"]["fix"], "critical and major")
+        self.assertEqual((r["out"]["severity"], r["out"]["scope"]), ("major", "change"))
         self.assertIn("confirmed critical and major findings", prompt(r, "fix r1"))
 
-    def test_fix_must_be_all_or_left_out(self):
-        for bad in ("minor", "", True, 1):
-            with self.subTest(fix=bad):
-                r = run(fix=bad)
-                self.assertIn("args.fix", r["error"] or "")
+    def test_severity_and_scope_must_be_one_of_their_values(self):
+        for name, bad in (("severity", "all"), ("severity", ""), ("severity", 2), ("scope", "pr"), ("scope", True)):
+            with self.subTest(name=name, value=bad):
+                r = run(**{name: bad})
+                self.assertIn(f"args.{name}", r["error"] or "")
                 self.assertEqual(r["calls"], [])
 
     def test_failing_ci_keeps_the_run_going(self):
@@ -2412,11 +2442,11 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn("Trusted team", path.read_text())
 
-    def test_skill_documents_the_fix_all_option(self):
+    def test_skill_documents_the_severity_and_scope_settings(self):
         text = " ".join(self.SKILL.read_text().split())
-        self.assertIn("[fix all]", text)
-        self.assertIn("`fix all` sets `fix` to `\"all\"`", text)
-        self.assertIn("Pre-existing findings, about code the pull request does not change, are reported and never fixed either way", text)
+        self.assertIn("[severity <critical|major|minor>] [scope <change|all>]", text)
+        self.assertIn("`severity <level>` sets `severity`", text)
+        self.assertIn("`scope <change|all>` sets `scope`", text)
 
     def test_readme_lists_the_skill_for_claude_code_only(self):
         text = (ROOT / "README.md").read_text()

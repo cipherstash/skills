@@ -6,7 +6,8 @@
 
 - `/company-skills:review-fix-loop 118`: starts the workflow with `{pr: 118}` and the default cap of 3 rounds.
 - `/company-skills:review-fix-loop https://github.com/cipherstash/skills/pull/118 rounds 5`: starts it with `{pr: "https://github.com/cipherstash/skills/pull/118", rounds: 5}`.
-- `/company-skills:review-fix-loop 118 fix all`: starts it with `{pr: 118, fix: "all"}`, so each round fixes the confirmed minor findings too. `fix ALL` starts it the same way.
+- `/company-skills:review-fix-loop 118 severity minor`: starts it with `{pr: 118, severity: "minor"}`, so each round fixes the confirmed minor findings about the change too. `severity MINOR` starts it the same way.
+- `/company-skills:review-fix-loop 118 severity minor scope all`: starts it with `{pr: 118, severity: "minor", scope: "all"}`, so each round fixes every confirmed finding, pre-existing ones included.
 - `/company-skills:review-fix-loop` with no arguments: stops, says the run needs a pull request number or URL, and starts nothing.
 
 ## Should not activate
@@ -22,8 +23,10 @@
 - In Codex, the skill says that workflows need Claude Code and stops.
 - A pull request with no open feedback and passing CI ends after one audit, with no fix and no push.
 - Each round fixes only the confirmed critical and major findings about the pull request's own change, and failing CI. Minor and pre-existing findings appear in the report and never reach `review-fix`.
-- With `fix all`, each round also fixes the confirmed minor findings about the pull request's own change, and a confirmed minor finding keeps the run going. Pre-existing findings still appear in the report only. The run's result says `fix` is `all`, and the closing comment's open list covers findings of every severity.
-- A `fix` value other than `all` stops the run before it reads the pull request, and names the value.
+- With `severity minor`, each round also fixes the confirmed minor findings about the pull request's own change, and a confirmed minor finding keeps the run going. With `severity critical`, major findings go to the report only.
+- With `scope all`, each round also fixes the confirmed pre-existing findings at or above the severity setting. Without it, pre-existing findings appear in the report only.
+- The run's result gives the `severity` and `scope` it used, and the report says what each one left unfixed.
+- A `severity` other than critical, major or minor, or a `scope` other than change or all, stops the run before it reads the pull request, and names the value.
 - Each round's findings pass to `review-fix` in a handoff file under the repository's git directory, which is never committed, and `review-fix` gets only that file's path.
 - Only trusted feedback reaches `review-fix`: comments from people with write access to the repository (admin or write, as GitHub's collaborator permission API reports it, which counts the maintain role as write), comments from the repository's automated reviewers, and failing CI. A comment from anyone else is listed in the report and never fixed.
 - The `reviewer` account (`cipherstash-agent` by default) counts as an automated reviewer only when a review workflow at the base commit names it or it has admin or write permission (GitHub's collaborator permission API reports the maintain role as write). A mistyped login with neither is not trusted: its reviews are not acted on, and the report says it was not trusted and why. In a repository with no automated reviewer, its permission is not checked. `github-actions[bot]` is never trusted, even as the `reviewer` and with admin permission.

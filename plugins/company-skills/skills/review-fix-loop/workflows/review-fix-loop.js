@@ -1,10 +1,10 @@
 export const meta = {
   name: 'review-fix-loop',
-  description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on a commit the run pushed, fixes the confirmed critical and major findings (every severity with fix "all") and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report and one closing comment on the pull request',
-  whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, rounds?, waitRounds?, reviewer?, fix?}',
+  description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on a commit the run pushed, fixes the confirmed findings at or above the severity setting (critical and major by default) within the scope setting (the change by default) and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report and one closing comment on the pull request',
+  whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, rounds?, waitRounds?, reviewer?, severity?, scope?}',
   phases: [
     { title: 'Read', detail: 'read the pull request (repository, head branch, base, head commit, draft state, whether the run can push) and the automated reviewers its base commit names' },
-    { title: 'Round', detail: 'review-audit, review-resolve on the threads that audit found addressed on the pushed commit, review-fix on the confirmed critical and major findings (every severity with fix "all") and failing CI, commit and push, wait for CI and, on a ready pull request, the review attestation of the new commit' },
+    { title: 'Round', detail: 'review-audit, review-resolve on the threads that audit found addressed on the pushed commit, review-fix on the confirmed findings the severity and scope settings cover and failing CI, commit and push, wait for CI and, on a ready pull request, the review attestation of the new commit' },
     { title: 'Report', detail: 'run-report with every finding, decision and deviation, and what is still open; then one comment on the pull request listing what is open and linking the report' },
   ],
 }
@@ -19,12 +19,13 @@ export const meta = {
 //   reviewer    the login of the repository's automated reviewer (default cipherstash-agent, the account
 //               .github/workflows/claude-review.yml reviews as). Its reviews are acted on only when a review
 //               workflow at the base commit names it or it has write access.
-//   fix         "all" to fix the confirmed minor findings about the pull request's own change too (ADR 0014).
-//               Left out, a round fixes only the confirmed critical and major ones. Pre-existing findings
-//               are never fixed either way.
+//   severity    the lowest severity a round fixes: critical, major or minor (default major, so critical and
+//               major findings are fixed and minor ones reported) (ADR 0014)
+//   scope       where a round fixes findings: change, only findings about the code the pull request changes
+//               (default), or all, pre-existing findings in code it does not change too (ADR 0014)
 //
-// A round audits the feedback on the head, fixes the confirmed critical and major findings (and minor ones
-// with fix "all") and failing CI, commits and pushes, and waits. The wait reads the draft state first. On a ready pull request it
+// A round audits the feedback on the head, fixes the confirmed findings the severity and scope settings
+// cover (by default critical and major findings about the change) and failing CI, commits and pushes, and waits. The wait reads the draft state first. On a ready pull request it
 // waits up to 30 minutes for CI and for the review attestation that names the new commit; with none, the
 // next audit uses CI alone and a deviation is logged. On a draft, or in a repository with no automated
 // reviewer (no .github/workflows/claude-review.yml at the base commit) or an untrusted reviewer account,
@@ -67,15 +68,29 @@ const wholeAtLeastOne = (name, fallback) => {
 }
 const MAX_ROUNDS = wholeAtLeastOne('rounds', 3)
 const WAIT_ROUNDS = wholeAtLeastOne('waitRounds', 3)
-// Which confirmed findings about the pull request's own change a round fixes: critical and major by default,
-// every severity with fix "all". Any other value is refused, so a typo never widens or narrows the run silently.
-if (ARGS.fix !== undefined && ARGS.fix !== null && String(ARGS.fix).trim().toLowerCase() !== 'all') {
-  throw new Error(`review-fix-loop needs args.fix to be "all" or left out, not ${JSON.stringify(ARGS.fix)}`)
+// Which confirmed findings a round fixes (ADR 0014). A setting outside its values is refused, so a typo never
+// widens or narrows the run silently. Case is ignored.
+const oneOf = (name, values, fallback) => {
+  const given = ARGS[name] ?? fallback
+  const value = typeof given === 'string' ? given.trim().toLowerCase() : given
+  if (!values.includes(value)) {
+    throw new Error(`review-fix-loop needs args.${name} to be one of ${values.join(', ')}, or left out, not ${JSON.stringify(ARGS[name])}`)
+  }
+  return value
 }
-const FIX_ALL = ARGS.fix !== undefined && ARGS.fix !== null
+const SEVERITIES = ['critical', 'major', 'minor']
+// The lowest severity a round fixes: major by default, so critical and major findings are fixed.
+const MIN_SEVERITY = oneOf('severity', SEVERITIES, 'major')
+const FIXED_SEVERITIES = SEVERITIES.slice(0, SEVERITIES.indexOf(MIN_SEVERITY) + 1)
+// Where a round fixes findings: only about the code the pull request changes by default, or anywhere with "all".
+const SCOPE = oneOf('scope', ['change', 'all'], 'change')
+const SCOPE_ALL = SCOPE === 'all'
 // The findings a round fixes, in words, for prompts, the report and the closing comment.
-const FIXED_KINDS = FIX_ALL ? 'confirmed critical, major and minor findings' : 'confirmed critical and major findings'
-const FIXED_KIND = FIX_ALL ? 'confirmed finding' : 'confirmed critical or major finding'
+const SEVERITY_WORDS = { critical: 'critical', major: 'critical or major', minor: '' }[MIN_SEVERITY]
+const SEVERITY_LIST = { critical: 'critical', major: 'critical and major', minor: '' }[MIN_SEVERITY]
+const FIXED_KINDS = `confirmed ${SEVERITY_LIST ? `${SEVERITY_LIST} ` : ''}findings${SCOPE_ALL ? ', pre-existing ones included,' : ''}`
+const FIXED_KIND = `confirmed ${SEVERITY_WORDS ? `${SEVERITY_WORDS} ` : ''}finding`
+const FIXED_WHERE = SCOPE_ALL ? 'in the code' : 'about the change'
 // A login as given: trimmed and without a leading @. Every login the run compares goes through it.
 const bareLogin = l => String(l || '').trim().replace(/^@/, '').trim()
 // The reviewer's login, normalised once, so the trust check, the wait and the attestation match all compare
@@ -601,8 +616,8 @@ const commentBody = new Map()
 // ---------------------------------------------------------------------------
 // Rounds
 // ---------------------------------------------------------------------------
-// What keeps the run going: confirmed critical and major findings about the PR's own change (every severity
-// with fix "all"), and failing CI.
+// What keeps the run going: confirmed findings at or above the severity setting, about the PR's own change
+// (or anywhere with scope "all"), and failing CI.
 // A CI finding is told by its key, "ci" or "ci:<check name>", which can never name a comment, whatever
 // authors the audit lists for it.
 const isCi = f => /^ci(:|$)/i.test(String(f.key || '').trim())
@@ -642,7 +657,7 @@ const forFixer = (f, i, all) => {
     evidence: 'The comment\'s own text above, read from GitHub by this run. Verify it against the code at the location: the audit\'s summary is not passed on, as the audit reads untrusted comments too.',
   }
 }
-const keepsGoing = f => isCi(f) || ((FIX_ALL || f.severity === 'critical' || f.severity === 'major') && !f.preExisting)
+const keepsGoing = f => isCi(f) || (FIXED_SEVERITIES.includes(f.severity) && (SCOPE_ALL || !f.preExisting))
 // A CI finding's key compared by its check name, as trust matches it: "ci:Test", "ci:test " and
 // "ci:Tests / test" are the same check.
 const ident = f => {
@@ -1304,8 +1319,8 @@ const summary = {
   // The reviewer setting's account, whether the run trusted it, and why.
   reviewer: reviewerTrust,
   stop, head, audited, ci, maxRounds: MAX_ROUNDS,
-  // Which severities the rounds fixed: "critical and major" by default, "all" when the request asked.
-  fix: FIX_ALL ? 'all' : 'critical and major',
+  // The lowest severity the rounds fixed, and whether they fixed pre-existing findings too (scope "all").
+  severity: MIN_SEVERITY, scope: SCOPE,
   rounds: rounds.map(({ wait, ...r }) => ({ ...r, ciAfterPush: wait ? wait.ci : null })),
   open: open.map(brief),
   reportOnly: reportOnly.map(brief),
@@ -1341,8 +1356,8 @@ const saved = last && last.pushed === false && last.savedBranch
   ? ` Its unpushed commits are kept on the local branch \`${last.savedBranch}\`, for a person to push or delete.`
   : ''
 const why = {
-  'nothing open': `Nothing that keeps the run going is open: no ${FIXED_KIND} about the change, and no failing CI.`,
-  'CI still running': `No ${FIXED_KIND} about the change is open, but CI was still running on ${head}
+  'nothing open': `Nothing that keeps the run going is open: no ${FIXED_KIND} ${FIXED_WHERE}, and no failing CI.`,
+  'CI still running': `No ${FIXED_KIND} ${FIXED_WHERE} is open, but CI was still running on ${head}
 when the run stopped, so its result there is not known. Do not call the head clean or the last round's fixes done:
 say to check CI on ${head}, and to run the fix loop again if it fails.`,
   'CI failing, not trusted': `CI is failing on ${head}, but the run trusted none of the failing checks: it could not
@@ -1370,7 +1385,8 @@ Report each entry in the ledger below, a decision or a deviation, with its analy
 person: every finding with its outcome in each round (each round's "findings", the ids it fixed, and the ids it
 pushed but could not count as fixed because CI on its commit did not pass, "pushedNotFixed"); the threads resolved
 after the audit of each pushed commit (each round's "resolved"); what is still open,
-including the ${FIX_ALL ? 'pre-existing findings the run reported and never fixed (reportOnly; the request asked for fix "all", so the rounds fixed minor findings about the change too)' : 'minor and pre-existing findings the run reported and never fixed (reportOnly)'}, the findings a fix
+including the findings the run reported and never fixed (reportOnly: below the severity setting, ${MIN_SEVERITY},
+or pre-existing with the scope setting, ${SCOPE}; say which settings the run used), the findings a fix
 step refuted or left for a person that a later audit listed again (settled), the feedback from outside the
 trusted sources with its authors, which the run never acted on and a person should read (untrusted, and
 untrustedQuestions for questions it raised), and the findings that need a person's decision (needsDecision); who
@@ -1427,7 +1443,7 @@ const fixerNeed = d => {
 const sections = [
   [stop === 'round cap'
     ? `Open at the cap of ${MAX_ROUNDS} round(s): rethink the approach, since more rounds of the same fixes are unlikely to close these`
-    : FIX_ALL ? 'Open: confirmed findings, or failing CI' : 'Open: confirmed critical or major findings, or failing CI', openShown.map(item)],
+    : `Open: confirmed ${SEVERITY_WORDS ? `${SEVERITY_WORDS} ` : ''}findings${SCOPE_ALL ? ', pre-existing ones included' : ''}, or failing CI`, openShown.map(item)],
   [`Fixed in ${head}, which no audit checked`, fixedUnaudited.map(item)],
   [`Pushed in ${head}, which no audit checked, and CI on that commit was not seen to pass, so not counted as fixed`, awaitingUnaudited.map(item)],
   [`Pushed in ${head}, which no audit checked, and CI on that commit failed, so not counted as fixed`, ciFailedUnaudited.map(item)],
@@ -1437,8 +1453,9 @@ const sections = [
   ['Refuted by an earlier round\'s fixer and listed open again, not sent to the fixer again',
     settledOpen.filter(f => f.outcome === 'refuted').map(f => `${item(f)}, refuted in round ${f.settledInRound}`)],
   ['Needs a person\'s decision', [...needsDecisionBy.values()].map(d => d.from === 'fix' ? fixerNeed(d) : `- \`${d.id}\`: ${d.question}`)],
-  ['Minor, reported and not fixed', reportOnly.filter(f => !f.preExisting).map(item)],
-  ['Pre-existing, about code this pull request does not change, reported and not fixed', reportOnly.filter(f => f.preExisting).map(item)],
+  [`${{ critical: 'Major and minor', major: 'Minor', minor: 'Below the severity setting' }[MIN_SEVERITY]}, reported and not fixed`,
+    reportOnly.filter(f => SCOPE_ALL || !f.preExisting).map(item)],
+  ['Pre-existing, about code this pull request does not change, reported and not fixed', reportOnly.filter(f => !SCOPE_ALL && f.preExisting).map(item)],
   // Authors in code spans, so the comment notifies no one.
   ['From outside the trusted sources, never acted on: a person should read these', [
     // Authors as GitHub reports them, never as the audit does.

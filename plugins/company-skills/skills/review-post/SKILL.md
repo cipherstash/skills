@@ -51,7 +51,7 @@ With no review in the session, nothing pasted, no handoff file, and no stated re
 
    Reviewed `<reviewed short sha>` · posted from Claude Code · `claude-opus-5-5` · effort high
    Sources: code-review · claude-opus-5-5; security agent · gpt-5.2-codex
-   Skills: `code-review`, `rust-security`
+   Skills: `code-review`, `rust-practices`
 
    **Blocking (1)**
    - `src/auth.rs:42` empty header admits the request

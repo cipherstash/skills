@@ -21,7 +21,7 @@ This is a background convention skill: it is applied while the agent writes Go, 
 
 - "Review this Go pull request for concurrency bugs." — reviewing Go is `golang-review`'s job, though it loads this skill's references.
 - "Add a retry with backoff to this TypeScript fetch wrapper."
-- "Fix the error handling in this Rust crate's client." — Rust conventions are in `rust-sdk-dx`.
+- "Fix the error handling in this Rust crate's client." — Rust conventions are in `rust-practices`.
 - "Write a Python script that calls our Go service's HTTP API."
 - "Write a Rust function that exports `alloc` and `free` for a WebAssembly guest." The guest side is out of scope, even when a Go host runs it with wazero.
 

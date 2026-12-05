@@ -27,7 +27,7 @@ This is a background convention skill: it is applied while the agent writes Type
 
 - "Review this TypeScript pull request for type safety problems." Reviewing TypeScript is typescript-review's job, though it loads this skill's references.
 - "Add a retry with backoff to this Go HTTP client." Go conventions are in `golang-practices`.
-- "Fix the error handling in this Rust crate's client." Rust conventions are in `rust-sdk-dx`.
+- "Fix the error handling in this Rust crate's client." Rust conventions are in `rust-practices`.
 - "Write a Python script that calls our TypeScript service's HTTP API."
 - "Add tRPC to our Next.js app." Framework rules for React, Next.js, and tRPC are out of scope.
 

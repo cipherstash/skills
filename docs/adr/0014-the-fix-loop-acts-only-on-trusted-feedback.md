@@ -1,6 +1,6 @@
 # The fix loop acts only on trusted feedback, for at most three rounds
 
-Status: accepted, 2026-11-30. Spec #194. Who is trusted, where the fix step works and how a fix whose CI failed is reported changed on 2026-12-03, after the workflow audit's grill.
+Status: accepted, 2026-11-30. Spec #194. Who is trusted, where the fix step works and how a fix whose CI failed is reported changed on 2026-12-03, after the workflow audit's grill. On 2026-12-04 the model was allowed to choose the skill, with the session running the rounds.
 
 Pull requests in CipherStash repositories are reviewed automatically, by the Claude review routine and by bots, and CI runs the check suite (ADR 0017). implement-tickets already fixes that feedback on the pull requests it opens, for up to two rounds. Other pull requests get no such help. Research from November 2026 found that loops which run until clean do not converge: Anthropic's own reviewer had one pull request go past fifty rounds, and full re-reviews keep finding new minor issues.
 
@@ -38,7 +38,7 @@ So a new skill, `review-fix-loop`, runs a fix loop over the review feedback alre
 
 The pull request stays as it was: a draft stays a draft and a ready pull request stays ready. The loop never approves or merges. Its run report says what it did and what is open, and one comment on the pull request at the end lists what is open and links the report.
 
-A person starts it by typing its command, or implement-tickets calls it for its Fix phase. The model never starts it on its own.
+A person starts it by typing its command, which runs the workflow, or implement-tickets calls it for its Fix phase. The model may also choose it for a request to work a pull request's feedback through. Choosing a skill is not the person's opt-in to a multi-agent run, so the session then runs the rounds itself, under the same rules, without the Workflow tool. Codex, which has no Workflow tool, does the same.
 
 ## Considered options
 

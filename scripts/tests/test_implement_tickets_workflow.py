@@ -59,6 +59,11 @@ function canned(label, prompt) {
   if (label.startsWith('wait')) {
     return { headSha: 'b' + n, ci: 'passed', failingChecks: [], deviations: [] };
   }
+  if (label === 'feature pr') {
+    const branch = (SCENARIO.args.base) || 'feat/1-spec';
+    return { branch, number: 50, url: 'https://example.test/pr/feature', headSha: 'fb', bumped: !SCENARIO.args.base,
+             decisions: [], deviations: [] };
+  }
   if (label === 'sync stack') return { rebases: [], decisions: [], deviations: [] };
   if (label === 'run report') return { status: 'ok', report: 'report' };
   throw new Error('no canned result for ' + label);
@@ -176,7 +181,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         r = run([ticket(2), ticket(3, [2]), ticket(4, [3])])
         self.assertIsNone(r["error"])
         bases = {n: t["base"] for n, t in by_ticket(r).items()}
-        self.assertEqual(bases, {2: "main", 3: "feat/2", 4: "feat/3"})
+        self.assertEqual(bases, {2: "feat/1-spec", 3: "feat/2", 4: "feat/3"})
         order = labels(r, "build")
         self.assertEqual(order, ["build #2", "build #3", "build #4"])
         # A blocked ticket starts once its blocker's PR is open, not after its review.
@@ -338,6 +343,126 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual([c["label"] for c in r["calls"]], ["plan"])
         self.assertEqual(r["out"]["inScope"], [2])
 
+    # --- Feature PR first, and a one-ticket spec gets one PR into main (#251) --------------------
+
+    def test_a_multi_ticket_spec_opens_the_feature_pr_before_any_build(self):
+        r = run([ticket(3, [2]), ticket(2), ticket(4)])
+        self.assertIsNone(r["error"])
+        order = [c["label"] for c in r["calls"]]
+        self.assertEqual(order[:2], ["plan", "feature pr"])
+        self.assertLess(order.index("feature pr"), min(order.index(l) for l in labels(r, "build")))
+        f = " ".join(prompt(r, "feature pr").split())
+        self.assertIn("from `origin/main`", f)
+        self.assertIn("version bump", f)
+        self.assertIn("as the branch's first commit", f)
+        self.assertIn("as a draft", f)
+        self.assertIn("into `main`", f)
+        for line in ("Closes #1", "Closes #2", "Closes #3", "Closes #4"):
+            self.assertIn(line, f)
+        # The tickets are listed in line order: blockers first, then ticket number.
+        self.assertLess(f.index("1. #2"), f.index("2. #3"))
+        self.assertLess(f.index("2. #3"), f.index("3. #4"))
+        self.assertEqual(r["out"]["featurePr"]["number"], 50)
+
+    def test_an_unblocked_ticket_branches_from_the_feature_branch(self):
+        r = run([ticket(2), ticket(3, [2])])
+        bases = {n: t["base"] for n, t in by_ticket(r).items()}
+        self.assertEqual(bases, {2: "feat/1-spec", 3: "feat/2"})
+
+    def test_build_agents_never_change_the_manifests_under_a_feature_pr(self):
+        r = run([ticket(2), ticket(3, [2])])
+        for label in ("build #2", "build #3"):
+            text = " ".join(prompt(r, label).split())
+            self.assertIn("Never change the plugin manifests or the version", text, label)
+            self.assertNotIn("as your branch's first commit", text, label)
+
+    def test_ticket_prs_keep_closes_give_their_place_and_name_the_feature_pr(self):
+        r = run([ticket(2), ticket(3, [2]), ticket(4, [3])])
+        for n, place in ((2, 2), (3, 3), (4, 4)):
+            text = " ".join(prompt(r, f"pr #{n}").split())
+            self.assertIn(f"Closes #{n}", text)
+            self.assertIn(f"place {place} of 4, counted from the bottom", text)
+            self.assertIn("the feature PR is place 1", text)
+            self.assertIn("feature PR #50 closes ticket", text)
+            self.assertNotIn("retarget", text)
+            self.assertIn("Make no other linking call", text)
+            self.assertIn("never say this PR is linked", text)
+
+    def test_a_one_ticket_spec_gets_one_pr_into_main_that_carries_the_bump(self):
+        r = run([ticket(2)])
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "feature"), [])
+        self.assertEqual(by_ticket(r)[2]["base"], "main")
+        build = " ".join(prompt(r, "build #2").split())
+        self.assertIn("version bump", build)
+        self.assertIn("as your branch's first commit", build)
+        pr = " ".join(prompt(r, "pr #2").split())
+        self.assertIn("Closes #1", pr)
+        self.assertIn("Closes #2", pr)
+        self.assertNotIn("place 1", pr)
+        self.assertIsNone(r["out"]["featurePr"])
+
+    def test_one_ticket_in_scope_of_many_is_a_one_ticket_run(self):
+        r = run([ticket(2), ticket(3, labels=[])])
+        self.assertEqual(labels(r, "feature"), [])
+        self.assertEqual(by_ticket(r)[2]["base"], "main")
+
+    def test_feature_branch_off_puts_the_bump_and_every_closes_line_on_the_bottom_ticket_pr(self):
+        r = run([ticket(3, [2]), ticket(2)], featureBranch=False)
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "feature"), [])
+        bases = {n: t["base"] for n, t in by_ticket(r).items()}
+        self.assertEqual(bases, {2: "main", 3: "feat/2"})
+        bottom_build = " ".join(prompt(r, "build #2").split())
+        self.assertIn("as your branch's first commit", bottom_build)
+        upper_build = " ".join(prompt(r, "build #3").split())
+        self.assertIn("Never change the plugin manifests or the version", upper_build)
+        bottom = " ".join(prompt(r, "pr #2").split())
+        for line in ("Closes #1", "Closes #2", "Closes #3"):
+            self.assertIn(line, bottom)
+        self.assertIn("place 1 of 2, counted from the bottom", bottom)
+        upper = " ".join(prompt(r, "pr #3").split())
+        self.assertIn("Closes #3", upper)
+        self.assertNotIn("Closes #1", upper)
+        self.assertIn("place 2 of 2, counted from the bottom", upper)
+        self.assertIn("the bottom pull request, for ticket #2, closes ticket #3", upper)
+
+    def test_a_bad_feature_branch_value_stops_before_any_agent(self):
+        for bad in ("off", 0, "false"):
+            r = run([ticket(2)], featureBranch=bad)
+            self.assertIn("args.featureBranch", r["error"] or "")
+            self.assertEqual(r["calls"], [])
+
+    def test_base_names_the_feature_branch_to_reuse(self):
+        r = run([ticket(2), ticket(3, [2])], base="feat/1-old")
+        self.assertIsNone(r["error"])
+        f = " ".join(prompt(r, "feature pr").split())
+        self.assertIn("`feat/1-old`", f)
+        self.assertIn("reuse", f)
+        self.assertIn("Bump the version again only if", f)
+        self.assertEqual(by_ticket(r)[2]["base"], "feat/1-old")
+
+    def test_base_with_one_ticket_still_reuses_the_feature_branch(self):
+        r = run([ticket(2)], base="feat/1-old")
+        self.assertEqual(labels(r, "feature"), ["feature pr"])
+        self.assertEqual(by_ticket(r)[2]["base"], "feat/1-old")
+
+    def test_base_with_feature_branch_off_stops_before_any_agent(self):
+        r = run([ticket(2)], base="feat/1-old", featureBranch=False)
+        self.assertIn("featureBranch", r["error"] or "")
+        self.assertEqual(r["calls"], [])
+
+    def test_a_failed_feature_pr_step_builds_nothing(self):
+        r = run([ticket(2), ticket(3)], overrides={"feature pr": None})
+        self.assertEqual(labels(r, "build"), [])
+        self.assertIn("feature PR", r["error"] or "")
+
+    def test_the_feature_pr_step_never_merges_marks_ready_or_rebases(self):
+        f = prompt(run([ticket(2), ticket(3)]), "feature pr")
+        self.assertIn("Never merge a pull request", f)
+        self.assertIn("never mark a PR ready for review", f)
+        self.assertIn("never rebase or force-push a pushed branch", f)
+
     # --- Review phase: no review requests and no waits for a review (#225) ----------------------
 
     def test_no_agent_is_asked_to_request_a_review_or_wait_for_one(self):
@@ -412,37 +537,6 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertIn("review the diff against ticket #2", review)
         for text in (build, review):
             self.assertIn("record a deviation", text[text.index("cannot be loaded"):])
-
-    def test_a_pr_whose_base_is_not_the_default_branch_relies_on_its_closes_line(self):
-        r = run([ticket(2), ticket(3, [2])])
-        self.assertIsNone(r["error"])
-        bottom = " ".join(prompt(r, "pr #2").split())
-        self.assertNotIn("linking-github-issues", bottom)
-        self.assertNotIn("retargeted", bottom)
-        upper = " ".join(prompt(r, "pr #3").split())
-        self.assertIn("`feat/2`, not the default branch `main`", upper)
-        self.assertIn("only once the PR is retargeted to `main`", upper)
-        self.assertIn("make no other linking call: no GraphQL", upper)
-
-    def test_links_every_pr_when_the_run_base_is_not_the_default(self):
-        # A run based on a long-lived branch never retargets its PRs to the default branch, so a
-        # Closes line never links them: the PR agent links them with linking-github-issues instead.
-        r = run([ticket(2), ticket(3, [2])], base="next")
-        self.assertIsNone(r["error"])
-        bottom = " ".join(prompt(r, "pr #2").split())
-        self.assertIn("`next`, not the default branch `main`", bottom)
-        self.assertIn("company-skills:linking-github-issues", bottom)
-        self.assertNotIn("retargeted", bottom)
-        upper = " ".join(prompt(r, "pr #3").split())
-        self.assertIn("company-skills:linking-github-issues", upper)
-        self.assertNotIn("retargeted", upper)
-
-    def test_names_the_kind_of_link_when_linking_a_pr_to_its_ticket(self):
-        # linking-github-issues stops when a request does not name the kind of link (#191).
-        r = run([ticket(2), ticket(3, [2])], base="next")
-        upper = " ".join(prompt(r, "pr #3").split())
-        self.assertIn("as the pull request that closes ticket #3", upper)
-        self.assertIn("`addCloseIssueReferences`", upper)
 
     def test_run_report_gets_every_ledger_entry(self):
         r = run([ticket(2), ticket(3, labels=[])])
@@ -767,7 +861,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
 
     def test_the_build_fetch_is_unchanged_without_an_open_pr(self):
         r = run([ticket(2), ticket(3, [2])])
-        self.assertIn("`git fetch origin main`,", self.fetch_line(r, "build #2"))
+        self.assertIn("`git fetch origin feat/1-spec`,", self.fetch_line(r, "build #2"))
         self.assertIn("`git fetch origin feat/2`,", self.fetch_line(r, "build #3"))
         # A merged PR or a fork's PR is not continued, so its branch is not fetched.
         for pr in ({"number": 9, "url": "u", "branch": "feat/2-old", "merged": True, "headRepo": "o/r"},

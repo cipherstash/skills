@@ -107,6 +107,18 @@ const ledger = []
 const note = (ticket, step, kind, items) => {
   for (const text of items || []) ledger.push({ ticket, step, kind, text })
 }
+// Each agent worktree that the runtime may have kept, as { ticket, step, path }; path is null when the agent did
+// not say. The runtime removes a worktree left unchanged and keeps any other without saying so, so the agent's own
+// word decides: only a worktree it says it left unchanged goes unnamed.
+const worktreesLeft = []
+const keepWorktree = (ticket, step, res) => {
+  if (res && res.worktreeLeft === false) return
+  const path = (res && String(res.worktree || '').trim()) || null
+  worktreesLeft.push({ ticket, step, path })
+  note(ticket, step, 'deviation', [path
+    ? `The ${step} worktree may remain at ${path}. It is this session's own: stacking-pull-requests may detach it here. Once nothing in it is needed, remove it with \`git worktree remove ${path}\`.`
+    : `The ${step} agent did not say where its worktree is, so it may remain: \`git worktree list\` names it, and \`git worktree remove <path>\` removes it once nothing in it is needed.`])
+}
 // agent() throws after 6 stalls, 5 schema failures or a spent budget. A step after Plan treats a throw
 // as an agent that returned nothing, so a retry or a ticket stacked above it goes the way it would then.
 const tryRun = async (ticket, step, prompt, opts) => {
@@ -119,8 +131,19 @@ const tryRun = async (ticket, step, prompt, opts) => {
 }
 
 // A worktree keeps its branch checked out, and git refuses to check out a branch another worktree holds,
-// so every agent that checks out a branch detaches when its work ends, pushed or not, freeing it for the next agent's worktree.
-const RELEASE = `When your work ends, pushed or not, run \`git switch --detach\` so the branch is free for the next agent's worktree.`
+// so every agent that checks out a branch frees it when its work ends, pushed or not, for the next agent's worktree
+// and for stacking-pull-requests. An agent puts its worktree back where it started, so the runtime removes it, and
+// says where it is and whether it is left. A worktree left is this session's own: stacking-pull-requests may detach
+// it in this session, and must not remove it.
+const START = `First record where this worktree starts: its branch (\`git branch --show-current\`) and its commit (\`git rev-parse HEAD\`).`
+const RELEASE = `When your work ends, pushed or not, free the branch and put this worktree back where it started, so the next
+agent's worktree can check the branch out and the runtime can remove this one. If \`git status --porcelain\` prints
+nothing, switch back to the branch this worktree started on (\`git switch <that branch>\`), or to its starting commit
+when it started on no branch (\`git checkout <that commit>\`). Otherwise run \`git switch --detach\`, which keeps the
+uncommitted changes where they are and frees the branch, and say so in deviations. Never remove, reset, clean or stash
+this worktree. Return "worktree", its absolute path (\`git rev-parse --show-toplevel\`), and "worktreeLeft": false only
+when the worktree is back on the branch and commit it started on and \`git status --porcelain\` prints nothing;
+otherwise true.`
 
 const RULES = `
 Rules for every step of this run:
@@ -209,10 +232,12 @@ const BUILD_SCHEMA = {
       items: { type: 'object', properties: { criterion: STR, met: { type: 'boolean' }, evidence: STR }, required: ['criterion', 'met'] },
     },
     checks: CHECKS,
+    worktree: STR,
+    worktreeLeft: { type: 'boolean' },
     decisions: STRS,
     deviations: STRS,
   },
-  required: ['status', 'branch', 'base', 'criteria', 'checks', 'decisions', 'deviations'],
+  required: ['status', 'branch', 'base', 'criteria', 'checks', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
 }
 
 const PR_SCHEMA = {
@@ -291,10 +316,12 @@ const SYNC_SCHEMA = {
         required: ['branch', 'onto', 'result'],
       },
     },
+    worktree: STR,
+    worktreeLeft: { type: 'boolean' },
     decisions: STRS,
     deviations: STRS,
   },
-  required: ['rebases', 'decisions', 'deviations'],
+  required: ['rebases', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
 }
 
 const REPORT_SCHEMA = {
@@ -454,7 +481,7 @@ ${RULES}
 Ticket: ${t.url || '#' + t.number}. ${plan.spec ? `Spec: #${plan.spec.number} (${plan.spec.url || ''}).` : ''}
 Read the ticket and spec in full before you write code. Their acceptance criteria define done.
 
-Branch: you are in a fresh git worktree. Run \`git fetch origin ${base}${mergeIn.map(b => ' ' + b).join('')}\`, then create a
+Branch: you are in a fresh git worktree. ${START} Then run \`git fetch origin ${base}${mergeIn.map(b => ' ' + b).join('')}\`, then create a
 branch for this ticket from \`origin/${base}\`${openPr ? `, or check out the existing PR branch \`${openPr.branch}\` and continue it` : ''}.
 Name it with a type prefix and the ticket number, for example \`feat/${t.number}-<slug>\`.
 An earlier try at this step may have pushed already: list \`git ls-remote --heads origin '*/${t.number}-*'\` first. If a
@@ -480,6 +507,7 @@ Mark each acceptance criterion met or not met, with its evidence. If you cannot 
 status "blocked" with the reason; still push any commits worth keeping.`, {
       label: `build #${t.number}`, phase: 'Build', model: OPUS, isolation: 'worktree', schema: BUILD_SCHEMA,
     })
+    keepWorktree(t.number, 'build', build)
     if (!build) { note(t.number, 'build', 'deviation', ['The build agent failed.']); return null }
     note(t.number, 'build', 'decision', build.decisions)
     note(t.number, 'build', 'deviation', build.deviations)
@@ -720,7 +748,7 @@ Follow the \`company-skills:stacking-pull-requests\` skill's rules for a rebase:
 (otherwise rebase nothing, and record it), the signature check runs before each push, and you never write a bare \`--force\`.
 Its one-push procedure is for a single line of branches. This stack can branch, so rebase and push one entry at a time, as below.
 Never check out a branch itself: another worktree may hold it, and git refuses a branch another worktree holds.
-Start with \`git fetch origin\`, and record \`git rev-parse origin/<branch>\` for every branch and base above. Then, for
+${START} Then run \`git fetch origin\`, and record \`git rev-parse origin/<branch>\` for every branch and base above. Then, for
 each entry in order, where its base is not \`${BASE}\`:
 - Run \`git fetch origin\`, so its base is GitHub's current commit. If \`origin/<branch>\` is no longer its recorded commit,
   someone else pushed: record "push refused" with their commits, mark every entry stacked on it "skipped", and go on with the others.
@@ -738,9 +766,11 @@ each entry in order, where its base is not \`${BASE}\`:
   commit as that rebase's headSha. If GitHub refuses the push, someone else pushed: record "push refused" with their
   commits, and mark every entry stacked on it "skipped".
 Do not touch \`${BASE}\`. After each branch, pushed or not, stay detached
-(\`git switch --detach\`), so no branch stays checked out in this worktree.`, {
+(\`git switch --detach\`), so no branch stays checked out in this worktree.
+${RELEASE}`, {
     label: 'sync stack', phase: 'Stack', model: OPUS, isolation: 'worktree', schema: SYNC_SCHEMA,
   })
+  keepWorktree(null, 'stack', sync)
   if (sync) {
     note(null, 'stack', 'decision', sync.decisions)
     note(null, 'stack', 'deviation', sync.deviations)
@@ -770,6 +800,7 @@ const summary = {
   tickets: results,
   skipped: plan.tickets.filter(t => !byNum[t.number]).map(t => t.number),
   stackSync: sync ? sync.rebases : null,
+  worktreesLeft,
 }
 const report = await tryRun(null, 'report', `Write the run report for this implementation run with \`company-skills:run-report\`.
 The run was unattended. Every entry below is a decision or a deviation from it; report each one with its
@@ -778,7 +809,8 @@ Then, for the person: each PR, its place in the chain, its CI state and open fin
 fix loop did (fixLoop: why it stopped, its rounds and cap, the findings that came back, the findings that need
 a person's decision, the minor and pre-existing findings it reported and never fixed, the feedback from outside
 the trusted sources, the fixes no automated review looked at, and links to its own run report and PR comment);
-the merge order for the stack; and what waits on them (decisions, reviews, merges).
+the merge order for the stack; each agent worktree the run may have left (worktreesLeft), with its path, and that
+\`git worktree remove <path>\` removes it once nothing in it is needed; and what waits on them (decisions, reviews, merges).
 Do not change any code, PR, or issue.
 
 Summary:

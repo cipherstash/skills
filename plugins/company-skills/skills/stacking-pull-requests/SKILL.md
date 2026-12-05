@@ -73,6 +73,36 @@ Stop when a required input is missing.
 Stop also when something is unexpected and you cannot settle it without losing work.
 Where an action loses nothing, take it and report it.
 
+## Worktrees that are yours
+
+Git refuses to check out a branch that another worktree has checked out.
+gh-stack rebases such a branch anyway, as step 2 says.
+`git rebase --update-refs` leaves it behind, as the [REST reference](references/rest.md#what-changes-without-gh-stack) says.
+So when another worktree has a stack branch checked out, first decide whose worktree it is.
+
+A worktree is yours when this session created it in this run, either itself or for a subagent it started.
+Examples are `git worktree add`, an Agent call with worktree isolation, and a workflow step with `isolation: 'worktree'`.
+You know its path from your own command or from the subagent's result.
+
+Every other worktree is someone else's.
+That includes the person's, another session's, and one an earlier session created, even under `.claude/worktrees/`.
+A worktree's path or branch name never makes it yours.
+
+When a worktree of yours has a stack branch checked out, free the branch and go on:
+
+1. Make sure the subagent that worked in it has returned. While an agent still works in a worktree, treat the worktree as someone else's.
+2. Run `git -C <path> status --porcelain`, and keep its lines for the report.
+3. Run `git -C <path> switch --detach`. The worktree stays on the same commit, and Git leaves its uncommitted and ignored files where they are, so the detach loses nothing. If it fails, such as during a rebase or cherry-pick in that worktree, stop, and report the path and Git's message.
+4. Leave the worktree in place. Never remove, reset, clean, or stash it. `git worktree remove` deletes ignored files such as `.env`, and the other commands can discard changes.
+5. Report the path, the branch it had checked out, and the lines from item 2. Say that `git worktree remove <path>` removes it once nothing in it is needed.
+
+When someone else's worktree has a stack branch checked out, stop before you rebase, sync, push, or reset any branch.
+Report the worktree's path, its branch, and `git -C <path> status --short`.
+The run can go on once whoever works there detaches or removes it, or the request says the worktree is yours to detach.
+Do not get past this stop by working from a fresh clone or another directory.
+The branch in that worktree would no longer match GitHub.
+Whoever works there would find out only when their next push fails.
+
 ## Inputs
 
 - **The repository**: the user's clone, with `origin` on GitHub.
@@ -110,7 +140,7 @@ The [command and exit code reference](references/commands.md) lists the commands
 
 Run these checks before each `gh stack rebase`, `sync`, `push`, or `submit`.
 
-1. **Other worktrees.** Run `git worktree list`. gh-stack keeps one list of stacks for the whole clone, and every worktree uses it. `rebase` and `sync` also rebase a stack branch that is checked out in another clean worktree. If another worktree has a branch of this stack checked out, stop. Report the worktree's path and the branch.
+1. **Other worktrees.** Run `git worktree list`. gh-stack keeps one list of stacks for the whole clone, and every worktree uses it. `rebase` and `sync` also rebase a stack branch that is checked out in another clean worktree. If another worktree has a branch of this stack checked out, follow [Worktrees that are yours](#worktrees-that-are-yours): detach it when it is yours, and stop when it is someone else's.
 2. **Commits that someone else pushed.** `push`, `submit`, and `sync` push with `--force-with-lease`. That option refuses to overwrite a branch that changed since the last fetch. These commands fetch each branch immediately before they push it. So the lease never stops them, and the push deletes any commit that someone else pushed. Protect those commits like this:
 
    - Before you change any branch of the stack, run `git fetch origin`. Then record the commit that GitHub has for each branch:
@@ -171,7 +201,7 @@ Git refuses this command when `<base>` is checked out in any worktree, including
 A fresh clone usually has `<base>` checked out.
 In that case, run `git fetch origin`, then run `git merge --ff-only origin/<base>` in the worktree that has `<base>` checked out.
 The current worktree is yours, so run the merge there when it has `<base>` checked out, and report it. `--ff-only` refuses to replace commits, and Git refuses to overwrite uncommitted changes, so the merge loses nothing.
-If the worktree that has `<base>` checked out is neither the current one nor one you created in this run, stop, and report its path and `git status --short` from it.
+If the worktree that has `<base>` checked out is neither the current one nor [yours](#worktrees-that-are-yours), stop, and report its path and `git status --short` from it.
 
 Git also refuses when your local `<base>` has commits that GitHub's does not.
 If Git refuses for that reason, stop, and report `git log --oneline origin/<base>..<base>`.
@@ -296,7 +326,7 @@ Nothing is pushed.
 CI does not run again.
 
 1. For each remaining branch, compare `git rev-parse <branch>` with the commit you recorded in step 2. A different commit means the branch has local work that GitHub does not have. If you have no record, such as in a new session, do not fetch first. Record each branch's `git rev-parse origin/<branch>` now, before the `git fetch origin` in item 3 below, and use it as the record. It is the commit your clone last fetched from GitHub. If something already fetched GitHub's rebase, such as an editor, that commit is GitHub's, and every local branch differs from it. So when a branch differs, compare it also with `git rev-parse origin/<branch>@{1}`, the commit before the last fetch. A branch that equals that commit has no local work, so use it as that branch's record. If any branch differs from both, or has no `origin/<branch>`, stop before any reset. Report each branch, its local commit, and the recorded one. Report also what would let the run go on: the user runs `git log --oneline origin/<base>..<branch>`, then pushes the commits worth keeping, or says in the request that the branch may be reset to GitHub's commits.
-2. Run `git worktree list`. If a worktree other than the current one has a stack branch checked out, stop before any reset, as step 2 says. Report the worktree's path and the branch. Run `git status --porcelain` in the current worktree. If it prints a line, stop before any reset, and report the lines.
+2. Run `git worktree list`. If a worktree other than the current one has a stack branch checked out, clean or not, detach it when it is yours, or stop before any reset when it is someone else's, as [Worktrees that are yours](#worktrees-that-are-yours) says. Run `git status --porcelain` in the current worktree. If it prints a line, stop before any reset, and report the lines.
 3. Run `git fetch origin`. Then record each branch's `git rev-parse origin/<branch>` again, as step 2 says. The new commits are GitHub's rebase, not someone else's work.
 4. For each remaining branch, run `git switch <branch> && git reset --keep origin/<branch>`. `--keep` never discards uncommitted changes. Git keeps them in the working tree, or stops if they would conflict. If either command fails, stop before the next branch, and report it.
 5. Run `gh stack view --json`, and report what it shows for each branch.
@@ -358,5 +388,5 @@ Say which path you used, `gh stack` or REST, and why.
 Give the stack number and each pull request from the bottom up, with its branch, base, draft state, and stack position as `gh api` reported it.
 Give each branch's signature status.
 Name each issue that no `Closes` line links yet, as step 5 says.
-Name anything you installed, any commits you brought in from GitHub and whether you merged or copied them, anything skipped, and any check you could not run.
+Name anything you installed, each worktree of yours that you detached, any commits you brought in from GitHub and whether you merged or copied them, anything skipped, and any check you could not run.
 If you stopped, say what you found, what you had already done, and what would let the run go on.

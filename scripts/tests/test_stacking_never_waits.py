@@ -64,9 +64,10 @@ class KeepGitHubsCommitsTest(unittest.TestCase):
     def setUp(self):
         self.text = skill_section("8. After the bottom pull request merges")
 
-    def test_stops_on_any_other_worktree_holding_a_stack_branch(self):
-        self.assertIn("If a worktree other than the current one has a stack branch checked out, stop before any reset",
-                      self.text)
+    def test_detaches_its_own_worktree_and_stops_on_anyone_elses_before_any_reset(self):
+        self.assertIn("If a worktree other than the current one has a stack branch checked out, clean or not, detach it "
+                      "when it is yours, or stop before any reset when it is someone else's", self.text)
+        self.assertIn("(#worktrees-that-are-yours)", self.text)
 
     def test_a_failed_switch_stops_before_the_reset(self):
         self.assertIn("git switch <branch> && git reset --keep origin/<branch>", self.text)
@@ -115,3 +116,57 @@ class ReadmeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorktreesThatAreYoursTest(unittest.TestCase):
+    """An agent that made worktrees for its own subagents stopped on them, then re-cloned to get past the stop.
+
+    Its own worktrees are detached, which loses nothing. Anyone else's is still a stop, and a fresh clone is no way
+    round it.
+    """
+
+    def setUp(self):
+        self.text = skill_section("Worktrees that are yours")
+
+    def test_yours_means_created_by_this_session_in_this_run(self):
+        self.assertIn("A worktree is yours when this session created it in this run, either itself or for a subagent "
+                      "it started", self.text)
+        self.assertIn("Every other worktree is someone else's", self.text)
+        self.assertIn("one an earlier session created, even under `.claude/worktrees/`", self.text)
+        self.assertIn("A worktree's path or branch name never makes it yours", self.text)
+
+    def test_a_worktree_an_agent_still_works_in_is_not_yours_to_change(self):
+        self.assertIn("While an agent still works in a worktree, treat the worktree as someone else's", self.text)
+
+    def test_your_own_worktree_is_detached_and_never_removed(self):
+        self.assertIn("git -C <path> status --porcelain", self.text)
+        self.assertIn("git -C <path> switch --detach", self.text)
+        self.assertLess(self.text.index("status --porcelain"), self.text.index("switch --detach"))
+        self.assertIn("Never remove, reset, clean, or stash it", self.text)
+        self.assertNotIn("git worktree remove --force", self.text)
+
+    def test_a_failed_detach_is_a_stop(self):
+        self.assertIn("If it fails, such as during a rebase or cherry-pick in that worktree, stop", self.text)
+
+    def test_someone_elses_worktree_is_a_stop_that_says_what_lets_the_run_go_on(self):
+        self.assertIn("When someone else's worktree has a stack branch checked out, stop before you rebase, sync, push, "
+                      "or reset any branch", self.text)
+        self.assertIn("git -C <path> status --short", self.text)
+        self.assertIn("The run can go on once whoever works there detaches or removes it, or the request says the "
+                      "worktree is yours to detach", self.text)
+
+    def test_a_fresh_clone_is_no_way_round_the_stop(self):
+        self.assertIn("Do not get past this stop by working from a fresh clone or another directory", self.text)
+
+    def test_every_worktree_check_uses_the_one_rule(self):
+        step2 = skill_section("2. Check before every rebase or push")
+        self.assertIn("detach it when it is yours, and stop when it is someone else's", step2)
+        step3 = skill_section("3. Create the stack")
+        self.assertIn("neither the current one nor [yours](#worktrees-that-are-yours)", step3)
+        self.assertNotIn("one you created in this run", step3)
+        rest = flat(section(read(SKILL_DIR / "references/rest.md"), "What changes without `gh stack`"))
+        self.assertIn("detach it when it is yours, and stop when it is someone else's", rest)
+        self.assertIn("../SKILL.md#worktrees-that-are-yours", rest)
+
+    def test_the_report_names_each_worktree_it_detached(self):
+        self.assertIn("each worktree of yours that you detached", skill_section("Report"))

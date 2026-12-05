@@ -199,11 +199,11 @@ const CI = { type: 'string', enum: ['passed', 'failed', 'pending', 'none'] }
 const PR_SCHEMA = {
   type: 'object',
   properties: {
-    number: INT, url: STR, repo: STR, workingRepo: STR, headRepo: STR, gitDir: STR, headBranch: STR, base: STR, baseSha: STR, headSha: STR,
+    number: INT, url: STR, repo: STR, workingRepo: STR, headRepo: { type: ['string', 'null'] }, gitDir: STR, headBranch: STR, base: STR, baseSha: STR, headSha: STR,
     draft: { type: 'boolean' }, open: { type: 'boolean' }, hasReviewer: { type: 'boolean' }, canPush: { type: 'boolean' }, cannotPushReason: STR,
     decisions: STRS, deviations: STRS,
   },
-  required: ['number', 'url', 'repo', 'workingRepo', 'gitDir', 'headBranch', 'base', 'baseSha', 'headSha', 'draft', 'open', 'hasReviewer', 'canPush', 'decisions', 'deviations'],
+  required: ['number', 'url', 'repo', 'workingRepo', 'headRepo', 'gitDir', 'headBranch', 'base', 'baseSha', 'headSha', 'draft', 'open', 'hasReviewer', 'canPush', 'decisions', 'deviations'],
 }
 
 const TRUST_SCHEMA = {
@@ -363,6 +363,7 @@ the \`gh pr\` or \`gh repo\` subcommands or any other gh command that needs it.
    head: {ref: .head.ref, sha: .head.sha, repo: .head.repo.full_name}, base: {ref: .base.ref, sha: .base.sha, repo: .base.repo.full_name}}'\`.
 Return as "repo" the pull request's base repository as owner/name (base.repo), as "headRepo" its head
 repository as owner/name (head.repo), as "url" its html_url, and the head branch (head.ref), the base branch (base.ref), the head commit (head.sha), and the draft state. Set open to whether state is "open".
+If GitHub does not supply head.repo, return null for "headRepo", set canPush to false, and give the reason in cannotPushReason.
 Return as "gitDir" the absolute path of the clone's common git directory, the output of
 \`cd "$(git rev-parse --git-common-dir)" && pwd\` in the working directory.
 Return as baseSha the base commit the run trusts: the merge base of the pull request's base commit and the

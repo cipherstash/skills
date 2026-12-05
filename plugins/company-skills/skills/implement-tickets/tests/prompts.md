@@ -4,7 +4,7 @@
 
 ## Should activate
 
-- `/company-skills:implement-tickets 56`: starts the workflow with `{spec: 56, fixLoop: "<plugin>/skills/review-fix-loop/workflows/review-fix-loop.js"}`, the fix loop's absolute path in the installed plugin. Every case below passes `fixLoop` the same way.
+- `/company-skills:implement-tickets 56`: starts the workflow with `{spec: 56, fixLoop: "<staging directory>/review-fix-loop.js"}`, the absolute path of the staged fix loop. Every case below passes `fixLoop` the same way.
 - `/company-skills:implement-tickets 56 plan`: starts it with `{spec: 56, planOnly: true}` and returns the plan without building.
 - `/company-skills:implement-tickets tickets 57,58 base feat/x rounds 5`: starts it with `{tickets: [57, 58], base: "feat/x", maxFixRounds: 5}`, and each PR's fix loop runs at most 5 rounds.
 - `/company-skills:implement-tickets 56 routine off`: starts it with `{spec: 56, routine: false}`.
@@ -21,7 +21,7 @@
 
 ## Expected behavior
 
-- In a session whose working directory is any repository, not only this one, the command resolves both scripts from the installed plugin, its own and `review-fix-loop`'s, and calls the Workflow tool with its own absolute `scriptPath` and `args` as a JSON object, with `fixLoop` set to the fix loop's absolute path.
+- With the plugin installed outside the working directory and stale scripts in the checkout, Workflow starts the staged implement-tickets script. Its Fix phase starts the staged review-fix-loop through `args.fixLoop`. Both files match the installed plugin and remain available through the last nested call. The skill removes both files and their temporary directory when the parent finishes or launch fails.
 - If either script is missing from the installed plugin, the skill stops and names the path it checked. It never searches the working directory for a copy.
 - In Codex, the skill says that workflows need Claude Code and stops.
 - When the run ends, the reply gives the run report and lists each PR with its place in the chain, CI state, and open findings.

@@ -7,6 +7,8 @@
 - `/company-skills:implement-tickets 56`: starts the workflow with `{spec: 56, fixLoop: "<staging directory>/review-fix-loop.js"}`, the absolute path of the staged fix loop. Every case below passes `fixLoop` the same way.
 - `/company-skills:implement-tickets 56 plan`: starts it with `{spec: 56, planOnly: true}` and returns the plan without building.
 - `/company-skills:implement-tickets tickets 57,58 base feat/x rounds 5`: starts it with `{tickets: [57, 58], base: "feat/x", maxFixRounds: 5}`, and each PR's fix loop runs at most 5 rounds.
+- `/company-skills:implement-tickets 56 feature-branch off`: starts it with `{spec: 56, featureBranch: false}`.
+- `/company-skills:implement-tickets 56 base feat/56-x feature-branch off`: starts it with `{spec: 56, base: "feat/56-x", featureBranch: false}`, and the script stops before any agent starts with an error naming both.
 - `/company-skills:implement-tickets 56 agents 12`: starts it with `{spec: 56, agents: 12}`, so up to 12 agents run at once, within the runtime's own cap.
 - `/company-skills:implement-tickets 56 agents lots`: starts it with `{spec: 56, agents: "lots"}`, and the script stops before any agent starts with an error naming `"lots"`.
 - `/company-skills:implement-tickets 56 agents rounds 3`: starts it with `{spec: 56, agents: "", maxFixRounds: 3}`, and the script stops before any agent starts with an error naming `""`.
@@ -34,6 +36,10 @@
 - A run with nobody present reaches its run report without any agent waiting for a person.
 - An agent that throws (stalls, schema failures, or a spent budget) counts as one that returned nothing: its ticket is not built, or keeps its open PR in the report, and the tickets stacked on it are not built. Other tickets carry on.
 - A blocker in the plan's ticket list but outside the run (closed, or not labelled `ready-for-agent`) that the plan left out of its blocker states takes its state from its own ticket entry. Closed, its dependants build from the base. Open with an open PR in this repository, that PR's branch is their base. Open with no PR, they are not built, as before.
+- With more than one ticket in scope, the run creates the feature branch with the version bump as its first commit and opens the feature PR into `main` as a draft before any build. The feature PR closes the spec and every ticket and lists the tickets bottom first. Unblocked tickets branch from the feature branch, build agents never change the plugin manifests, and each ticket PR keeps `Closes #N`, gives its place counted from the bottom (the feature PR is place 1), and says the feature PR closes it.
+- With one ticket in scope, no feature branch or feature PR is made: the single PR targets `main` and carries the bump and the `Closes` lines for the spec and the ticket.
+- With `feature-branch off` and more than one ticket, no feature branch or feature PR is made. The bottom ticket PR targets `main`, has the version bump as its branch's first commit, and closes the spec and every ticket. Every other build leaves the manifests alone.
+- With `base <branch>`, the run reuses that feature branch and its feature PR, and bumps the version again only if the branch is no longer above `main`'s.
 - A build that says done but pushed nothing is a failed build, reported as a push that may have been refused. No PR agent runs for it.
 - An open PR whose branch is in a fork is never continued or pushed to.
 - A build that continues a ticket's open PR, such as on a rerun with `base <branch>`, fetches that PR's branch from origin first and continues GitHub's current head, even in a clone that never fetched the branch or holds an old copy.

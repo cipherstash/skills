@@ -1,11 +1,11 @@
 export const meta = {
   name: 'implement-tickets',
-  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in a chain, an independent review posted to the PR, the Claude review routine where the repository has it, then the review-fix-loop workflow on each PR, then a run report',
-  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, routine?, agents?, planOnly?}',
+  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in a chain, an independent review posted to the PR, a wait for CI, then the review-fix-loop workflow on each PR, then a run report',
+  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
-    { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for the Claude review routine (if any) and CI' },
+    { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for CI only, and request no review' },
     { title: 'Fix', detail: 'the review-fix-loop workflow on each PR, with the round cap (ADR 0014); each runs as its own nested workflow, so its agents show there and this phase lists none' },
     { title: 'Stack', detail: 'rebase each branch onto the fixed branch it is stacked on, in stack order' },
     { title: 'Report', detail: 'run-report with every decision and deviation' },
@@ -24,12 +24,8 @@ export const meta = {
 //                 fix loop's rules (ADR 0014).
 //   repo          owner/name (default: the repository of the working directory)
 //   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 3, as the fix loop's)
-//   waitRounds    times to wait for the Claude review routine and CI before the fix loop (default 3); also
-//                 passed to the fix loop, when given, for its CI waits on a draft
-//   routine       request and wait for the Claude review routine (default: whether the repository has
-//                 .github/workflows/claude-review.yml). When false, nothing requests a routine review or
-//                 waits for one: a haiku wait step waits for CI only, and the audit covers the
-//                 independent review, the PR's threads and CI.
+//   waitRounds    times to wait for CI before the fix loop (default 3); also passed to the fix loop, when
+//                 given, for its CI waits on a draft
 //   agents        how many agents run at once (default 4); a positive integer. The runtime's own cap
 //                 still applies on top of it.
 //   planOnly      stop after Plan and return the plan (default false)
@@ -39,9 +35,6 @@ const A = args || {}
 // Type checks first, so a direct caller's wrong type stops here with the argument's name.
 if (A.tickets != null && !(Array.isArray(A.tickets) && A.tickets.every(n => Number.isInteger(n) && n > 0))) {
   throw new Error(`implement-tickets needs args.tickets to be an array of issue numbers, such as [57, 58], not ${JSON.stringify(A.tickets)}`)
-}
-if (A.routine != null && typeof A.routine !== 'boolean') {
-  throw new Error(`implement-tickets needs args.routine to be true or false, not ${JSON.stringify(A.routine)}`)
 }
 if (A.fixLoop != null && !absolutePath(A.fixLoop)) {
   throw new Error(`implement-tickets needs args.fixLoop to be an absolute path, not ${JSON.stringify(A.fixLoop)}`)
@@ -137,12 +130,8 @@ Rules for every step of this run:
 - CI is where the checks gate. Run the checks a skill tells you to run, report their real results,
   and never claim a check passed that you did not see pass.`
 
-// The Claude review routine (.github/workflows/claude-review.yml) starts on a review request for
-// cipherstash-agent, or on a team member's comment whose first line starts "@cipherstash-agent review".
-// GitHub refuses a review request from a PR's own author, which is cipherstash-agent when this runs as it.
-const ROUTINE = `request a review from \`cipherstash-agent\` with the call that updates a pull request. If GitHub
-refuses it because cipherstash-agent wrote the PR, post a PR comment whose first line is
-"@cipherstash-agent review" instead, and record that as a deviation.`
+// The run never requests a review or waits for one (#225, ADR 0014). Its PRs stay drafts, a push to a draft
+// starts no automated review, and the repository's reviewer reviews each push once a person marks a PR ready.
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -189,11 +178,10 @@ const PLAN_SCHEMA = {
       },
     },
     checks: STRS,
-    reviewRoutine: { type: 'boolean' },
     decisions: STRS,
     deviations: STRS,
   },
-  required: ['repo', 'defaultBranch', 'tickets', 'blockerStates', 'checks', 'reviewRoutine', 'decisions', 'deviations'],
+  required: ['repo', 'defaultBranch', 'tickets', 'blockerStates', 'checks', 'decisions', 'deviations'],
 }
 
 const BUILD_SCHEMA = {
@@ -219,7 +207,6 @@ const PR_SCHEMA = {
   type: 'object',
   properties: {
     number: INT, url: STR, headSha: STR, base: STR, draft: { type: 'boolean' },
-    reviewRequested: { type: 'boolean' },
     decisions: STRS, deviations: STRS,
   },
   required: ['number', 'url', 'headSha', 'base', 'decisions', 'deviations'],
@@ -265,13 +252,11 @@ const WAIT_SCHEMA = {
   type: 'object',
   properties: {
     headSha: STR,
-    routineReviewLanded: { type: 'boolean' },
-    routineReviewUrl: STR,
     ci: { type: 'string', enum: ['passed', 'failed', 'pending', 'none'] },
     failingChecks: STRS,
     deviations: STRS,
   },
-  required: ['headSha', 'routineReviewLanded', 'ci', 'failingChecks', 'deviations'],
+  required: ['headSha', 'ci', 'failingChecks', 'deviations'],
 }
 
 const POST_SCHEMA = {
@@ -334,8 +319,6 @@ ${ticketScope}
    CONTRIBUTING.md, CI workflows and the spec.
 5. Record the default branch, and as workingRepo the owner/name of the working directory's \`origin\` remote
    (\`git remote get-url origin\`), which is where the build agents fetch and push.
-6. Set reviewRoutine to whether \`.github/workflows/claude-review.yml\` exists on the default branch of the
-   repository (the Claude review routine).
 Return every ticket in scope, including ones that are closed or not labelled ready-for-agent, with their
 labels and state, so the run can report why it skipped them.`, { label: 'plan', phase: 'Plan', model: SONNET, schema: PLAN_SCHEMA })
 
@@ -344,17 +327,6 @@ note(null, 'plan', 'decision', plan.decisions)
 note(null, 'plan', 'deviation', plan.deviations)
 
 const BASE = A.base || plan.defaultBranch
-// Whether the repository has the Claude review routine. Without it, nothing requests a routine review
-// or waits for one: the audit covers the independent review, the PR's threads and CI.
-// A plan that does not say counts as no routine, so a run never waits for a review that cannot come.
-const USE_ROUTINE = A.routine ?? plan.reviewRoutine === true
-if (A.routine !== undefined) {
-  note(null, 'plan', 'decision', [`Claude review routine ${USE_ROUTINE ? 'on' : 'off'}, as args.routine says.`])
-} else if (typeof plan.reviewRoutine === 'boolean') {
-  note(null, 'plan', 'decision', [`Claude review routine ${USE_ROUTINE ? 'on' : 'off'}: the plan found ${plan.reviewRoutine ? '' : 'no '}.github/workflows/claude-review.yml.`])
-} else {
-  note(null, 'plan', 'deviation', ['The plan did not report whether .github/workflows/claude-review.yml exists; Claude review routine off.'])
-}
 const REPO = plan.repo
 const sameRepo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
 const explicit = !!(A.tickets && A.tickets.length)
@@ -513,8 +485,8 @@ In the body, say the PR links to the ticket on that retarget. Never say it is al
   : `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, and this run's PRs end on \`${BASE}\`, so \`Closes #${t.number}\` never links it.
 After the PR is open, use the \`company-skills:linking-github-issues\` skill to link it as the pull request that closes ticket #${t.number}
 (\`addCloseIssueReferences\`), and read the link back. If the skill cannot make the link, record a deviation and say so in the body. Never say it is linked unless the read-back shows it.
-`}Keep it a draft. ${USE_ROUTINE ? `Then start the Claude review routine: ${ROUTINE}
-Record whether the request went through.` : 'This repository has no Claude review routine: request no review.'}`, {
+`}Keep it a draft. Request no review from anyone: the repository's automated reviewer reviews the PR once a
+person marks it ready.`, {
       label: `pr #${t.number}`, phase: 'Build', model: SONNET, schema: PR_SCHEMA,
     })
     if (!pr) { note(t.number, 'pr', 'deviation', ['The PR agent failed.']); return null }
@@ -561,7 +533,7 @@ not review as limits. ${HANDOFF}`, {
       note(t.number, 'review', 'deviation', review.limits.map(l => `Review limit: ${l}`))
       reviewFindings = review.findings
     } else {
-      note(t.number, 'review', 'deviation', [`The independent review agent failed; the fix loop audits only ${USE_ROUTINE ? 'the routine review, PR threads and CI' : 'PR threads and CI'}.`])
+      note(t.number, 'review', 'deviation', [`The independent review agent failed; the fix loop audits only the PR's threads and CI.`])
     }
 
     // The fix loop audits only the feedback on the PR, so the independent review is posted there first.
@@ -595,35 +567,21 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
       }
     }
 
-    // Wait for CI on the PR's first head, and for the Claude review routine's review when it is on, so
-    // the fix loop's first audit sees them. The fix loop never requests a review, and on a draft it waits
-    // for CI only. Polling is haiku's job, so this step runs with the routine off too.
+    // Wait for CI on the PR's first head, so the fix loop's first audit sees it. Nothing requests a review or
+    // waits for one: the PR is a draft, and a push to a draft starts no automated review. Polling is haiku's job.
     let wait = null
     for (let w = 1; w <= WAIT_ROUNDS; w++) {
-      const got = await tryRun(t.number, 'wait', USE_ROUTINE ? `Check pull request #${pr.number} of ${REPO} for the Claude review routine's review and CI.
-Do not change anything except as step 1 says.
-1. If no review from \`cipherstash-agent\` is requested or submitted for head ${head}, and no comment whose
-   first line starts "@cipherstash-agent review" was posted after that head was pushed, start the Claude
-   review routine: ${ROUTINE}
-2. Wait up to 15 minutes for a submitted review from the routine whose commit is the PR's current head, and
-   for its check runs to finish. Use the Monitor tool with an until-loop if you have one. Otherwise check
-   with Bash, \`sleep 120\` between checks. If waiting is blocked, check once and return.
-3. Return the current head, whether that review landed (and its URL), CI's state and the failing checks.`
-        : `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
+      const got = await tryRun(t.number, 'wait', `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
 1. Wait up to 15 minutes for the check runs on the PR's current head to finish. Use the Monitor tool with an
    until-loop if you have one. Otherwise check with Bash, \`sleep 120\` between checks. If waiting is
    blocked, check once and return.
-2. Return the current head, CI's state and the failing checks. Return routineReviewLanded false: this
-   repository has no Claude review routine.`, {
+2. Return the current head, CI's state and the failing checks.`, {
         label: `wait #${t.number}.${w}`, phase: 'Review', model: HAIKU, schema: WAIT_SCHEMA,
       })
       if (!got) continue
       wait = got
       note(t.number, 'wait', 'deviation', wait.deviations)
-      if ((wait.routineReviewLanded || !USE_ROUTINE) && wait.ci !== 'pending') break
-    }
-    if (USE_ROUTINE && (!wait || !wait.routineReviewLanded)) {
-      note(t.number, 'wait', 'deviation', [`The Claude review routine had not reviewed ${head} after ${WAIT_ROUNDS} waits; the fix loop audits without it.`])
+      if (wait.ci !== 'pending') break
     }
     if (!wait) note(t.number, 'wait', 'deviation', [`No wait agent reported CI on ${head}; the fix loop checks it.`])
 

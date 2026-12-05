@@ -555,9 +555,9 @@ def shell_commands(page):
 
 
 # The settings every context tool that calls cargo, rustup or rustc runs with (references/checks.md).
-TOOLCHAIN_SETTINGS = ("RUSTUP_TOOLCHAIN=stable", 'RUSTC="$rustc"', "RUSTC_WRAPPER= ", "RUSTC_WORKSPACE_WRAPPER= ",
+TOOLCHAIN_SETTINGS = ("RUSTUP_TOOLCHAIN=stable", "RUSTC=<rustc> ", "RUSTC_WRAPPER= ", "RUSTC_WORKSPACE_WRAPPER= ",
                       "-u RUSTFLAGS", "-u CARGO_ENCODED_RUSTFLAGS")
-CARGO_SETTINGS = ('CARGO="$cargo"', 'CARGO_HOME="$tmp/cargo-home"', 'CARGO_TARGET_DIR="$tmp/target"')
+CARGO_SETTINGS = ("CARGO=<cargo> ", "CARGO_HOME=<tmp>/cargo-home ", "CARGO_TARGET_DIR=<tmp>/target ")
 
 
 class ChecksTest(unittest.TestCase):
@@ -584,13 +584,13 @@ class ChecksTest(unittest.TestCase):
                       flat(section("references/checks.md", "Recording outcomes")))
 
     def test_every_command_carries_the_toolchain_and_cargo_settings(self):
-        commands = [c for c in shell_commands("references/checks.md") if re.search(r'"\$(rustfmt|deny|shear)"', c)]
+        commands = [c for c in shell_commands("references/checks.md") if re.search(r"<(rustfmt|deny|shear)> ", c)]
         self.assertTrue(commands, "checks.md gives no command for the context tools")
         for command in commands:
             with self.subTest(command=command[:60]):
                 for setting in TOOLCHAIN_SETTINGS:
                     self.assertIn(setting, command)
-                if '"$deny"' in command or '"$shear"' in command:
+                if "<deny> " in command or "<shear> " in command:
                     for setting in CARGO_SETTINGS:
                         self.assertIn(setting, command)
                     self.assertIn("--locked", command)
@@ -604,6 +604,27 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("`mktemp -d`", before)
         self.assertIn("outside the repository and outside the worktree", before)
         self.assertIn("remove it with the worktree", before)
+
+    def test_each_command_block_sets_every_shell_variable_it_uses(self):
+        # Each Bash call of an agent host starts a new shell, so a variable set in one block is empty in the next:
+        # `"$rustfmt"` becomes `env: ''`, and `$tmp/rustfmt.toml` becomes `/rustfmt.toml`. Paths the review chooses
+        # are placeholders, such as `<tmp>`, that the reviewer writes out in full in each command.
+        blocks = re.findall(r"(?ms)^ *```sh\n(.*?)^ *```", read("references/checks.md"))
+        self.assertTrue(blocks)
+        for block in blocks:
+            set_here = set(re.findall(r"(?:^|[\s;(&|])(\w+)=", block)) | set(re.findall(r"\bfor (\w+)\b", block))
+            for name in re.findall(r"\$\{?([A-Za-z_]\w*)", block):
+                with self.subTest(variable=name, block=block.strip()[:60]):
+                    self.assertIn(name, set_here, f"${name} is not set in the block that uses it")
+        prose = flat(read("references/checks.md"))
+        self.assertNotRegex(prose, r"\$(tmp|rustc|cargo|rustfmt|deny|shear)\b")
+
+    def test_missing_checks_are_listed_for_a_cargo_toml_at_the_base_or_the_head(self):
+        # The base-only rule belongs to SKILL.md step 1's change with no Rust file. A change that adds a repository's
+        # first crate still lists its missing checks, or the section reads "All in place." with no check in CI.
+        compared = flat(section("references/checks.md", "The check suite in CI"))
+        self.assertIn("when any `Cargo.toml` exists at the base or the head", compared)
+        self.assertNotIn("only when any `Cargo.toml` exists at the base.", compared)
 
     def test_tools_run_by_path_never_as_cargo_subcommands(self):
         tools = flat(section("references/checks.md", "Context tools"))
@@ -698,6 +719,14 @@ class StepsTest(unittest.TestCase):
                      "CI's clippy result on the head commit", "`unwrap_used`", "`let _ =`"):
             with self.subTest(word=word):
                 self.assertIn(word, text)
+
+    def test_an_error_made_opaque_at_a_crypto_or_http_boundary_is_not_a_finding(self):
+        # rust-practices' security-crypto.md requires one opaque error at a crypto or HTTP boundary, such as
+        # `map_err(|_| Unspecified)`. Reporting it as a lost cause asks for a fix that restores a padding oracle.
+        text = flat(read("references/step-error-handling.md"))
+        self.assertIn("`references/security-crypto.md`", text)
+        exempt = flat(section("references/step-error-handling.md", "Not a finding"))
+        self.assertRegex(exempt, r"opaque on purpose at a crypto or HTTP boundary[^.]*`references/security-crypto\.md`")
 
     def test_unsafe_reports_missing_safety_comments_wide_blocks_and_missing_miri(self):
         text = flat(read("references/step-unsafe-and-ffi.md"))
@@ -816,6 +845,16 @@ class BehaviorCasesTest(unittest.TestCase):
         for case in self.cases("Should activate"):
             with self.subTest(case=case[:50]):
                 self.assertNotRegex(case, r"(?i)(?<!nothing )\b(waits|asks the user)\b")
+
+    def test_the_area_only_case_allows_the_out_of_scope_unwrap_to_be_reported(self):
+        # Step 7.2 reads every changed hunk, so the reviewer sees R1's unwrap(), and a defect noticed outside the areas
+        # in scope is still reported. A major finding makes the verdict REQUEST_CHANGES, so the case cannot pin APPROVE.
+        area_only = [case for case in self.cases("Should activate") if case.startswith("Area only:")]
+        self.assertEqual(len(area_only), 1)
+        case = area_only[0]
+        self.assertNotRegex(case, r"It ends `APPROVE`[,.]")
+        self.assertIn("`REQUEST_CHANGES` when it reports the `unwrap()`", case)
+        self.assertIn("`APPROVE` otherwise", case)
 
     def test_a_run_with_nobody_present_reaches_its_verdict(self):
         unattended = [case for case in self.cases("Should activate") if "nobody present" in case]

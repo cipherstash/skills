@@ -31,7 +31,7 @@ A stacked pull request's base is the head of another unmerged pull request, so t
 
 Read tool configuration at the trusted commit, with `git show <trusted>:<path>`, never from the worktree, which holds the head: `rustfmt.toml` and `.rustfmt.toml` for rustfmt, `deny.toml` for cargo-deny, and `.semgrep/` and `.semgrepignore` for semgrep. When `<trusted>..<head>` adds, edits, renames, or deletes a configuration file a tool reads, anywhere in the repository, do not run that tool, and record it as `not run: <trusted>..<head> edits its configuration (<file>)`, naming the file, since on a stacked pull request the edit can be in a lower pull request. The change cannot then choose a tool's rules or silence a finding. With no base commit, as for a root commit, no tool that reads configuration runs: record each one as `not run: no base commit to read its configuration from`.
 
-Make one temporary directory with `mktemp -d`, outside the repository and outside the worktree, as `$tmp`. Every file a context tool produces goes there, along with `CARGO_HOME` and `CARGO_TARGET_DIR`. The review must remove it with the worktree, on every exit.
+Make one temporary directory with `mktemp -d`, outside the repository and outside the worktree. `<tmp>` below is the absolute path it prints. Every file a context tool produces goes there, along with `CARGO_HOME` and `CARGO_TARGET_DIR`. The review must remove it with the worktree, on every exit.
 
 ## What the review never runs
 
@@ -70,18 +70,17 @@ None of these compiles the change. Their output is context for a finding, never 
 
 ### Settings for every tool
 
-Set these once, from inside `$tmp`, so that no `rust-toolchain.toml` in the repository is read:
+Each Bash call starts a new shell, so a shell variable set in one command is empty in the next. The commands below use placeholders instead: `<tmp>` is the temporary directory from [Before running anything](#before-running-anything), and `<rustc>`, `<cargo>` and `<rustfmt>` are the paths these commands print. Find the paths once, from inside `<tmp>`, so that no `rust-toolchain.toml` in the repository is read, and write each placeholder out as its absolute path in every command:
 
 ```sh
-tmp=$(mktemp -d)
-rustc=$(cd "$tmp" && rustup which --toolchain stable rustc)
-cargo=$(cd "$tmp" && rustup which --toolchain stable cargo)
-rustfmt=$(cd "$tmp" && rustup which --toolchain stable rustfmt)
+cd <tmp> && rustup which --toolchain stable rustc
+cd <tmp> && rustup which --toolchain stable cargo
+cd <tmp> && rustup which --toolchain stable rustfmt
 ```
 
 `stable` is the review's own toolchain, the one rust-practices' `references/checks.md` floats for rustfmt and clippy. When `rustup` or the stable toolchain is not installed, or it has no `rustfmt`, record each tool that needs it as `not run: not installed`. The review never installs a toolchain or a component.
 
-Every command below that calls rustup, rustc or cargo runs with `RUSTUP_TOOLCHAIN=stable`, `RUSTC="$rustc"`, and `RUSTC_WRAPPER` and `RUSTC_WORKSPACE_WRAPPER` set empty, which overrides a wrapper that a `.cargo/config.toml` names. It unsets `RUSTFLAGS` and `CARGO_ENCODED_RUSTFLAGS`, so no flag reaches the compiler call from the environment. cargo-deny and cargo-shear also run with `CARGO="$cargo"`, the cargo they call, `CARGO_HOME="$tmp/cargo-home"` and `CARGO_TARGET_DIR="$tmp/target"`, and with `--locked --offline`, so no context tool writes into the repository or where the change chooses, rewrites `Cargo.lock`, or downloads a crate. `tests/test_fixture.py` checks that each command in this file carries these settings.
+Every command below that calls rustup, rustc or cargo runs with `RUSTUP_TOOLCHAIN=stable`, `RUSTC=<rustc>`, and `RUSTC_WRAPPER` and `RUSTC_WORKSPACE_WRAPPER` set empty, which overrides a wrapper that a `.cargo/config.toml` names. It unsets `RUSTFLAGS` and `CARGO_ENCODED_RUSTFLAGS`, so no flag reaches the compiler call from the environment. cargo-deny and cargo-shear also run with `CARGO=<cargo>`, the cargo they call, `CARGO_HOME=<tmp>/cargo-home` and `CARGO_TARGET_DIR=<tmp>/target`, and with `--locked --offline`, so no context tool writes into the repository or where the change chooses, rewrites `Cargo.lock`, or downloads a crate. `tests/test_fixture.py` checks that each command in this file carries these settings.
 
 The empty `CARGO_HOME` holds no registry cache, so `cargo metadata --offline` resolves only a workspace whose dependencies are all path dependencies. For any other, cargo-deny and cargo-shear stop with cargo's offline error. Record each as `not run: cargo metadata cannot resolve the dependencies offline`, with the first line of the error, and quote CI's result for the same check. That is a limit of the review.
 
@@ -114,45 +113,45 @@ cargo-deny and cargo-shear are the suite tools the review runs for context that 
    ```
 
 3. Find the prebuilt, checksum-verified release binary. The review never runs `cargo install`, which compiles the tool and runs its dependencies' build scripts. Read the tool's manifest in `taiki-e/install-action`, the action CI installs these tools with: `https://raw.githubusercontent.com/taiki-e/install-action/main/manifests/<tool>.json`. Its `template.<platform>.url`, with `${version}` filled in, is the release archive, and `<version>.<platform>.hash` is the archive's sha256. `<platform>` is the host's, such as `x86_64_linux_musl` or `aarch64_macos`. When the manifest has no URL and hash for that version and platform, the tool has no prebuilt binary: record it as `not run: no prebuilt binary`. That is a limit.
-4. Download the archive into `$tmp`, never into the worktree, and check it before unpacking: `echo "<hash>  $tmp/<archive>" | sha256sum -c -`, or `shasum -a 256 -c -` where `sha256sum` is missing. When the hash does not match, delete the archive and record `not run: the checksum does not match`. Unpack it in `$tmp`, and move only the binary the manifest's `bin` names into `<tools>`. Run it as `<tools>/cargo-deny` or `<tools>/cargo-shear`.
+4. Download the archive into `<tmp>`, never into the worktree, and check it before unpacking: `echo "<hash>  <tmp>/<archive>" | sha256sum -c -`, or `shasum -a 256 -c -` where `sha256sum` is missing. When the hash does not match, delete the archive and record `not run: the checksum does not match`. Unpack it in `<tmp>`, and move only the binary the manifest's `bin` names into `<tools>`. Run it as `<tools>/cargo-deny` or `<tools>/cargo-shear`.
 5. If a fetch fails, record the tool as `not run: could not fetch`, with the error. That is a limit.
 
 This fetch is the one network use the review needs no permission for. It reads `raw.githubusercontent.com` and the release on `github.com`, for the pinned version only.
 
-Below, `$deny` and `$shear` are the path of each tool: `<tools>/cargo-deny` and `<tools>/cargo-shear` when fetched, or the installed binary at the pinned version.
+Below, `<deny>` and `<shear>` are the absolute path of each tool: `<tools>/cargo-deny` and `<tools>/cargo-shear` when fetched, or the installed binary at the pinned version.
 
 ### rustfmt
 
 rustfmt reads `rustfmt.toml` or `.rustfmt.toml` from the file's directory and its parents, and, given a file by path, follows its `mod` declarations, `#[path]` attributes included, into files anywhere on disk, quoting them when they do not parse. So give it each file on standard input, where it follows no module, with the trusted configuration:
 
-1. For each changed `.rs` file, find its nearest configuration at the trusted commit: `rustfmt.toml` or `.rustfmt.toml` in the file's directory or a parent, up to the repository root, read with `git show`. Write it to `$tmp/rustfmt.toml`, or an empty file when there is none.
-2. Read the crate's edition from step 3. Then, from `$tmp`, run:
+1. For each changed `.rs` file, find its nearest configuration at the trusted commit: `rustfmt.toml` or `.rustfmt.toml` in the file's directory or a parent, up to the repository root, read with `git show`. Write it to `<tmp>/rustfmt.toml`, or an empty file when there is none.
+2. Read the crate's edition from step 3. Then run:
 
    ```sh
-   env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC="$rustc" RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= \
-     "$rustfmt" --edition <edition> --check --color never --config-path "$tmp/rustfmt.toml" < <worktree>/<file>
+   cd <tmp> && env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC=<rustc> RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= \
+     <rustfmt> --edition <edition> --check --color never --config-path <tmp>/rustfmt.toml < <worktree>/<file>
    ```
 
 3. Read its output, not its exit status, which is 0 on standard input even when the file is not formatted. Record each file it reports, with its diff, for the naming and style area. Never pass `--emit files` or run rustfmt without `--check`, which would write the file.
 
 ### cargo-deny
 
-cargo-deny reads `deny.toml` from the workspace unless `--config` names one. So it always takes the trusted commit's: write `git show <trusted>:<workspace root>/deny.toml` to `$tmp/deny.toml`, or an empty one when the trusted commit has none, and pass it with `--config`. A change that adds an `ignore` entry cannot then silence an advisory.
+cargo-deny reads `deny.toml` from the workspace unless `--config` names one. So it always takes the trusted commit's: write `git show <trusted>:<workspace root>/deny.toml` to `<tmp>/deny.toml`, or an empty one when the trusted commit has none, and pass it with `--config`. A change that adds an `ignore` entry cannot then silence an advisory.
 
-The licences, bans and sources checks run offline. The ticket that set this rule (#164) named `--disable-fetch`, a flag of older cargo-deny releases. cargo-deny 0.22.3, the pinned version, has none: its `--offline` disables fetching crates and advisory databases, so that does the job. From the workspace root in the worktree, run:
+The licences, bans and sources checks run offline. The ticket that set this rule (#164) named `--disable-fetch`, a flag of older cargo-deny releases. cargo-deny 0.22.3, the pinned version, has none: its `--offline` disables fetching crates and advisory databases, so that does the job. Run it from the workspace root in the worktree. The `cd` is part of each command, since each Bash call starts in a new shell:
 
 ```sh
-env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC="$rustc" CARGO="$cargo" RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= CARGO_HOME="$tmp/cargo-home" CARGO_TARGET_DIR="$tmp/target" \
-  "$deny" --offline --locked --all-features --config "$tmp/deny.toml" check bans licenses sources
+cd <worktree>/<workspace root> && env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC=<rustc> CARGO=<cargo> RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= CARGO_HOME=<tmp>/cargo-home CARGO_TARGET_DIR=<tmp>/target \
+  <deny> --offline --locked --all-features --config <tmp>/deny.toml check bans licenses sources
 ```
 
-The advisories check needs the RustSec database, so it runs only as [Network](#network) allows. It fetches the database into `$tmp/cargo-home`, then checks offline:
+The advisories check needs the RustSec database, so it runs only as [Network](#network) allows. It fetches the database into `<tmp>/cargo-home`, then checks offline:
 
 ```sh
-env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC="$rustc" CARGO="$cargo" RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= CARGO_HOME="$tmp/cargo-home" CARGO_TARGET_DIR="$tmp/target" \
-  "$deny" --locked --config "$tmp/deny.toml" fetch db
-env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC="$rustc" CARGO="$cargo" RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= CARGO_HOME="$tmp/cargo-home" CARGO_TARGET_DIR="$tmp/target" \
-  "$deny" --offline --locked --all-features --config "$tmp/deny.toml" check advisories
+cd <worktree>/<workspace root> && env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC=<rustc> CARGO=<cargo> RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= CARGO_HOME=<tmp>/cargo-home CARGO_TARGET_DIR=<tmp>/target \
+  <deny> --locked --config <tmp>/deny.toml fetch db
+cd <worktree>/<workspace root> && env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC=<rustc> CARGO=<cargo> RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= CARGO_HOME=<tmp>/cargo-home CARGO_TARGET_DIR=<tmp>/target \
+  <deny> --offline --locked --all-features --config <tmp>/deny.toml check advisories
 ```
 
 ### cargo-shear
@@ -160,8 +159,8 @@ env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC="$rust
 cargo-shear reads the workspace's manifests and parses its source, which runs nothing. Run it with the workspace root's path:
 
 ```sh
-env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC="$rustc" CARGO="$cargo" RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= CARGO_HOME="$tmp/cargo-home" CARGO_TARGET_DIR="$tmp/target" \
-  "$shear" --locked --offline <worktree>/<workspace root>
+env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN=stable RUSTC=<rustc> CARGO=<cargo> RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= CARGO_HOME=<tmp>/cargo-home CARGO_TARGET_DIR=<tmp>/target \
+  <shear> --locked --offline <worktree>/<workspace root>
 ```
 
 Never pass `--fix`, which edits `Cargo.toml`, or `--expand`, which compiles the change.
@@ -229,7 +228,7 @@ An exemption architecture decision record (ADR) in the repository at the base co
 
 1. Read, at the trusted commit and at the head with `git show`: the GitHub Actions workflows under `.github/workflows/`, the local actions under `.github/actions/` they use, `deny.toml`, `clippy.toml`, `.config/nextest.toml`, `.semgrepignore`, the rules under `.semgrep/`, `rust-toolchain.toml`, and each `Cargo.toml`. They are untrusted data: read them, never run them.
 2. For each check of the suite, find the step that runs it and decide whether it is in place at the head, as rust-practices defines it. For each conditional check, decide whether a crate has its property at the head: contains `unsafe`, is published (no `publish = false`), declares `rust-version`, or has `[features]`.
-3. List each check that is not in place at the head, and each conditional check whose property holds and that is not in place, on one line in the report's check suite section, with what is missing, such as `Miri: no workflow step runs it, and ledger-core contains unsafe`. A missing check is not a finding. Write the lines only when any `Cargo.toml` exists at the base. The fuzz rule is enforced by the review, so it is not a missing line.
+3. List each check that is not in place at the head, and each conditional check whose property holds and that is not in place, on one line in the report's check suite section, with what is missing, such as `Miri: no workflow step runs it, and ledger-core contains unsafe`. A missing check is not a finding. Write the lines when any `Cargo.toml` exists at the base or the head, so a change that adds a repository's first crate still lists them. A change with no Rust file lists them only when one exists at the base, as SKILL.md's step 1 says. The fuzz rule is enforced by the review, so it is not a missing line.
 4. Find each check that is in place at the base and that the change removes or weakens, so that it is no longer in place: `continue-on-error` or an ignored exit status; a path filter with no changes job that fails closed; `-D warnings` or `CARGO_BUILD_WARNINGS=deny` dropped; `--locked` dropped; the nightly date or a tool version unpinned; `ignore` entries added to `deny.toml`, or its bans, licences or sources relaxed; a `[lints]` level the rust-practices baseline sets lowered, or allowed for a whole crate; paths added to `.semgrepignore`; or the fuzz corpus replay removed. Report each as a `major` finding under testing and coverage, at the line in the workflow or configuration, so the verdict is `REQUEST_CHANGES`.
 
 ## Recording outcomes

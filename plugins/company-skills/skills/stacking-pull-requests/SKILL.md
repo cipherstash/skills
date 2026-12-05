@@ -110,7 +110,22 @@ The [command and exit code reference](references/commands.md) lists the commands
 
 Run these checks before each `gh stack rebase`, `sync`, `push`, or `submit`.
 
-1. **Other worktrees.** Run `git worktree list`. gh-stack keeps one list of stacks for the whole clone, and every worktree uses it. `rebase` and `sync` also rebase a stack branch that is checked out in another clean worktree. If another worktree has a branch of this stack checked out, stop. Report the worktree's path and the branch.
+1. **Other worktrees.** Run `git worktree list`. gh-stack keeps one list of stacks for the whole clone, and every worktree uses it. `rebase` and `sync` also rebase a stack branch that is checked out in another clean worktree. On the REST path, `git rebase --update-refs` leaves that branch behind. A worktree in the middle of a rebase or a bisect shows `(detached HEAD)` in the list, but Git still holds the branch. So run `git -C <path> status` in each other worktree that shows `(detached HEAD)`. A stack branch that it names as rebasing or bisecting counts as checked out there.
+
+   For each other worktree that has a branch of this stack checked out, decide whose it is:
+
+   - **The run's own worktree.** You created it in this run, or a sub-agent you started in this run worked in it. You know its path from your own command or from that sub-agent's result. Do not decide from the path or the branch name alone, because worktrees that another session or person made look the same. The run's own worktree is not a reason to stop. Free its branch, as below, and go on.
+   - **Anyone else's.** Stop. Report the worktree's path and the branch. Someone else may be working on that branch.
+
+   To free the branch in the run's own worktree:
+
+   1. Wait until every sub-agent that works in that worktree has finished. Never free a branch under a sub-agent that is still running, because the sub-agent's next commit would not go onto the branch.
+   2. Run `git -C <path> status --porcelain`, and keep the lines it prints.
+   3. Run `git -C <path> switch --detach`. The worktree stays on the same commit, and Git leaves its files and any uncommitted changes as they are. The branch keeps every commit, so the stack still has them.
+   4. If the command fails, such as during a rebase in that worktree, stop. Do not abort that rebase, because it may contain resolved conflicts. Report the path, the branch, and `git -C <path> status`.
+   5. Report the path and the branch you freed. If item 2 printed lines, report them too. Those changes stay in that worktree, on the branch's commit from before your rebase, and are not part of the stack.
+
+   Never work around a stop with another clone or worktree. A rebase pushed from there rewrites the branch under whoever has it checked out.
 2. **Commits that someone else pushed.** `push`, `submit`, and `sync` push with `--force-with-lease`. That option refuses to overwrite a branch that changed since the last fetch. These commands fetch each branch immediately before they push it. So the lease never stops them, and the push deletes any commit that someone else pushed. Protect those commits like this:
 
    - Before you change any branch of the stack, run `git fetch origin`. Then record the commit that GitHub has for each branch:
@@ -296,7 +311,7 @@ Nothing is pushed.
 CI does not run again.
 
 1. For each remaining branch, compare `git rev-parse <branch>` with the commit you recorded in step 2. A different commit means the branch has local work that GitHub does not have. If you have no record, such as in a new session, do not fetch first. Record each branch's `git rev-parse origin/<branch>` now, before the `git fetch origin` in item 3 below, and use it as the record. It is the commit your clone last fetched from GitHub. If something already fetched GitHub's rebase, such as an editor, that commit is GitHub's, and every local branch differs from it. So when a branch differs, compare it also with `git rev-parse origin/<branch>@{1}`, the commit before the last fetch. A branch that equals that commit has no local work, so use it as that branch's record. If any branch differs from both, or has no `origin/<branch>`, stop before any reset. Report each branch, its local commit, and the recorded one. Report also what would let the run go on: the user runs `git log --oneline origin/<base>..<branch>`, then pushes the commits worth keeping, or says in the request that the branch may be reset to GitHub's commits.
-2. Run `git worktree list`. If a worktree other than the current one has a stack branch checked out, stop before any reset, as step 2 says. Report the worktree's path and the branch. Run `git status --porcelain` in the current worktree. If it prints a line, stop before any reset, and report the lines.
+2. Check the other worktrees as step 2 says, before any reset. Free a stack branch in the run's own worktree, and stop for anyone else's. Run `git status --porcelain` in the current worktree. If it prints a line, stop before any reset, and report the lines.
 3. Run `git fetch origin`. Then record each branch's `git rev-parse origin/<branch>` again, as step 2 says. The new commits are GitHub's rebase, not someone else's work.
 4. For each remaining branch, run `git switch <branch> && git reset --keep origin/<branch>`. `--keep` never discards uncommitted changes. Git keeps them in the working tree, or stops if they would conflict. If either command fails, stop before the next branch, and report it.
 5. Run `gh stack view --json`, and report what it shows for each branch.
@@ -358,5 +373,7 @@ Say which path you used, `gh stack` or REST, and why.
 Give the stack number and each pull request from the bottom up, with its branch, base, draft state, and stack position as `gh api` reported it.
 Give each branch's signature status.
 Name each issue that no `Closes` line links yet, as step 5 says.
+Name each worktree whose branch you freed, with any uncommitted changes left in it.
+
 Name anything you installed, any commits you brought in from GitHub and whether you merged or copied them, anything skipped, and any check you could not run.
 If you stopped, say what you found, what you had already done, and what would let the run go on.

@@ -447,17 +447,24 @@ function openTicket(t) {
     }
 
     // Build: tdd in its own worktree.
+    const fetchBranches = [base, ...mergeIn]
+    const fetchRefs = openPr
+      ? [...new Set([...fetchBranches, openPr.branch])].map(branch => `+refs/heads/${branch}:refs/remotes/origin/${branch}`)
+      : fetchBranches
     const build = await tryRun(t.number, 'build', `Implement ticket #${t.number} ("${t.title}") of ${REPO} with test-driven development.
 ${RULES}
 
 Ticket: ${t.url || '#' + t.number}. ${plan.spec ? `Spec: #${plan.spec.number} (${plan.spec.url || ''}).` : ''}
 Read the ticket and spec in full before you write code. Their acceptance criteria define done.
 
-Branch: you are in a fresh git worktree. ${START} Then run \`git fetch origin ${base}${mergeIn.map(b => ' ' + b).join('')}\`, then create a
-branch for this ticket from \`origin/${base}\`${openPr ? `, or check out the existing PR branch \`${openPr.branch}\` and continue it` : ''}.
-Name it with a type prefix and the ticket number, for example \`feat/${t.number}-<slug>\`.
+Branch: you are in a fresh git worktree. ${START} Then run \`git fetch origin ${fetchRefs.join(' ')}\`, then ${openPr ? `check out the existing PR branch \`${openPr.branch}\` from \`origin/${openPr.branch}\`.
+If no local branch exists, create it with \`git switch -c ${openPr.branch} origin/${openPr.branch}\`.
+Otherwise run \`git switch ${openPr.branch}\`, then \`git merge-base --is-ancestor HEAD origin/${openPr.branch}\`.
+If either command fails, leave the branch alone and return blocked before building or pushing: report the Git error
+or the local-only commits. If both succeed, run \`git merge --ff-only origin/${openPr.branch}\` before building.` : `create a
+branch for this ticket from \`origin/${base}\`. Name it with a type prefix and the ticket number, for example \`feat/${t.number}-<slug>\`.
 An earlier try at this step may have pushed already: list \`git ls-remote --heads origin '*/${t.number}-*'\` first. If a
-branch for this ticket already exists on origin, check it out and continue it instead of creating a second one.
+branch for this ticket already exists on origin, check it out and continue it instead of creating a second one.`}
 ${mergeIn.length ? `This ticket has more than one blocker: merge ${mergeIn.map(b => '`origin/' + b + '`').join(', ')} into your branch first.` : ''}
 
 How to work (this is the mattpocock-skills:implement procedure, which agents cannot invoke themselves):

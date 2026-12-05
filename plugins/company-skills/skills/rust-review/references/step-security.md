@@ -23,7 +23,7 @@ A secret is a key, a token, a password, a client secret, a challenge verifier, o
 
 ## Cryptography
 
-- **The wrong primitive for the job**: a cipher with no authentication, such as AES-CBC or AES-CTR alone, where AEAD was needed; a fast hash such as SHA-256 or bcrypt for stored credentials, where Argon2id was needed; a plain hash where a keyed MAC was needed; or a primitive written by hand. The library order is in rust-practices' `references/security-crypto.md`.
+- **The wrong primitive for the job**: a cipher with no authentication, such as AES-CBC or AES-CTR alone, where AEAD was needed; a fast hash such as SHA-256 for stored credentials, or new bcrypt hashes, where Argon2id was needed (code that only verifies an existing bcrypt hash is not a finding: rust-practices allows bcrypt as a legacy option for hashes that already exist); a plain hash where a keyed MAC was needed; or a primitive written by hand. The library order is in rust-practices' `references/security-crypto.md`.
 - **Missing associated data (AAD)**: a ciphertext sealed with no AAD, or with AAD that does not name where it lives, so it opens anywhere: in another tenant's row or another field.
 - **Non-constant-time comparison or encoding**: `==` on a MAC, a token, a password hash, or a verifier, where the time taken shows how many bytes matched, and the fix is to compare in constant time; or `hex`, `base64`, or a hand-written encoder on a secret, where rust-practices names a constant-time encoder such as `base64ct`.
 - **Weak randomness**: the `rand` crate's thread-local generator, `rand::random()`, or a fixed seed for a key, nonce, or token outside tests.

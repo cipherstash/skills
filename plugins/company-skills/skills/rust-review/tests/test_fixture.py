@@ -550,7 +550,7 @@ class SkillTest(unittest.TestCase):
         body = step(1, "Resolve the target.")
         for path in ("`.github/workflows/`", "`.github/actions/`", "`deny.toml`", "`rustfmt.toml`", "`clippy.toml`",
                      "`.config/nextest.toml`", "`rust-toolchain.toml`", "`.semgrepignore`", "`.semgrep/`",
-                     "`[lints]` in a `Cargo.toml`"):
+                     "`[lints]` in a `Cargo.toml`", "`.cargo/config.toml`", "`.cargo/config`"):
             with self.subTest(path=path):
                 self.assertIn(path, body)
         self.assertIn("is still reviewed", body)
@@ -664,6 +664,11 @@ class TargetTest(unittest.TestCase):
                      "`deny.toml`", "`clippy.toml`", "`.config/nextest.toml`", "`.semgrepignore`", "`.semgrep/`"):
             with self.subTest(name=name):
                 self.assertIn(name, recorded)
+        # The CI-dependent list itself names the Cargo config, not only the execution-surface sentence above it.
+        ci_files = flat(re.search(r"(?ms)^- The changed files that CI's check suite depends on.*?$", recorded).group(0))
+        for name in ("`.cargo/config.toml`", "`.cargo/config`"):
+            with self.subTest(name=name):
+                self.assertIn(name, ci_files)
         self.assertIn("Step 1 reviews a change that touches any of them, even when it changes no Rust file",
                       flat(recorded))
 
@@ -868,9 +873,28 @@ class ChecksTest(unittest.TestCase):
                     "`-D warnings`", "`CARGO_BUILD_WARNINGS=deny`", "`--locked`", "the nightly date",
                     "a tool version", "`ignore` entries", "bans, licences or sources", "`[lints]` level",
                     "`assets/lints.toml`", "inner `allow` attribute at the crate root", "`#![allow(...)]`",
-                    "`.semgrepignore`", "fuzz corpus replay"):
+                    "`.semgrepignore`", "fuzz corpus replay", "cargo-shear's `ignored`", "security lint block"):
             with self.subTest(way=way):
                 self.assertIn(way, weakened)
+
+    def test_step_6_reads_the_cargo_config_that_sets_warnings_deny(self):
+        # Weakened checks counts dropping `[build] warnings = "deny"`, which lives in .cargo/config.toml, so step 6
+        # must read that file at both commits.
+        suite = flat(section("references/checks.md", "The check suite in CI"))
+        for name in ("`.cargo/config.toml`", "`.cargo/config`"):
+            with self.subTest(name=name):
+                self.assertIn(name, suite)
+
+    def test_each_area_quotes_the_checks_its_step_cites(self):
+        # step-documentation.md and step-performance.md cite CI's clippy result, and step-breaking-changes.md CI's
+        # build or test failure, so a request for only those areas must still quote those checks.
+        rows = {cells[0]: cells[1].lower() for cells in
+                (re.findall(r"\| ([^|]+?) (?=\|)", line) for line in read("references/checks.md").splitlines())
+                if len(cells) >= 2}
+        for check, area in (("Lint", "documentation"), ("Lint", "performance"),
+                            ("Tests and coverage", "breaking changes")):
+            with self.subTest(check=check, area=area):
+                self.assertIn(area, rows[check])
 
     def test_an_exemption_counts_only_from_the_default_branch(self):
         exemptions = flat(section("references/checks.md", "Exemptions", level=3))
@@ -926,6 +950,10 @@ class StepsTest(unittest.TestCase):
         self.assert_says("references/step-security.md", "`Debug`", "zeroize", "wrong primitive", "constant time",
                          "associated data (AAD)", "semgrep `p/rust`", "cargo-deny", "CI's clippy result",
                          "by reading the code")
+        # bcrypt is a slow, legacy password hash that rust-practices allows for existing hashes, not a fast hash.
+        text = flat(read("references/step-security.md"))
+        self.assertNotIn("SHA-256 or bcrypt", text)
+        self.assertIn("verifies an existing bcrypt hash", text)
 
     def test_concurrency_reports_locks_across_await_blocking_and_unstoppable_tasks(self):
         self.assert_says("references/step-concurrency.md", "held across an `.await`", "`await_holding_lock`",

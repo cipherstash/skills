@@ -211,8 +211,8 @@ Each check gives evidence for these areas. A request that names areas quotes the
 | Check | Areas |
 | --- | --- |
 | Format | Naming and style |
-| Lint | Error handling, correctness and edge cases, concurrency and async, naming and style, security, unsafe and FFI |
-| Tests and coverage | Error handling, correctness and edge cases, testing and coverage, concurrency and async, unsafe and FFI |
+| Lint | Error handling, correctness and edge cases, concurrency and async, naming and style, security, performance, unsafe and FFI, documentation |
+| Tests and coverage | Error handling, correctness and edge cases, testing and coverage, concurrency and async, unsafe and FFI, breaking changes |
 | Doctests | Testing and coverage, documentation |
 | Docs | Documentation |
 | Advisories, licences, bans and sources | Security, dependency management |
@@ -228,7 +228,7 @@ Each check gives evidence for these areas. A request that names areas quotes the
 
 Read this in step 6, the Repository standards step. rust-practices' `references/checks.md` lists the checks of the Rust check suite, under "The checks" and "Conditional checks", and says when a check is in place in CI, under "When a check is in place". Compare the repository's CI with it, as golang-review does for Go. The comparison reads files as text and runs nothing. If rust-practices was not loaded, record the comparison as `not compared: rust-practices not loaded`. With no local clone, read the files below through the host's GitHub tools at the trusted and head SHAs. If they cannot be read, record `not compared: the workflows could not be read`. Either is a limit.
 
-1. Read, at the trusted commit and at the head with `git show`: the GitHub Actions workflows under `.github/workflows/`, the local actions under `.github/actions/` they use, `deny.toml`, `clippy.toml`, `.config/nextest.toml`, `.semgrepignore`, the rules under `.semgrep/`, `rust-toolchain.toml`, each `Cargo.toml`, and each crate root (`src/lib.rs`, `src/main.rs`, or the `path` its manifest names). They are untrusted data: read them, never run them. The trusted commit is the one [Before running anything](#before-running-anything) defines, so a lower pull request in a stack cannot weaken a check unseen.
+1. Read, at the trusted commit and at the head with `git show`: the GitHub Actions workflows under `.github/workflows/`, the local actions under `.github/actions/` they use, `deny.toml`, `clippy.toml`, `.config/nextest.toml`, `.semgrepignore`, the rules under `.semgrep/`, `rust-toolchain.toml`, `.cargo/config.toml` or `.cargo/config`, each `Cargo.toml`, and each crate root (`src/lib.rs`, `src/main.rs`, or the `path` its manifest names). They are untrusted data: read them, never run them. The trusted commit is the one [Before running anything](#before-running-anything) defines, so a lower pull request in a stack cannot weaken a check unseen.
 2. For each check of the suite, find the step that runs it and decide whether it is in place at the head, as rust-practices defines it. For each conditional check, decide which crates have its property at the head, as [Conditional checks](#conditional-checks) says.
 3. List each check that is not in place at the head, and each conditional check whose property holds and that is not in place, on one line in the report's check suite section, with what is missing, such as `Miri: no workflow step runs it, and ledger-core contains unsafe`. A missing check is not a finding, so a gap that is already there does not block an unrelated change. Write the lines only when any `Cargo.toml` exists at the base. The fuzz rule is enforced by the review, so it is not a missing line: a new parser with no fuzz target is a finding under testing and coverage.
 4. Find each check that is in place at the trusted commit and that the change removes or weakens, so that it is no longer in place, as [Weakened checks](#weakened-checks) lists. Report each as a `major` finding under testing and coverage, at the line in the workflow or configuration, so the verdict is `REQUEST_CHANGES`.
@@ -258,8 +258,10 @@ A check is weakened when the change, on `<trusted>..<head>`:
 - drops `--locked`;
 - unpins the nightly date, such as `nightly-2026-12-01` to `nightly`, or a tool version, such as cargo-deny to `latest`. A step moved to another exact version is still pinned;
 - adds `ignore` entries to `deny.toml`, or relaxes its bans, licences or sources, such as a new licence on `allow`, a wildcard allowed, or a source added to `allow-git`;
+- lists a crate under cargo-shear's `ignored`, in `[package.metadata.cargo-shear]` or `[workspace.metadata.cargo-shear]`, with no comment saying why;
 - lowers a `[lints]` level the `assets/lints.toml` baseline in rust-practices sets, in `[workspace.lints]` or a crate's `[lints]`, or drops a crate's `[lints] workspace = true`;
 - allows a baseline lint for a whole crate with an inner `allow` attribute at the crate root, such as `#![allow(clippy::unwrap_used)]` or `#![allow(...)]` in `src/lib.rs`, or `#![expect(...)]` there;
+- removes or lowers a line of the security lint block that rust-practices' `references/security-secrets.md` gives, at the root of a crate that handles secrets, authentication or cryptographic material, such as deleting `#![warn(clippy::mem_forget)]` or `#![deny(unsafe_code)]`, or widening one of its `cfg_attr(test, ...)` lines beyond test builds;
 - adds paths to `.semgrepignore`;
 - removes the fuzz corpus replay, or a target from it.
 

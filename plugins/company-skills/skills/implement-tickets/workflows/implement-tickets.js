@@ -341,6 +341,16 @@ const inScope = plan.tickets.filter(t => {
 })
 const byNum = Object.fromEntries(inScope.map(t => [t.number, t]))
 const blockerState = Object.fromEntries(plan.blockerStates.map(b => [b.number, b]))
+// A blocker in the plan's ticket list but outside the run (closed, or not labelled ready-for-agent) that the plan
+// left out of blockerStates takes its state, and its open PR's branch, from its own ticket entry (#313). A merged PR
+// or a fork's PR gives no branch to build on.
+for (const t of plan.tickets) {
+  if (byNum[t.number] || blockerState[t.number]) continue
+  if (!inScope.some(x => x.blockedBy.includes(t.number))) continue
+  const pr = t.openPr && !t.openPr.merged && sameRepo(t.openPr.headRepo, REPO) ? t.openPr : null
+  blockerState[t.number] = { number: t.number, state: t.state, ...(pr ? { openPrBranch: pr.branch } : {}) }
+  note(null, 'plan', 'decision', [`Took the state of blocker #${t.number} (${t.state}${pr ? `, PR #${pr.number} on ${pr.branch}` : ''}) from the plan's ticket list: blockerStates had no entry for it.`])
+}
 
 // Refuse a cycle before any work starts.
 const seen = {}

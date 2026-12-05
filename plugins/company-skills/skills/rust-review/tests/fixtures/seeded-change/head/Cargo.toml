@@ -10,6 +10,9 @@ description = "Reads electricity meter logs."
 # The crate is a workspace of its own.
 [workspace]
 
+[dependencies]
+meter-units = { path = "units" }
+
 [lints.rust]
 unsafe_code = "deny"
 

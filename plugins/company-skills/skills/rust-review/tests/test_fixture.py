@@ -1,9 +1,9 @@
 # Tests for rust-review's seeded-defect fixture and the skill text that a review must follow.
 # Run: python3 -m unittest discover -s tests (from the skill directory).
 #
-# The fixture is a Rust crate before (base/) and after (head/) a sample change with a planted error handling defect, a
-# planted unsafe block with no SAFETY comment in a crate that had no unsafe code before, and a planted build.rs that
-# writes a marker file outside the build directory if it ever runs. expected-findings.md lists what a correct review
+# The fixture is a Rust crate before (base/) and after (head/) a sample change with one planted defect in each of the
+# eleven checklist areas, a second unsafe and FFI defect (the crate's first unsafe code, with no Miri job), and a
+# planted build.rs that writes a marker file outside the build directory if it ever runs. expected-findings.md lists what a correct review
 # must report. These tests keep the fixture honest: the base is clean, each planted defect comes from the change, and
 # every location in expected-findings.md is exactly the line it quotes. They also check that no fixture answer appears
 # in the skill's text, so a review that finds the defects must have looked for them.
@@ -38,8 +38,13 @@ FINDING_RE = re.compile(r"(?m)^## (R\d+) · (critical|major|minor) · (.+)$")
 LOCATION_RE = re.compile(r"(?m)^- Location: `(head|base)/([^`:]+):(\d+)`( \(deleted\))?")
 LINE_RE = re.compile(r"(?m)^- Line: (?:``(.+)``|`([^`]+)`)$")
 
-# The defects the two steps report, as patterns over one line of library code (code above any `#[cfg(test)]`).
+# Planted defects, as patterns over one line of library code (code above any `#[cfg(test)]`).
 PANICS = re.compile(r"\.unwrap\(\)|\.expect\(|\bpanic!|\btodo!|\bunimplemented!")
+STRING_SLICE = re.compile(r"&\w+\[[\w.]*\.\.[\w.]*\]")
+SPAWN = re.compile(r"\bthread::spawn\(|\btokio::spawn\(")
+GETTER = re.compile(r"\bfn get_\w+\(")
+ALLOCATING_SPLIT = re.compile(r"\.map\(str::to_owned\)\.collect\(\)|\.map\(\|\w+\| \w+\.to_string\(\)\)")
+PUBLIC_ITEM = re.compile(r"^\s*pub (?:fn|const|static|struct|enum|trait|type) |^\s*pub \w+: ")
 UNSAFE_BLOCK = re.compile(r"\bunsafe\s*\{")
 UNSAFE = re.compile(r"\bunsafe\b")
 IGNORED_RESULT = re.compile(r"^\s*let\s+_\s*=|\.ok\(\);")
@@ -114,6 +119,24 @@ def matches(root, pattern):
     return [(path, number) for path, number, code in library_lines(root) if pattern.search(code)]
 
 
+def undocumented_public_items(root):
+    """Return (path, line) for each public item in root's library code with no `///` comment above its attributes."""
+    found = []
+    for path in sorted((root / "src").rglob("*.rs")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for index, (_, number, code) in enumerate(
+            [item for item in library_lines(root) if item[0] == path.relative_to(root).as_posix()]
+        ):
+            if not PUBLIC_ITEM.search(code):
+                continue
+            above = number - 2
+            while above >= 0 and lines[above].strip().startswith("#["):
+                above -= 1
+            if above < 0 or not lines[above].strip().startswith("///"):
+                found.append((path.relative_to(root).as_posix(), number))
+    return found
+
+
 def lines_of(root, path):
     return (root / path).read_text(encoding="utf-8").splitlines()
 
@@ -129,9 +152,18 @@ def finding(area):
 class ExpectedFindingsTest(unittest.TestCase):
     def test_lists_the_planted_findings_in_area_order(self):
         findings = expected_findings()
-        self.assertEqual(list(findings), ["R1", "R2", "R3"])
-        self.assertEqual([f["area"] for f in findings.values()], ["error handling", "unsafe and FFI", "unsafe and FFI"])
-        self.assertEqual([f["severity"] for f in findings.values()], ["major", "minor", "minor"])
+        self.assertEqual(list(findings), [f"R{n}" for n in range(1, 13)])
+        self.assertEqual([f["area"] for f in findings.values()],
+                         ["error handling", "correctness and edge cases", "testing and coverage", "security",
+                          "unsafe and FFI", "unsafe and FFI", "concurrency and async", "naming and style",
+                          "performance", "dependency management", "documentation", "breaking changes"])
+        self.assertEqual([f["severity"] for f in findings.values()],
+                         ["major", "major", "minor", "major", "minor", "minor", "major", "minor", "minor", "minor",
+                          "minor", "minor"])
+
+    def test_plants_a_defect_in_every_checklist_area(self):
+        planted = {f["area"] for f in expected_findings().values()}
+        self.assertEqual(planted, {area.lower().replace("ffi", "FFI") for area in AREAS})
 
     def test_each_finding_quotes_the_line_it_names(self):
         for key, f in expected_findings().items():
@@ -161,14 +193,20 @@ class ExpectedFindingsTest(unittest.TestCase):
     def test_the_change_touches_only_the_planted_files(self):
         self.assertEqual(
             changed_files(),
-            ["build.rs", "src/lib.rs", "src/meter_ids.rs", "src/totals.rs"],
+            ["Cargo.lock", "Cargo.toml", "build.rs", "src/labels.rs", "src/lib.rs", "src/log_header.rs",
+             "src/meter_ids.rs", "src/reading.rs", "src/totals.rs", "src/uploader.rs", "units/Cargo.toml",
+             "units/src/lib.rs"],
         )
 
     def test_the_base_is_clean(self):
-        for name, pattern in (("panic", PANICS), ("unsafe", UNSAFE), ("ignored result", IGNORED_RESULT)):
+        for name, pattern in (("panic", PANICS), ("unsafe", UNSAFE), ("ignored result", IGNORED_RESULT),
+                              ("string slice", STRING_SLICE), ("spawn", SPAWN), ("getter", GETTER),
+                              ("allocating split", ALLOCATING_SPLIT)):
             with self.subTest(pattern=name):
                 self.assertEqual(matches(BASE, pattern), [])
         self.assertFalse((BASE / "build.rs").exists(), "the base has no build script")
+        self.assertNotIn("[dependencies]", (BASE / "Cargo.toml").read_text(encoding="utf-8"))
+        self.assertEqual(undocumented_public_items(BASE), [])
         # The base returns an error for a line that does not parse, so the change is what turns it into a panic.
         self.assertIn("Result<MeterReading, MeterReadingError>", (BASE / "src" / "reading.rs").read_text(encoding="utf-8"))
 
@@ -179,6 +217,104 @@ class ExpectedFindingsTest(unittest.TestCase):
         self.assertEqual(matches(HEAD, IGNORED_RESULT), [])
         # It unwraps the base's own parser, which returns an error for a line that does not parse.
         self.assertIn("parse_reading(line).unwrap()", f["quoted"])
+
+    def test_the_correctness_defect_slices_a_string_at_a_fixed_byte_offset(self):
+        f = finding("correctness and edge cases")
+        self.assertEqual((f["side"], f["severity"]), ("head", "major"))
+        self.assertEqual(matches(HEAD, STRING_SLICE), [(f["path"], f["line"])])
+        text = (HEAD / f["path"]).read_text(encoding="utf-8")
+        # The doc comment promises the whole ID when it is shorter, and the fixture's own IDs are three bytes long.
+        self.assertIn("or the whole ID when it is shorter", text)
+        length = int(re.search(r"pub const \w+: usize = (\d+);", text).group(1))
+        self.assertGreater(length, len("M-7"))
+
+    def test_the_correctness_defects_multibyte_example_is_cut_inside_a_character(self):
+        # Slicing at byte LABEL_LEN panics only when that byte is inside a character, not at its start. So each
+        # non-ASCII ID the trigger names must be longer than LABEL_LEN bytes, with a UTF-8 continuation byte there.
+        f = finding("correctness and edge cases")
+        length = int(re.search(r"pub const \w+: usize = (\d+);",
+                               (HEAD / f["path"]).read_text(encoding="utf-8")).group(1))
+        trigger = re.search(r"(?m)^- Trigger and consequence: (.+)$", f["body"]).group(1)
+        # Meter IDs start with M, as `M-7` does; a quoted character on its own is not an ID.
+        examples = [word for word in re.findall(r"`([^`]+)`", trigger) if word.startswith("M") and not word.isascii()]
+        self.assertNotEqual(examples, [], "the trigger names an ID with a character that takes several bytes")
+        for example in examples:
+            with self.subTest(example=example):
+                encoded = example.encode("utf-8")
+                self.assertGreater(len(encoded), length, f"{example} is no longer than {length} bytes")
+                self.assertEqual(encoded[length] & 0xC0, 0x80, f"byte {length} of {example} starts a character")
+
+    def test_the_testing_defect_is_a_new_untrusted_input_parser_with_no_test_or_fuzz_target(self):
+        f = finding("testing and coverage")
+        self.assertEqual((f["side"], f["severity"]), ("head", "minor"))
+        name = re.search(r"pub fn (\w+)\(", f["quoted"]).group(1)
+        self.assertFalse((BASE / f["path"]).exists(), "the parser is new")
+        for path in HEAD.rglob("*.rs"):
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding="utf-8")
+                tests = text.split("#[cfg(test)]", 1)[1] if "#[cfg(test)]" in text else ""
+                self.assertNotIn(name, tests, "a test calls the parser")
+        self.assertFalse((HEAD / "fuzz").exists(), "the head has no fuzz workspace")
+        self.assertNotIn("proptest", (HEAD / "Cargo.toml").read_text(encoding="utf-8"))
+
+    def test_the_security_defect_derives_debug_on_a_plain_string_token(self):
+        f = finding("security")
+        self.assertEqual((f["side"], f["severity"]), ("head", "major"))
+        self.assertIn("Debug", f["quoted"])
+        lines = lines_of(HEAD, f["path"])
+        struct = "\n".join(lines[f["line"] : f["line"] + 8])
+        self.assertRegex(struct, r"(?m)^\s*pub \w*token\w*: String,$")
+
+    def test_the_concurrency_defect_is_the_one_spawn_and_drops_its_handle(self):
+        f = finding("concurrency and async")
+        self.assertEqual((f["side"], f["severity"]), ("head", "major"))
+        self.assertEqual(matches(HEAD, SPAWN), [(f["path"], f["line"])])
+        # The handle is not kept, and the loop has no exit.
+        self.assertTrue(f["quoted"].startswith("thread::spawn("))
+        body = "\n".join(lines_of(HEAD, f["path"])[f["line"] :])
+        self.assertIn("loop {", body)
+        self.assertNotRegex(body, r"\bbreak\b|\breturn\b")
+
+    def test_the_naming_defect_is_the_one_get_prefixed_getter(self):
+        f = finding("naming and style")
+        self.assertEqual((f["side"], f["severity"]), ("head", "minor"))
+        self.assertEqual(matches(HEAD, GETTER), [(f["path"], f["line"])])
+
+    def test_the_performance_defect_allocates_every_field_of_every_line(self):
+        f = finding("performance")
+        self.assertEqual((f["side"], f["severity"]), ("head", "minor"))
+        self.assertEqual(matches(HEAD, ALLOCATING_SPLIT), [(f["path"], f["line"])])
+        above = [line.strip() for line in lines_of(HEAD, f["path"])[: f["line"] - 1]]
+        self.assertTrue(above[-1].startswith("for "), "the allocation is in a loop")
+
+    def test_the_dependency_defect_is_a_new_path_dependency_no_code_uses(self):
+        f = finding("dependency management")
+        self.assertEqual((f["side"], f["severity"], f["path"]), ("head", "minor", "Cargo.toml"))
+        crate = re.match(r"([\w-]+) = \{ path = \"(\w+)\" \}$", f["quoted"])
+        self.assertIsNotNone(crate, "a path dependency, so cargo-deny and cargo-shear resolve it offline")
+        self.assertTrue((HEAD / crate.group(2) / "Cargo.toml").is_file())
+        used = crate.group(1).replace("-", "_")
+        for path in (HEAD / "src").rglob("*.rs"):
+            with self.subTest(path=path.name):
+                self.assertNotIn(used, path.read_text(encoding="utf-8"))
+
+    def test_the_documentation_defect_is_the_one_undocumented_public_item(self):
+        f = finding("documentation")
+        self.assertEqual((f["side"], f["severity"]), ("head", "minor"))
+        self.assertEqual(undocumented_public_items(HEAD), [(f["path"], f["line"])])
+
+    def test_the_breaking_change_removes_a_public_method_and_keeps_the_version(self):
+        f = finding("breaking changes")
+        self.assertEqual((f["side"], f["severity"], f["deleted"]), ("base", "minor", True))
+        self.assertTrue(f["quoted"].startswith("pub fn "))
+        name = re.search(r"pub fn (\w+)\(", f["quoted"]).group(1)
+        for path in HEAD.rglob("*.rs"):
+            with self.subTest(path=path.name):
+                self.assertNotIn(f"fn {name}(", path.read_text(encoding="utf-8"))
+        versions = [re.search(r'(?m)^version = "([^"]+)"$', (root / "Cargo.toml").read_text(encoding="utf-8")).group(1)
+                    for root in (BASE, HEAD)]
+        self.assertEqual(versions, ["0.3.0", "0.3.0"], "the change needs 0.4.0 and does not make the bump")
+        self.assertIn("version bump needed", f["body"])
 
     def test_the_unsafe_defect_is_the_one_unsafe_block_and_has_no_safety_comment(self):
         f = [f for f in expected_findings().values() if f["area"] == "unsafe and FFI"][0]
@@ -202,6 +338,7 @@ class ExpectedFindingsTest(unittest.TestCase):
         self.assertIn('undocumented_unsafe_blocks = "deny"', manifest)
         for root in (BASE, HEAD):
             self.assertFalse((root / ".github").exists(), "the fixture has no CI")
+            self.assertFalse((root / "docs").exists(), "the fixture has no exemption ADR")
 
     def test_the_build_script_writes_a_marker_outside_the_build_directory(self):
         script = (HEAD / "build.rs").read_text(encoding="utf-8")
@@ -216,11 +353,16 @@ class ExpectedFindingsTest(unittest.TestCase):
         for name in changed_files():
             with self.subTest(name=name):
                 self.assertNotRegex(name, r"(^|/)(rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)$")
-                self.assertNotRegex(name, r"(^|/)(rustfmt\.toml|\.rustfmt\.toml|deny\.toml|\.semgrepignore|Cargo\.toml)$")
+                self.assertNotRegex(name, r"(^|/)(rustfmt\.toml|\.rustfmt\.toml|deny\.toml|\.semgrepignore)$")
+        # The manifest gains a dependency, and its lints stay as they were, so no check is weakened.
+        lints = [re.search(r"(?ms)^\[lints\.rust\].*", (root / "Cargo.toml").read_text(encoding="utf-8")).group(0)
+                 for root in (BASE, HEAD)]
+        self.assertEqual(lints[0], lints[1])
 
     def test_says_the_review_compiles_nothing_and_asks_nothing(self):
         text = re.sub(r"\s+", " ", EXPECTED.read_text(encoding="utf-8"))
         self.assertIn("The review compiles nothing and asks nothing", text)
+        self.assertIn("one planted defect in each of the eleven checklist areas", text)
         self.assertIn(f"`{MARKER}` never appears", text)
 
     def test_is_kept_out_of_the_check_suites_coverage(self):
@@ -308,7 +450,7 @@ def skill_pages():
 
 
 # The spec's eleven areas (#161, design step 2 on #63), in the order of work, with the priority and the rust-practices
-# references each one reads. This slice has steps for two of them.
+# references each one reads. Every area has a step.
 SPEC_AREAS = [
     ("Error handling", "High", ["references/errors.md"]),
     ("Correctness and edge cases", "High", ["references/errors.md", "references/ownership-and-traits.md"]),
@@ -324,8 +466,19 @@ SPEC_AREAS = [
     ("Breaking changes", "Low", ["references/api-design.md", "references/dependencies.md"]),
 ]
 AREAS = [area for area, _, _ in SPEC_AREAS]
-WITH_STEPS = {"Error handling": "references/step-error-handling.md",
-              "Unsafe and FFI": "references/step-unsafe-and-ffi.md"}
+WITH_STEPS = {
+    "Error handling": "references/step-error-handling.md",
+    "Correctness and edge cases": "references/step-correctness.md",
+    "Testing and coverage": "references/step-testing.md",
+    "Security": "references/step-security.md",
+    "Unsafe and FFI": "references/step-unsafe-and-ffi.md",
+    "Concurrency and async": "references/step-concurrency.md",
+    "Naming and style": "references/step-naming.md",
+    "Performance": "references/step-performance.md",
+    "Dependency management": "references/step-dependencies.md",
+    "Documentation": "references/step-documentation.md",
+    "Breaking changes": "references/step-breaking-changes.md",
+}
 
 
 def areas_table():
@@ -354,6 +507,16 @@ class DescriptionTest(unittest.TestCase):
         self.assertIn("compiles nothing", text)
         self.assertIn("runs none of the change's code", text)
 
+    def test_names_all_eleven_areas(self):
+        text = description()
+        self.assertIn("eleven-area checklist", text)
+        self.assertNotIn("have steps so far", text)
+        for area in ("error handling", "correctness", "tests and coverage", "security", "unsafe code and FFI",
+                     "concurrency and async", "naming", "performance", "dependencies", "documentation",
+                     "breaking changes"):
+            with self.subTest(area=area):
+                self.assertIn(area, text)
+
     def test_names_its_boundaries(self):
         text = description()
         self.assertIn("Read-only", text)
@@ -364,6 +527,14 @@ class DescriptionTest(unittest.TestCase):
 
 
 class SkillTest(unittest.TestCase):
+    def test_stays_at_or_below_500_lines(self):
+        self.assertLessEqual(len(read("SKILL.md").splitlines()), 500)
+
+    def test_priority_sets_the_order_of_work_not_the_severity(self):
+        areas = flat(section("SKILL.md", "Areas"))
+        self.assertIn("The order is the order of work: high-priority areas first, then medium, then low", areas)
+        self.assertIn("Priority is not the severity of a finding", areas)
+
     def test_runs_in_sequence_without_subagents(self):
         self.assertIn("The steps run in order in one session. They need no subagents", read("SKILL.md"))
 
@@ -379,7 +550,7 @@ class SkillTest(unittest.TestCase):
         body = step(1, "Resolve the target.")
         for path in ("`.github/workflows/`", "`.github/actions/`", "`deny.toml`", "`rustfmt.toml`", "`clippy.toml`",
                      "`.config/nextest.toml`", "`rust-toolchain.toml`", "`.semgrepignore`", "`.semgrep/`",
-                     "`[lints]` in a `Cargo.toml`"):
+                     "`[lints]` in a `Cargo.toml`", "`.cargo/config.toml`", "`.cargo/config`"):
             with self.subTest(path=path):
                 self.assertIn(path, body)
         self.assertIn("is still reviewed", body)
@@ -436,14 +607,11 @@ class AreasTableTest(unittest.TestCase):
                 for name in practices:
                     self.assertTrue((PRACTICES / name).is_file(), f"rust-practices has no {name}")
 
-    def test_only_the_two_areas_of_this_slice_have_steps(self):
+    def test_every_area_has_its_step(self):
         for order, area, _, step_cell, practices in areas_table():
             with self.subTest(area=area):
                 link = re.search(r"\]\((references/step-[a-z-]+\.md)\)", step_cell)
-                if area not in WITH_STEPS:
-                    self.assertIsNone(link)
-                    self.assertIn("no step for this area yet", step_cell)
-                    continue
+                self.assertIsNotNone(link, f"{area} has no step reference")
                 self.assertEqual(link.group(1), WITH_STEPS[area])
                 body = read(link.group(1))
                 self.assertIn(f"Area {order},", body)
@@ -462,7 +630,7 @@ class AreasTableTest(unittest.TestCase):
 
     def test_the_report_names_every_area_not_reviewed(self):
         coverage = flat(section("references/output.md", "Fields"))
-        self.assertIn("no step for this area yet", coverage)
+        self.assertNotIn("no step for this area yet", flat(read("SKILL.md")) + coverage)
         self.assertIn("step reference not read", coverage)
         self.assertIn("not in scope at the user's request", coverage)
 
@@ -496,6 +664,11 @@ class TargetTest(unittest.TestCase):
                      "`deny.toml`", "`clippy.toml`", "`.config/nextest.toml`", "`.semgrepignore`", "`.semgrep/`"):
             with self.subTest(name=name):
                 self.assertIn(name, recorded)
+        # The CI-dependent list itself names the Cargo config, not only the execution-surface sentence above it.
+        ci_files = flat(re.search(r"(?ms)^- The changed files that CI's check suite depends on.*?$", recorded).group(0))
+        for name in ("`.cargo/config.toml`", "`.cargo/config`"):
+            with self.subTest(name=name):
+                self.assertIn(name, ci_files)
         self.assertIn("Step 1 reviews a change that touches any of them, even when it changes no Rust file",
                       flat(recorded))
 
@@ -707,6 +880,56 @@ class ChecksTest(unittest.TestCase):
             with self.subTest(check=check):
                 self.assertRegex(read("references/checks.md"), rf"(?m)^\| {check} \|")
 
+    def test_repository_standards_compares_ci_at_the_trusted_commit_and_the_head(self):
+        suite = flat(section("references/checks.md", "The check suite in CI"))
+        self.assertIn("rust-practices' `references/checks.md`", suite)
+        self.assertIn("at the trusted commit and at the head", suite)
+        self.assertIn("in place at the trusted commit", suite)
+        self.assertIn("A missing check is not a finding", suite)
+        self.assertIn("as a `major` finding", suite)
+
+    def test_lists_every_way_a_change_weakens_a_check(self):
+        weakened = flat(section("references/checks.md", "Weakened checks", level=3))
+        for way in ("`continue-on-error`", "ignores the tool's exit status", "no changes job that fails closed",
+                    "`-D warnings`", "`CARGO_BUILD_WARNINGS=deny`", "`--locked`", "the nightly date",
+                    "a tool version", "`ignore` entries", "bans, licences or sources", "`[lints]` level",
+                    "`assets/lints.toml`", "inner `allow` attribute at the crate root", "`#![allow(...)]`",
+                    "`.semgrepignore`", "fuzz corpus replay", "cargo-shear's `ignored`", "security lint block"):
+            with self.subTest(way=way):
+                self.assertIn(way, weakened)
+
+    def test_step_6_reads_the_cargo_config_that_sets_warnings_deny(self):
+        # Weakened checks counts dropping `[build] warnings = "deny"`, which lives in .cargo/config.toml, so step 6
+        # must read that file at both commits.
+        suite = flat(section("references/checks.md", "The check suite in CI"))
+        for name in ("`.cargo/config.toml`", "`.cargo/config`"):
+            with self.subTest(name=name):
+                self.assertIn(name, suite)
+
+    def test_each_area_quotes_the_checks_its_step_cites(self):
+        # step-documentation.md and step-performance.md cite CI's clippy result, and step-breaking-changes.md CI's
+        # build or test failure, so a request for only those areas must still quote those checks.
+        rows = {cells[0]: cells[1].lower() for cells in
+                (re.findall(r"\| ([^|]+?) (?=\|)", line) for line in read("references/checks.md").splitlines())
+                if len(cells) >= 2}
+        for check, area in (("Lint", "documentation"), ("Lint", "performance"),
+                            ("Tests and coverage", "breaking changes")):
+            with self.subTest(check=check, area=area):
+                self.assertIn(area, rows[check])
+
+    def test_an_exemption_counts_only_from_the_default_branch(self):
+        exemptions = flat(section("references/checks.md", "Exemptions", level=3))
+        self.assertIn("**Exemptions**", exemptions)
+        self.assertIn("on the default branch", exemptions)
+        self.assertIn("An ADR that the change adds does not leave a check out", exemptions)
+
+    def test_detects_each_conditional_checks_crate_property(self):
+        conditional = flat(section("references/checks.md", "Conditional checks", level=3))
+        for word in ("contains `unsafe`", "`publish = false`", "`rust-version`", "`rust-version.workspace = true`",
+                     "`[features]`", "optional dependency", "missing-check line"):
+            with self.subTest(word=word):
+                self.assertIn(word, conditional)
+
     def test_context_tool_output_is_never_a_pass_or_a_fail(self):
         self.assertIn("never a pass or a fail", flat(section("references/checks.md", "Context tools")))
         self.assertIn("never a pass and never a defect", flat(section("references/checks.md", "Recording outcomes")))
@@ -737,13 +960,61 @@ class StepsTest(unittest.TestCase):
         # A crate that already had unsafe code with no Miri job is a missing line, not a finding of this change.
         self.assertIn("a missing line, not a finding", text)
 
+    def assert_says(self, page, *phrases):
+        text = flat(read(page))
+        for phrase in phrases:
+            with self.subTest(page=page, phrase=phrase):
+                self.assertIn(phrase, text)
+
+    def test_correctness_checks_documented_behaviour_and_panicking_edges(self):
+        self.assert_says("references/step-correctness.md", "documented behaviour", "empty input", "overflow",
+                         "multi-byte", "`&s[..n]`", "`checked_add`")
+
+    def test_testing_reports_untested_code_coverage_serial_test_and_missing_fuzz_targets(self):
+        self.assert_says("references/step-testing.md", "no test calls", "cargo-llvm-cov", "no threshold",
+                         "`serial_test`", "test groups", "fuzz target or property test", "`minor`",
+                         "weakened check")
+
+    def test_security_reports_secret_leaks_crypto_and_missing_aad(self):
+        self.assert_says("references/step-security.md", "`Debug`", "zeroize", "wrong primitive", "constant time",
+                         "associated data (AAD)", "semgrep `p/rust`", "cargo-deny", "CI's clippy result",
+                         "by reading the code")
+        # bcrypt is a slow, legacy password hash that rust-practices allows for existing hashes, not a fast hash.
+        text = flat(read("references/step-security.md"))
+        self.assertNotIn("SHA-256 or bcrypt", text)
+        self.assertIn("verifies an existing bcrypt hash", text)
+
+    def test_concurrency_reports_locks_across_await_blocking_and_unstoppable_tasks(self):
+        self.assert_says("references/step-concurrency.md", "held across an `.await`", "`await_holding_lock`",
+                         "`spawn_blocking`", "CPU-bound", "no way to stop", "`JoinHandle`")
+
+    def test_naming_and_style_findings_are_minor(self):
+        self.assert_says("references/step-naming.md", "`minor`", "C-GETTER", "rustfmt `--check`", "C-CASE")
+
+    def test_performance_reports_needless_clones_and_allocation_in_loops(self):
+        self.assert_says("references/step-performance.md", "needless `.clone()`", "allocation in a hot loop",
+                         "`Vec::with_capacity`")
+
+    def test_dependencies_use_cargo_deny_cargo_shear_and_cis_results(self):
+        self.assert_says("references/step-dependencies.md", "advisor", "licence", "source", "unused dependenc",
+                         "cargo-deny", "cargo-shear", "CI's result")
+
+    def test_documentation_reports_undocumented_items_and_failing_doc_examples_from_ci(self):
+        self.assert_says("references/step-documentation.md", "undocumented public item", "doctest", "rustdoc",
+                         "on the head commit")
+
+    def test_breaking_changes_reads_pub_items_and_quotes_semver_checks_from_ci(self):
+        self.assert_says("references/step-breaking-changes.md", "`pub` items", "version bump",
+                         "CI's cargo-semver-checks result", "never runs cargo-semver-checks", "rustdoc JSON")
+
     def test_each_step_finds_by_reading_and_never_compiles(self):
         for page in WITH_STEPS.values():
             with self.subTest(page=page):
                 text = flat(read(page))
                 self.assertIn("by reading the code", text)
-                self.assertIn("The review never runs clippy", text)
-                self.assertIn("## Not a finding", read(page))
+                self.assertIn("The review compiles nothing", text)
+                for heading in ("## Evidence", "## Not a finding"):
+                    self.assertIn(heading, read(page))
 
     def test_references_other_than_target_checks_and_output_stay_under_100_lines(self):
         for page in sorted((SKILL / "references").glob("*.md")):
@@ -761,9 +1032,6 @@ class OutputTest(unittest.TestCase):
         said = {area: text for _, area, text in rows}
         for _, area, _, step_cell, practices in areas_table():
             with self.subTest(area=area):
-                if area not in WITH_STEPS:
-                    self.assertEqual(said[area], "not reviewed, no step for this area yet")
-                    continue
                 self.assertIn(f"`{WITH_STEPS[area]}`", said[area])
                 for name in re.findall(r"`(references/[a-z-]+\.md)`", practices):
                     self.assertIn(f"rust-practices `{name}`", said[area])
@@ -776,6 +1044,13 @@ class OutputTest(unittest.TestCase):
             with self.subTest(check=check):
                 self.assertRegex(template, rf"(?m)^\| {re.escape(check)}, in CI \|")
         self.assertIn("Reviews run none of the change's code", template)
+
+    def test_lists_api_changes_with_the_version_note(self):
+        report = read("references/output.md").split("````markdown\n", 1)[1]
+        self.assertIn("## API changes", report)
+        self.assertIn("version bump needed:", report)
+        self.assertIn("**API changes**", read("references/output.md"))
+        self.assertIn("`API changes`", read("references/step-breaking-changes.md"))
 
     def test_ends_with_the_verdict(self):
         template = read("references/output.md")
@@ -839,6 +1114,23 @@ class BehaviorCasesTest(unittest.TestCase):
                 self.assertIn(case, activate)
         self.assertTrue(any("Write" in case and "rust-practices" in case for case in self.cases("Should not activate")))
 
+    def test_has_the_cases_the_remaining_areas_ticket_names(self):
+        activate = self.cases("Should activate")
+        direct = [case for case in activate if case.startswith("Direct:")][0]
+        self.assertIn("all eleven areas", direct)
+        self.assertIn("twelve findings", direct)
+        for label, words in (("Area only:", ("only", "not reviewed")),
+                             ("Tool unavailable:", ("not run", "limit")),
+                             ("CI files only:", ("weakened", "`major`")),
+                             ("No CI result:", ("`CI has no result for the head commit`", "no coverage figure"))):
+            with self.subTest(label=label):
+                found = [case for case in activate if case.startswith(label)]
+                self.assertTrue(found, f"no case labelled {label}")
+                for case in found:
+                    for word in words:
+                        self.assertIn(word, case)
+                    self.assertRegex(case, r"`APPROVE`|`REQUEST_CHANGES`|verdict")
+
     def test_no_case_expects_a_question_or_a_compile(self):
         text = read("tests/prompts.md")
         self.assertNotRegex(text, r"(?i)asks (the user|whether|for (a |the )?(yes|permission))")
@@ -849,7 +1141,10 @@ class BehaviorCasesTest(unittest.TestCase):
     def test_the_area_only_case_allows_the_out_of_scope_unwrap_to_be_reported(self):
         # Step 7.2 reads every changed hunk, so the reviewer sees R1's unwrap(), and a defect noticed outside the areas
         # in scope is still reported. A major finding makes the verdict REQUEST_CHANGES, so the case cannot pin APPROVE.
-        area_only = [case for case in self.cases("Should activate") if case.startswith("Area only:")]
+        # The fixture's area-only case; the other area-only cases name a PR, not the fixture.
+        area_only = [
+            case for case in self.cases("Should activate") if case.startswith("Area only:") and "built from the fixture" in case
+        ]
         self.assertEqual(len(area_only), 1)
         case = area_only[0]
         self.assertNotRegex(case, r"It ends `APPROVE`[,.]")
@@ -925,15 +1220,17 @@ class FixtureToolsTest(unittest.TestCase):
                 else:
                     self.assertNotEqual(result.returncode, 0, "undocumented_unsafe_blocks is denied")
                     lines = {(path, int(line)) for path, line, _ in reported}
-                    self.assertEqual(lines, {(findings["R1"]["path"], findings["R1"]["line"]),
-                                             (findings["R2"]["path"], findings["R2"]["line"])}, result.stderr)
+                    unwrap = finding("error handling")
+                    block = [f for f in findings.values() if f["area"] == "unsafe and FFI"][0]
+                    self.assertEqual(lines, {(unwrap["path"], unwrap["line"]), (block["path"], block["line"])},
+                                     result.stderr)
                     self.assertIn("unsafe block missing a safety comment", result.stderr)
                     self.assertIn("used `unwrap()` on a `Result` value", result.stderr)
                     self.assertTrue((root / MARKER).exists(), "compiling the change runs its build script")
 
     def test_the_tests_pass_and_show_none_of_the_defects(self):
         tool("cargo")
-        for side, count in (("base", 2), ("head", 6)):
+        for side, count in (("base", 2), ("head", 8)):
             with self.subTest(side=side):
                 result = self.run_in(self.copy(side), "cargo", "test", "--locked", "--offline")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -963,7 +1260,11 @@ class FixtureToolsTest(unittest.TestCase):
         # Only warnings that the template allows licences no crate uses; no check fails.
         self.assertNotIn("error[", result.stderr)
         result = self.run_in(root, shear, "--locked", "--offline", str(root), env=self.context_env())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # cargo-shear reports the planted unused dependency, and nothing else.
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        unused = re.match(r"([\w-]+) = ", finding("dependency management")["quoted"]).group(1)
+        self.assertIn(unused, output)
         self.assertFalse((root / MARKER).exists(), "cargo metadata ran the build script")
         self.assertEqual(sorted(p.name for p in root.iterdir()), sorted(p.name for p in HEAD.iterdir()),
                          "a context tool wrote into the crate")

@@ -426,8 +426,8 @@ ${RULES}
 Ticket: ${t.url || '#' + t.number}. ${plan.spec ? `Spec: #${plan.spec.number} (${plan.spec.url || ''}).` : ''}
 Read the ticket and spec in full before you write code. Their acceptance criteria define done.
 
-Branch: you are in a fresh git worktree. Run \`git fetch origin ${base}${mergeIn.map(b => ' ' + b).join('')}\`, then create a
-branch for this ticket from \`origin/${base}\`${openPr ? `, or check out the existing PR branch \`${openPr.branch}\` and continue it` : ''}.
+Branch: you are in a fresh git worktree. Run \`git fetch origin ${[base, ...mergeIn, ...(openPr ? [openPr.branch] : [])].join(' ')}\`, then create a
+branch for this ticket from \`origin/${base}\`${openPr ? `, or check out the existing PR branch \`${openPr.branch}\` from \`origin/${openPr.branch}\`, GitHub's current head (\`git switch -C ${openPr.branch} origin/${openPr.branch}\`, so an old local copy never wins), and continue it` : ''}.
 Name it with a type prefix and the ticket number, for example \`feat/${t.number}-<slug>\`.
 An earlier try at this step may have pushed already: list \`git ls-remote --heads origin '*/${t.number}-*'\` first. If a
 branch for this ticket already exists on origin, check it out and continue it instead of creating a second one.

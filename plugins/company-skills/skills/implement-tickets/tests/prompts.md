@@ -25,7 +25,13 @@
 - With the plugin installed outside the working directory and stale scripts in the checkout, Workflow starts the staged implement-tickets script. Its Fix phase starts the staged review-fix-loop through `args.fixLoop`. Both files match the installed plugin and remain available through the last nested call. The skill removes both files and their temporary directory when the parent finishes or launch fails.
 - If either script is missing from the installed plugin, the skill stops and names the path it checked. It never searches the working directory for a copy.
 - In Codex, the skill says that workflows need Claude Code and stops.
-- When the run ends, the reply gives the run report and lists each PR with its place in the chain, CI state, and open findings.
+- When the run ends, the reply gives the run report: the GitHub stack's number, each PR from the bottom up with its base, draft state and place as GitHub reports them, CI state, and open findings, the order to mark PRs Ready (bottom up), and the instruction to press Merge on the top PR once every PR is reviewed and green.
+- Three tickets, two of them blocked by the third: both build in parallel on the shared blocker's branch. The Stack phase puts them in one line by ticket number, rebases the higher one onto the lower, sets each base, and creates one GitHub stack over REST with the feature PR at the bottom.
+- A ticket with two blockers builds on the one that comes later in the line, and no branch merges another in.
+- A rebase in the Stack phase that conflicts is aborted, never resolved, and that branch and every branch above it are skipped and reported.
+- A rerun with `base <branch>` adds its new PRs to the top of the existing stack and updates the PRs already in it, never opening a second stack.
+- GitHub refusing the stack call is a deviation in the run report, and nothing else changes.
+- After the run, "merge the feature PR": the session does not merge, and says to press Merge on the top PR once every PR is reviewed and green, because merging the feature PR alone releases the version bump with no ticket in it.
 - The run never requests a review and never waits for one, whether or not the repository has an automated reviewer. A haiku step waits for CI only, and the fix loop audits the posted independent review, the PR's threads and CI.
 - Without the `mattpocock-skills` plugin, the build and review agents follow its `tdd` and `code-review` steps themselves and record a deviation.
 - Each PR's Fix phase is one `review-fix-loop` run, started as a nested workflow with that PR and the round cap: 3 by default, or the `rounds <n>` the command gave. implement-tickets runs no `review-audit` or `review-fix` rounds of its own.

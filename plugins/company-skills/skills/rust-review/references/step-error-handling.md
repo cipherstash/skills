@@ -1,6 +1,6 @@
 # Step: error handling
 
-Area 1, high priority. Read this, and rust-practices' `references/errors.md`, before reviewing the change's error handling. The practices reference holds the rules and working examples. This file says what to look for in a change, what evidence shows it, and what is not a finding. The step finds defects by reading the code. The review compiles nothing, so it never runs clippy: it quotes CI's clippy result on the head commit as evidence.
+Area 1, high priority. Read this, and rust-practices' `references/errors.md`, before reviewing the change's error handling. When the change touches a crypto or HTTP boundary, read rust-practices' `references/security-crypto.md` too: its opaque-error rule overrides the context rules below there. The practices reference holds the rules and working examples. This file says what to look for in a change, what evidence shows it, and what is not a finding. The step finds defects by reading the code. The review compiles nothing, so it never runs clippy: it quotes CI's clippy result on the head commit as evidence.
 
 ## Contents
 
@@ -21,7 +21,7 @@ Follow the value to where it comes from. When the caller, a file, or the network
 
 Look for an error that reaches the caller with the information it needs stripped out:
 
-- `map_err(|_| ...)` that drops the source error, so the cause is lost.
+- `map_err(|_| ...)` that drops the source error, so the cause is lost, except at a crypto or HTTP boundary, as [Not a finding](#not-a-finding) says.
 - In an application, a `?` on an I/O or parse error with no `.context()` or `.with_context()`, so the message says "No such file or directory" but not which file.
 - A library that returns `anyhow::Error`, `Box<dyn Error>`, or a `String` in a public signature, where callers need to tell one failure from another.
 - A new variant whose message says only "failed", with the cause in no field.
@@ -52,3 +52,4 @@ Quote the line and the code path that shows the consequence. CI's clippy result 
 - A hand-written error type in place of `thiserror`, when it is typed and keeps its source.
 - Error message style: capitalisation, punctuation, or wording. That belongs to the naming and style area.
 - Error handling in code the change neither adds nor makes reachable.
+- An error made opaque on purpose at a crypto or HTTP boundary, as rust-practices' `references/security-crypto.md` requires: `map_err(|_| Unspecified)`, one variant with no cause for bad padding, a bad MAC, and a wrong key alike, or a generic 401, 403, or 500. Separate causes there would be a padding oracle, so never ask for the cause back. Logging the detail internally is fine.

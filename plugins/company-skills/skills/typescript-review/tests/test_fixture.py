@@ -1181,6 +1181,13 @@ class RepositoryStandardsTest(unittest.TestCase):
                     self.assertIn(path, text)
         self.assertIn("any `package.json` exists at the base", body)
 
+    def test_missing_checks_are_listed_for_a_package_json_at_the_base_or_the_head(self):
+        # The base-only rule belongs to a change with no TypeScript file. A change that adds a repository's first
+        # package still lists its missing checks, or the section reads "All in place." with no check in CI.
+        compared = flat(section("references/checks.md", "The check suite in CI"))
+        self.assertIn("when any `package.json` exists at the base or the head", compared)
+        self.assertNotIn("only when any `package.json` exists at the base.", compared)
+
     def test_the_report_has_a_check_suite_section(self):
         fields = section("references/output.md", "Fields")
         field = re.search(r"(?m)^- \*\*Check suite in CI\*\*: .*$", fields)

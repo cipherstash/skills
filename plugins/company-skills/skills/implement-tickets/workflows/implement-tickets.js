@@ -1,6 +1,6 @@
 export const meta = {
   name: 'implement-tickets',
-  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in a chain, an independent review posted to the PR, a wait for CI, then the review-fix-loop workflow on each PR, then a run report',
+  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a wait for CI, then the review-fix-loop workflow on each PR, then a run report',
   whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
@@ -479,7 +479,7 @@ committed a bump.`, { label: 'feature pr', phase: 'Feature PR', model: SONNET, i
 }
 
 // ---------------------------------------------------------------------------
-// Per-ticket chain. A ticket starts once every blocker in scope has an open PR;
+// Per-ticket work. A ticket starts once every blocker in scope has an open PR;
 // it does not wait for its blockers' reviews.
 // ---------------------------------------------------------------------------
 const opened = {}   // ticket number -> Promise<{branch, pr} | null>
@@ -765,7 +765,7 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
 }
 
 const results = await Promise.all(inScope.map(t => finishTicket(t).catch(async e => {
-  note(t.number, 'run', 'deviation', [`Ticket chain threw: ${e && e.message}`])
+  note(t.number, 'run', 'deviation', [`Ticket work threw: ${e && e.message}`])
   // A PR that opened before the throw stays in the result, so the report still names it.
   const o = opened[t.number] ? await opened[t.number].catch(() => null) : null
   return o

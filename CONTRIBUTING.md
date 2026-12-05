@@ -111,7 +111,7 @@ Most skills here are workflows: a user asks for a result and the skill runs a pr
 
 A programming language gets two skills with the language as the shared prefix: `<lang>-practices` and `<lang>-review`. `<lang>` is the language's lowercase name, never an abbreviation: `golang` for Go, then `python`, `typescript`, or `rust`. Copy the layout of the Go skills, `golang-practices` with `golang-review`, for the next language. The Go skills are the worked example.
 
-To build a new language's skills, follow the [`building-language-skills`](.claude/skills/building-language-skills/SKILL.md) project skill. It takes a language ticket through research, an audit, a grill on the language's own decisions, and tickets to the main PR.
+To build a new language's skills, follow the [`building-language-skills`](.claude/skills/building-language-skills/SKILL.md) project skill. It takes a language ticket through research, an audit, a grill on the language's own decisions, and tickets to one stack of PRs on its feature PR.
 
 Rust already has convention skills: `rust-sdk-dx`, `rust-security`, and `rust-testing`. Rust is exempt from the practices-skill rules below for now. A `rust-review` skill may read those three as they are, with no check suite, `examples/` module, script test, or short `SKILL.md`. The exemption ends when a `rust-practices` skill is added.
 
@@ -182,7 +182,7 @@ Scope:
 
 Pull requests:
 
-- A language's PRs change only its own skill directories, its own CI job, and its own drift test, so several languages can build at once. The drift test may use the shared parser; it does not change it. Two exceptions: the main PR bumps the version, as [Releases](#releases) says, after merging `main`; and the release ticket PR updates the catalogs, the company-skills dependencies, and the README, as [Taking in upstream material](#taking-in-upstream-material) says.
+- A language's PRs change only its own skill directories, its own CI job, and its own drift test, so several languages can build at once. The drift test may use the shared parser; it does not change it. Two exceptions: the feature PR bumps the version, as [Releases](#releases) says; and the release ticket PR updates the catalogs, the company-skills dependencies, and the README, as [Taking in upstream material](#taking-in-upstream-material) says.
 - Shared text, such as this file, GLOSSARY.md, and the process skill, changes only through its own ticket. A language that finds a gap in shared text files a ticket for it.
 
 ### Taking in upstream material

@@ -374,11 +374,39 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("confirmed critical and major findings", prompt(r, "fix r1"))
 
     def test_severity_and_scope_must_be_one_of_their_values(self):
-        for name, bad in (("severity", "all"), ("severity", ""), ("severity", 2), ("scope", "pr"), ("scope", True)):
+        # null, as from a keyword typed with no value, is refused too, not taken as left out.
+        for name, bad in (("severity", "all"), ("severity", ""), ("severity", 2), ("severity", None),
+                          ("scope", "pr"), ("scope", True), ("scope", None)):
             with self.subTest(name=name, value=bad):
                 r = run(**{name: bad})
                 self.assertIn(f"args.{name}", r["error"] or "")
+                self.assertIn(json.dumps(bad), r["error"] or "")
                 self.assertEqual(r["calls"], [])
+
+    def test_scope_is_taken_in_any_case(self):
+        r = run({"audit r1": audit("h0", finding("P1", "kp", pre_existing=True)), "audit r2": audit("h1")},
+                scope="ALL")
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["scope"], "all")
+        self.assertIn('"P1"', prompt(r, "fix r1"))
+
+    def test_the_report_and_closing_comment_name_settings_that_are_not_the_defaults(self):
+        r = run({"audit r1": audit("h0", finding("C1", "kc", severity="critical"), finding("F1", "k1")),
+                 "audit r2": audit("h1", finding("F1", "k1"))}, severity="critical", scope="all")
+        self.assertIsNone(r["error"])
+        body = self.closing(r)
+        self.assertIn("The run used severity critical and scope all.", body)
+        self.assertIn("### Major and minor, reported and not fixed", body)
+        self.assertIn("claim F1", body)
+        self.assertIn("below the severity setting, critical", prompt(r, "run report"))
+
+    def test_the_closing_comment_names_no_settings_on_a_default_run(self):
+        self.assertNotIn("The run used severity", self.closing(run()))
+
+    def test_ci_still_running_says_where_the_findings_it_looked_for_are(self):
+        r = run({"audit r1": audit("h0", ci="pending")}, severity="minor")
+        self.assertEqual(r["out"]["stop"], "CI still running")
+        self.assertIn("No confirmed finding about the change is open", self.closing(r))
 
     def test_failing_ci_keeps_the_run_going(self):
         r = run({"audit r1": audit("h0", ci="failed")})
@@ -2398,13 +2426,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 class ReviewFixLoopSkillTest(unittest.TestCase):
     SKILL = SKILL_DIR / "SKILL.md"
 
-    def test_only_a_person_can_start_the_skill(self):
-        front = self.SKILL.read_text().split("---")[1]
+    def test_the_model_may_choose_the_skill_but_only_the_command_starts_the_workflow(self):
+        text = self.SKILL.read_text()
+        front = text.split("---")[1]
         self.assertIn("name: review-fix-loop", front)
-        self.assertIn("disable-model-invocation: true", front)
-        yaml = (SKILL_DIR / "agents" / "openai.yaml").read_text()
-        lines = [line.rstrip() for line in yaml.splitlines() if line.strip()]
-        self.assertEqual(lines, ["policy:", "  allow_implicit_invocation: false"])
+        self.assertNotIn("disable-model-invocation", front)
+        self.assertFalse((SKILL_DIR / "agents" / "openai.yaml").exists())
+        self.assertIn("never call the Workflow tool", text)
+        self.assertIn("## Running the rounds in this session", text)
 
     def test_skill_starts_its_workflow_from_its_own_directory(self):
         text = self.SKILL.read_text()
@@ -2417,7 +2446,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         text = " ".join(self.SKILL.read_text().split())
         self.assertIn("`rounds <n>` sets `rounds`", text)
         self.assertIn("With no pull request number or URL, stop", text)
-        self.assertIn("In Codex, say that and stop", text)
+        self.assertIn("or the host has no Workflow tool, as in Codex, never call the Workflow tool", text)
 
     def test_skill_names_the_steps_that_push_and_says_to_allow_them(self):
         text = " ".join(self.SKILL.read_text().split())
@@ -2452,6 +2481,52 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("[severity <critical|major|minor>] [scope <change|all>]", text)
         self.assertIn("`severity <level>` sets `severity`", text)
         self.assertIn("`scope <change|all>` sets `scope`", text)
+
+    def in_session(self):
+        text = self.SKILL.read_text()
+        start = text.index("## Running the rounds in this session")
+        return " ".join(text[start:text.index("## Trusted feedback")].split())
+
+    def test_in_session_resolve_filters_threads_and_replies_with_the_fixing_commit(self):
+        # PR #301 review: the in-session path handed review-resolve the whole audit report.
+        text = self.in_session()
+        self.assertNotIn("then `company-skills:review-resolve` with that report", text)
+        self.assertIn("raised by a trusted comment", text)
+        self.assertIn("counts as fixed", text)
+        self.assertIn("keeps the whole thread open", text)
+        self.assertIn("naming its fixing commit", text)
+        self.assertIn("No thread is resolved on the first audit", text)
+
+    def test_in_session_every_stop_ends_with_the_report_and_the_closing_comment(self):
+        # PR #301 review: only the round-cap stop wrote a report and posted the closing comment.
+        text = self.in_session()
+        self.assertNotIn("Stop at the round cap and list what is still open. Then remove", text)
+        self.assertIn("However the run stops", text)
+        self.assertIn("`company-skills:run-report`", text)
+        self.assertIn("links the run report", text)
+
+    def test_in_session_keeps_commits_a_push_did_not_take(self):
+        # PR #301 review: a refused push followed by removing the worktree lost the fix commits.
+        text = self.in_session()
+        self.assertIn("git branch review-fix-loop/pr-<number>-r<round> HEAD", text)
+        self.assertIn("merge it into the detached commit when that loses nothing", text)
+        self.assertLess(text.index("git branch review-fix-loop/pr-<number>-r<round> HEAD"),
+                        text.index("remove each fix worktree"))
+
+    def test_in_session_never_calls_a_head_clean_with_ci_running_or_untrusted(self):
+        # PR #301 review: CI still running, or failing only in untrusted checks, ended as nothing open.
+        text = self.in_session()
+        self.assertIn("`CI still running`", text)
+        self.assertIn("`CI failing, not trusted`", text)
+        self.assertIn("never call the head clean", text)
+
+    def test_in_session_handoff_carries_the_trusted_comments_own_text(self):
+        # PR #301 review: the in-session handoff was built from the audit's wording.
+        text = self.in_session()
+        self.assertIn("never the audit's wording", text)
+        self.assertIn("`gh api`", text)
+        self.assertIn("check its author", text)
+        self.assertIn("shares this session's context", text)
 
     def test_readme_lists_the_skill_for_claude_code_only(self):
         text = (ROOT / "README.md").read_text()

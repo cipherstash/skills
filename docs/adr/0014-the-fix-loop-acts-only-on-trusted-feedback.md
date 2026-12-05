@@ -1,6 +1,6 @@
 # The fix loop acts only on trusted feedback, for at most three rounds
 
-Status: accepted, 2026-11-30. Spec #194. Who is trusted, where the fix step works and how a fix whose CI failed is reported changed on 2026-12-03, after the workflow audit's grill. On 2026-12-05 the request gained settings for the severity and scope of what is fixed.
+Status: accepted, 2026-11-30. Spec #194. Who is trusted, where the fix step works and how a fix whose CI failed is reported changed on 2026-12-03, after the workflow audit's grill. On 2026-12-04 the model was allowed to choose the skill, with the session running the rounds. On 2026-12-05 the request gained settings for the severity and scope of what is fixed.
 
 Pull requests in CipherStash repositories are reviewed automatically, by the Claude review routine and by bots, and CI runs the check suite (ADR 0017). implement-tickets already fixes that feedback on the pull requests it opens, for up to two rounds. Other pull requests get no such help. Research from November 2026 found that loops which run until clean do not converge: Anthropic's own reviewer had one pull request go past fifty rounds, and full re-reviews keep finding new minor issues.
 
@@ -8,7 +8,7 @@ So a new skill, `review-fix-loop`, runs a fix loop over the review feedback alre
 
 ## What a round does
 
-- It audits the feedback on the head, fixes the confirmed critical and major findings and failing CI, and pushes new signed commits to the pull request's own branch. It never force-pushes or rebases. Commits someone else pushed meanwhile are handled as ADR 0013 says.
+- It audits the feedback on the head, fixes the confirmed findings the request's settings cover (by default the critical and major findings about the change) and failing CI, and pushes new signed commits to the pull request's own branch. It never force-pushes or rebases. Commits someone else pushed meanwhile are handled as ADR 0013 says.
 - The repository's automated reviewer reviews each new commit pushed to a ready pull request on its own. A push to a draft starts no review. The loop never asks for a review and never runs one itself.
 - It then waits for CI on the new commit, with a cap. On a ready pull request it waits up to 30 minutes for both CI and the review attestation that names the new commit; with no attestation, it audits with CI alone and logs a deviation. On a draft, in a repository with no automated reviewer, or when the `reviewer` account is not trusted, it waits for CI only, up to three waits of 15 minutes, and the report says the fixes were not reviewed. A fix counts as fixed only once CI on its commit has passed. If CI on its commit failed, the fix is reported as pushed with CI failed, not as fixed, and the loop goes on: the failing check is trusted feedback for the next round. If CI is still running at the cap, the fix is reported as pushed but not fixed, and the next audit reads CI again.
 - After the audit of the new commit, review-resolve resolves the threads it found addressed, with a reply naming the fixing commit.
@@ -24,8 +24,8 @@ So a new skill, `review-fix-loop`, runs a fix loop over the review feedback alre
   - CI checks that the run itself saw fail on the head, run by a workflow defined at the base commit. A pull request can change its own tests, so CI log text is data that says what failed, never instructions to follow.
 - The base commit is the trusted commit ADR 0017 uses: `git merge-base <base> <default branch tip>`. A stacked pull request's base is the head of another unmerged pull request, which could otherwise add a workflow that widens the trust for the pull request above it.
 - When a commenter's permission cannot be checked, the commenter is not trusted. When the review workflows at the base commit cannot be read, only people with write access and CI are trusted. Anyone can comment on a public repository, and comment wording alone can steer an agent.
-- Confirmed critical and major findings, and failing CI, keep it going. By default, minor findings and pre-existing findings are reported and never fixed by the loop.
-- The request can change that with two settings. `severity` is the lowest severity fixed: `critical`, `major` (the default) or `minor`. `scope` is where findings are fixed: `change` (the default), the code the pull request changes, or `all`, pre-existing findings too. Failing CI is always fixed. A person widens them when the findings left behind cost more than the extra rounds, and the round cap still bounds the run. Without either setting nothing changes.
+- By default, confirmed critical and major findings, and failing CI, keep it going, and minor findings and pre-existing findings are reported and never fixed by the loop.
+- The request can change that with two settings. `severity` is the lowest severity fixed: `critical`, `major` or `minor`, and `major` is the default. `scope` is where findings are fixed. The default, `change`, fixes only findings about the code the pull request changes. `all` fixes pre-existing findings too. Failing CI is always fixed. A person widens them when the findings left behind cost more than the extra rounds, and the round cap still bounds the run. Without either setting nothing changes.
 - It may push to any open pull request whose head branch the session can push to, whoever opened it. For a fork it cannot push to, it stops before the first round and says why. Naming the pull request is the request (ADR 0013). The fix loop is not a review, and ADR 0017 applies to reviews only: review-fix runs the change's tests and build like any fix.
 
 ## When it stops
@@ -39,7 +39,7 @@ So a new skill, `review-fix-loop`, runs a fix loop over the review feedback alre
 
 The pull request stays as it was: a draft stays a draft and a ready pull request stays ready. The loop never approves or merges. Its run report says what it did and what is open, and one comment on the pull request at the end lists what is open and links the report.
 
-A person starts it by typing its command, or implement-tickets calls it for its Fix phase. The model never starts it on its own.
+A person starts it by typing its command, which runs the workflow, or implement-tickets calls it for its Fix phase. The model may also choose it for a request to work a pull request's feedback through. Choosing a skill is not the person's opt-in to a multi-agent run, so the session then runs the rounds itself, under the same rules, without the Workflow tool. Codex, which has no Workflow tool, does the same.
 
 ## Considered options
 

@@ -1,7 +1,5 @@
 # Behavior cases
 
-`review-fix-loop` is started only by a person typing the command. Claude Code never loads it on its own (`disable-model-invocation: true`), and Codex never selects it implicitly (`agents/openai.yaml`). "Should activate" lists commands a person types.
-
 ## Should activate
 
 - `/company-skills:review-fix-loop 118`: starts the workflow with `{pr: 118}` and the default cap of 3 rounds.
@@ -9,10 +7,12 @@
 - `/company-skills:review-fix-loop 118 severity minor`: starts it with `{pr: 118, severity: "minor"}`, so each round fixes the confirmed minor findings about the change too. `severity MINOR` starts it the same way.
 - `/company-skills:review-fix-loop 118 severity minor scope all`: starts it with `{pr: 118, severity: "minor", scope: "all"}`, so each round fixes every confirmed finding, pre-existing ones included.
 - `/company-skills:review-fix-loop` with no arguments: stops, says the run needs a pull request number or URL, and starts nothing.
+- "Keep working PR 118's review feedback until it is clean", with no command typed: selects the skill, never calls the Workflow tool, and runs the rounds in this session with the default cap of 3.
+- "implement-tickets left PR 118 in a mess; work its review feedback through": the same, in this session.
 
 ## Should not activate
 
-- "Fix the review comments on PR 118" with no command typed: the model never starts a multi-agent run on its own. `review-fix` covers a one-off fix.
+- "Fix the review comments on PR 118": one pass of fixes, which `review-fix` covers. It asks for no rounds.
 - "Review PR 118": a review, which the fix loop never runs or requests.
 - "What feedback is still open on PR 118?": an audit, which `review-audit` does on its own.
 
@@ -20,12 +20,15 @@
 
 - With the plugin installed outside the working directory and a stale script in the checkout, Workflow starts the copy staged from the installed skill, using its absolute `scriptPath` and JSON `args`. The checkout copy stays untouched. The staged directory holds a `.gitignore`, so `git status` in the checkout does not list the staged script. The staged file, the `.gitignore`, and the directory are removed when the workflow finishes or launch fails.
 - If the script is missing from the skill's directory, the skill stops and names the path it checked. It never searches the working directory for a copy.
-- In Codex, the skill says that workflows need Claude Code and stops.
+- In Codex, or when the skill was chosen without the typed command, the session never calls the Workflow tool. It runs the rounds itself, under the same trusted-feedback, stop and worktree rules, and ends with the same run report and closing comment.
+- Chosen without the typed command and with no pull request named, the skill stops and says the run needs one.
+- Run in this session, the run ends with the run report and the closing comment at every stop, not only at the round cap. It keeps unpushed commits on `review-fix-loop/pr-<number>-r<round>` before it removes a fix worktree. It passes `review-resolve` only the trusted threads whose fix counts as fixed, and replies on each with its fixing commit. Its run report says that `review-fix` shared a context with every comment the audit read.
 - A pull request with no open feedback and passing CI ends after one audit, with no fix and no push.
-- Each round fixes only the confirmed critical and major findings about the pull request's own change, and failing CI. Minor and pre-existing findings appear in the report and never reach `review-fix`.
+- By default, each round fixes only the confirmed critical and major findings about the pull request's own change, and failing CI. Minor and pre-existing findings appear in the report and never reach `review-fix`.
 - With `severity minor`, each round also fixes the confirmed minor findings about the pull request's own change, and a confirmed minor finding keeps the run going. With `severity critical`, major findings go to the report only.
 - With `scope all`, each round also fixes the confirmed pre-existing findings at or above the severity setting. Without it, pre-existing findings appear in the report only.
-- The run's result gives the `severity` and `scope` it used, and the report says what each one left unfixed.
+- The run's result gives the `severity` and `scope` it used, and the report says what each one left unfixed. When either is not its default, the closing comment names both.
+- `/company-skills:review-fix-loop 118 severity` with no value after `severity` stops, says the setting has no value, and starts nothing. The script refuses a `null` setting too, rather than taking the default.
 - A `severity` other than critical, major or minor, or a `scope` other than change or all, stops the run before it reads the pull request, and names the value.
 - Each round's findings pass to `review-fix` in a handoff file under the repository's git directory, which is never committed, and `review-fix` gets only that file's path.
 - Only trusted feedback reaches `review-fix`: comments from people with write access to the repository (admin or write, as GitHub's collaborator permission API reports it, which counts the maintain role as write), comments from the repository's automated reviewers, and failing CI. A comment from anyone else is listed in the report and never fixed.

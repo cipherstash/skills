@@ -8,7 +8,7 @@ export const meta = {
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
     { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for CI only, and request no review' },
     { title: 'Fix', detail: 'the review-fix-loop workflow on each PR, with the round cap (ADR 0014); each runs as its own nested workflow, so its agents show there and this phase lists none' },
-    { title: 'Stack', detail: 'rebase each branch onto the fixed branch it is stacked on, in stack order' },
+    { title: 'Stack', detail: 'rebase each branch onto the one below it in the line, set each base, then create one GitHub stack over REST' },
     { title: 'Report', detail: 'run-report with every decision and deviation' },
   ],
 }
@@ -296,10 +296,23 @@ const SYNC_SCHEMA = {
         required: ['branch', 'onto', 'result'],
       },
     },
+    stack: {
+      type: 'object',
+      properties: { number: { type: ['integer', 'null'] }, action: { type: 'string', enum: ['created', 'added', 'none', 'refused'] }, message: STR },
+      required: ['action'],
+    },
+    pullRequests: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { number: INT, base: STR, draft: { type: 'boolean' }, stackNumber: { type: ['integer', 'null'] }, position: { type: ['integer', 'null'] } },
+        required: ['number'],
+      },
+    },
     decisions: STRS,
     deviations: STRS,
   },
-  required: ['rebases', 'decisions', 'deviations'],
+  required: ['rebases', 'stack', 'pullRequests', 'decisions', 'deviations'],
 }
 
 const REPORT_SCHEMA = {
@@ -473,18 +486,22 @@ const opened = {}   // ticket number -> Promise<{branch, pr} | null>
 const finished = {} // ticket number -> Promise<result>
 
 function baseFor(t, blockerPrs) {
-  // A ticket stacks on the branch of the ticket that blocks it. With two or more open blockers it
-  // branches from the first and merges the others in. A blocker outside the run stacks on its open PR's
-  // branch, or on BASE once merged or closed.
-  const branches = []
+  // A ticket builds on the branch of its blocker that comes last in the line, so no branch merges another in
+  // (#252); the Stack phase then rebases it onto the ticket just below it. A blocker outside the run sits below
+  // the line: the ticket builds on its open PR's branch, or on BASE once it is merged or closed.
+  let base = null
+  let at = -2
   for (const b of t.blockedBy) {
-    if (blockerPrs[b]) branches.push(blockerPrs[b].branch)
+    let branch = null
+    let place = -1
+    if (blockerPrs[b]) { branch = blockerPrs[b].branch; place = line.indexOf(b) }
     else if (!byNum[b]) {
       const s = blockerState[b]
-      if (s && s.state === 'open' && s.openPrBranch) branches.push(s.openPrBranch)
+      if (s && s.state === 'open' && s.openPrBranch) branch = s.openPrBranch
     }
+    if (branch && place > at) { base = branch; at = place }
   }
-  return { base: branches[0] || BASE, mergeIn: branches.slice(1) }
+  return { base: base || BASE }
 }
 
 function openTicket(t) {
@@ -512,7 +529,7 @@ function openTicket(t) {
       }
       blockerPrs[b] = r
     }
-    const { base, mergeIn } = baseFor(t, blockerPrs)
+    const { base } = baseFor(t, blockerPrs)
     // A merged PR is history: a new PR continues the ticket. A PR whose branch is in another repository
     // (a fork), or whose repository the plan did not report, is not this run's to push to.
     let openPr = t.openPr && !t.openPr.merged ? t.openPr : null
@@ -528,12 +545,11 @@ ${RULES}
 Ticket: ${t.url || '#' + t.number}. ${plan.spec ? `Spec: #${plan.spec.number} (${plan.spec.url || ''}).` : ''}
 Read the ticket and spec in full before you write code. Their acceptance criteria define done.
 
-Branch: you are in a fresh git worktree. Run \`git fetch origin ${[base, ...mergeIn, ...(openPr ? [openPr.branch] : [])].join(' ')}\`, then create a
+Branch: you are in a fresh git worktree. Run \`git fetch origin ${[base, ...(openPr ? [openPr.branch] : [])].join(' ')}\`, then create a
 branch for this ticket from \`origin/${base}\`${openPr ? `, or check out the existing PR branch \`${openPr.branch}\` from \`origin/${openPr.branch}\`, GitHub's current head (\`git switch -C ${openPr.branch} origin/${openPr.branch}\`, so an old local copy never wins), and continue it` : ''}.
 Name it with a type prefix and the ticket number, for example \`feat/${t.number}-<slug>\`.
 An earlier try at this step may have pushed already: list \`git ls-remote --heads origin '*/${t.number}-*'\` first. If a
 branch for this ticket already exists on origin, check it out and continue it instead of creating a second one.
-${mergeIn.length ? `This ticket has more than one blocker: merge ${mergeIn.map(b => '`origin/' + b + '`').join(', ')} into your branch first.` : ''}
 ${t.number === BUMP_TICKET
   ? `This ticket's pull request targets \`${plan.defaultBranch}\` at the bottom of the run's stack, so it carries the version bump: commit
 ${BUMP} as your branch's first commit, before the ticket's own, unless the branch already has it.`
@@ -704,7 +720,7 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
     if (!loop) {
       return {
         ticket: t.number, status: 'not fixed', ci: (wait && wait.ci) || 'unknown',
-        pr: pr.url, branch: o.branch, base: o.base, head, criteriaOpen, openFindings: [], fixLoop: null,
+        pr: pr.url, prNumber: pr.number, branch: o.branch, base: o.base, head, criteriaOpen, openFindings: [], fixLoop: null,
       }
     }
     for (const e of loop.ledger || []) note(t.number, `fix loop: ${e.step}`, e.kind, [e.text])
@@ -730,7 +746,7 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
         : loop.stop !== 'nothing open' ? `stopped: ${loop.stop}`
         : ciOk ? 'clean' : `ci ${ci}`,
       ci,
-      pr: pr.url, branch: o.branch, base: o.base, head: loop.head || head,
+      pr: pr.url, prNumber: pr.number, branch: o.branch, base: o.base, head: loop.head || head,
       criteriaOpen,
       openFindings,
       fixLoop: {
@@ -753,59 +769,86 @@ const results = await Promise.all(inScope.map(t => finishTicket(t).catch(async e
   // A PR that opened before the throw stays in the result, so the report still names it.
   const o = opened[t.number] ? await opened[t.number].catch(() => null) : null
   return o
-    ? { ticket: t.number, status: 'failed', pr: o.pr.url, branch: o.branch, base: o.base, head: o.pr.headSha }
+    ? { ticket: t.number, status: 'failed', pr: o.pr.url, prNumber: o.pr.number, branch: o.branch, base: o.base, head: o.pr.headSha }
     : { ticket: t.number, status: 'failed' }
 })))
 
 // ---------------------------------------------------------------------------
-// Stack: fixes move up by rebasing each branch onto the branch it is stacked on (ADR 0015).
-// One agent, in stack order, after every chain is done, so no two agents race.
+// Stack: one line, bottom first: the feature PR (if any), then each ticket PR in line order. One agent rebases each
+// branch onto the one below it, sets each base, then creates one GitHub stack over REST (ADR 0015, #284).
+// It runs after every ticket is done, so no two agents race, and every base is final before the stack exists.
 // ---------------------------------------------------------------------------
-const stacked = results.filter(r => r.branch && r.base !== BASE)
+const entries = []
+if (feature) {
+  entries.push({ place: 1, pr: feature.number, branch: feature.branch, base: plan.defaultBranch, stackBase: plan.defaultBranch, feature: true })
+}
+for (const n of line) {
+  const r = results.find(x => x.ticket === n)
+  if (!r || !r.branch || !r.prNumber) continue
+  const below = entries.length ? entries[entries.length - 1].branch : r.base
+  entries.push({ place: entries.length + 1, ticket: n, pr: r.prNumber, branch: r.branch, base: r.base, stackBase: below })
+}
 let sync = null
-if (stacked.length) {
+let stack = null
+if (entries.length > 1) {
   phase('Stack')
-  const order = []
-  const done = {}
-  const add = n => { if (done[n] || !byNum[n]) return; done[n] = 1; byNum[n].blockedBy.forEach(add); order.push(n) }
-  inScope.forEach(t => add(t.number))
-  const edges = order
-    .map(n => results.find(r => r.ticket === n))
-    .filter(r => r && r.branch)
-    .map(r => ({ ticket: r.ticket, branch: r.branch, base: r.base }))
-  sync = await tryRun(null, 'stack', `Rebase fixes up the PR stack of ${REPO}, in this order. Each entry's branch is stacked on its base.
+  sync = await tryRun(null, 'stack', `Line up the pull requests of ${REPO} in one line and create one GitHub stack from them.
+The entries below run from the bottom of the stack to the top. Each entry's branch must sit on its stackBase, the
+branch of the entry below it; the bottom entry's stackBase is the stack's trunk. \`base\` is the PR's base now.
 ${RULES}
 
-${JSON.stringify(edges, null, 2)}
+${JSON.stringify(entries, null, 2)}
 
-Follow the \`company-skills:stacking-pull-requests\` skill's rules for a rebase: \`commit.gpgsign\` must print \`true\`
+Follow the \`company-skills:stacking-pull-requests\` skill's REST path (its references/rest.md), with the steps below in
+place of its own where they differ. Use \`gh api\` for every GitHub call. \`commit.gpgsign\` must print \`true\`
 (otherwise rebase nothing, and record it), the signature check runs before each push, and you never write a bare \`--force\`.
-Its one-push procedure is for a single line of branches. This stack can branch, so rebase and push one entry at a time, as below.
 Never check out a branch itself: another worktree may hold it, and git refuses a branch another worktree holds.
-Start with \`git fetch origin\`, and record \`git rev-parse origin/<branch>\` for every branch and base above. Then, for
-each entry in order, where its base is not \`${BASE}\`:
-- Run \`git fetch origin\`, so its base is GitHub's current commit. If \`origin/<branch>\` is no longer its recorded commit,
-  someone else pushed: record "push refused" with their commits, mark every entry stacked on it "skipped", and go on with the others.
-- If the branch already contains \`origin/<base>\`, it is "up to date".
-- If \`git rev-list --merges origin/<base>..<its recorded commit>\` prints anything, a second blocker was merged into the branch.
-  A rebase would copy that blocker's commits or keep a stale merge, so do not rebase it: record it as "skipped" with the
-  merge commit, mark every entry stacked on it "skipped", and go on with the others.
-- Otherwise start from GitHub's copy, never a stale local one, detached: \`git switch --detach origin/<branch>\`, which
-  the check above found is still its recorded commit, then \`git rebase origin/<base>\`. Git skips the commits whose
-  change \`origin/<base>\` already has.
-- If the rebase conflicts, run \`git rebase --abort\` and record the branch, the commits and the files that conflict.
-  Never resolve a conflict. Mark every entry stacked on that branch "skipped", and go on with the others.
-- Rerun the checks (${plan.checks.map(c => '`' + c + '`').join('; ') || 'the repository checks'}), then push with
-  \`git push --force-with-lease=<branch>:<its recorded commit> origin HEAD:refs/heads/<branch>\`, and return the pushed
-  commit as that rebase's headSha. If GitHub refuses the push, someone else pushed: record "push refused" with their
-  commits, and mark every entry stacked on it "skipped".
-Do not touch \`${BASE}\`. After each branch, pushed or not, stay detached
-(\`git switch --detach\`), so no branch stays checked out in this worktree.`, {
+
+1. Read every entry's pull request first: \`gh api repos/${REPO}/pulls/<number> --jq '{base: .base.ref, head: .head.ref, stack: .stack}'\`.
+   On a rerun the lower pull requests may be already in a stack, and GitHub will not change their base: leave those as
+   they are, and never open a second stack.
+2. Rebase, from the bottom up. Start with \`git fetch origin\`, and record \`git rev-parse origin/<branch>\` for every
+   branch above. Then, for each entry above the bottom, in order:
+   - Run \`git fetch origin\`, so its stackBase is GitHub's current commit. If \`origin/<branch>\` is no longer its recorded
+     commit, someone else pushed: record "push refused" with their commits, and mark that entry and every entry above it "skipped".
+   - If the branch already contains \`origin/<stackBase>\`, it is "up to date".
+   - If \`git rev-list --merges origin/<stackBase>..<its recorded commit>\` prints anything, a second blocker was merged into
+     the branch. A rebase would copy that blocker's commits or keep a stale merge, so do not rebase it: record it as
+     "skipped" with the merge commit, and mark that entry and every entry above it "skipped".
+   - Otherwise start from GitHub's copy, never a stale local one, detached: \`git switch --detach origin/<branch>\`, which
+     the check above found is still its recorded commit, then \`git rebase origin/<stackBase>\`. Git skips the commits
+     whose change \`origin/<stackBase>\` already has.
+   - If the rebase conflicts, run \`git rebase --abort\` and record the branch, the commits and the files that conflict.
+     Never resolve a conflict. Mark that entry and every entry above it "skipped".
+   - Rerun the checks (${plan.checks.map(c => '`' + c + '`').join('; ') || 'the repository checks'}), then push with
+     \`git push --force-with-lease=<branch>:<its recorded commit> origin HEAD:refs/heads/<branch>\`, and return the pushed
+     commit as that rebase's headSha. If GitHub refuses the push, someone else pushed: record "push refused" with
+     their commits, and mark that entry and every entry above it "skipped".
+   After each branch, pushed or not, stay detached (\`git switch --detach\`), so no branch stays checked out here.
+   Do not touch the trunk.
+3. Set bases, from the bottom up, for each entry that is not skipped, not already in a stack, and whose base is not its
+   stackBase: \`gh api --method PATCH repos/${REPO}/pulls/<number> -f base=<stackBase>\`. Record each old and new base.
+4. Create the stack over the entries from the bottom up to the last one not skipped. If none of them is in a stack yet,
+   make one call: \`gh api --method POST repos/${REPO}/stacks --input -\` with \`{"pull_requests": [<numbers, bottom first>]}\`,
+   and return stack action "created" with its number. If the lower ones are already in a stack (a rerun), add the
+   others, listed from that stack's current top upward, with \`gh api --method POST repos/${REPO}/stacks/<stack number>/add\`,
+   retrying a 409 up to three times 30 seconds apart, and return action "added". If every entry is already in the stack,
+   return "none". If GitHub refuses a call, return action "refused" with GitHub's message, and change nothing else:
+   never unstack, and never retarget a pull request that is in a stack.
+5. Then read back every pull request's \`stack\` field (\`gh api repos/${REPO}/pulls/<number> --jq '{base: .base.ref, draft, stack}'\`)
+   and return each as pullRequests: number, base, draft, the stack's number, and the position GitHub gives.`, {
     label: 'sync stack', phase: 'Stack', model: OPUS, isolation: 'worktree', schema: SYNC_SCHEMA,
   })
   if (sync) {
     note(null, 'stack', 'decision', sync.decisions)
     note(null, 'stack', 'deviation', sync.deviations)
+    const st = sync.stack || { action: 'none' }
+    stack = { number: st.number ?? null, action: st.action, pullRequests: sync.pullRequests || [] }
+    if (st.action === 'refused') {
+      note(null, 'stack', 'deviation', [`GitHub refused the stack call: ${st.message || 'no message'}. Nothing else changed; the pull requests stay as they are, so fix the stack in GitHub.`])
+    } else if (st.action === 'none' && !(sync.pullRequests || []).some(p => p.stackNumber)) {
+      note(null, 'stack', 'deviation', ['The Stack phase made no GitHub stack, and no pull request reports one.'])
+    }
     // A rebase pushed after the fix loop moves that ticket's head to a commit no review saw and whose CI is
     // unknown, so the ticket is no longer clean.
     const plainBranch = b => String(b || '').trim().replace(/^origin\//, '')
@@ -819,7 +862,7 @@ Do not touch \`${BASE}\`. After each branch, pushed or not, stay detached
       note(r.ticket, 'stack', 'deviation', [`The stack sync rebased ${m.branch} onto ${m.onto} at ${m.headSha}, after the fix loop: no review saw that commit and its CI is unknown.`])
     }
   } else {
-    note(null, 'stack', 'deviation', ['The stack sync agent failed; fixes were not rebased up the stack.'])
+    note(null, 'stack', 'deviation', ['The stack sync agent failed; fixes were not rebased up the stack and no GitHub stack was made.'])
   }
 }
 
@@ -833,16 +876,20 @@ const summary = {
   line,
   tickets: results,
   skipped: plan.tickets.filter(t => !byNum[t.number]).map(t => t.number),
+  stack,
   stackSync: sync ? sync.rebases : null,
 }
+const bottomAlone = FEATURE ? `feature PR #${feature.number}` : `the bottom pull request, for ticket #${BUMP_TICKET},`
 const report = await tryRun(null, 'report', `Write the run report for this implementation run with \`company-skills:run-report\`.
 The run was unattended. Every entry below is a decision or a deviation from it; report each one with its
 analysis and impact. Entries whose step starts "fix loop:" come from the review-fix-loop run on that ticket's PR.
-Then, for the person: each PR, its place in the chain, its CI state and open findings; for each PR, what its
+Then, for the person: ${STACK_SIZE > 1 ? `the stack number, and each pull request from the bottom up, with its base, draft state and place as GitHub reports them
+(summary.stack.pullRequests; if there is no stack, say so and why), its CI state and open findings` : 'the pull request, its CI state and open findings'}; for each PR, what its
 fix loop did (fixLoop: why it stopped, its rounds and cap, the findings that came back, the findings that need
 a person's decision, the minor and pre-existing findings it reported and never fixed, the feedback from outside
 the trusted sources, the fixes no automated review looked at, and links to its own run report and PR comment);
-the merge order for the stack; and what waits on them (decisions, reviews, merges).
+${STACK_SIZE > 1 ? `the order to mark pull requests Ready: bottom up, so no draft sits below a ready one; the merge instruction: press Merge on the top pull request once every pull request is reviewed and green, so the whole stack lands together; and why: never merge ${bottomAlone} alone, because it carries the version bump and the Closes lines, so merging it alone would release a version, or close issues, without the rest;` : 'that the person marks it Ready and merges it once it is reviewed and green;'}
+and what waits on them (decisions, reviews, merges).
 Do not change any code, PR, or issue.
 
 Summary:

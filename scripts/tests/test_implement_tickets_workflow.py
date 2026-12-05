@@ -64,7 +64,10 @@ function canned(label, prompt) {
     return { branch, number: 50, url: 'https://example.test/pr/feature', headSha: 'fb', bumped: !SCENARIO.args.base,
              decisions: [], deviations: [] };
   }
-  if (label === 'sync stack') return { rebases: [], decisions: [], deviations: [] };
+  if (label === 'sync stack') {
+    return { rebases: [], stack: { number: 7, action: 'created', message: '' }, pullRequests: [],
+             decisions: [], deviations: [] };
+  }
   if (label === 'run report') return { status: 'ok', report: 'report' };
   throw new Error('no canned result for ' + label);
 }
@@ -192,8 +195,8 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
     def test_stack_phase_rebases_and_stops_on_a_conflict(self):
         # ADR 0015, amended for #284: fixes move up by rebase and a leased push, and a conflict is never resolved.
         r = run([ticket(2), ticket(3, [2])])
-        p = prompt(r, "sync stack")
-        self.assertIn("git rebase origin/<base>", p)
+        p = " ".join(prompt(r, "sync stack").split())
+        self.assertIn("git rebase origin/<stackBase>", p)
         self.assertIn("git switch --detach origin/<branch>", p)
         self.assertIn("a second blocker was merged into the branch", p)
         self.assertNotIn("--rebase-merges", p)
@@ -277,12 +280,13 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         r = run([ticket(2, labels=[])], tickets=[2])
         self.assertEqual(labels(r, "build"), ["build #2"])
 
-    def test_two_blockers_branch_from_one_and_merge_the_other(self):
-        r = run([ticket(2), ticket(3), ticket(4, [2, 3])])
-        p = prompt(r, "build #4")
-        self.assertIn("git fetch origin feat/2 feat/3", p)
-        self.assertIn("merge `origin/feat/3`", p)
-        self.assertEqual(by_ticket(r)[4]["base"], "feat/2")
+    def test_a_ticket_with_two_blockers_builds_on_the_later_one_in_the_line(self):
+        # #252: the line is 2, 3, 4, so 4 builds on 3 and no branch merges another in.
+        r = run([ticket(2), ticket(3), ticket(4, [3, 2])])
+        p = " ".join(prompt(r, "build #4").split())
+        self.assertIn("`git fetch origin feat/3`", p)
+        self.assertNotIn("merge `origin/", p)
+        self.assertEqual(by_ticket(r)[4]["base"], "feat/3")
 
     def test_stacks_on_an_open_blocker_outside_the_run(self):
         r = run([ticket(2, [9])], [{"number": 9, "state": "open", "openPrBranch": "feat/9"}])
@@ -462,6 +466,120 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertIn("Never merge a pull request", f)
         self.assertIn("never mark a PR ready for review", f)
         self.assertIn("never rebase or force-push a pushed branch", f)
+
+    # --- One GitHub stack, and how to merge it (#252) -------------------------------------------
+
+    def stack_entries(self, r):
+        p = prompt(r, "sync stack")
+        start = p.index("[\n")
+        return json.loads(p[start:p.index("\n]", start) + 2])
+
+    def test_the_line_is_blockers_first_then_ticket_number(self):
+        r = run([ticket(5, [3]), ticket(4, [3]), ticket(3), ticket(2)], planOnly=True)
+        self.assertEqual(r["out"]["line"], [2, 3, 4, 5])
+        r = run([ticket(2, [4]), ticket(3), ticket(4)], planOnly=True)
+        self.assertEqual(r["out"]["line"], [3, 4, 2])
+
+    def test_a_three_ticket_line_is_listed_bottom_first_from_the_feature_pr(self):
+        r = run([ticket(2), ticket(3, [2]), ticket(4, [3])])
+        self.assertIsNone(r["error"])
+        entries = self.stack_entries(r)
+        self.assertEqual([(e["place"], e["pr"], e["branch"], e["stackBase"]) for e in entries], [
+            (1, 50, "feat/1-spec", "main"),
+            (2, 102, "feat/2", "feat/1-spec"),
+            (3, 103, "feat/3", "feat/2"),
+            (4, 104, "feat/4", "feat/3"),
+        ])
+
+    def test_tickets_sharing_a_blocker_build_in_parallel_and_end_in_one_line(self):
+        r = run([ticket(2), ticket(4, [2]), ticket(3, [2])])
+        bases = {n: t["base"] for n, t in by_ticket(r).items()}
+        # Both build from their real blocker, in parallel ...
+        self.assertEqual(bases[3], "feat/2")
+        self.assertEqual(bases[4], "feat/2")
+        # ... and the Stack phase puts the higher number on the lower.
+        entries = self.stack_entries(r)
+        self.assertEqual([e["branch"] for e in entries], ["feat/1-spec", "feat/2", "feat/3", "feat/4"])
+        self.assertEqual(entries[3]["stackBase"], "feat/3")
+
+    def test_feature_branch_off_stacks_from_the_bottom_ticket_pr(self):
+        r = run([ticket(2), ticket(3, [2])], featureBranch=False)
+        entries = self.stack_entries(r)
+        self.assertEqual([(e["place"], e["pr"], e["stackBase"]) for e in entries], [(1, 102, "main"), (2, 103, "feat/2")])
+
+    def test_a_blocker_outside_the_run_sits_below_the_line(self):
+        r = run([ticket(2, [9]), ticket(3)], [{"number": 9, "state": "open", "openPrBranch": "feat/9"}])
+        self.assertIsNone(r["error"])
+        self.assertEqual(by_ticket(r)[2]["base"], "feat/9")
+        self.assertIn("sync stack", labels(r, "sync"))
+
+    def test_a_one_ticket_spec_makes_no_stack(self):
+        r = run([ticket(2)])
+        self.assertEqual(labels(r, "sync"), [])
+        self.assertIsNone(r["out"]["stack"])
+
+    def test_the_stack_phase_rebases_sets_bases_then_creates_the_stack_over_rest(self):
+        r = run([ticket(2), ticket(3, [2])])
+        p = " ".join(prompt(r, "sync stack").split())
+        self.assertIn("company-skills:stacking-pull-requests", p)
+        self.assertIn("--force-with-lease", p)
+        self.assertIn("mark that entry and every entry above it \"skipped\"", p)
+        self.assertIn("gh api --method PATCH repos/o/r/pulls/<number> -f base=<stackBase>", p)
+        self.assertIn("gh api --method POST repos/o/r/stacks", p)
+        self.assertIn("repos/o/r/stacks/<stack number>/add", p)
+        self.assertIn("read back every pull request's `stack` field", p)
+        # Bases are set while no pull request is in a stack yet.
+        self.assertLess(p.index("PATCH"), p.index("POST repos/o/r/stacks"))
+
+    def test_a_rerun_adds_new_pull_requests_to_the_top_of_the_existing_stack(self):
+        r = run([ticket(2), ticket(3, [2])], base="feat/1-old")
+        p = " ".join(prompt(r, "sync stack").split())
+        self.assertIn("already in a stack", p)
+        self.assertIn("/add", p)
+        self.assertIn("never open a second stack", p)
+
+    def test_a_refused_stack_call_is_a_deviation_and_changes_nothing_else(self):
+        sync = {"rebases": [], "stack": {"number": None, "action": "refused", "message": "422 cannot form a stack"},
+                "pullRequests": [], "decisions": [], "deviations": []}
+        r = run([ticket(2), ticket(3, [2])], overrides={"sync stack": sync})
+        self.assertIsNone(r["error"])
+        devs = [e["text"] for e in r["out"]["ledger"] if e["kind"] == "deviation" and e["step"] == "stack"]
+        self.assertTrue(any("refused" in t and "422 cannot form a stack" in t for t in devs), devs)
+        self.assertEqual(by_ticket(r)[2]["status"], "clean")
+        self.assertEqual(by_ticket(r)[3]["status"], "clean")
+
+    def test_the_stack_reaches_the_result_and_the_report(self):
+        sync = {"rebases": [], "stack": {"number": 7, "action": "created", "message": ""},
+                "pullRequests": [{"number": 50, "base": "main", "draft": True, "stackNumber": 7, "position": 1},
+                                 {"number": 102, "base": "feat/1-spec", "draft": True, "stackNumber": 7, "position": 2}],
+                "decisions": [], "deviations": []}
+        r = run([ticket(2), ticket(3, [2])], overrides={"sync stack": sync})
+        self.assertEqual(r["out"]["stack"]["number"], 7)
+        report = " ".join(prompt(r, "run report").split())
+        self.assertIn('"stackNumber": 7', prompt(r, "run report"))
+        self.assertIn("the stack number", report)
+        self.assertIn("each pull request from the bottom up, with its base, draft state and place as GitHub reports them", report)
+        self.assertIn("the order to mark pull requests Ready: bottom up", report)
+        self.assertIn("press Merge on the top pull request once every pull request is reviewed and green", report)
+        self.assertIn("never merge feature PR #50 alone", report)
+        self.assertNotIn("chain", report)
+
+    def test_without_a_feature_pr_the_report_names_the_bottom_ticket_pr(self):
+        r = run([ticket(2), ticket(3, [2])], featureBranch=False)
+        report = " ".join(prompt(r, "run report").split())
+        self.assertIn("press Merge on the top pull request", report)
+        self.assertIn("never merge the bottom pull request, for ticket #2, alone", report)
+
+    def test_no_prompt_forbids_gh_stack_and_every_prompt_keeps_the_rules(self):
+        r = run([ticket(2), ticket(3, [2])])
+        for c in r["calls"]:
+            text = " ".join(c["prompt"].split())
+            with self.subTest(c["label"]):
+                self.assertNotRegex(text, r"(?i)(never|do not|don't) (use |run )?`?gh stack")
+                if "Rules for every step of this run" in text:
+                    self.assertIn("Never merge a pull request", text)
+                    self.assertIn("never mark a PR ready for review", text)
+                    self.assertIn("never rebase or force-push a pushed branch unless this prompt says to (only the Stack phase does)", text)
 
     # --- Review phase: no review requests and no waits for a review (#225) ----------------------
 

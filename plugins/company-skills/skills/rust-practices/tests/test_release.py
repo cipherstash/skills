@@ -17,6 +17,9 @@ REPO = SKILL.parents[3]
 UPSTREAM = "rust-engineer"
 CATALOGS = (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json")
 BUNDLED_LISTS = ("CLAUDE_BUNDLED_PLUGINS", "CODEX_BUNDLED_PLUGINS")
+# The release that adds rust-practices and drops rust-engineer. Later releases keep its README note, so the tests pin
+# it rather than read the plugin version, which goes up with every release.
+RELEASE = "0.26.0"
 # The bundled plugins that stay after this release (the ticket's first criterion).
 KEPT = {
     "CLAUDE_BUNDLED_PLUGINS": {"differential-review", "insecure-defaults", "code-improver", "plugin-dev", "python-pro"},
@@ -65,10 +68,6 @@ def readme_section(readme: str, heading: str) -> str:
     return after(readme, f"\n## {heading}\n").split("\n## ", 1)[0]
 
 
-def version_tuple(text: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in text.split("."))
-
-
 class UpstreamPluginRemovedTests(unittest.TestCase):
     def test_notice_names_the_upstream_plugin(self):
         self.assertIn(f"skills/{UPSTREAM}", (SKILL / "NOTICE").read_text(encoding="utf-8"))
@@ -98,7 +97,6 @@ class ReadmeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.readme = (REPO / "README.md").read_text(encoding="utf-8")
-        cls.version = json.loads((REPO / "plugins/company-skills/plugin.json").read_text(encoding="utf-8"))["version"]
         cls.bundled = readme_section(cls.readme, "Bundled language practice skills")
         cls.note = after(cls.bundled, f"removes the bundled `{UPSTREAM}` plugin").split("\n0.", 1)[0]
 
@@ -140,10 +138,10 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("rust-practices", self.note)
         self.assertIn(f"Plugin {UPSTREAM} not found in marketplace company", self.note)
 
-    def test_the_release_is_named_no_earlier_than_the_manifests(self):
-        # This ticket bumps no version: the main PR does, and names the same release. So the README names a release
-        # at or above the one the manifests carry, never a past one.
-        self.assertGreaterEqual(version_tuple(self.release()), version_tuple(self.version))
+    def test_the_note_names_the_release_that_drops_rust_engineer(self):
+        # The note names the release that made the change. Comparing it with the plugin version would fail once a
+        # later release raises that version, as it did for typescript-practices (3f238ad).
+        self.assertEqual(self.release(), RELEASE)
 
     def test_update_note_covers_any_release_before_this_one(self):
         # A range that ends at a named release goes stale as main moves, as it did for typescript-pro (#234).

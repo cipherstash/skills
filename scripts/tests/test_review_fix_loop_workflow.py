@@ -309,6 +309,42 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r, "fix"), [])
         self.assertEqual(r["out"]["stop"], "nothing open")
 
+    def test_fix_all_sends_minor_findings_to_review_fix_but_never_pre_existing_ones(self):
+        minor = finding("M1", "km", severity="minor")
+        old = finding("P1", "kp", severity="critical", pre_existing=True)
+        for value in ("all", "ALL"):
+            with self.subTest(fix=value):
+                r = run({"audit r1": audit("h0", finding("F1", "k1"), minor, old),
+                         "audit r2": audit("h1", old)}, fix=value)
+                self.assertIsNone(r["error"])
+                fix = prompt(r, "fix r1")
+                self.assertIn("confirmed critical, major and minor findings", fix)
+                self.assertIn('"F1"', fix)
+                self.assertIn('"M1"', fix)
+                self.assertNotIn('"P1"', fix)
+                self.assertEqual(r["out"]["fix"], "all")
+                self.assertEqual(r["out"]["stop"], "nothing open")
+                self.assertEqual([f["id"] for f in r["out"]["reportOnly"]], ["P1"])
+
+    def test_fix_all_lets_a_minor_finding_alone_keep_the_run_going(self):
+        r = run({"audit r1": audit("h0", finding("M1", "km", severity="minor")),
+                 "audit r2": audit("h1")}, fix="all")
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "fix"), ["fix r1"])
+        self.assertEqual(r["out"]["rounds"][0]["fixed"], ["M1"])
+
+    def test_without_fix_all_the_run_says_it_fixes_critical_and_major_only(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "audit r2": audit("h1")})
+        self.assertEqual(r["out"]["fix"], "critical and major")
+        self.assertIn("confirmed critical and major findings", prompt(r, "fix r1"))
+
+    def test_fix_must_be_all_or_left_out(self):
+        for bad in ("minor", "", True, 1):
+            with self.subTest(fix=bad):
+                r = run(fix=bad)
+                self.assertIn("args.fix", r["error"] or "")
+                self.assertEqual(r["calls"], [])
+
     def test_failing_ci_keeps_the_run_going(self):
         r = run({"audit r1": audit("h0", ci="failed")})
         self.assertEqual(labels(r, "fix"), ["fix r1"])
@@ -2375,6 +2411,12 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         for path in (self.SKILL, ROOT / "AGENTS.md", ROOT / "README.md", SKILL_DIR / "tests" / "prompts.md"):
             with self.subTest(path=path.name):
                 self.assertNotIn("Trusted team", path.read_text())
+
+    def test_skill_documents_the_fix_all_option(self):
+        text = " ".join(self.SKILL.read_text().split())
+        self.assertIn("[fix all]", text)
+        self.assertIn("`fix all` sets `fix` to `\"all\"`", text)
+        self.assertIn("Pre-existing findings, about code the pull request does not change, are reported and never fixed either way", text)
 
     def test_readme_lists_the_skill_for_claude_code_only(self):
         text = (ROOT / "README.md").read_text()

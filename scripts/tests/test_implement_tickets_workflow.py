@@ -718,6 +718,30 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(t[2]["status"], "clean")
         self.assertEqual(t[2]["head"], "f2")
 
+    # --- Continuing an open PR fetches its branch first (#312) ------------------------------------
+
+    def fetch_line(self, r, label):
+        return next(line for line in prompt(r, label).splitlines() if "git fetch origin" in line)
+
+    def test_the_build_fetches_the_open_prs_branch_before_continuing_it(self):
+        open_pr = {"number": 9, "url": "u", "branch": "feat/2-old", "merged": False, "headRepo": "o/r"}
+        r = run([ticket(2, open_pr=open_pr)])
+        self.assertIsNone(r["error"])
+        self.assertIn("`git fetch origin main feat/2-old`", self.fetch_line(r, "build #2"))
+        build = " ".join(prompt(r, "build #2").split())
+        self.assertIn("check out the existing PR branch `feat/2-old` from `origin/feat/2-old`", build)
+        self.assertIn("`git switch -C feat/2-old origin/feat/2-old`", build)
+
+    def test_the_build_fetch_is_unchanged_without_an_open_pr(self):
+        r = run([ticket(2), ticket(3, [2])])
+        self.assertIn("`git fetch origin main`,", self.fetch_line(r, "build #2"))
+        self.assertIn("`git fetch origin feat/2`,", self.fetch_line(r, "build #3"))
+        # A merged PR or a fork's PR is not continued, so its branch is not fetched.
+        for pr in ({"number": 9, "url": "u", "branch": "feat/2-old", "merged": True, "headRepo": "o/r"},
+                   {"number": 9, "url": "u", "branch": "feat/2-old", "merged": False, "headRepo": "x/r"}):
+            r = run([ticket(2, open_pr=pr)])
+            self.assertNotIn("feat/2-old", self.fetch_line(r, "build #2"))
+
     def test_bad_argument_types_stop_before_any_work_with_a_clear_error(self):
         # IT-F10: a direct caller's string tickets or relative fixLoop.
         for extra, name in (({"tickets": "57,58"}, "args.tickets"), ({"tickets": [57, "x"]}, "args.tickets"),

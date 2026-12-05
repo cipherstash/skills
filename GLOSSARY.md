@@ -97,7 +97,7 @@ A workflow that takes the review feedback already on a pull request through audi
 _Avoid_: Review loop, autofix
 
 **Round**:
-The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed critical and major findings and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number.
+The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default the critical and major findings about the change) and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number.
 _Avoid_: Iteration, pass, cycle
 
 **Trusted feedback**:
@@ -105,7 +105,7 @@ Review feedback that a fix loop acts on: comments from people with write access 
 _Avoid_: Authorised comments, valid feedback
 
 **Pre-existing finding**:
-A finding about code the pull request did not change. A fix loop reports it and never fixes it, whatever its severity.
+A finding about code the pull request did not change. By default a fix loop reports it and never fixes it, whatever its severity; a run with `scope all` fixes it like any other finding at or above its severity setting.
 _Avoid_: Legacy issue, out-of-scope finding
 
 ## Run reports

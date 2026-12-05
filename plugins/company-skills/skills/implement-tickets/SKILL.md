@@ -1,7 +1,7 @@
 ---
 name: implement-tickets
 description: "Runs the implement-tickets workflow, which builds a spec's ready-for-agent tickets into a chain of draft PRs, reviews each one, works its review feedback through with the review-fix-loop workflow, and writes a run report. Claude Code only. Started by the person, never by the model."
-argument-hint: "<spec issue number> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [agents <n>] [routine on|off]"
+argument-hint: "<spec issue number> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [agents <n>]"
 disable-model-invocation: true
 ---
 
@@ -24,11 +24,12 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
    - `base <branch>` sets `base`;
    - `rounds <n>` sets `maxFixRounds`, the fix loop's round cap on each PR. Leave it out for the default of 3, the fix loop's own;
    - `agents <n>` sets `agents` as a number: how many agents run at once, with a default of 4. When what follows `agents` is not a number, pass it as the text typed, such as `"lots"`, and never correct it. When nothing follows `agents`, or another setting's keyword does, pass `""`, and parse that keyword as its own setting. Either way the script stops the run before any agent starts and names the bad value. The runtime's own cap still applies on top: it may run fewer agents than asked;
-   - `routine on` or `routine off` sets `routine` to true or false. Leave it out to let the run check for `.github/workflows/claude-review.yml`.
 
    With no spec and no tickets, stop and say the run needs the spec issue number, and start nothing. Pass `args` as a JSON object, not a string.
 3. In the current working directory, run `sh "${CLAUDE_SKILL_DIR}/../review-fix-loop/scripts/stage-workflows.sh" implement-tickets`. It copies both installed scripts into one new private directory that Workflow can read and prints that directory's absolute path. If staging fails, stop and report the error. Set `args.fixLoop` to `<printed directory>/review-fix-loop.js`. Call Workflow with `scriptPath` set to `<printed directory>/implement-tickets.js` and `args`. Say in one line that it has started, and what it will build.
 4. Keep both files until the parent workflow finishes so each nested Fix phase can load the loop. On completion or launch failure, remove the two staged files, the directory's `.gitignore`, and the empty directory. Report any cleanup failure with the path. When the run finishes, give the person its run report. List each PR it opened or updated, with its place in the chain, CI state, and open findings, and why its fix loop stopped. Name each entry in the returned `worktreesLeft`, an agent worktree that may remain, with its path. A later stacking-pull-requests run in this session may detach a stack branch in the worktree when the worker has returned and its path matches the record. An entry without a path gives no authority to detach. Tell the person that `git worktree remove <path>` removes each one once nothing in it is needed.
+
+The run never requests a review and never waits for one. Its PRs are drafts, so before each fix loop it waits for CI only. The repository's automated reviewer reviews a PR once a person marks it ready.
 
 Each PR's Fix phase is one `review-fix-loop` run (ADR 0014), so every PR is fixed under the fix loop's rules: it acts only on trusted feedback, never requests a review, and leaves the PR a draft. Before it starts, the run posts its independent review to the PR with `review-post`, so the fix loop audits those findings with the rest. The fix loop acts on them only when the account the run posts as is trusted; when it is not, the run records a deviation that those findings were not acted on. Each fix loop also writes its own run report and posts one comment on its PR.
 

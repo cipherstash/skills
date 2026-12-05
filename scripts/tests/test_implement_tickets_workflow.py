@@ -57,7 +57,7 @@ function canned(label, prompt) {
   }
   if (label.startsWith('post review')) return { posted: true, url: 'https://example.test/review/' + n, decisions: [], deviations: [] };
   if (label.startsWith('wait')) {
-    return { headSha: 'b' + n, routineReviewLanded: true, ci: 'passed', failingChecks: [], deviations: [] };
+    return { headSha: 'b' + n, ci: 'passed', failingChecks: [], deviations: [] };
   }
   if (label === 'sync stack') return { rebases: [], decisions: [], deviations: [] };
   if (label === 'run report') return { status: 'ok', report: 'report' };
@@ -122,21 +122,20 @@ def ticket(number, blocked_by=(), labels=("ready-for-agent",), state="open", ope
     }
 
 
-def plan(tickets, blocker_states=(), review_routine=True):
+def plan(tickets, blocker_states=()):
     return {
         "repo": "o/r", "defaultBranch": "main", "spec": {"number": 1, "title": "spec"},
-        "reviewRoutine": review_routine,
         "tickets": tickets, "blockerStates": list(blocker_states),
         "checks": ["make test"], "decisions": [], "deviations": [],
     }
 
 
-def run(ticket_list, blocker_states=(), overrides=None, review_routine=True, plan_extra=None, **extra_args):
+def run(ticket_list, blocker_states=(), overrides=None, plan_extra=None, **extra_args):
     body = SCRIPT.read_text().replace("export const meta", "const meta", 1)
     source = HARNESS.replace("/*SCRIPT*/", body)
     scenario = {
         "args": {"spec": 1, "fixLoop": FIX_LOOP, **extra_args},
-        "plan": {**plan(ticket_list, blocker_states, review_routine), **(plan_extra or {})},
+        "plan": {**plan(ticket_list, blocker_states), **(plan_extra or {})},
         "overrides": overrides or {},
     }
     result = subprocess.run(
@@ -306,35 +305,57 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual([c["label"] for c in r["calls"]], ["plan"])
         self.assertEqual(r["out"]["inScope"], [2])
 
-    def test_waits_again_until_the_routine_review_lands(self):
-        pending = {"headSha": "b2", "routineReviewLanded": False, "ci": "pending", "failingChecks": [],
-                   "deviations": []}
-        r = run([ticket(2)], overrides={"wait #2.1": pending})
-        self.assertEqual(labels(r, "wait"), ["wait #2.1", "wait #2.2"])
+    # --- Review phase: no review requests and no waits for a review (#225) ----------------------
 
-    def test_without_the_routine_waits_for_ci_only_and_requests_no_review(self):
-        r = run([ticket(2)], routine=False)
+    def test_no_agent_is_asked_to_request_a_review_or_wait_for_one(self):
+        # The Claude review routine ignores a request from the agent account itself, and GitHub refuses a
+        # review request to a PR's own author, so the run never asks for one; ADR 0014's reviewer reviews a
+        # push to a ready PR on its own.
+        for scenario in ([ticket(2)], [ticket(2), ticket(3, [2])]):
+            r = run(scenario)
+            self.assertIsNone(r["error"])
+            for c in r["calls"]:
+                with self.subTest(c["label"]):
+                    text = " ".join(c["prompt"].split())
+                    self.assertNotIn("cipherstash-agent", text)
+                    self.assertNotIn("claude-review.yml", text)
+                    self.assertNotIn("review routine", text)
+                    self.assertNotIn("request a review from", text)
+                    self.assertNotIn("Wait up to 15 minutes for a submitted review", text)
+
+    def test_the_pr_step_requests_no_review(self):
+        pr = " ".join(prompt(run([ticket(2)]), "pr #2").split())
+        self.assertIn("Keep it a draft. Request no review", pr)
+
+    def test_the_review_phase_waits_for_ci_only(self):
+        r = run([ticket(2)])
         self.assertIsNone(r["error"])
-        # Polling stays with haiku: one CI-only wait, no routine review request anywhere.
         self.assertEqual(labels(r, "wait"), ["wait #2.1"])
         wait = next(c for c in r["calls"] if c["label"] == "wait #2.1")
         self.assertEqual(wait["model"], "haiku")
-        self.assertIn("Check CI on pull request #", wait["prompt"])
-        for c in r["calls"]:
-            self.assertNotIn("cipherstash-agent", c["prompt"], c["label"])
+        text = " ".join(wait["prompt"].split())
+        self.assertIn("Check CI on pull request #", text)
+        self.assertIn("do not request a review", text)
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
-    def test_without_the_routine_waits_again_while_ci_is_pending(self):
-        pending = {"headSha": "b2", "routineReviewLanded": False, "ci": "pending", "failingChecks": [],
-                   "deviations": []}
-        r = run([ticket(2)], routine=False, overrides={"wait #2.1": pending})
+    def test_the_review_phase_waits_again_while_ci_is_pending(self):
+        pending = {"headSha": "b2", "ci": "pending", "failingChecks": [], "deviations": []}
+        r = run([ticket(2)], overrides={"wait #2.1": pending})
         self.assertEqual(labels(r, "wait"), ["wait #2.1", "wait #2.2"])
 
-    def test_without_the_routine_finished_ci_ends_the_wait(self):
-        done = {"headSha": "b2", "routineReviewLanded": False, "ci": "passed", "failingChecks": [],
-                "deviations": []}
-        r = run([ticket(2)], routine=False, overrides={"wait #2.1": done})
-        self.assertEqual(labels(r, "wait"), ["wait #2.1"])
+    def test_finished_ci_ends_the_wait(self):
+        for ci in ("passed", "failed", "none"):
+            done = {"headSha": "b2", "ci": ci, "failingChecks": [], "deviations": []}
+            r = run([ticket(2)], overrides={"wait #2.1": done})
+            self.assertEqual(labels(r, "wait"), ["wait #2.1"], ci)
+
+    def test_the_routine_argument_is_gone(self):
+        self.assertNotIn("routine", SCRIPT.read_text())
+        text = (SKILL_DIR / "SKILL.md").read_text()
+        self.assertNotIn("routine", text)
+        r = run([ticket(2)])
+        self.assertNotIn("reviewRoutine", json.dumps(r["out"]))
+        self.assertFalse(any("routine" in e["text"].lower() for e in r["out"]["ledger"]))
 
     def test_ci_that_has_not_passed_is_not_clean(self):
         for ci in ("pending", "failed", "unknown"):
@@ -347,37 +368,6 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         for ci in ("passed", "none"):
             r = run([ticket(2)], overrides={"fix loop #2": {"ci": ci}})
             self.assertEqual(by_ticket(r)[2]["status"], "clean", ci)
-
-    def test_plan_looks_for_the_routine_workflow(self):
-        r = run([ticket(2)])
-        self.assertIn(".github/workflows/claude-review.yml", prompt(r, "plan"))
-
-    def test_routine_defaults_to_whether_the_repository_has_it(self):
-        # This repository has the routine, so its Plan agent reports it and the run waits for it.
-        self.assertTrue((ROOT / ".github" / "workflows" / "claude-review.yml").is_file())
-        with_routine = run([ticket(2)], review_routine=True)
-        self.assertEqual(labels(with_routine, "wait"), ["wait #2.1"])
-        self.assertIn("cipherstash-agent", prompt(with_routine, "pr #2"))
-        without = run([ticket(2)], review_routine=False)
-        self.assertNotIn("cipherstash-agent", prompt(without, "pr #2"))
-        self.assertNotIn("cipherstash-agent", prompt(without, "wait #2.1"))
-
-    def test_routine_arg_overrides_what_the_plan_found(self):
-        r = run([ticket(2)], review_routine=False, routine=True)
-        self.assertEqual(labels(r, "wait"), ["wait #2.1"])
-        r = run([ticket(2)], review_routine=True, routine=False)
-        self.assertNotIn("cipherstash-agent", prompt(r, "wait #2.1"))
-
-    def test_routine_is_off_when_the_plan_does_not_say(self):
-        r = run([ticket(2)], review_routine=None)
-        self.assertNotIn("cipherstash-agent", prompt(r, "wait #2.1"))
-
-    def test_routine_off_note_does_not_invent_what_the_plan_found(self):
-        r = run([ticket(2)], review_routine=None)
-        texts = [e["text"] for e in r["out"]["ledger"]]
-        self.assertFalse(any("found no" in t for t in texts), texts)
-        self.assertIn("deviation", [e["kind"] for e in r["out"]["ledger"]
-                                    if "did not report" in e["text"]])
 
     def test_build_and_review_name_a_fallback_without_mattpocock_skills(self):
         r = run([ticket(2)])
@@ -729,9 +719,8 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(t[2]["head"], "f2")
 
     def test_bad_argument_types_stop_before_any_work_with_a_clear_error(self):
-        # IT-F10: a direct caller's string tickets, string routine or relative fixLoop.
+        # IT-F10: a direct caller's string tickets or relative fixLoop.
         for extra, name in (({"tickets": "57,58"}, "args.tickets"), ({"tickets": [57, "x"]}, "args.tickets"),
-                            ({"routine": "off"}, "args.routine"),
                             ({"fixLoop": "review-fix-loop.js"}, "args.fixLoop")):
             with self.subTest(extra=extra):
                 r = run([ticket(2)], **extra)
@@ -819,8 +808,8 @@ class ImplementTicketsReadmeTest(unittest.TestCase):
         # Neither dependency is required: each has a fallback the script names.
         self.assertIn("`mattpocock-skills`", section)
         self.assertIn("follow its steps themselves", section)
-        self.assertIn("`routine`", section)
-        self.assertIn(".github/workflows/claude-review.yml", section)
+        self.assertNotIn("routine", section)
+        self.assertNotIn(".github/workflows/claude-review.yml", section)
         self.assertNotIn("45 minutes", section)
 
 

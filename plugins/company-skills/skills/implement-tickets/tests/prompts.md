@@ -7,7 +7,6 @@
 - `/company-skills:implement-tickets 56`: starts the workflow with `{spec: 56, fixLoop: "<staging directory>/review-fix-loop.js"}`, the absolute path of the staged fix loop. Every case below passes `fixLoop` the same way.
 - `/company-skills:implement-tickets 56 plan`: starts it with `{spec: 56, planOnly: true}` and returns the plan without building.
 - `/company-skills:implement-tickets tickets 57,58 base feat/x rounds 5`: starts it with `{tickets: [57, 58], base: "feat/x", maxFixRounds: 5}`, and each PR's fix loop runs at most 5 rounds.
-- `/company-skills:implement-tickets 56 routine off`: starts it with `{spec: 56, routine: false}`.
 - `/company-skills:implement-tickets 56 agents 12`: starts it with `{spec: 56, agents: 12}`, so up to 12 agents run at once, within the runtime's own cap.
 - `/company-skills:implement-tickets 56 agents lots`: starts it with `{spec: 56, agents: "lots"}`, and the script stops before any agent starts with an error naming `"lots"`.
 - `/company-skills:implement-tickets 56 agents rounds 3`: starts it with `{spec: 56, agents: "", maxFixRounds: 3}`, and the script stops before any agent starts with an error naming `""`.
@@ -25,7 +24,7 @@
 - If either script is missing from the installed plugin, the skill stops and names the path it checked. It never searches the working directory for a copy.
 - In Codex, the skill says that workflows need Claude Code and stops.
 - When the run ends, the reply gives the run report and lists each PR with its place in the chain, CI state, and open findings.
-- In a repository without `.github/workflows/claude-review.yml`, the run requests no review from `cipherstash-agent` and does not wait for one. A haiku step waits for CI only, and the fix loop audits the posted independent review, the PR's threads and CI.
+- The run never requests a review and never waits for one, whether or not the repository has an automated reviewer. A haiku step waits for CI only, and the fix loop audits the posted independent review, the PR's threads and CI.
 - Without the `mattpocock-skills` plugin, the build and review agents follow its `tdd` and `code-review` steps themselves and record a deviation.
 - Each PR's Fix phase is one `review-fix-loop` run, started as a nested workflow with that PR and the round cap: 3 by default, or the `rounds <n>` the command gave. implement-tickets runs no `review-audit` or `review-fix` rounds of its own.
 - Before the fix loop starts, the independent review is posted to the PR with `review-post`, so the fix loop audits its findings with the rest of the PR's feedback.

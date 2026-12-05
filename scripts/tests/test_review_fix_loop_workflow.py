@@ -2382,6 +2382,52 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn("Trusted team", path.read_text())
 
+    def in_session(self):
+        text = self.SKILL.read_text()
+        start = text.index("## Running the rounds in this session")
+        return " ".join(text[start:text.index("## Trusted feedback")].split())
+
+    def test_in_session_resolve_filters_threads_and_replies_with_the_fixing_commit(self):
+        # PR #301 review: the in-session path handed review-resolve the whole audit report.
+        text = self.in_session()
+        self.assertNotIn("then `company-skills:review-resolve` with that report", text)
+        self.assertIn("raised by a trusted comment", text)
+        self.assertIn("counts as fixed", text)
+        self.assertIn("keeps the whole thread open", text)
+        self.assertIn("naming its fixing commit", text)
+        self.assertIn("No thread is resolved on the first audit", text)
+
+    def test_in_session_every_stop_ends_with_the_report_and_the_closing_comment(self):
+        # PR #301 review: only the round-cap stop wrote a report and posted the closing comment.
+        text = self.in_session()
+        self.assertNotIn("Stop at the round cap and list what is still open. Then remove", text)
+        self.assertIn("However the run stops", text)
+        self.assertIn("`company-skills:run-report`", text)
+        self.assertIn("links the run report", text)
+
+    def test_in_session_keeps_commits_a_push_did_not_take(self):
+        # PR #301 review: a refused push followed by removing the worktree lost the fix commits.
+        text = self.in_session()
+        self.assertIn("git branch review-fix-loop/pr-<number>-r<round> HEAD", text)
+        self.assertIn("merge it into the detached commit when that loses nothing", text)
+        self.assertLess(text.index("git branch review-fix-loop/pr-<number>-r<round> HEAD"),
+                        text.index("remove each fix worktree"))
+
+    def test_in_session_never_calls_a_head_clean_with_ci_running_or_untrusted(self):
+        # PR #301 review: CI still running, or failing only in untrusted checks, ended as nothing open.
+        text = self.in_session()
+        self.assertIn("`CI still running`", text)
+        self.assertIn("`CI failing, not trusted`", text)
+        self.assertIn("never call the head clean", text)
+
+    def test_in_session_handoff_carries_the_trusted_comments_own_text(self):
+        # PR #301 review: the in-session handoff was built from the audit's wording.
+        text = self.in_session()
+        self.assertIn("never the audit's wording", text)
+        self.assertIn("`gh api`", text)
+        self.assertIn("check its author", text)
+        self.assertIn("shares this session's context", text)
+
     def test_readme_lists_the_skill_for_claude_code_only(self):
         text = (ROOT / "README.md").read_text()
         self.assertIn("| `review-fix-loop` |", text)

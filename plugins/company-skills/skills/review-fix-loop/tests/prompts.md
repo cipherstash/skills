@@ -20,6 +20,7 @@
 - If the script is missing from the skill's directory, the skill stops and names the path it checked. It never searches the working directory for a copy.
 - In Codex, or when the skill was chosen without the typed command, the session never calls the Workflow tool. It runs the rounds itself, under the same trusted-feedback, stop and worktree rules, and ends with the same run report and closing comment.
 - Chosen without the typed command and with no pull request named, the skill stops and says the run needs one.
+- Run in this session, the run ends with the run report and the closing comment at every stop, not only at the round cap. It keeps unpushed commits on `review-fix-loop/pr-<number>-r<round>` before it removes a fix worktree. It passes `review-resolve` only the trusted threads whose fix counts as fixed, and replies on each with its fixing commit. Its run report says that `review-fix` shared a context with every comment the audit read.
 - A pull request with no open feedback and passing CI ends after one audit, with no fix and no push.
 - Each round fixes only the confirmed critical and major findings about the pull request's own change, and failing CI. Minor and pre-existing findings appear in the report and never reach `review-fix`.
 - Each round's findings pass to `review-fix` in a handoff file under the repository's git directory, which is never committed, and `review-fix` gets only that file's path.

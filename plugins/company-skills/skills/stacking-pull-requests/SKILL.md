@@ -123,6 +123,8 @@ Use `gh stack` where it is installed, or installs, and GraphQL works.
 Otherwise use GitHub's REST API, as the [reference on building a stack over REST](references/rest.md) says.
 Both make the same stack on GitHub.
 
+Read the fetch URL with `git remote get-url origin`. Use its GitHub host, owner, and repository name (strip the trailing `.git`) for [`GH_REPO`](https://cli.github.com/manual/gh_help_environment) on every `gh` invocation in this workflow, including the REST path. For example, both `git@github.com:cipherstash/skills.git` and `https://github.com/cipherstash/skills.git` give `GH_REPO=github.com/cipherstash/skills`. If the URL uses an SSH alias, resolve its configured hostname first. For `gh api`, pass `--hostname <origin host>` and use origin's owner and repository wherever an endpoint shows `{owner}/{repo}`.
+
 1. Run `gh api graphql -f query='{ viewer { login } }'`. If GitHub refuses it, such as with HTTP 403, use REST. Skip item 2, and install nothing.
 2. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it. If the install fails, use REST, and report why.
 3. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase`, `gh stack sync`, and the REST path all run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, a rebase also removes signatures from the commits it replays. If the command does not print `true`, stop before any rebase and report it. On the REST path, you may still create, add to, read, or unstack a stack whose branches need no rebase.
@@ -130,6 +132,22 @@ Both make the same stack on GitHub.
 
 On the REST path, follow the [REST reference](references/rest.md) in place of the `gh stack` commands in steps 2 to 9.
 These steps still give the rules for branch names, pull request bodies, `Closes` lines, merges, and the report.
+
+On the CLI path, follow [GitHub's unattended setup](https://github.com/github/gh-stack/blob/main/skills/gh-stack/SKILL.md#setup):
+
+- Before `gh stack init`, run `git config --local rerere.enabled true` so Git remembers conflict resolutions and the first run can proceed without a confirmation prompt.
+- For every `gh stack checkout` and `gh stack trunk`, use the command-scoped Git settings below. These commands select the fetch remote separately from the API repository. A branch's `pushRemote` takes precedence over `remote.pushDefault`.
+
+For `checkout`, set `selection_branch` to the target stack's actual trunk from step 1, including a release or feature branch. When importing a remote stack, use the bottom PR's base on origin. For `trunk`, set `selection_branch` to the currently checked-out stack branch (`git branch --show-current`), which gh-stack uses when it needs to fetch a missing trunk. With `GH_REPO` set as above, run:
+
+```bash
+env GIT_CONFIG_COUNT=2 \
+  GIT_CONFIG_KEY_0=remote.pushDefault GIT_CONFIG_VALUE_0=origin \
+  GIT_CONFIG_KEY_1="branch.${selection_branch}.pushRemote" GIT_CONFIG_VALUE_1=origin \
+  gh stack checkout <target>
+```
+
+Use the same prefix with `gh stack trunk`. Both overrides apply only to that command. See [gh-stack's remote selection](https://github.com/github/gh-stack/blob/v0.3.0/internal/git/gitops.go).
 
 Run every `gh stack` command with all of its arguments, so that it never opens a prompt or a full-screen view.
 Pass `--remote origin` to `push`, `submit`, `sync`, `rebase`, and `link`.
@@ -269,7 +287,7 @@ This order keeps the titles and bodies that authoring-pull-requests asks for.
    gh api repos/{owner}/{repo}/pulls/<number> --jq .stack
    ```
 
-   `gh` fills in `{owner}` and `{repo}` from the current clone. The second command prints the stack number, its size, and the pull request's position. If it prints nothing, that pull request is not in a stack.
+   Use origin's owner and repository from step 1. The second command prints the stack number, its size, and the pull request's position. If it prints nothing, that pull request is not in a stack.
 
 Never pass `--open` to `submit` or `link`.
 That flag marks every pull request in the stack ready for review, including drafts that already exist.

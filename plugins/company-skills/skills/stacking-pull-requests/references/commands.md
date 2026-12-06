@@ -6,7 +6,7 @@ SKILL.md names the gh-stack version these commands were checked against.
 ## Commands that never prompt
 
 Some commands open a prompt or a full-screen view when they detect a terminal.
-Give every command its arguments.
+Complete the CLI setup in step 1 of SKILL.md first, then give each command its arguments.
 
 | Run this | Not this |
 |---|---|

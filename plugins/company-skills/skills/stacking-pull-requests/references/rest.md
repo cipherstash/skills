@@ -26,7 +26,7 @@ The calls were checked against GitHub's [REST page on stacks](https://docs.githu
 - Push every branch you changed in one call, with a lease on each, as [Push rebased branches](#push-rebased-branches) says. Never write a bare `--force`.
 - After the bottom pull request merges, GitHub rebases the rest of the stack itself. [Keep GitHub's commits](../SKILL.md#keep-githubs-commits) in SKILL.md says how to move the local branches onto GitHub's commits, with [Read a stack back](#read-a-stack-back) in place of its last item.
 - Before each push, run the signature check in step 2 of SKILL.md.
-- `gh` fills in `{owner}` and `{repo}` from the current clone.
+- Use origin’s API host, owner, and repository from step 1 for every endpoint.
 
 ## Create a stack
 

@@ -1,5 +1,24 @@
 #!/usr/bin/env python3
-"""Run a stack command with a pre-push hook that checks the recorded remote tips."""
+"""Guard stack pushes against the remote branch tips recorded before a rewrite.
+
+Run in the target repository with Python 3, Git and the gh-stack extension.
+Set GH_REPO to origin's repository before running a stack operation.
+
+  record BRANCH [BRANCH ...]   Write one branch=oid line per branch to stdout.
+  push LEASE_FILE             Run gh stack push against origin.
+  submit LEASE_FILE           Run gh stack submit --auto against origin.
+  sync LEASE_FILE [--prune]   Run gh stack sync against origin.
+
+Save successful record output to a private lease file for this run. An empty
+OID means the branch must still be absent on origin. The pre-push hook checks
+every proposed ref before forwarding the original input to the repository's
+hook. Other Git hooks run with the original hook configuration as well.
+
+A successful operation exits 0. Invalid input, a missing dependency, or a
+rejected pre-push hook exits 1 with a diagnostic. Otherwise the script passes
+through the stack command's output and exit status. Check sync output and
+published tips as directed in the skill, even when sync exits 0.
+"""
 
 import json
 import os
@@ -85,13 +104,23 @@ def record(branches):
 def run_guard(args):
     if args[:1] == ["record"]:
         return record(args[1:])
-    if "--" not in args:
-        raise ValueError("usage: guard_push.py BRANCH=OID [BRANCH=OID ...] -- COMMAND ...")
-    split = args.index("--")
-    if split == 0 or split + 1 == len(args):
-        raise ValueError("supply each expected branch tip and a command")
+    if args == ["--help"]:
+        print(__doc__)
+        return 0
+    if len(args) < 2 or args[0] not in ("push", "submit", "sync"):
+        raise ValueError("expected record, push, submit or sync; see --help")
+    operation, lease_file, *options = args
+    if options and (operation != "sync" or options != ["--prune"]):
+        raise ValueError("only sync accepts --prune")
+    command = ["gh", "stack", operation]
+    if operation == "submit":
+        command.append("--auto")
+    command.extend([*options, "--remote", "origin"])
+    leases = Path(lease_file).read_text().splitlines()
+    if not leases:
+        raise ValueError("the lease file contains no recorded branch tips")
     expected = {}
-    for lease in args[:split]:
+    for lease in leases:
         branch, separator, oid = lease.rpartition("=")
         ref = f"refs/heads/{branch}"
         if not separator or ref in expected or (oid and not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", oid)):
@@ -110,7 +139,7 @@ def run_guard(args):
                     f"GIT_CONFIG_VALUE_{index}": str(hooks)})
         if not os.access(hooks / "pre-push", os.X_OK) or git_path("hooks", env) != hooks:
             raise ValueError("Git did not select the temporary pre-push hook")
-        status = subprocess.run(args[split + 1:], env=env).returncode
+        status = subprocess.run(command, env=env).returncode
         if (hooks / "hook-failed").exists():
             return 1
         return status

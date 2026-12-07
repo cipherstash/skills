@@ -3,17 +3,21 @@
 import re
 import unittest
 
-from test_skills_never_wait import read
+from test_skills_never_wait import REPO, read
 
 
 SKILL = "plugins/company-skills/skills/stacking-pull-requests"
 
 
 class OriginApiHostTest(unittest.TestCase):
-    def test_initial_graphql_probe_targets_origins_host(self):
-        command = re.search(r"`(gh api graphql [^`]+)`", read(f"{SKILL}/SKILL.md"))
-        self.assertIsNotNone(command)
-        self.assertIn('--hostname "$origin_host"', command.group(1))
+    def test_every_gh_api_example_names_origins_host_after_the_endpoint(self):
+        for path in (REPO / SKILL).rglob("*.md"):
+            for number, line in enumerate(path.read_text().splitlines(), start=1):
+                for command in re.findall(r"\bgh api [^`\n]+", line):
+                    with self.subTest(path=path.relative_to(REPO), line=number):
+                        before, flag, _ = command.rpartition('--hostname "$origin_host"')
+                        self.assertTrue(flag, command)
+                        self.assertRegex(before, r"(?:graphql|repos/\{owner\}/\{repo\})")
 
     def test_rest_targets_origin_even_when_origin_is_github_com(self):
         rule = next(line for line in read(f"{SKILL}/references/rest.md").splitlines()

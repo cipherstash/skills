@@ -20,7 +20,7 @@ Other repositories have their own rules, so check the repository's settings befo
 
 GitHub's documentation says that stacked pull requests need no setup.
 GitHub announced the public preview on 30 July 2026, and general availability on 6 October 2026.
-`gh api repos/{owner}/{repo}/stacks` lists a repository's stacks.
+`gh api repos/{owner}/{repo}/stacks --hostname "$origin_host"` lists a repository's stacks.
 
 ## Sources
 

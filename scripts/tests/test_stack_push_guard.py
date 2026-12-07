@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import subprocess
+import shlex
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -41,8 +42,44 @@ class StackPushGuardTest(unittest.TestCase):
     def commit(self, message):
         self.git("commit", "-q", "--allow-empty", "-m", message)
 
+    def fake_gh(self, script):
+        path = self.cwd / "gh"
+        path.write_text("#!/bin/sh\n" + script)
+        path.chmod(0o755)
+        self.env["PATH"] = str(self.cwd) + os.pathsep + os.environ["PATH"]
+
+    def guarded(self, operation, leases, *options):
+        lease_file = self.cwd / "stack leases"
+        lease_file.write_text("\n".join(leases) + "\n")
+        return self.command(sys.executable, GUARD, operation, lease_file, *options)
+
     def guard(self, expected, *command):
-        return self.command(sys.executable, GUARD, expected, "--", *command)
+        self.fake_gh("exec " + shlex.join(command))
+        return self.guarded("push", [expected])
+
+    def test_submit_uses_fixed_command_and_persisted_lease(self):
+        lease_file = self.cwd / "stack leases"
+        result = self.command(sys.executable, GUARD, "record", "topic")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lease_file.write_text(result.stdout)
+        self.fake_gh('printf "%s\\n" "$@"')
+        result = self.command(sys.executable, GUARD, "submit", lease_file)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["stack", "submit", "--auto", "--remote", "origin"])
+
+    def test_guard_refuses_generic_command_and_unrecognised_options(self):
+        self.fake_gh("echo invoked > ran")
+        result = self.command(sys.executable, GUARD, "topic=" + self.base, "--", "gh", "stack", "submit")
+        self.assertNotEqual(result.returncode, 0)
+        result = self.guarded("push", ["topic=" + self.base], "--no-atomic")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.cwd / "ran").exists())
+
+    def test_empty_lease_file_stops_before_gh(self):
+        self.fake_gh("echo invoked > ran")
+        result = self.guarded("sync", [])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.cwd / "ran").exists())
 
     def install_hook(self, name, script):
         path = self.hooks / name
@@ -76,9 +113,9 @@ class StackPushGuardTest(unittest.TestCase):
         self.git("switch", "-C", "topic", self.base)
         self.commit("rewrite")
         self.git("branch", "new")
-        result = self.command(sys.executable, GUARD, "topic=" + self.base, "new=", "--",
-                              "git", "push", "--atomic", "origin",
-                              "--force-with-lease=topic:" + remote_tip, "topic", "new")
+        self.fake_gh(shlex.join(["git", "push", "--atomic", "origin",
+                                 "--force-with-lease=topic:" + remote_tip, "topic", "new"]))
+        result = self.guarded("push", ["topic=" + self.base, "new="])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("refs/heads/topic", result.stderr)
         self.assertEqual(self.git("ls-remote", "--heads", "origin"), remote_tip + "\trefs/heads/topic")

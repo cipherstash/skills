@@ -45,7 +45,7 @@ class RestCallsTest(unittest.TestCase):
     def test_reads_a_stack_back(self):
         text = rest()
         self.assertIn("gh api repos/{owner}/{repo}/stacks/<stack number>", text)
-        self.assertIn("gh api repos/{owner}/{repo}/pulls/<number> --jq .stack", text)
+        self.assertIn("gh api repos/{owner}/{repo}/pulls/<number> --hostname \"$origin_host\" --jq .stack", text)
 
 
 class BasesTest(unittest.TestCase):
@@ -59,7 +59,7 @@ class BasesTest(unittest.TestCase):
 
     def test_bases_are_set_before_the_create_call(self):
         text = rest()
-        self.assertLess(text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base="),
+        self.assertLess(text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> --hostname \"$origin_host\" -f base="),
                         text.index("gh api --method POST repos/{owner}/{repo}/stacks "))
 
 
@@ -113,7 +113,7 @@ class RestPathSafetyTest(unittest.TestCase):
         read_all = text.index("before you change anything, read every pull request's base, head, and stack")
         self.assertLess(read_all, text.index("If `stack` is not `null`"))
         self.assertLess(text.index("If `stack` is not `null`"),
-                        text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base="))
+                        text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> --hostname \"$origin_host\" -f base="))
         self.assertLess(text.index("Stop before any change"), text.index("Line up the bases"))
 
     def test_existing_pull_requests_skip_branch_and_pull_request_creation(self):
@@ -151,7 +151,7 @@ class RestPathSafetyTest(unittest.TestCase):
     def test_every_pair_is_checked_before_the_first_base_change(self):
         text = rest_section("Create a stack")
         self.assertLess(text.index("First check every pair"),
-                        text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base="))
+                        text.index("gh api --method PATCH repos/{owner}/{repo}/pulls/<number> --hostname \"$origin_host\" -f base="))
         self.assertNotIn("Nothing has changed on GitHub", text)
         self.assertIn("report every base you changed and branch you pushed in item 4", text)
 
@@ -216,7 +216,7 @@ class BehaviorCasesTest(unittest.TestCase):
         self.cases = flat(read(f"{SKILL_DIR}/tests/prompts.md"))
 
     def test_a_cloud_thread_stacks_over_rest(self):
-        self.assertIn("A cloud thread, where `gh api graphql` is refused", self.cases)
+        self.assertIn("A cloud thread, where `gh api graphql --hostname \"$origin_host\"` is refused", self.cases)
 
     def test_bases_that_do_not_line_up(self):
         self.assertIn("whose bases do not line up", self.cases)

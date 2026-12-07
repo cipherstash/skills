@@ -36,14 +36,14 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 2. Open each pull request as a draft, from the bottom up, with the title and body that step 5 of SKILL.md asks for:
 
    ```bash
-   gh api --method POST repos/{owner}/{repo}/pulls -f title='<title>' -f head=<branch> -f base=<branch below> -f body='<body>' -F draft=true
+   gh api --method POST repos/{owner}/{repo}/pulls --hostname "$origin_host" -f title='<title>' -f head=<branch> -f base=<branch below> -f body='<body>' -F draft=true
    ```
 
    The bottom pull request's base is `<base>`, the trunk.
 3. Run `git fetch origin`, so every `origin/<branch>` below is GitHub's current commit. Then, before you change anything, read every pull request's base, head, and stack:
 
    ```bash
-   gh api repos/{owner}/{repo}/pulls/<number> --jq '{base: .base.ref, head: .head.ref, stack: .stack}'
+   gh api repos/{owner}/{repo}/pulls/<number> --hostname "$origin_host" --jq '{base: .base.ref, head: .head.ref, stack: .stack}'
    ```
 
    If `stack` is not `null` for any of them, that pull request is already in a stack, and GitHub will not change its base. Stop before any change, and report the pull request and its stack. Unstack it only when the request asks.
@@ -67,7 +67,7 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
    - If the base is wrong, change it, and report the old base and the new one:
 
      ```bash
-     gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base=<head branch of the pull request below>
+     gh api --method PATCH repos/{owner}/{repo}/pulls/<number> --hostname "$origin_host" -f base=<head branch of the pull request below>
      ```
 
 
@@ -75,7 +75,7 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 5. Create the stack with one call. List the pull request numbers from the bottom of the stack to the top:
 
    ```bash
-   gh api --method POST repos/{owner}/{repo}/stacks --input - <<'EOF'
+   gh api --method POST repos/{owner}/{repo}/stacks --hostname "$origin_host" --input - <<'EOF'
    {"pull_requests": [<bottom number>, <next number>, <top number>]}
    EOF
    ```
@@ -90,12 +90,12 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
 ## Add pull requests to the top
 
-1. Find the stack: `gh api 'repos/{owner}/{repo}/stacks?pull_request=<number of any pull request in it>'`. The stack's `pull_requests` list runs from the bottom up, so the last one is the current top.
+1. Find the stack: `gh api 'repos/{owner}/{repo}/stacks?pull_request=<number of any pull request in it>' --hostname "$origin_host"`. The stack's `pull_requests` list runs from the bottom up, so the last one is the current top.
 2. Open the new pull requests and line up their bases, as items 2 to 4 above say. The first new pull request's base must be the head branch of the current top.
 3. Add them, listed from the current top upward:
 
    ```bash
-   gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/add --input - <<'EOF'
+   gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/add --hostname "$origin_host" --input - <<'EOF'
    {"pull_requests": [<first new number>, <next new number>]}
    EOF
    ```
@@ -107,8 +107,8 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 ## Read a stack back
 
 ```bash
-gh api repos/{owner}/{repo}/stacks/<stack number>
-gh api repos/{owner}/{repo}/pulls/<number> --jq .stack
+gh api repos/{owner}/{repo}/stacks/<stack number> --hostname "$origin_host"
+gh api repos/{owner}/{repo}/pulls/<number> --hostname "$origin_host" --jq .stack
 ```
 
 The first command lists the stack's trunk, as `base.ref`, and its pull requests from the bottom up, with each one's state and draft state.
@@ -158,7 +158,7 @@ Never push again over their commits.
 Unstack only when the request asks. A request to remove pull requests from the top of the stack is the request to unstack and rebuild without them. For a reorder, a rename, or a removal lower down, read the end of this section first, because the REST path stops before it unstacks.
 
 ```bash
-gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/unstack
+gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/unstack --hostname "$origin_host"
 ```
 
 The call removes every unmerged pull request from the stack.

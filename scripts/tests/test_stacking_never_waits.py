@@ -78,6 +78,26 @@ class KeepGitHubsCommitsTest(unittest.TestCase):
     def test_the_new_session_record_accepts_the_commit_before_the_last_fetch(self):
         self.assertIn("origin/<branch>@{1}", self.text)
 
+    def test_only_verified_resets_advance_post_merge_leases(self):
+        reset = self.text.index("git reset --keep <fetched tip>")
+        verify = self.text.index("verify that `git rev-parse HEAD` equals the fetched tip", reset)
+        self.assertIn("update only that branch's lease to that exact OID", self.text[verify:])
+
+    def test_rewritten_branches_use_the_repeatable_checks(self):
+        checks = "#checks-before-each-rebase-or-push"
+        procedure = skill_section("2. Check before every rebase or push")
+        record, repeated = procedure.split("### Checks before each rebase or push")
+        self.assertIn("### Record the starting tips once", record)
+        self.assertIn("git ls-remote --refs origin", repeated)
+        for heading in ("5. Push and open the pull requests", "6. Update the stack after a change lower down",
+                        "7. Sync when the trunk moves", "8. After the bottom pull request merges"):
+            with self.subTest(heading=heading):
+                self.assertIn(checks, skill_section(heading))
+        restructure = read(SKILL_DIR / "references/restructuring.md")
+        for heading in ("Re-sign a branch in a stack", "Reorder, rename, or remove a branch"):
+            with self.subTest(heading=heading):
+                self.assertIn(checks, section(restructure, heading))
+
     def test_the_new_session_stop_says_what_would_let_the_run_go_on(self):
         self.assertIn("git log --oneline origin/<base>..<branch>", self.text)
 
@@ -156,7 +176,7 @@ class WorktreesThatAreYoursTest(unittest.TestCase):
     def test_someone_elses_worktree_is_a_stop_that_says_what_lets_the_run_go_on(self):
         self.assertIn("When someone else's worktree has a stack branch checked out, stop before you rebase, sync, push, "
                       "or reset any branch", self.text)
-        self.assertIn("git -C <path> status --short", self.text)
+        self.assertIn("Report the worktree's path, its branch, and `git -C <path> status --porcelain`", self.text)
         self.assertIn("The run can go on once whoever works there detaches or removes it, or the request says the "
                       "worktree is yours to detach", self.text)
 

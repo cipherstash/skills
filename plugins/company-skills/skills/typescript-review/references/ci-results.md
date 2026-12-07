@@ -1,6 +1,6 @@
 # CI's results and the check suite
 
-Read [CI's results](#cis-results) and [Recording outcomes](#recording-outcomes) in step 5, and [The check suite in CI](#the-check-suite-in-ci) in step 6. CI is the record of the change's tests, coverage, package shape, and every other check of the TypeScript check suite. This file says how to quote CI's results, how to compare the repository's CI with the suite, and how to record each check and context tool.
+Read [CI's results](#cis-results) and [Recording outcomes](#recording-outcomes) in step 5, and [The check suite in CI](#the-check-suite-in-ci) in step 6. This file says how to quote CI's results, how to compare the repository's CI with the suite, and how to record each check and context tool.
 
 ## CI's results
 

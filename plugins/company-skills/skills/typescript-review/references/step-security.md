@@ -29,7 +29,7 @@ For each finding that depends on input, trace where the value comes from: a requ
 
 ## Evidence and tools
 
-Most findings here come from reading. semgrep adds evidence when it runs, as `checks.md` describes: its `p/typescript` and `p/javascript` rulesets report some uses of `eval`, `child_process`, unsafe regular expressions, and hard-coded secrets. Quote the rule ID with the finding. It does not trace input across functions, so a clean run says little: report what reading finds. A `// nosemgrep` comment with a reason that holds is not a finding. osv-scanner's results belong to the dependency management area.
+Most findings here come from reading. semgrep adds evidence when it runs, as `context-tools.md` describes: its `p/typescript` and `p/javascript` rulesets report some uses of `eval`, `child_process`, unsafe regular expressions, and hard-coded secrets. Quote the rule ID with the finding. It does not trace input across functions, so a clean run says little: report what reading finds. A `// nosemgrep` comment with a reason that holds is not a finding. osv-scanner's results belong to the dependency management area.
 
 If semgrep did not run, record it under checks as not run and review by reading.
 

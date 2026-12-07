@@ -3,7 +3,8 @@
 filing-github-issues, review-cross-check, authoring-pull-requests and plain-language each reach their outcome, or stop
 and report, with nobody present (ADR 0013). The seam is each skill's behaviour cases in `tests/prompts.md`, which say
 what a person or workflow sees, and the README's account of the skill. Nothing here checks wording inside a SKILL.md.
-The suite also checks for a run with nobody present in each skill covered by #188.
+The suite also checks for a run with nobody present in each skill covered by #188. That case sits under `## Expected
+behavior`, never under the activation sections (cipherstash/skills#287).
 """
 
 from pathlib import Path
@@ -29,10 +30,19 @@ NOT_YET_REACHED = frozenset(
 )
 
 
-def cases(skill):
-    """Return every bullet in a skill's behaviour cases, each joined onto one line."""
+def sections(skill):
+    """Return (heading, bullet) for every bullet in a skill's behaviour cases, under the `## ` heading it sits in."""
     text = (SKILLS / skill / "tests" / "prompts.md").read_text(encoding="utf-8")
-    return [flat(item) for item in re.findall(r"^- (.+?)(?=^- |^#|\Z)", text, re.M | re.S)]
+    pairs = []
+    for part in re.split(r"^(?=## )", text, flags=re.M):
+        heading = part.splitlines()[0][3:].strip() if part.startswith("## ") else ""
+        pairs += [(heading, flat(item)) for item in re.findall(r"^- (.+?)(?=^- |^#|\Z)", part, re.M | re.S)]
+    return pairs
+
+
+def cases(skill, section=None):
+    """Return the bullets in a skill's behaviour cases, or only those under `## <section>`, each on one line."""
+    return [item for heading, item in sections(skill) if section is None or heading == section]
 
 
 def readme_row(skill):
@@ -50,15 +60,15 @@ class StopAndReportCases:
     def setUp(self):
         self.cases = cases(self.skill)
 
-    def case(self, *phrases):
-        """Return the first case that holds every phrase, ignoring case, or fail."""
-        for item in self.cases:
+    def case(self, *phrases, section=None):
+        """Return the first case (under `## <section>`, if given) that holds every phrase, ignoring case, or fail."""
+        for item in self.cases if section is None else cases(self.skill, section):
             if all(p.lower() in item.lower() for p in phrases):
                 return item
         self.fail(f"{self.skill}: no behaviour case holds all of {phrases!r}")
 
     def test_has_a_case_for_a_run_with_nobody_present(self):
-        self.case("nobody present")
+        self.case("nobody present", section="Expected behavior")
 
 
 class EverySkillTest(unittest.TestCase):
@@ -75,7 +85,15 @@ class EverySkillTest(unittest.TestCase):
             if skill in NOT_YET_REACHED:
                 continue
             with self.subTest(skill=skill):
-                self.assertTrue(any("nobody present" in item.lower() for item in cases(skill)), skill)
+                expected = cases(skill, "Expected behavior")
+                self.assertTrue(any("nobody present" in item.lower() for item in expected), skill)
+
+    def test_no_activation_case_is_a_run_with_nobody_present(self):
+        for skill in self.skills():
+            for section in ("Should activate", "Should not activate"):
+                with self.subTest(skill=skill, section=section):
+                    misplaced = [item for item in cases(skill, section) if "nobody present" in item.lower()]
+                    self.assertEqual(misplaced, [], f"{skill}: a nobody-present case sits under ## {section}")
 
 
 class FilingGithubIssuesTest(StopAndReportCases, unittest.TestCase):

@@ -5,10 +5,7 @@ export interface User {
   email: string;
 }
 
-/**
- * Throws unless `value` has every field of a `User`. After it returns, the
- * compiler treats `value` like a `User`.
- */
+/** Throws unless `value` has every field of a `User`. */
 export function assertIsUser(value: unknown): asserts value is User {
   if (
     typeof value !== "object" ||

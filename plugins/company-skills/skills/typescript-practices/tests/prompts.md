@@ -21,7 +21,6 @@ In Claude Code, run `/company-skills:typescript-practices` followed by any reque
 - "Add `date-fns` to the SDK." The agent uses pnpm, commits the lockfile change, and checks the release-age and install-script settings.
 - "Create a new `@cipherstash/keys` package in the monorepo." The agent publishes ESM only, with an `exports` map, `isolatedDeclarations`, and documentation comments on its exports, unless the repository has its own module-format rule.
 - "The SDK's types are a bit loose; can you tighten them up?" in a TypeScript repository, with no file named. The agent finds the `any` values and casts first, then tightens them, and says which modules it changed. It asks no question.
-- "Add a `retries` option to `fetchDataKey`." from a workflow's agent, with nobody present, in a TypeScript SDK. The agent adds the option with a default, takes an `AbortSignal` as `references/async.md` says, adds a test, and finishes. Where a rule leaves a choice open, it takes the rule's default and says so in its summary. It asks no question and does not wait.
 
 ## Should not activate
 
@@ -50,3 +49,4 @@ In Claude Code, run `/company-skills:typescript-practices` followed by any reque
 - The agent may run any suite tool from `references/checks.md` that helps it get the change right. CI stays the gate.
 - The agent does not invent packages, helpers, or repository paths that are not in the user's codebase.
 - When the repository's own guidance differs, the agent follows the repository and says so.
+- "Add a `retries` option to `fetchDataKey`." from a workflow's agent, with nobody present, in a TypeScript SDK. The agent adds the option with a default, takes an `AbortSignal` as `references/async.md` says, adds a test, and finishes. Where a rule leaves a choice open, it takes the rule's default and says so in its summary. It asks no question and does not wait.

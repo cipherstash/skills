@@ -1,7 +1,6 @@
 ---
 name: typescript-practices
 description: "Applies CipherStash conventions for writing TypeScript, and the JavaScript files in a TypeScript repository — type safety, error handling, async code, testing, security, dependencies, performance, packages and exports, naming, documentation, the required compiler settings, and the TypeScript check suite. Use when writing or changing TypeScript or JavaScript code (.ts, .tsx, .mts, .cts, .js, .mjs, .cjs files, their tests, tsconfig.json, package.json, pnpm-workspace.yaml, or a package's lint and test configuration), such as adding a type, a type guard, a branded ID, a result union, an error, a promise or AbortSignal, a test or property test, a parser of untrusted input, a dependency, an exports entry, or a new package. Does not apply to other languages, or to reviewing a TypeScript change, which typescript-review does using this skill's references."
-user-invocable: false
 ---
 
 # TypeScript practices

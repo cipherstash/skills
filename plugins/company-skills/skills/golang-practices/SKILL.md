@@ -1,7 +1,6 @@
 ---
 name: golang-practices
 description: Applies CipherStash conventions for writing Go — error handling, concurrency and context, naming, interfaces, generics, tests, project layout and modules, security, performance, dependencies, and embedding the wazero WebAssembly runtime. Use when writing or changing Go code (.go files, Go tests, go.mod), such as adding a goroutine, error type, interface, generic function, test, package, dependency, or wazero host function. Does not apply to other languages, or to reviewing a Go change, which golang-review does using this skill's references.
-user-invocable: false
 ---
 
 # Go practices

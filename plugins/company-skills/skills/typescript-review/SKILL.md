@@ -13,7 +13,7 @@ The steps run in order in one session. They need no subagents, so the skill work
 ## Inputs
 
 - **The target**: a pull request (number or URL), a branch, a commit range, or a diff (the uncommitted changes, a patch file, or a pasted diff). A request with no target named, such as "review my TypeScript changes", resolves to the uncommitted changes or the current branch, as [references/target.md](references/target.md) describes.
-- **Areas** (optional): a request that names areas, such as "just check the async code" or "only look at the types", reviews those areas only, and runs only the checks they need. Every step still runs, and the report keeps every section that `references/output.md` keeps: each other check of the suite keeps its own row as `not quoted`, each other tool its own row as `not run`, never one row for several, and each other area is listed as not reviewed at the user's request.
+- **Areas** (optional): a request that names areas, such as "just check the async code" or "only look at the types", reviews those areas only, and runs only the checks they need. Every step still runs, and the report keeps every section that `references/output.md` keeps: each other check of the suite keeps its own row as `not quoted`, each other tool its own row as `not run`, never one row for several, and each other area is listed as not reviewed at the user's request. A defect noticed outside them is still a finding when it meets the [finding contract](#finding-contract), under the area it belongs to, and that area stays listed as not reviewed.
 
 ## Read-only
 

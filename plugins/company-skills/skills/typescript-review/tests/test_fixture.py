@@ -1286,6 +1286,16 @@ class FindingContractTest(unittest.TestCase):
         self.assertIn("the check suite in CI, one line for each check not in place", report)
         self.assertIn("Nothing comes before the title", report)
 
+    def test_a_defect_outside_the_areas_in_scope_is_a_finding(self):
+        # #288 re-runs: area-only reviews listed defects seen outside the requested areas under Coverage and limits
+        # as "not findings", or left them out, though SKILL.md reports them under the area they belong to.
+        self.assertIn("A defect you notice outside the areas in scope is still reported if it meets the finding contract",
+                      flat(read("SKILL.md")))
+        self.assertIn("A defect noticed outside them is still a finding", flat(read("SKILL.md")))
+        fields = flat(section("references/output.md", "Fields"))
+        self.assertIn("Coverage and limits lists areas, never defects", fields)
+        self.assertIn("A defect noticed outside the areas in scope is a finding under the area it belongs to", fields)
+
     def test_the_report_ends_with_the_verdict(self):
         verdict = section("SKILL.md", "Verdict")
         self.assertIn("End the report with `APPROVE` or `REQUEST_CHANGES`", verdict)

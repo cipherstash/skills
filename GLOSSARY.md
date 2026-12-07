@@ -44,6 +44,10 @@ _Avoid_: Integration PR, main PR, release PR
 GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. The stacks that implement-tickets builds have the trunk `main`. Other stacks, such as a language's stack on its own branch, can have another trunk.
 _Avoid_: Base (for the whole stack; each pull request has its own base)
 
+**Own worktree**:
+A git worktree this session created for itself or a subagent it started. The session must have the path from its own command or agent result, and any subagent using it must have returned. That record carries across runs in the same session. A skill may detach its own worktree with `git switch --detach`, which loses nothing, and never removes, resets, cleans or stashes it. Every other worktree is someone else's, including one an earlier session created, and having a stack branch checked out there is a stop (ADR 0020).
+_Avoid_: Agent worktree, temporary worktree (a path under `.claude/worktrees/` does not make a worktree yours)
+
 ## Vanta tracking issues
 
 **Tracking issue**:

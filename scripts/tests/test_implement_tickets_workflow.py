@@ -45,7 +45,8 @@ function canned(label, prompt) {
   if (label.startsWith('build')) {
     const base = prompt.match(/from \`origin\/([^`]+)\`/)[1];
     return { status: 'done', branch: 'feat/' + n, base, headSha: 'b' + n,
-             criteria: [{ criterion: 'c', met: true }], checks: [], decisions: [], deviations: [] };
+             criteria: [{ criterion: 'c', met: true }], checks: [], worktree: '/wt/build-' + n, worktreeLeft: false,
+             decisions: [], deviations: [] };
   }
   if (label.startsWith('pr')) {
     const base = prompt.match(/its base is \`([^`]+)\`/)[1];
@@ -59,7 +60,7 @@ function canned(label, prompt) {
   if (label.startsWith('wait')) {
     return { headSha: 'b' + n, routineReviewLanded: true, ci: 'passed', failingChecks: [], deviations: [] };
   }
-  if (label === 'sync stack') return { rebases: [], decisions: [], deviations: [] };
+  if (label === 'sync stack') return { rebases: [], worktree: '/wt/sync', worktreeLeft: false, decisions: [], deviations: [] };
   if (label === 'run report') return { status: 'ok', report: 'report' };
   throw new Error('no canned result for ' + label);
 }
@@ -501,6 +502,64 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
                 text = " ".join(prompt(r, label).split())
                 self.assertIn("git switch --detach", text)
                 self.assertRegex(text, r"pushed or not")
+
+    def test_agents_put_their_worktree_back_and_never_remove_it(self):
+        # A worktree left holding a ticket branch made stacking-pull-requests stop, and the agent re-cloned to get
+        # past it. Each agent puts its worktree back where it started, so the runtime removes it, and detaches only
+        # when it has uncommitted changes, which keeps them.
+        r = run([ticket(2), ticket(3, [2])])
+        for label in ("build #2", "sync stack"):
+            with self.subTest(label=label):
+                text = " ".join(prompt(r, label).split())
+                self.assertIn("git branch --show-current", text)
+                self.assertIn("switch back to the branch this worktree started on", text)
+                self.assertIn("which keeps the uncommitted changes where they are and frees the branch", text)
+                self.assertIn("Never remove, reset, clean or stash this worktree", text)
+                self.assertIn('"worktreeLeft": false only when the worktree is back on the branch and commit it started on', text)
+                self.assertLess(text.index("git branch --show-current"), text.index("git fetch origin"))
+
+    def test_sync_allows_the_clean_worktree_to_return_to_its_starting_branch(self):
+        r = run([ticket(2), ticket(3, [2])])
+        text = " ".join(prompt(r, "sync stack").split())
+        self.assertNotIn("Never check out a branch itself", text)
+        self.assertIn("After the last entry, follow the release step", text)
+        self.assertIn("switch back to the branch this worktree started on", text)
+
+    def test_a_clean_run_names_no_worktree(self):
+        r = run([ticket(2), ticket(3, [2])])
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["worktreesLeft"], [])
+        self.assertFalse(any("worktree may remain" in e["text"] for e in r["out"]["ledger"]))
+
+    def test_each_worktree_left_is_named_with_its_path_in_the_report(self):
+        left = {"status": "done", "branch": "feat/3", "base": "feat/2", "headSha": "b3", "criteria": [],
+                "checks": [], "worktree": "/wt/build-3", "worktreeLeft": True, "decisions": [], "deviations": []}
+        silent = {"rebases": [], "decisions": [], "deviations": []}
+        r = run([ticket(2), ticket(3, [2])], overrides={"build #3": left, "sync stack": silent})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["worktreesLeft"], [
+            {"ticket": 3, "step": "build", "path": "/wt/build-3"},
+            {"ticket": None, "step": "stack", "path": None},
+        ])
+        texts = [e["text"] for e in r["out"]["ledger"] if e["kind"] == "deviation"]
+        self.assertTrue(any("/wt/build-3" in x and "git worktree remove /wt/build-3" in x and "In this session" in x and "worker returned this path" in x
+                            for x in texts), texts)
+        self.assertTrue(any("returned no worktree path" in x for x in texts), texts)
+        report = " ".join(prompt(r, "run report").split())
+        self.assertIn("worktreesLeft", report)
+        self.assertIn("/wt/build-3", report)
+
+    def test_a_build_that_throws_names_its_worktree_as_unknown(self):
+        r = run([ticket(2)], overrides={"build #2": {"__throw": "stalled"}})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["worktreesLeft"], [{"ticket": 2, "step": "build", "path": None}])
+
+    def test_spent_budget_before_build_does_not_claim_its_worktree_exists(self):
+        r = run([ticket(2)], overrides={"build #2": {"__throw": "spent budget"}})
+        self.assertIsNone(r["error"])
+        notes = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["step"] == "build"]
+        self.assertTrue(any("may have stopped before creating one" in note for note in notes), notes)
+        self.assertTrue(any("no recorded path does not establish ownership" in note for note in notes), notes)
 
     def test_review_post_gets_the_review_handoff_file(self):
         review = {"reviewedSha": "b2", "handoffPath": "/tmp/run/review.json", "skillsUsed": [],

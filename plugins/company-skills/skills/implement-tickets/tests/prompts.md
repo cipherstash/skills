@@ -39,3 +39,6 @@
 - If the working directory is a clone of a different repository from the one the run builds for, the run stops before any build and names both.
 - Asked what a resume does, the skill says a resume reruns most of the run, and that a fresh run with `base <branch>` picks up the open pull requests instead.
 - The session never merges a PR, marks one ready, or changes its tickets while the run is going.
+- Each build agent and the stack sync agent record where their worktree starts, and when their work ends, pushed or not, put it back there so the runtime removes it. A worktree with uncommitted changes is detached instead, which keeps the changes and frees the branch. No agent removes, resets, cleans, or stashes its worktree.
+- When the run ends, the reply names each agent worktree that may remain, with its path, and says `git worktree remove <path>` removes it. A worktree an agent did not say it left unchanged is named too.
+- After the run, in the same session: "Sync the stack." A returned build agent's `worktreesLeft` entry names the path that still has `feat/3` checked out. stacking-pull-requests treats it as this session's own worktree: it detaches it, reports the path, and syncs the stack in the same clone. With a missing path, it reports the unidentified worktree and leaves it alone.

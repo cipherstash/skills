@@ -21,29 +21,29 @@ The calls were checked against GitHub's [REST page on stacks](https://docs.githu
 - A change lower down moves up by rebase, as GitHub's [page on managing stacked pull requests](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/managing-stacked-pull-requests) does with `gh stack rebase`. GitHub needs a linear history between the branches of a stack, so never merge one stack branch into another.
 - The rebase uses `git rebase --update-refs`, which needs Git 2.38 or later. Run `git version`. On an older Git, stop before any rebase, and report the version.
 - Git signs the commits a rebase writes only when `commit.gpgsign` is `true`. Item 3 of step 1 of SKILL.md checks that setting on this path too, and stops before any rebase when it is not `true`.
-- `git rebase --update-refs` does not move a branch that is checked out in another worktree. Before any rebase, run `git worktree list`. If another worktree has a branch of this stack checked out, stop. Report the worktree's path and the branch.
+- `git rebase --update-refs` does not move a branch that is checked out in another worktree. Before any rebase, run `git worktree list`. If another worktree has a branch of this stack checked out, detach it when it is yours, and stop when it is someone else's, as [Worktrees that are yours](../SKILL.md#worktrees-that-are-yours) in SKILL.md says.
 - If a rebase conflicts, run `git rebase --abort` and stop. The abort puts the branches of that rebase back as they were. Never resolve the conflict yourself. Push nothing, and report the branch, the commits, and the files that conflict.
 - Push every branch you changed in one call, with a lease on each, as [Push rebased branches](#push-rebased-branches) says. Never write a bare `--force`.
 - After the bottom pull request merges, GitHub rebases the rest of the stack itself. [Keep GitHub's commits](../SKILL.md#keep-githubs-commits) in SKILL.md says how to move the local branches onto GitHub's commits, with [Read a stack back](#read-a-stack-back) in place of its last item.
 - Before each push, run the signature check in step 2 of SKILL.md.
-- `gh` fills in `{owner}` and `{repo}` from the current clone.
+- `gh` fills in `{owner}` and `{repo}` from `GH_REPO`. On every call below, pass `--hostname "$origin_host"` after the endpoint using the host from step 1 of SKILL.md.
 
 ## Create a stack
 
 When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
-1. Create the branches. Create the first one from `origin/<base>` with `git switch --no-track -c <first branch> origin/<base>`, as step 3 of SKILL.md says, and each branch above it from the branch below. Commit each part of the change on its own branch, then push each branch with `git push -u origin <branch>`.
+1. Record the new branches' expected absence on origin with `git ls-remote --refs origin refs/heads/<branch>` before editing them. Stop if a proposed new branch exists. Create the first one from `origin/<base>` with `git switch --no-track -c <first branch> origin/<base>`, as step 3 of SKILL.md says, and each branch above it from the branch below. Commit each part of the change on its own branch, then push them together with an empty lease per branch as [Push rebased branches](#push-rebased-branches) says.
 2. Open each pull request as a draft, from the bottom up, with the title and body that step 5 of SKILL.md asks for:
 
    ```bash
-   gh api --method POST repos/{owner}/{repo}/pulls -f title='<title>' -f head=<branch> -f base=<branch below> -f body='<body>' -F draft=true
+   gh api --method POST repos/{owner}/{repo}/pulls --hostname "$origin_host" -f title='<title>' -f head=<branch> -f base=<branch below> -f body='<body>' -F draft=true
    ```
 
    The bottom pull request's base is `<base>`, the trunk.
 3. Run `git fetch origin`, so every `origin/<branch>` below is GitHub's current commit. Then, before you change anything, read every pull request's base, head, and stack:
 
    ```bash
-   gh api repos/{owner}/{repo}/pulls/<number> --jq '{base: .base.ref, head: .head.ref, stack: .stack}'
+   gh api repos/{owner}/{repo}/pulls/<number> --hostname "$origin_host" --jq '{base: .base.ref, head: .head.ref, stack: .stack}'
    ```
 
    If `stack` is not `null` for any of them, that pull request is already in a stack, and GitHub will not change its base. Stop before any change, and report the pull request and its stack. Unstack it only when the request asks.
@@ -55,10 +55,10 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
    If any pair needs a rebase, rebase before you change any base:
 
-   1. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push.
+   1. Record each branch's `git rev-parse origin/<branch>` and the trunk tip once. Verify each OID against `git ls-remote --refs origin refs/heads/<branch>`. Stop on a mismatch. These exact OIDs are the leases and original parents for the rewrite.
    2. Check out each branch with `git switch <branch>`. If a local branch already exists and `git rev-parse <branch>` differs from its record, stop before any change, and report the branch and both commits.
-   3. From the bottom up, rebase each branch that needs it, and every branch above a branch you rebased. Take the branch below's commit from before this item, so only the branch's own commits move: run `git merge-base origin/<branch below> <branch>`, and call the result `<fork>`. For the bottom branch, the branch below is `<base>`.
-      Before the rebase, compare the commits it would replay, `git log --format='%an %s' <fork>..<branch>`, with the branch below's, `git log --format='%an %s' origin/<base>..origin/<branch below>`. A commit in both lists with the same author and subject means the branch below was rewritten on GitHub after this branch was made from it, and the rebase would bring back the old copy. Stop before any push or base change, and report both lists.
+   3. From the bottom up, rebase each branch that needs it, and every branch above a branch you rebased. Take the branch below's commit from before this item, so only the branch's own commits move: run `git merge-base <recorded tip below> <branch>`, and call the result `<fork>`. For the bottom branch, the branch below is `<base>`.
+      Before the rebase, compare the commits it would replay, `git log --format='%an %s' <fork>..<branch>`, with the branch below's, `git log --format='%an %s' <recorded trunk tip>..<recorded tip below>`. A commit in both lists with the same author and subject means the branch below was rewritten on GitHub after this branch was made from it, and the rebase would bring back the old copy. Stop before any push or base change, and report both lists.
       Otherwise run `git switch <branch> && git rebase --onto <branch below> <fork>`.
    4. Push the rebased branches, as [Push rebased branches](#push-rebased-branches) says.
 
@@ -67,7 +67,7 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
    - If the base is wrong, change it, and report the old base and the new one:
 
      ```bash
-     gh api --method PATCH repos/{owner}/{repo}/pulls/<number> -f base=<head branch of the pull request below>
+     gh api --method PATCH repos/{owner}/{repo}/pulls/<number> --hostname "$origin_host" -f base=<head branch of the pull request below>
      ```
 
 
@@ -75,7 +75,7 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 5. Create the stack with one call. List the pull request numbers from the bottom of the stack to the top:
 
    ```bash
-   gh api --method POST repos/{owner}/{repo}/stacks --input - <<'EOF'
+   gh api --method POST repos/{owner}/{repo}/stacks --hostname "$origin_host" --input - <<'EOF'
    {"pull_requests": [<bottom number>, <next number>, <top number>]}
    EOF
    ```
@@ -90,12 +90,12 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
 ## Add pull requests to the top
 
-1. Find the stack: `gh api 'repos/{owner}/{repo}/stacks?pull_request=<number of any pull request in it>'`. The stack's `pull_requests` list runs from the bottom up, so the last one is the current top.
+1. Find the stack: `gh api 'repos/{owner}/{repo}/stacks?pull_request=<number of any pull request in it>' --hostname "$origin_host"`. The stack's `pull_requests` list runs from the bottom up, so the last one is the current top.
 2. Open the new pull requests and line up their bases, as items 2 to 4 above say. The first new pull request's base must be the head branch of the current top.
 3. Add them, listed from the current top upward:
 
    ```bash
-   gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/add --input - <<'EOF'
+   gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/add --hostname "$origin_host" --input - <<'EOF'
    {"pull_requests": [<first new number>, <next new number>]}
    EOF
    ```
@@ -107,8 +107,8 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 ## Read a stack back
 
 ```bash
-gh api repos/{owner}/{repo}/stacks/<stack number>
-gh api repos/{owner}/{repo}/pulls/<number> --jq .stack
+gh api repos/{owner}/{repo}/stacks/<stack number> --hostname "$origin_host"
+gh api repos/{owner}/{repo}/pulls/<number> --hostname "$origin_host" --jq .stack
 ```
 
 The first command lists the stack's trunk, as `base.ref`, and its pull requests from the bottom up, with each one's state and draft state.
@@ -120,7 +120,7 @@ Run the second command for every pull request, and report what it prints.
 
 Use these steps for a fix on any branch of the stack, and when the trunk moves.
 
-1. Run `git fetch origin`. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push. `--update-refs` moves only branches that exist locally, so create each missing one with `git branch <branch> origin/<branch>`. If a local branch differs from its record, stop before any change, and report the branch and both commits.
+1. Run `git fetch origin`. Record each branch's `git rev-parse origin/<branch>`. Verify each OID against `git ls-remote --refs origin refs/heads/<branch>` and keep those exact leases through the push. Stop on a mismatch. `--update-refs` moves only branches that exist locally, so create each missing one with `git branch <branch> <recorded commit>`. If a local branch differs from its record, stop before any change, and report the branch and both commits.
 2. Commit the fix on the branch it belongs in, as a new commit. Do not amend or squash a commit that is already on GitHub, so reviewers can see the fix on its own.
 3. Rebase from the top branch. `--update-refs` moves every branch between it and the fixed branch too:
 
@@ -142,14 +142,14 @@ Run the signature check in step 2 of SKILL.md first.
 Then push every branch you changed in one call, with each branch's recorded commit as its lease:
 
 ```bash
-git push --atomic origin --force-with-lease=<branch>:<recorded commit> --force-with-lease=<next branch>:<its recorded commit> <branch> <next branch>
+git push --atomic origin --force-with-lease=refs/heads/<branch>:<recorded commit> --force-with-lease=refs/heads/<next branch>:<its recorded commit> refs/heads/<branch>:refs/heads/<branch> refs/heads/<next branch>:refs/heads/<next branch>
 ```
 
-A branch with no recorded commit has never been pushed. Give it an empty lease, `--force-with-lease=<branch>:`, so the push fails if someone else created it.
+A branch with no recorded commit has never been pushed. Give it an empty lease, `--force-with-lease=refs/heads/<branch>:`, so the push fails if someone else created it.
 The recorded commit holds the lease even after a later fetch.
 `--atomic` makes GitHub take every branch or none.
 
-If GitHub refuses the push, someone else pushed to a branch, and nothing was pushed.
+If GitHub refuses a stale lease, someone else pushed to a branch, and nothing was pushed. For another error, report the Git diagnostic and read back the remote tips before reporting what changed.
 Run `git fetch origin`, then stop. For each refused branch, report its recorded commit and `git log --oneline <recorded commit>..origin/<branch>`.
 Never push again over their commits.
 
@@ -158,7 +158,7 @@ Never push again over their commits.
 Unstack only when the request asks. A request to remove pull requests from the top of the stack is the request to unstack and rebuild without them. For a reorder, a rename, or a removal lower down, read the end of this section first, because the REST path stops before it unstacks.
 
 ```bash
-gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/unstack
+gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/unstack --hostname "$origin_host"
 ```
 
 The call removes every unmerged pull request from the stack.

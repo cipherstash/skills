@@ -123,7 +123,7 @@ Use `gh stack` where it is installed, or installs, and GraphQL works.
 Otherwise use GitHub's REST API, as the [reference on building a stack over REST](references/rest.md) says.
 Both make the same stack on GitHub.
 
-Read the fetch URL with `git remote get-url origin`. Use its GitHub host, owner, and repository name (strip the trailing `.git`) for [`GH_REPO`](https://cli.github.com/manual/gh_help_environment) on every `gh` invocation in this workflow, including the REST path. For example, both `git@github.com:cipherstash/skills.git` and `https://github.com/cipherstash/skills.git` give `GH_REPO=github.com/cipherstash/skills`. If the URL uses an SSH alias, resolve its configured hostname first. For `gh api`, pass `--hostname <origin host>` and use origin's owner and repository wherever an endpoint shows `{owner}/{repo}`.
+Read the fetch URL with `git remote get-url origin`. Use its GitHub host, owner, and repository name (strip the trailing `.git`) for [`GH_REPO`](https://cli.github.com/manual/gh_help_environment) on every `gh` invocation in this workflow, including the REST path. For example, both `git@github.com:cipherstash/skills.git` and `https://github.com/cipherstash/skills.git` give `GH_REPO=github.com/cipherstash/skills`. If the URL uses an SSH alias, resolve its configured hostname first with `ssh -G <alias> | awk '/^hostname /{print $2}'`. `gh api` fills in `{owner}` and `{repo}` from `GH_REPO`, but takes its host from `gh`'s default host, not from `GH_REPO`. So when origin's host is not `github.com`, also pass `--hostname <origin host>` to `gh api`.
 
 1. Run `gh api graphql -f query='{ viewer { login } }'`. If GitHub refuses it, such as with HTTP 403, use REST. Skip item 2, and install nothing.
 2. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it. If the install fails, use REST, and report why.
@@ -147,7 +147,7 @@ env GIT_CONFIG_COUNT=2 \
   gh stack checkout <target>
 ```
 
-Use the same prefix with `gh stack trunk`. Both overrides apply only to that command. See [gh-stack's remote selection](https://github.com/github/gh-stack/blob/v0.3.0/internal/git/gitops.go).
+Use the same prefix with `gh stack trunk`. Both overrides apply only to that command. If the environment already sets `GIT_CONFIG_COUNT`, keep its entries: number these two after them and raise the count by two, or they replace the settings it already gives. See [gh-stack's remote selection](https://github.com/github/gh-stack/blob/v0.3.0/internal/git/gitops.go).
 
 Run every `gh stack` command with all of its arguments, so that it never opens a prompt or a full-screen view.
 Pass `--remote origin` to `push`, `submit`, `sync`, `rebase`, and `link`.
@@ -287,7 +287,7 @@ This order keeps the titles and bodies that authoring-pull-requests asks for.
    gh api repos/{owner}/{repo}/pulls/<number> --jq .stack
    ```
 
-   Use origin's owner and repository from step 1. The second command prints the stack number, its size, and the pull request's position. If it prints nothing, that pull request is not in a stack.
+   `gh` fills in `{owner}` and `{repo}` from `GH_REPO`, as step 1 says. The second command prints the stack number, its size, and the pull request's position. If it prints nothing, that pull request is not in a stack.
 
 Never pass `--open` to `submit` or `link`.
 That flag marks every pull request in the stack ready for review, including drafts that already exist.
@@ -406,5 +406,5 @@ Say which path you used, `gh stack` or REST, and why.
 Give the stack number and each pull request from the bottom up, with its branch, base, draft state, and stack position as `gh api` reported it.
 Give each branch's signature status.
 Name each issue that no `Closes` line links yet, as step 5 says.
-Name anything you installed, each worktree of yours that you detached, any commits you brought in from GitHub and whether you merged or copied them, anything skipped, and any check you could not run.
+Name anything you installed or configured, such as `rerere.enabled`, each worktree of yours that you detached, any commits you brought in from GitHub and whether you merged or copied them, anything skipped, and any check you could not run.
 If you stopped, say what you found, what you had already done, and what would let the run go on.

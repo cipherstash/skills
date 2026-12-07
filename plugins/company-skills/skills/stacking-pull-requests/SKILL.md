@@ -80,6 +80,9 @@ gh-stack rebases such a branch anyway, as step 2 says.
 `git rebase --update-refs` leaves it behind, as the [REST reference](references/rest.md#what-changes-without-gh-stack) says.
 So when another worktree has a stack branch checked out, first decide whose worktree it is.
 
+A worktree in the middle of a rebase or a bisect shows `(detached HEAD)` in `git worktree list`, but Git still holds the branch.
+So run `git -C <path> status` in each other worktree that shows `(detached HEAD)`. A stack branch that it names as rebasing or bisecting counts as checked out there.
+
 A worktree is yours when this session created it, either itself or for a subagent it started.
 Examples are `git worktree add`, an Agent call with worktree isolation, and a workflow step with `isolation: 'worktree'`.
 Match the path to your own command or a returned subagent's result. A path in `worktreesLeft` from an earlier run in this session counts when the worker has returned. An entry with no path cannot establish ownership.
@@ -92,7 +95,7 @@ When a worktree of yours has a stack branch checked out, free the branch and go 
 
 1. Make sure the subagent that worked in it has returned. While an agent still works in a worktree, treat the worktree as someone else's.
 2. Run `git -C <path> status --porcelain`, and keep its lines for the report.
-3. Run `git -C <path> switch --detach`. The worktree stays on the same commit, and Git leaves its uncommitted and ignored files where they are, so the detach loses nothing. If it fails, such as during a cherry-pick in that worktree, stop, and report the path and Git's message.
+3. Run `git -C <path> switch --detach`. The worktree stays on the same commit, and Git leaves its uncommitted and ignored files where they are, so the detach loses nothing. If it fails, such as during a cherry-pick or a rebase in that worktree, stop, and report the path, the branch, and Git's message. Never abort that cherry-pick or rebase, because it may contain resolved conflicts.
 4. Leave the worktree in place. Never remove, reset, clean, or stash it. `git worktree remove` deletes ignored files such as `.env`, and the other commands can discard changes.
 5. Report the path, the branch it had checked out, and the lines from item 2. Say that `git worktree remove <path>` removes it once nothing in it is needed.
 

@@ -171,7 +171,12 @@ class WorktreesThatAreYoursTest(unittest.TestCase):
         self.assertNotIn("git worktree remove --force", self.text)
 
     def test_a_failed_detach_is_a_stop(self):
-        self.assertIn("If it fails, such as during a cherry-pick in that worktree, stop", self.text)
+        self.assertIn("If it fails, such as during a cherry-pick or a rebase in that worktree, stop", self.text)
+        self.assertIn("Never abort that cherry-pick or rebase", self.text)
+
+    def test_a_branch_held_by_a_rebase_or_bisect_counts_as_checked_out(self):
+        self.assertIn("run `git -C <path> status` in each other worktree that shows `(detached HEAD)`", self.text)
+        self.assertIn("A stack branch that it names as rebasing or bisecting counts as checked out there", self.text)
 
     def test_someone_elses_worktree_is_a_stop_that_says_what_lets_the_run_go_on(self):
         self.assertIn("When someone else's worktree has a stack branch checked out, stop before you rebase, sync, push, "

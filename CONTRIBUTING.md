@@ -52,7 +52,7 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 
 An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
 
-In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh pr create` only on a host without that server. The stacking-pull-requests skill can open pull requests with `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh pr create` only on a host without that server. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
 
 The MCP tool's name contains the name your settings give the GitHub server, `github` in the example below. A route the rules do not name, such as `gh api` with the method or endpoint written another way, still opens a pull request with no question. A `permissions.deny` rule blocks the command or tool instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
 
@@ -62,6 +62,7 @@ The MCP tool's name contains the name your settings give the GitHub server, `git
     "ask": [
       "Bash(gh pr create *)",
       "Bash(gh stack submit *)",
+      "Bash(guard_stack gh stack submit *)",
       "Bash(gh api --method POST repos/{owner}/{repo}/pulls *)",
       "mcp__github__create_pull_request"
     ]
@@ -80,6 +81,12 @@ prefix_rule(
 
 prefix_rule(
     pattern = ["gh", "stack", "submit"],
+    decision = "prompt",
+    justification = "A person approves each pull request before it opens.",
+)
+
+prefix_rule(
+    pattern = ["guard_stack", "gh", "stack", "submit"],
     decision = "prompt",
     justification = "A person approves each pull request before it opens.",
 )

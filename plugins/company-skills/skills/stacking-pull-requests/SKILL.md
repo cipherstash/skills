@@ -162,47 +162,52 @@ The [command and exit code reference](references/commands.md) lists the commands
 Run these checks before each `gh stack rebase`, `sync`, `push`, or `submit`.
 
 1. **Other worktrees.** Run `git worktree list`. gh-stack keeps one list of stacks for the whole clone, and every worktree uses it. `rebase` and `sync` also rebase a stack branch that is checked out in another clean worktree. If another worktree has a branch of this stack checked out, follow [Worktrees that are yours](#worktrees-that-are-yours): detach it when it is yours, and stop when it is someone else's.
-2. **Commits that someone else pushed.** `push`, `submit`, and `sync` push with `--force-with-lease`. That option refuses to overwrite a branch that changed since the last fetch. These commands fetch each branch immediately before they push it. So the lease never stops them, and the push deletes any commit that someone else pushed. Protect those commits like this:
+2. **Commits that someone else pushed.** Before any edit or rewrite, run `git fetch origin`. From the repository, run the bundled [push guard](scripts/guard_push.py) with Python 3, using its absolute path as `$guard_script`:
 
-   - Before you change any branch of the stack, run `git fetch origin`. Then record the commit that GitHub has for each branch:
+   ```bash
+   python3 "$guard_script" record <bottom branch> <next branch> <top branch>
+   ```
 
-     ```bash
-     git rev-parse origin/<branch>
-     ```
+   On the CLI path it reads the branch tips directly from origin. The REST path uses the explicit Git leases in its reference. For every existing remote branch it requires the local branch to contain that exact tip. If it fails, stop before rewriting or pushing and report the branch and commits. Recover a missing branch at the fetched tip, or bring the remote work into the local branch before starting over. An absent remote branch has an empty expected value. Keep each output line as one quoted element of the shell array `leases`: for example, `leases=("feat/parser=<full recorded OID>" "feat/api=")`. Keep these records across fetches and rewrites. If you add a new stack branch, record its lease before editing it and append that entry.
 
-     A branch that has never been pushed has no `origin/<branch>`, and the command fails. Record that branch as absent.
-   - Before each push, run `git fetch origin` again, and compare each branch's `git rev-parse origin/<branch>` with the commit you recorded.
-   - If a branch's commit has changed, someone else pushed to it. `git log --oneline <recorded commit>..origin/<branch>` lists their commits. Never overwrite them. Before you push, bring them into your local branch, as below.
-   - First check that they added commits on top of the recorded one: run `git merge-base --is-ancestor <recorded commit> origin/<branch>`. If it fails, someone rewrote the branch on GitHub. Stop before you push, and report the branch, the recorded commit, and `git log --oneline <branch>...origin/<branch>`.
+   - Before each push, get each branch's current tip with `git ls-remote --refs origin refs/heads/<branch>`. Save that exact OID as `<fetched commit>`. If a recorded branch disappeared, stop and report the deletion. For a changed tip, fetch its objects, and use the saved OID throughout the checks and recovery below.
+   - If a branch you recorded as absent now exists on GitHub, stop before you push and report the branch and `git log --oneline <fetched commit>`.
+   - If an existing branch's commit has changed, someone else pushed to it. `git log --oneline <recorded commit>..<fetched commit>` lists their commits. Never overwrite them. Before you push, bring them into your local branch, as below.
+   - First check that they added commits on top of the recorded one: run `git merge-base --is-ancestor <recorded commit> <fetched commit>`. If it fails, someone rewrote the branch on GitHub. Stop before you push, and report the branch, the recorded commit, and `git log --oneline <branch>...<fetched commit>`.
    - Then check whether your local branch still contains the recorded commit: run `git merge-base --is-ancestor <recorded commit> <branch>`. It does not when you rewrote the branch after you recorded it, such as with `gh stack rebase`, a re-sign, or a restructure.
    - If your local branch still contains the recorded commit, put your new commits on top of theirs:
 
      ```bash
      gh stack checkout <branch>
-     git rebase origin/<branch>
+     git rebase <fetched commit>
      gh stack rebase --upstack --remote origin
      ```
 
      If the rebase conflicts, run `git rebase --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
      The rebase replays only your commits, so their commits keep their author and signature. If one is unsigned, the signature check in item 3 finds it. It is someone else's commit, so authoring-pull-requests' rule stops the run there before any push.
-   - If you rewrote your local branch, rebasing onto theirs would bring back the old copies of your own commits. Copy only their commits onto your branch instead. If `git rev-list --merges <recorded commit>..origin/<branch>` prints anything, their commits include a merge, so stop before you push, and report the branch and those commits.
-     The copies are signed with the user's key, so check their authors first with `git log --format='%h %an <%ae> %s' <recorded commit>..origin/<branch>`. If any of them is not the user's or yours, stop before the cherry-pick. Push nothing, and report each of those commits with its author. As authoring-pull-requests says, a request that explicitly says to re-sign them would let the run go on. Otherwise:
+   - If you rewrote your local branch, rebasing onto theirs would bring back the old copies of your own commits. Copy only their commits onto your branch instead. If `git rev-list --merges <recorded commit>..<fetched commit>` prints anything, their commits include a merge, so stop before you push, and report the branch and those commits.
+     The copies are signed with the user's key, so check their authors first with `git log --format='%h %an <%ae> %s' <recorded commit>..<fetched commit>`. If any of them is not the user's or yours, stop before the cherry-pick. Push nothing, and report each of those commits with its author. As authoring-pull-requests says, a request that explicitly says to re-sign them would let the run go on. Otherwise:
 
      ```bash
      gh stack checkout <branch>
-     git cherry-pick <recorded commit>..origin/<branch>
+     git cherry-pick <recorded commit>..<fetched commit>
      gh stack rebase --upstack --remote origin
      ```
 
      The copies have new commit IDs and the user's signature, and keep each author and change. If the cherry-pick conflicts, run `git cherry-pick --abort` and stop. Push nothing, and report the branch, the commits, and the files that conflict.
-   - Then record that branch's `git rev-parse origin/<branch>` again, and run the checks in this step again. Report each commit you brought in, and whether you rebased onto it or copied it.
-   - If a branch you recorded as absent now exists on GitHub, someone else pushed it. Stop before you push, and report the branch and `git log --oneline origin/<branch>`.
-   - After each push, record the commits again.
+   - Then advance only that branch's lease to the exact `<fetched commit>` you incorporated, and run the checks again. Report each commit you brought in, and whether you rebased onto it or copied it.
+   - Run every `gh stack push`, `gh stack submit`, and `gh stack sync` in this skill and its references through the guard. Define this shell function with the current lease array:
 
-   This check compares commit IDs, not the changes inside the commits. So your own rebases do not trigger it, and it still finds a commit whose message someone else changed.
+     ```bash
+     guard_stack() { python3 "$guard_script" "${leases[@]}" -- "$@"; }
+     ```
+
+     Apply the same host permission rules to the guarded invocation as to the underlying command. The extension can fetch again before it constructs its own leases. The guard installs a command-scoped pre-push hook that checks the remote OIDs advertised to the actual push against the saved leases. Git checks those advertised OIDs again when updating the refs. The guard preserves existing client hooks and enables the CLI's default atomic push even when `GH_STACK_NO_ATOMIC` was set. If the guard, Git, or an existing hook refuses an update, stop and report the branch and error.
+   - After each push, submit, or sync, read the active local branch tips and compare them with `git ls-remote --refs origin refs/heads/<branch>`. Stop on a mismatch or a push failure in the command output, even if the command exited zero. In particular, treat `Push failed` from `sync` as a failure. Advance each lease only to the exact local OID verified as published. Keep the old lease for any branch skipped. Never advance a lease just because a later fetch observed another commit.
+
 3. **Signatures.** Run `git log --format='%h %G? %an %s' origin/<base>..<top branch>`. Read the result as authoring-pull-requests says. To re-sign a branch in a stack, follow the [re-sign steps](references/restructuring.md#re-sign-a-branch-in-a-stack). Never re-sign with `git rebase --force-rebase <base>` on a branch above the bottom, because it replays the branches below as well.
 
-If you push one branch yourself, use `git push --force-with-lease origin <branch>`. Never write a bare `--force`.
+If you push one branch yourself, use `git push origin --force-with-lease=refs/heads/<branch>:<recorded commit> refs/heads/<branch>:refs/heads/<branch>`. Leave the expected commit empty for a branch recorded as absent. Never write a bare `--force`.
 
 ## 3. Create the stack
 
@@ -272,7 +277,7 @@ Open the pull requests yourself, then link them.
 This order keeps the titles and bodies that authoring-pull-requests asks for.
 
 1. Run the checks in step 2.
-2. Push every branch: `gh stack push --remote origin`.
+2. Push every branch: `guard_stack gh stack push --remote origin`.
 3. Open each pull request as a draft, from the bottom up, as authoring-pull-requests says, with two changes. Set each pull request's base to the branch below it, and the bottom one's base to `<base>`. In each body, give the pull request's position in the stack, and name the pull requests below and above it.
    Give every pull request a `Closes #N` line for its issue.
    GitHub reads the line only while the pull request targets the default branch, as the [page on linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) says.
@@ -282,7 +287,7 @@ This order keeps the titles and bodies that authoring-pull-requests asks for.
 
    After any pull request in the stack merges, check each issue as step 9 says.
    Make no other linking call, unless the person needs the links sooner, or no pull request will ever carry them: then use the linking-github-issues skill, which also covers pull requests into a branch that is not the default.
-4. Link them into a stack: `gh stack submit --auto --remote origin`. `submit` finds the open pull requests and creates the stack on GitHub. `submit` does not change their titles or bodies.
+4. Link them into a stack: `guard_stack gh stack submit --auto --remote origin`. `submit` finds the open pull requests and creates the stack on GitHub. `submit` does not change their titles or bodies.
 5. Check that every pull request is in the stack:
 
    ```bash
@@ -314,7 +319,7 @@ gh stack checkout <branch to change>
 gh stack rebase --upstack --remote origin
 ```
 
-Then run the checks in step 2, push with `gh stack push --remote origin`, and return to the top with `gh stack top`.
+Then run the checks in step 2, push with `guard_stack gh stack push --remote origin`, and return to the top with `gh stack top`.
 
 If a rebase stops on a conflict, it exits with code 3 and lists the files.
 Fix the files, run `git add`, then run `gh stack rebase --continue`.
@@ -322,10 +327,10 @@ To undo the whole rebase, run `gh stack rebase --abort`.
 
 ## 7. Sync when the trunk moves
 
-Run the checks in step 2, then `gh stack sync --remote origin`.
+Run the checks in step 2, then `guard_stack gh stack sync --remote origin`.
 `sync` fetches, rebases the whole stack onto `<base>`, and pushes.
 
-- If `sync` stops on a conflict, it restores every branch and exits with code 3. Run `gh stack rebase --remote origin` to repeat the rebase, and resolve the conflict. `gh stack rebase` does not push. So then run the checks in step 2, and push with `gh stack push --remote origin`.
+- If `sync` stops on a conflict, it restores every branch and exits with code 3. Run `gh stack rebase --remote origin` to repeat the rebase, and resolve the conflict. `gh stack rebase` does not push. So then run the checks in step 2, and push with `guard_stack gh stack push --remote origin`.
 - If `sync` prints `Sync aborted`, the local stack and the stack on GitHub have diverged, and nothing changed. `sync` still exits with code 0, so check the output for that message, then stop and report it.
 
 ## 8. After the bottom pull request merges
@@ -348,8 +353,8 @@ CI does not run again.
 
 1. For each remaining branch, compare `git rev-parse <branch>` with the commit you recorded in step 2. A different commit means the branch has local work that GitHub does not have. If you have no record, such as in a new session, do not fetch first. Record each branch's `git rev-parse origin/<branch>` now, before the `git fetch origin` in item 3 below, and use it as the record. It is the commit your clone last fetched from GitHub. If something already fetched GitHub's rebase, such as an editor, that commit is GitHub's, and every local branch differs from it. So when a branch differs, compare it also with `git rev-parse origin/<branch>@{1}`, the commit before the last fetch. A branch that equals that commit has no local work, so use it as that branch's record. If any branch differs from both, or has no `origin/<branch>`, stop before any reset. Report each branch, its local commit, and the recorded one. Report also what would let the run go on: the user runs `git log --oneline origin/<base>..<branch>`, then pushes the commits worth keeping, or says in the request that the branch may be reset to GitHub's commits.
 2. Run `git worktree list`. If a worktree other than the current one has a stack branch checked out, clean or not, detach it when it is yours, or stop before any reset when it is someone else's, as [Worktrees that are yours](#worktrees-that-are-yours) says. Run `git status --porcelain` in the current worktree. If it prints a line, stop before any reset, and report the lines.
-3. Run `git fetch origin`. Then record each branch's `git rev-parse origin/<branch>` again, as step 2 says. The new commits are GitHub's rebase, not someone else's work.
-4. For each remaining branch, run `git switch <branch> && git reset --keep origin/<branch>`. `--keep` never discards uncommitted changes. Git keeps them in the working tree, or stops if they would conflict. If either command fails, stop before the next branch, and report it.
+3. Run `git fetch origin`. Record each remaining branch's `git rev-parse origin/<branch>` as its fetched tip for item 4.
+4. For each remaining branch, run `git switch <branch> && git reset --keep <fetched tip>`. `--keep` never discards uncommitted changes. Git keeps them in the working tree, or stops if they would conflict. If either command fails, stop before the next branch, and report it.
 5. Run `gh stack view --json`, and report what it shows for each branch.
 
 Leave the local branch of the merged pull request in place, and report that it is there.
@@ -359,13 +364,11 @@ That was seen in a test without GitHub, so check the output of `gh stack view --
 
 ### Use the user's signatures
 
-Run the checks in step 2, then `gh stack sync --prune --remote origin`.
+First follow **Keep GitHub's commits** above to preserve local work and adopt the server tips. With local and remote tips aligned, record the leases in step 2. Re-sign from the lowest branch needing the user's signature, following the [re-sign steps](references/restructuring.md#re-sign-a-branch-in-a-stack), including their author and signature checks. Then run the checks in step 2 and `guard_stack gh stack sync --prune --remote origin`.
 
-The command fetches, rebases the local branches, and signs them with the user's key.
-The command then force-pushes every remaining branch, replacing GitHub's commits.
-That push starts CI again on each remaining pull request.
+Publishing the signed replacements starts CI again on each changed pull request.
 `--prune` deletes the local branch of the merged pull request.
-After the push, record the commits again, as step 2 says.
+After the push, verify the published commits as step 2 says.
 
 After every pull request in the stack has merged, GitHub closes the stack.
 

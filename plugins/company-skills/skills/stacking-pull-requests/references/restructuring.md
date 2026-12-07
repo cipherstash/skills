@@ -36,7 +36,7 @@ Without it, the rebase also moves the branch onto newer `<base>` commits.
 That move changes the pull request's content, and can stop on conflicts.
 
 `gh stack rebase --upstack` replays every branch above the one you re-signed.
-Then run the checks in step 2 of SKILL.md again, and push with `gh stack push --remote origin`.
+Then run the checks in step 2 of SKILL.md again, and push with `guard_stack gh stack push --remote origin`.
 
 A test on 25 November 2026 ran this sequence on a stack of three branches, with a local remote and no GitHub.
 Every commit ended up signed.
@@ -64,7 +64,7 @@ Report every step you ran.
 2. If the rewrite conflicts, run `git rebase --abort` or `git cherry-pick --abort`. For each branch you changed, run `git switch <branch> && git reset --keep <its recorded local commit>`. Then stop before `gh stack unstack`. Report the branch, the commits, and the files that conflict. Nothing on GitHub has changed.
 3. Run `gh stack unstack`. The command removes the stack on GitHub and the local record. The branches and pull requests stay.
 4. Run `gh stack init --base <base> <branches from the bottom up>`.
-5. Run the checks in step 2 of SKILL.md again. Then run `gh stack submit --auto --remote origin` to push the branches and link the pull requests again.
+5. Run the checks in step 2 of SKILL.md again. Then run `guard_stack gh stack submit --auto --remote origin` to push the branches and link the pull requests again.
 6. Check each pull request with `gh api repos/{owner}/{repo}/pulls/<number> --jq .stack`.
 
 GitHub keeps merged and queued pull requests in their stack.
@@ -72,7 +72,7 @@ GitHub keeps merged and queued pull requests in their stack.
 
 ## Link pull requests without a local record
 
-`gh stack link <pull request> <pull request> ...` creates a stack on GitHub without a local record.
-Use `link` only when another tool manages the branches.
+`gh stack link <PR URL> <PR URL> ... --remote origin` creates a stack on GitHub without a local record.
+Use full PR URLs for every argument, only when another tool manages the branches. Branch arguments can cause `link` to push.
 Navigation commands such as `gh stack up` do not work on a stack that `link` made.
 Never pass `--open` to `link`.

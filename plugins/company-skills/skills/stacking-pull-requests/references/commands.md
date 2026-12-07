@@ -12,7 +12,7 @@ Complete the CLI setup in step 1 of SKILL.md first, then give each command its a
 |---|---|
 | `gh stack init --base <base> <branch> ...` | `gh stack init` with no branch |
 | `gh stack add <branch>` | `gh stack add` with no branch name |
-| `gh stack submit --auto --remote origin` | `gh stack submit` |
+| `guard_stack gh stack submit --auto --remote origin` | `gh stack submit` |
 | `gh stack view --json` | `gh stack view` |
 | `gh stack checkout <stack, pull request or branch>` | `gh stack checkout` with no argument |
 | `gh stack up`, `down`, `top`, or `bottom` | `gh stack switch` |

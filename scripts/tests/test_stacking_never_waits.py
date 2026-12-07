@@ -33,7 +33,7 @@ def skill_section(heading):
 class OtherAuthorsCommitsTest(unittest.TestCase):
     def test_the_cherry_pick_path_stops_on_someone_elses_commits(self):
         text = skill_section("2. Check before every rebase or push")
-        self.assertIn("git log --format='%h %an <%ae> %s' <recorded commit>..origin/<branch>", text)
+        self.assertIn("git log --format='%h %an <%ae> %s' <recorded commit>..<fetched commit>", text)
         self.assertIn("If any of them is not the user's or yours, stop before the cherry-pick", text)
 
     def test_the_rebase_path_says_an_unsigned_commit_of_theirs_stops_at_the_signature_check(self):
@@ -72,7 +72,7 @@ class KeepGitHubsCommitsTest(unittest.TestCase):
         self.assertIn("(#worktrees-that-are-yours)", self.text)
 
     def test_a_failed_switch_stops_before_the_reset(self):
-        self.assertIn("git switch <branch> && git reset --keep origin/<branch>", self.text)
+        self.assertIn("git switch <branch> && git reset --keep <fetched tip>", self.text)
         self.assertIn("If either command fails, stop before the next branch", self.text)
 
     def test_the_new_session_record_accepts_the_commit_before_the_last_fetch(self):

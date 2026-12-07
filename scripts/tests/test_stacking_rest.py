@@ -188,7 +188,7 @@ class RebaseNotMergeTest(unittest.TestCase):
 
     def test_push_is_atomic_with_a_recorded_lease(self):
         text = rest_section("Push rebased branches")
-        self.assertIn("git push --atomic origin --force-with-lease=<branch>:<recorded commit>", text)
+        self.assertIn("git push --atomic origin --force-with-lease=refs/heads/<branch>:<recorded commit>", text)
         self.assertLess(text.index("signature check"), text.index("git push --atomic"))
 
     def test_a_conflict_aborts_and_stops(self):
@@ -198,12 +198,12 @@ class RebaseNotMergeTest(unittest.TestCase):
 
     def test_lining_up_rebases_only_each_branchs_own_commits(self):
         text = rest_section("Create a stack")
-        self.assertIn("git merge-base origin/<branch below> <branch>", text)
+        self.assertIn("git merge-base <recorded tip below> <branch>", text)
         self.assertIn("git rebase --onto <branch below> <fork>", text)
         self.assertLess(text.index("same author and subject"), text.index("git rebase --onto <branch below> <fork>"))
 
     def test_update_creates_missing_local_branches(self):
-        self.assertIn("git branch <branch> origin/<branch>", rest_section("Update the stack after a change lower down"))
+        self.assertIn("git branch <branch> <recorded commit>", rest_section("Update the stack after a change lower down"))
 
     def test_needs_update_refs_and_free_worktrees(self):
         text = rest_section("What changes without `gh stack`")

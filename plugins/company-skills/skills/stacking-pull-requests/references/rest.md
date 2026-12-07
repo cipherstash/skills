@@ -32,7 +32,7 @@ The calls were checked against GitHub's [REST page on stacks](https://docs.githu
 
 When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
-1. Create the branches. Create the first one from `origin/<base>` with `git switch --no-track -c <first branch> origin/<base>`, as step 3 of SKILL.md says, and each branch above it from the branch below. Commit each part of the change on its own branch, then push each branch with `git push -u origin <branch>`.
+1. Record the new branches' expected absence on origin with `git ls-remote --refs origin refs/heads/<branch>` before editing them. Stop if a proposed new branch exists. Create the first one from `origin/<base>` with `git switch --no-track -c <first branch> origin/<base>`, as step 3 of SKILL.md says, and each branch above it from the branch below. Commit each part of the change on its own branch, then push them together with an empty lease per branch as [Push rebased branches](#push-rebased-branches) says.
 2. Open each pull request as a draft, from the bottom up, with the title and body that step 5 of SKILL.md asks for:
 
    ```bash
@@ -55,10 +55,10 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
    If any pair needs a rebase, rebase before you change any base:
 
-   1. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push.
+   1. Record each branch's `git rev-parse origin/<branch>` and the trunk tip once. Verify each OID against `git ls-remote --refs origin refs/heads/<branch>`. Stop on a mismatch. These exact OIDs are the leases and original parents for the rewrite.
    2. Check out each branch with `git switch <branch>`. If a local branch already exists and `git rev-parse <branch>` differs from its record, stop before any change, and report the branch and both commits.
-   3. From the bottom up, rebase each branch that needs it, and every branch above a branch you rebased. Take the branch below's commit from before this item, so only the branch's own commits move: run `git merge-base origin/<branch below> <branch>`, and call the result `<fork>`. For the bottom branch, the branch below is `<base>`.
-      Before the rebase, compare the commits it would replay, `git log --format='%an %s' <fork>..<branch>`, with the branch below's, `git log --format='%an %s' origin/<base>..origin/<branch below>`. A commit in both lists with the same author and subject means the branch below was rewritten on GitHub after this branch was made from it, and the rebase would bring back the old copy. Stop before any push or base change, and report both lists.
+   3. From the bottom up, rebase each branch that needs it, and every branch above a branch you rebased. Take the branch below's commit from before this item, so only the branch's own commits move: run `git merge-base <recorded tip below> <branch>`, and call the result `<fork>`. For the bottom branch, the branch below is `<base>`.
+      Before the rebase, compare the commits it would replay, `git log --format='%an %s' <fork>..<branch>`, with the branch below's, `git log --format='%an %s' <recorded trunk tip>..<recorded tip below>`. A commit in both lists with the same author and subject means the branch below was rewritten on GitHub after this branch was made from it, and the rebase would bring back the old copy. Stop before any push or base change, and report both lists.
       Otherwise run `git switch <branch> && git rebase --onto <branch below> <fork>`.
    4. Push the rebased branches, as [Push rebased branches](#push-rebased-branches) says.
 
@@ -120,7 +120,7 @@ Run the second command for every pull request, and report what it prints.
 
 Use these steps for a fix on any branch of the stack, and when the trunk moves.
 
-1. Run `git fetch origin`. Record each branch's `git rev-parse origin/<branch>`. These are the leases for the push. `--update-refs` moves only branches that exist locally, so create each missing one with `git branch <branch> origin/<branch>`. If a local branch differs from its record, stop before any change, and report the branch and both commits.
+1. Run `git fetch origin`. Record each branch's `git rev-parse origin/<branch>`. Verify each OID against `git ls-remote --refs origin refs/heads/<branch>` and keep those exact leases through the push. Stop on a mismatch. `--update-refs` moves only branches that exist locally, so create each missing one with `git branch <branch> <recorded commit>`. If a local branch differs from its record, stop before any change, and report the branch and both commits.
 2. Commit the fix on the branch it belongs in, as a new commit. Do not amend or squash a commit that is already on GitHub, so reviewers can see the fix on its own.
 3. Rebase from the top branch. `--update-refs` moves every branch between it and the fixed branch too:
 
@@ -142,14 +142,14 @@ Run the signature check in step 2 of SKILL.md first.
 Then push every branch you changed in one call, with each branch's recorded commit as its lease:
 
 ```bash
-git push --atomic origin --force-with-lease=<branch>:<recorded commit> --force-with-lease=<next branch>:<its recorded commit> <branch> <next branch>
+git push --atomic origin --force-with-lease=refs/heads/<branch>:<recorded commit> --force-with-lease=refs/heads/<next branch>:<its recorded commit> refs/heads/<branch>:refs/heads/<branch> refs/heads/<next branch>:refs/heads/<next branch>
 ```
 
-A branch with no recorded commit has never been pushed. Give it an empty lease, `--force-with-lease=<branch>:`, so the push fails if someone else created it.
+A branch with no recorded commit has never been pushed. Give it an empty lease, `--force-with-lease=refs/heads/<branch>:`, so the push fails if someone else created it.
 The recorded commit holds the lease even after a later fetch.
 `--atomic` makes GitHub take every branch or none.
 
-If GitHub refuses the push, someone else pushed to a branch, and nothing was pushed.
+If GitHub refuses a stale lease, someone else pushed to a branch, and nothing was pushed. For another error, report the Git diagnostic and read back the remote tips before reporting what changed.
 Run `git fetch origin`, then stop. For each refused branch, report its recorded commit and `git log --oneline <recorded commit>..origin/<branch>`.
 Never push again over their commits.
 

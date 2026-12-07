@@ -87,3 +87,7 @@ Read the reference for each area the change touches, and `checks.md` before call
 | [references/checks.md](references/checks.md) | Calling any change done, and the checks CI runs on every pull request: `tsc`, Biome, oxlint, Vitest with coverage, osv-scanner, semgrep, publint and attw, property tests for code that parses untrusted input, their pinned versions, and the files that run code during a check |
 
 The templates in `assets/` are [tsconfig.json](assets/tsconfig.json), [biome.json](assets/biome.json), and [oxlintrc.json](assets/oxlintrc.json), for oxlint. Save the oxlint copy as `.oxlintrc.json` at the package or repository root: oxlint finds that name by itself, but not `oxlintrc.json`, and without it the type-aware rules are off.
+
+## Before you call the change done
+
+Read all of [references/checks.md](references/checks.md) before you call the change done, even for a one-line change and even if you run no check, and check the change against it. Completion: you read the whole of `checks.md` in this task, not only part of it.

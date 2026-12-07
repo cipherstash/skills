@@ -1217,6 +1217,18 @@ class BreakingChangesStepTest(unittest.TestCase):
         never = section("references/checks.md", "Commands the review never runs")
         self.assertIn("except the declaration comparison", never)
 
+    def test_skill_keeps_the_sections_output_md_keeps(self):
+        # output.md leaves API changes out when breaking changes are not in scope at the user's request, so SKILL.md
+        # must not tell an area-only review to keep every section without deferring to output.md (PR #291 review).
+        self.assertIn("Leave the section out only when breaking changes are not in scope at the user's request",
+                      flat(section("references/output.md", "Fields")))
+        skill = flat(read("SKILL.md"))
+        unqualified = [m.group(0) for m in re.finditer(r"every section(?! that `references/output\.md` keeps)[^.]*",
+                                                         skill)]
+        self.assertEqual(unqualified, [], "SKILL.md keeps every section without deferring to output.md")
+        self.assertIn("the report keeps every section that `references/output.md` keeps", skill)
+        self.assertIn("every section that `references/output.md` keeps", flat(step(9, "Report.")))
+
 
 class TestingStepTest(unittest.TestCase):
     def test_a_new_parser_without_a_property_test_is_minor(self):

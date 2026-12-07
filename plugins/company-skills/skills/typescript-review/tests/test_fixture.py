@@ -1295,6 +1295,8 @@ class FindingContractTest(unittest.TestCase):
         fields = flat(section("references/output.md", "Fields"))
         self.assertIn("Coverage and limits lists areas, never defects", fields)
         self.assertIn("A defect noticed outside the areas in scope is a finding under the area it belongs to", fields)
+        # Round 3 re-run: a type-safety-only review described a removed export under API changes, not as a finding.
+        self.assertIn("A breaking change noticed while the section is left out is a finding under breaking changes", fields)
 
     def test_the_report_ends_with_the_verdict(self):
         verdict = section("SKILL.md", "Verdict")

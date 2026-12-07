@@ -160,7 +160,16 @@ claude plugin marketplace update company
 claude plugin update company-skills@company
 ```
 
-If an older Claude Code install reports that `golang-pro` or `typescript-pro` failed to load, uninstall the retired plugin by name. For example, run `claude plugin uninstall typescript-pro@company`. The Go and TypeScript skills now come with Company Skills.
+<details>
+<summary>Updating an older Claude Code installation</summary>
+
+Release 0.24.0 replaced `typescript-pro` with `typescript-practices` and `typescript-review`. If you installed `typescript-pro` from release 0.13.0 or later, before 0.24.0, run `claude plugin uninstall typescript-pro@company`. Keeping the retired plugin installed causes a load error.
+
+Releases 0.13.0 to 0.18.0 installed `typescript-pro` as a dependency. If Claude Code reports `cannot determine orphans`, uninstall the retired plugin first. If you want to remove other unused dependencies, preview them with `claude plugin prune --dry-run`, then run `claude plugin prune`.
+
+If you installed `golang-pro` before release 0.15.0, run `claude plugin uninstall golang-pro@company`. Company Skills now provides `golang-practices` and `golang-review`.
+
+</details>
 
 ## Optional marketplace plugins
 

@@ -101,7 +101,7 @@ Most skills here are workflows: a user asks for a result and the skill runs a pr
   3. the nearest work they do not apply to, such as other languages, binaries, or a sibling convention skill
 
   Always include the third part. The plugin is installed for the user, not for one project. If the description is too broad, agents load the skill in every project.
-- Set `user-invocable: false` in the frontmatter so Claude Code applies the skill automatically and keeps it out of the `/` menu. Codex has no equivalent setting and invokes skills implicitly by default, so no `agents/openai.yaml` is needed.
+- Use the default invocation settings for convention skills. Claude Code lists them in the `/` menu, and Codex lists them in the `$` picker. Both agents can also select them automatically when a request matches the description.
 - Keep rules company-wide. Name a repository's own helpers, paths, task runner commands, or ticket numbers only as clearly labelled examples, and leave repository-specific rules in that repository as a small local skill that points here.
 - When two convention skills touch the same topic, one owns it and the other links to it by name instead of restating it.
 - Name the library versions an API example targets, so a reader on another version knows the advice may not compile.

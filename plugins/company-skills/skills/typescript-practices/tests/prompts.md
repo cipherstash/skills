@@ -1,6 +1,6 @@
 # Behavior cases
 
-This is a background convention skill: it is applied while the agent writes TypeScript, or JavaScript in a TypeScript repository, not invoked by name. typescript-review will also load it to read its references during a review.
+In Claude Code, run `/company-skills:typescript-practices` followed by any request below under “Should activate”. The same request should also activate the skill automatically. `typescript-review` also loads its references during a review.
 
 ## Should activate
 

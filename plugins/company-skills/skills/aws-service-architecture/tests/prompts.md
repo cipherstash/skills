@@ -1,8 +1,6 @@
 # Behavior cases
 
-The aws-service-architecture skill is a background convention skill.
-The agent applies it while it designs, builds, or reviews services.
-Nobody calls it by name.
+In Claude Code, run `/company-skills:aws-service-architecture` followed by any request below under “Should activate”. The same request should also activate the skill automatically.
 
 ## Should activate
 

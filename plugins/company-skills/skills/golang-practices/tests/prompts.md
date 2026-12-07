@@ -1,6 +1,6 @@
 # Behavior cases
 
-This is a background convention skill: it is applied while the agent writes Go, not invoked by name. `golang-review` also loads it to read its references during a review.
+In Claude Code, run `/company-skills:golang-practices` followed by any request below under “Should activate”. The same request should also activate the skill automatically. `golang-review` also loads its references during a review.
 
 ## Should activate
 

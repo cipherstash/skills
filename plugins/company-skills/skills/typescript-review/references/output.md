@@ -38,7 +38,7 @@ Skills: `typescript-review`, `typescript-practices`
 | `oxlint --type-aware` | changed files | not run: needs the change's dependencies, which the review does not install |
 | `osv-scanner` | | not run: needs osv.dev over the network |
 | `semgrep` | | not run: needs its rulesets over the network |
-| Declaration comparison | `packages/billing` | not run: needs the change's dependencies; compared by reading, see API changes |
+| Declaration comparison | `packages/billing` | not run: needs the change's dependencies. Run `tsc -p packages/billing/tsconfig.build.json --noEmit false --declaration --emitDeclarationOnly --composite false --incremental false --declarationDir <tmp>/<base or head>` in a base and a head worktree, then `diff -r <tmp>/base <tmp>/head`. Compared by reading, see API changes |
 
 Reviews run none of the change's code: the tests, coverage, and package shape are CI's results on the head commit.
 

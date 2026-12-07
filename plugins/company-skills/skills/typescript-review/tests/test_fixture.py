@@ -1263,6 +1263,29 @@ class FindingContractTest(unittest.TestCase):
         self.assertIn(GO_EXAMPLE, go[1])
         self.assertEqual(ts, [line.replace(GO_EXAMPLE, TS_EXAMPLE) for line in go])
 
+    def test_every_tool_needing_dependencies_gives_a_command_in_the_template(self):
+        # Fields says a context tool that needs the change's dependencies gives the command the user can run, so the
+        # template's rows must show one: the Declaration comparison row had none (#288).
+        self.assertIn("A context tool that needs the change's dependencies gives the command the user can run",
+                      flat(section("references/output.md", "Fields")))
+        template = re.search(r"(?s)````markdown\n(.*?)````", read("references/output.md")).group(1)
+        rows = [row for row in template.splitlines() if row.startswith("| ") and "needs the change's dependencies" in row]
+        self.assertGreaterEqual(len(rows), 3)
+        for row in rows:
+            with self.subTest(row=row.split("|")[1].strip()):
+                self.assertIn("`", row, "no command in the row")
+        declaration = next(row for row in rows if row.startswith("| Declaration comparison |"))
+        self.assertIn("--emitDeclarationOnly", declaration)
+        self.assertIn("diff -r <tmp>/base <tmp>/head", declaration)
+
+    def test_area_only_reports_keep_one_row_per_check_and_tool(self):
+        # #288 re-runs: area-only reviews merged the out-of-scope tools into one row, wrote the check suite in CI as
+        # one line, and put a paragraph before the title, until SKILL.md restated output.md's shape at these points.
+        self.assertIn("each other tool its own row as `not run`, never one row for several", flat(read("SKILL.md")))
+        report = flat(step(9, "Report."))
+        self.assertIn("the check suite in CI, one line for each check not in place", report)
+        self.assertIn("Nothing comes before the title", report)
+
     def test_the_report_ends_with_the_verdict(self):
         verdict = section("SKILL.md", "Verdict")
         self.assertIn("End the report with `APPROVE` or `REQUEST_CHANGES`", verdict)

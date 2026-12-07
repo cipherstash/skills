@@ -6,6 +6,8 @@ its text must stop and say what would let the run go on, and every retry must ha
 
 from pathlib import Path
 import re
+import subprocess
+import sys
 import unittest
 
 from test_contributing_links import section
@@ -114,10 +116,6 @@ class ReadmeTest(unittest.TestCase):
         self.assertNotIn("From 0.22.0 it never waits", read(REPO / "README.md"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class WorktreesThatAreYoursTest(unittest.TestCase):
     """An agent that made worktrees for its own subagents stopped on them, then re-cloned to get past the stop.
 
@@ -128,9 +126,16 @@ class WorktreesThatAreYoursTest(unittest.TestCase):
     def setUp(self):
         self.text = skill_section("Worktrees that are yours")
 
-    def test_yours_means_created_by_this_session_in_this_run(self):
-        self.assertIn("A worktree is yours when this session created it in this run, either itself or for a subagent "
-                      "it started", self.text)
+    def test_direct_invocation_runs_the_worktree_cases(self):
+        result = subprocess.run(
+            [sys.executable, __file__, "WorktreesThatAreYoursTest.test_the_report_names_each_worktree_it_detached"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_yours_includes_a_record_from_an_earlier_run_in_this_session(self):
+        self.assertIn("an earlier run in this session", self.text)
+        self.assertIn("worktreesLeft", self.text)
         self.assertIn("Every other worktree is someone else's", self.text)
         self.assertIn("one an earlier session created, even under `.claude/worktrees/`", self.text)
         self.assertIn("A worktree's path or branch name never makes it yours", self.text)
@@ -146,7 +151,7 @@ class WorktreesThatAreYoursTest(unittest.TestCase):
         self.assertNotIn("git worktree remove --force", self.text)
 
     def test_a_failed_detach_is_a_stop(self):
-        self.assertIn("If it fails, such as during a rebase or cherry-pick in that worktree, stop", self.text)
+        self.assertIn("If it fails, such as during a cherry-pick in that worktree, stop", self.text)
 
     def test_someone_elses_worktree_is_a_stop_that_says_what_lets_the_run_go_on(self):
         self.assertIn("When someone else's worktree has a stack branch checked out, stop before you rebase, sync, push, "
@@ -170,3 +175,7 @@ class WorktreesThatAreYoursTest(unittest.TestCase):
 
     def test_the_report_names_each_worktree_it_detached(self):
         self.assertIn("each worktree of yours that you detached", skill_section("Report"))
+
+
+if __name__ == "__main__":
+    unittest.main()

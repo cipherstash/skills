@@ -16,7 +16,7 @@ Use that skill's rules for branch names, commit messages, signed commits, the re
 This skill covers what changes when the pull requests form a stack.
 
 The commands were checked against gh-stack 0.3.0 on 20 November 2026.
-This is the only place the skill names that version.
+When checking a newer release, verify the version-specific instructions and update their pinned source links together.
 On another version, run `gh stack <command> --help` to check the flags.
 The facts about what GitHub does with a stack come from GitHub's documentation and changelog.
 The [reference on what GitHub does with a stack](references/github-behavior.md#sources) lists the pages and the date they were checked.
@@ -80,9 +80,9 @@ gh-stack rebases such a branch anyway, as step 2 says.
 `git rebase --update-refs` leaves it behind, as the [REST reference](references/rest.md#what-changes-without-gh-stack) says.
 So when another worktree has a stack branch checked out, first decide whose worktree it is.
 
-A worktree is yours when this session created it in this run, either itself or for a subagent it started.
+A worktree is yours when this session created it, either itself or for a subagent it started.
 Examples are `git worktree add`, an Agent call with worktree isolation, and a workflow step with `isolation: 'worktree'`.
-You know its path from your own command or from the subagent's result.
+Match the path to your own command or a returned subagent's result. A path in `worktreesLeft` from an earlier run in this session counts when the worker has returned. An entry with no path cannot establish ownership.
 
 Every other worktree is someone else's.
 That includes the person's, another session's, and one an earlier session created, even under `.claude/worktrees/`.
@@ -92,7 +92,7 @@ When a worktree of yours has a stack branch checked out, free the branch and go 
 
 1. Make sure the subagent that worked in it has returned. While an agent still works in a worktree, treat the worktree as someone else's.
 2. Run `git -C <path> status --porcelain`, and keep its lines for the report.
-3. Run `git -C <path> switch --detach`. The worktree stays on the same commit, and Git leaves its uncommitted and ignored files where they are, so the detach loses nothing. If it fails, such as during a rebase or cherry-pick in that worktree, stop, and report the path and Git's message.
+3. Run `git -C <path> switch --detach`. The worktree stays on the same commit, and Git leaves its uncommitted and ignored files where they are, so the detach loses nothing. If it fails, such as during a cherry-pick in that worktree, stop, and report the path and Git's message.
 4. Leave the worktree in place. Never remove, reset, clean, or stash it. `git worktree remove` deletes ignored files such as `.env`, and the other commands can discard changes.
 5. Report the path, the branch it had checked out, and the lines from item 2. Say that `git worktree remove <path>` removes it once nothing in it is needed.
 
@@ -123,9 +123,12 @@ Use `gh stack` where it is installed, or installs, and GraphQL works.
 Otherwise use GitHub's REST API, as the [reference on building a stack over REST](references/rest.md) says.
 Both make the same stack on GitHub.
 
-Read the fetch URL with `git remote get-url origin`. Use its GitHub host, owner, and repository name (strip the trailing `.git`) for [`GH_REPO`](https://cli.github.com/manual/gh_help_environment) on every `gh` invocation in this workflow, including the REST path. For example, both `git@github.com:cipherstash/skills.git` and `https://github.com/cipherstash/skills.git` give `GH_REPO=github.com/cipherstash/skills`. If the URL uses an SSH alias, resolve its configured hostname first with `ssh -G <alias> | awk '/^hostname /{print $2}'`. `gh api` fills in `{owner}` and `{repo}` from `GH_REPO`, but takes its host from `gh`'s default host, not from `GH_REPO`. So when origin's host is not `github.com`, also pass `--hostname <origin host>` to `gh api`.
+Read the fetch URL with `git remote get-url origin`. If it uses an SSH alias, resolve its hostname with `ssh -G <alias> | awk '/^hostname /{print $2}'`.
+Set `origin_host` to that GitHub hostname. Set [`GH_REPO`](https://cli.github.com/manual/gh_help_environment) to origin's host, owner, and repository name (strip the trailing `.git`) for every `gh` invocation.
+For example, both `git@github.com:cipherstash/skills.git` and `https://github.com/cipherstash/skills.git` give `origin_host=github.com` and `GH_REPO=github.com/cipherstash/skills`.
+`gh api` fills in `{owner}` and `{repo}` from `GH_REPO` and selects its API host separately. Pass `--hostname "$origin_host"` after the endpoint on every `gh api` call in this workflow, including the REST examples. This also targets the right host when origin is on github.com and `gh` defaults to an enterprise host.
 
-1. Run `gh api graphql -f query='{ viewer { login } }'`. If GitHub refuses it, such as with HTTP 403, use REST. Skip item 2, and install nothing.
+1. Run `gh api graphql --hostname "$origin_host" -f query='{ viewer { login } }'`. If GitHub refuses it, such as with HTTP 403, use REST. Skip item 2, and install nothing.
 2. Run `gh stack --version`. If the command is not found, install the extension with `gh extension install github/gh-stack`. The request for a stack is the request to install it, so do not ask. Report that you installed it. If the install fails, use REST, and report why.
 3. Run `git config --type=bool --get commit.gpgsign`. `gh stack rebase`, `gh stack sync`, and the REST path all run `git rebase` on your machine. Git signs the new commits only when this command prints `true`. Without that setting, a rebase also removes signatures from the commits it replays. If the command does not print `true`, stop before any rebase and report it. On the REST path, you may still create, add to, read, or unstack a stack whose branches need no rebase.
 4. Find the trunk, as **Inputs** says, and call it `<base>` below. Find the default branch as authoring-pull-requests says.

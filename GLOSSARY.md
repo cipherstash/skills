@@ -45,7 +45,7 @@ GitHub's word for the branch that a stack's bottom pull request targets, and tha
 _Avoid_: Base (for the whole stack; each pull request has its own base)
 
 **Own worktree**:
-A git worktree that this session created in this run, itself or for a subagent it started, once that subagent has returned. A skill may detach its own worktree with `git switch --detach`, which loses nothing, and never removes, resets, cleans or stashes it. Every other worktree is someone else's, including one an earlier session created, and having a stack branch checked out there is a stop (ADR 0020).
+A git worktree this session created for itself or a subagent it started. The session must have the path from its own command or agent result, and any subagent using it must have returned. That record carries across runs in the same session. A skill may detach its own worktree with `git switch --detach`, which loses nothing, and never removes, resets, cleans or stashes it. Every other worktree is someone else's, including one an earlier session created, and having a stack branch checked out there is a stop (ADR 0020).
 _Avoid_: Agent worktree, temporary worktree (a path under `.claude/worktrees/` does not make a worktree yours)
 
 ## Vanta tracking issues

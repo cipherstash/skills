@@ -518,6 +518,13 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
                 self.assertIn('"worktreeLeft": false only when the worktree is back on the branch and commit it started on', text)
                 self.assertLess(text.index("git branch --show-current"), text.index("git fetch origin"))
 
+    def test_sync_allows_the_clean_worktree_to_return_to_its_starting_branch(self):
+        r = run([ticket(2), ticket(3, [2])])
+        text = " ".join(prompt(r, "sync stack").split())
+        self.assertNotIn("Never check out a branch itself", text)
+        self.assertIn("After the last entry, follow the release step", text)
+        self.assertIn("switch back to the branch this worktree started on", text)
+
     def test_a_clean_run_names_no_worktree(self):
         r = run([ticket(2), ticket(3, [2])])
         self.assertIsNone(r["error"])
@@ -535,9 +542,9 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
             {"ticket": None, "step": "stack", "path": None},
         ])
         texts = [e["text"] for e in r["out"]["ledger"] if e["kind"] == "deviation"]
-        self.assertTrue(any("/wt/build-3" in x and "git worktree remove /wt/build-3" in x and "this session's own" in x
+        self.assertTrue(any("/wt/build-3" in x and "git worktree remove /wt/build-3" in x and "In this session" in x and "worker returned this path" in x
                             for x in texts), texts)
-        self.assertTrue(any("did not say where its worktree is" in x for x in texts), texts)
+        self.assertTrue(any("returned no worktree path" in x for x in texts), texts)
         report = " ".join(prompt(r, "run report").split())
         self.assertIn("worktreesLeft", report)
         self.assertIn("/wt/build-3", report)
@@ -546,6 +553,13 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         r = run([ticket(2)], overrides={"build #2": {"__throw": "stalled"}})
         self.assertIsNone(r["error"])
         self.assertEqual(r["out"]["worktreesLeft"], [{"ticket": 2, "step": "build", "path": None}])
+
+    def test_spent_budget_before_build_does_not_claim_its_worktree_exists(self):
+        r = run([ticket(2)], overrides={"build #2": {"__throw": "spent budget"}})
+        self.assertIsNone(r["error"])
+        notes = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["step"] == "build"]
+        self.assertTrue(any("may have stopped before creating one" in note for note in notes), notes)
+        self.assertTrue(any("no recorded path does not establish ownership" in note for note in notes), notes)
 
     def test_review_post_gets_the_review_handoff_file(self):
         review = {"reviewedSha": "b2", "handoffPath": "/tmp/run/review.json", "skillsUsed": [],

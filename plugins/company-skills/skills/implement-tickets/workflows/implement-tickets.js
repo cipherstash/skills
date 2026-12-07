@@ -116,8 +116,8 @@ const keepWorktree = (ticket, step, res) => {
   const path = (res && String(res.worktree || '').trim()) || null
   worktreesLeft.push({ ticket, step, path })
   note(ticket, step, 'deviation', [path
-    ? `The ${step} worktree may remain at ${path}. It is this session's own: stacking-pull-requests may detach it here. Once nothing in it is needed, remove it with \`git worktree remove ${path}\`.`
-    : `The ${step} agent did not say where its worktree is, so it may remain: \`git worktree list\` names it, and \`git worktree remove <path>\` removes it once nothing in it is needed.`])
+    ? `The ${step} worktree may remain at ${path}. The worker returned this path. In this session, stacking-pull-requests may use that record to detach the worktree. Once nothing in it is needed, remove it with \`git worktree remove ${path}\`.`
+    : `The ${step} agent returned no worktree path. It may have stopped before creating one. Check \`git worktree list\` for a remaining worktree. An entry with no recorded path does not establish ownership.`])
 }
 // agent() throws after 6 stalls, 5 schema failures or a spent budget. A step after Plan treats a throw
 // as an agent that returned nothing, so a retry or a ticket stacked above it goes the way it would then.
@@ -133,8 +133,8 @@ const tryRun = async (ticket, step, prompt, opts) => {
 // A worktree keeps its branch checked out, and git refuses to check out a branch another worktree holds,
 // so every agent that checks out a branch frees it when its work ends, pushed or not, for the next agent's worktree
 // and for stacking-pull-requests. An agent puts its worktree back where it started, so the runtime removes it, and
-// says where it is and whether it is left. A worktree left is this session's own: stacking-pull-requests may detach
-// it in this session, and must not remove it.
+// says where it is and whether it is left. The returned path records ownership for stacking-pull-requests in later runs
+// of the same session. It may detach the worktree there and must not remove it.
 const START = `First record where this worktree starts: its branch (\`git branch --show-current\`) and its commit (\`git rev-parse HEAD\`).`
 const RELEASE = `When your work ends, pushed or not, free the branch and put this worktree back where it started, so the next
 agent's worktree can check the branch out and the runtime can remove this one. If \`git status --porcelain\` prints
@@ -747,7 +747,7 @@ ${JSON.stringify(edges, null, 2)}
 Follow the \`company-skills:stacking-pull-requests\` skill's rules for a rebase: \`commit.gpgsign\` must print \`true\`
 (otherwise rebase nothing, and record it), the signature check runs before each push, and you never write a bare \`--force\`.
 Its one-push procedure is for a single line of branches. This stack can branch, so rebase and push one entry at a time, as below.
-Never check out a branch itself: another worktree may hold it, and git refuses a branch another worktree holds.
+While processing the entries, work on a detached HEAD so each stack branch stays available to other worktrees.
 ${START} Then run \`git fetch origin\`, and record \`git rev-parse origin/<branch>\` for every branch and base above. Then, for
 each entry in order, where its base is not \`${BASE}\`:
 - Run \`git fetch origin\`, so its base is GitHub's current commit. If \`origin/<branch>\` is no longer its recorded commit,
@@ -765,8 +765,7 @@ each entry in order, where its base is not \`${BASE}\`:
   \`git push --force-with-lease=<branch>:<its recorded commit> origin HEAD:refs/heads/<branch>\`, and return the pushed
   commit as that rebase's headSha. If GitHub refuses the push, someone else pushed: record "push refused" with their
   commits, and mark every entry stacked on it "skipped".
-Do not touch \`${BASE}\`. After each branch, pushed or not, stay detached
-(\`git switch --detach\`), so no branch stays checked out in this worktree.
+Do not change \`${BASE}\`. After the last entry, follow the release step below.
 ${RELEASE}`, {
     label: 'sync stack', phase: 'Stack', model: OPUS, isolation: 'worktree', schema: SYNC_SCHEMA,
   })

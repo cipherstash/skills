@@ -43,7 +43,9 @@ function canned(label, prompt) {
   const n = ticketOf(label);
   if (label === 'plan') return SCENARIO.plan;
   if (label.startsWith('build')) {
-    const base = prompt.match(/from \`origin\/([^`]+)\`/)[1];
+    // A resumed build checks out its own PR branch. The first explicit fetch ref is its base.
+    const resumed = prompt.match(/git fetch origin \+refs\/heads\/([^:]+):refs\/remotes\/origin\//);
+    const base = resumed ? resumed[1] : prompt.match(/from \`origin\/([^`]+)\`/)[1];
     return { status: 'done', branch: 'feat/' + n, base, headSha: 'b' + n,
              criteria: [{ criterion: 'c', met: true }], checks: [], worktree: '/wt/build-' + n, worktreeLeft: false,
              decisions: [], deviations: [] };
@@ -291,6 +293,24 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         sync["bottomClosuresVerified"] = False
         r = run([ticket(8)], plan_extra={"existingStack": prior}, overrides={"sync stack": sync})
         self.assertIn("hold the merge", prompt(r, "run report"))
+
+    def test_resume_uses_the_verified_member_base_when_siblings_share_a_blocker(self):
+        members = [
+            {"number": 102, "branch": "feat/2", "base": "main"},
+            {"number": 103, "branch": "feat/3", "base": "feat/2"},
+            {"number": 104, "branch": "feat/4", "base": "feat/3"},
+        ]
+        prior = {"kind": "ticket", "bottomPr": 102, "bottomBranch": "feat/2", "members": members}
+        tickets = [
+            ticket(number, blockers, open_pr={**member, "headRepo": "o/r", "merged": False})
+            for number, blockers, member in zip((2, 3, 4), ([], [2], [2]), members)
+        ]
+        r = run(tickets, plan_extra={"existingStack": prior})
+        self.assertIsNone(r["error"])
+        self.assertIn("git fetch origin +refs/heads/feat/3:refs/remotes/origin/feat/3", prompt(r, "build #4"))
+        self.assertIn("check out the existing PR branch `feat/4`", prompt(r, "build #4"))
+        self.assertIn("its base is `feat/3`", prompt(r, "pr #4"))
+        self.assertIn("PR #104 is already open for it: update that one", prompt(r, "pr #4"))
 
     def test_verified_rerun_keeps_an_older_member_outside_this_run(self):
         members = [
@@ -1205,11 +1225,12 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
 class ImplementTicketsSkillTest(unittest.TestCase):
     SKILL = SKILL_DIR / "SKILL.md"
 
-    def test_only_a_person_can_start_the_skill(self):
+    def test_claude_can_select_the_skill_for_approved_tickets(self):
         text = self.SKILL.read_text()
         front = text.split("---")[1]
         self.assertIn("name: implement-tickets", front)
-        self.assertIn("disable-model-invocation: true", front)
+        self.assertNotIn("disable-model-invocation: true", front)
+        self.assertIn("Use when asked to implement the approved tickets", front)
 
     def test_skill_passes_the_agents_setting_as_a_number(self):
         text = self.SKILL.read_text()
@@ -1249,12 +1270,85 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         self.assertIn("With no spec and no tickets, stop and say the run needs the spec issue number", text)
         self.assertNotIn("ask for the spec issue number", text)
 
-    def test_codex_never_selects_the_skill_implicitly(self):
-        # No YAML parser in the standard library, so require the exact shape: the key
-        # nested under policy:, set to false, with nothing commented out.
-        yaml = (SKILL_DIR / "agents" / "openai.yaml").read_text()
-        lines = [line.rstrip() for line in yaml.splitlines() if line.strip()]
-        self.assertEqual(lines, ["policy:", "  allow_implicit_invocation: false"])
+    def test_codex_allows_implicit_selection(self):
+        metadata = SKILL_DIR / "agents" / "openai.yaml"
+        if metadata.exists():
+            import yaml
+            policy = yaml.safe_load(metadata.read_text()).get("policy", {})
+            self.assertTrue(policy.get("allow_implicit_invocation", True))
+
+
+class ImplementTicketsInSessionTest(unittest.TestCase):
+    """Without the Workflow tool, the session runs the same phases (#323)."""
+
+    SKILL = SKILL_DIR / "SKILL.md"
+    REF = SKILL_DIR / "references" / "in-session.md"
+
+    def flat(self, path):
+        return " ".join(path.read_text().split())
+
+    def test_skill_runs_in_session_without_the_workflow_tool(self):
+        body = self.flat(self.SKILL)
+        self.assertIn("Without the Workflow tool", body)
+        self.assertIn("[references/in-session.md](references/in-session.md)", body)
+        self.assertNotIn("workflows need Claude Code", body)
+        self.assertIn("When the model selects this skill from a request", body)
+
+    def test_in_session_settings_match_the_typed_command(self):
+        hint = next(line for line in self.SKILL.read_text().splitlines() if line.startswith("argument-hint:"))
+        command_settings = {"spec", *(group.split()[0] for group in re.findall(r"\[([^]]+)\]", hint))}
+        settings = self.REF.read_text().split("## Settings", 1)[1].split("## ", 1)[0]
+        listed = re.findall(r"`([^`]+)`", settings.split("There is no", 1)[0])
+        self.assertEqual({name.split()[0] for name in listed}, command_settings)
+
+    @unittest.skipUnless(NODE or os.environ.get("CI"), "node is not installed")
+    def test_in_session_limits_match_the_default_workflow_run(self):
+        ref = self.flat(self.REF)
+        limits = re.search(r"up to (\d+) waits of (\d+) minutes", ref)
+        self.assertIsNotNone(limits, "the CI step must give the wait count and duration")
+        wait_count, minutes = map(int, limits.groups())
+        pending = {"headSha": "b2", "ci": "pending", "failingChecks": [], "deviations": []}
+        result = run([ticket(n) for n in range(2, 12)],
+                     overrides={f"wait #2.{n}": pending for n in range(1, wait_count + 2)})
+        self.assertIsNone(result["error"])
+        self.assertIn(f"up to `agents` at once ({result['peak']} by default)", ref)
+        self.assertEqual(len(labels(result, "wait #2.")), wait_count)
+        self.assertIn(f"Wait up to {minutes} minutes", prompt(result, "wait #2.1"))
+        self.assertEqual(result["loopsPeak"], 1)
+        self.assertIn("Run one fix loop at a time", ref)
+
+    def test_in_session_path_keeps_the_workflow_output(self):
+        ref = self.flat(self.REF)
+        for phrase in ("Feature PR", "company-skills:review-post", "company-skills:review-fix-loop",
+                       "company-skills:run-report", "one atomic leased push", "Request no review"):
+            self.assertIn(phrase, ref)
+
+    def test_frontier_comes_from_the_progress_file(self):
+        ref = self.flat(self.REF)
+        self.assertIn("never from GitHub's blocked-by counts", ref)
+        self.assertIn("`<git common dir>/implement-tickets/", ref)
+        self.assertIn("It never outranks GitHub", ref)
+
+    def test_resume_selects_the_verified_member_base_before_the_blocker_base(self):
+        ref = self.flat(self.REF)
+        self.assertIn("Choose the base for both Build and PR", ref)
+        self.assertLess(ref.index("existingMemberFor(t)"), ref.index("baseFor(t, blockerPrs).base"))
+
+    def test_resume_ties_evidence_to_the_current_head(self):
+        ref = self.flat(self.REF)
+        self.assertIn("counts only when its recorded head is the PR's head now", ref)
+        self.assertIn("continued, never rebuilt or opened again", ref)
+
+    def test_resume_recovers_an_unposted_review_with_missing_findings(self):
+        ref = self.flat(self.REF)
+        self.assertIn("record the reviewed head and the absolute findings file path together", ref)
+        self.assertIn("check GitHub for this run's posted review of the current head first", ref)
+        self.assertIn("If the file is missing or unreadable, repeat Review on the current head", ref)
+
+    def test_no_subagents_runs_in_line_order_and_says_the_review_is_not_independent(self):
+        ref = self.flat(self.REF)
+        self.assertIn("one ticket at a time in line order", ref)
+        self.assertIn("The review is then not independent", ref)
 
 
 class ImplementTicketsReadmeTest(unittest.TestCase):

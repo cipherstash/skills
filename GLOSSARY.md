@@ -30,7 +30,7 @@ _Avoid_: Control plane service (no separate service exists or is planned)
 
 **Stack**:
 Two or more pull requests that GitHub links in one line as one stack, created with GitHub's gh-stack extension or GitHub's REST API. GitHub shows a stack map on each one, merges a pull request together with every unmerged one below it, and rebases the rest after a merge. The stacking-pull-requests skill builds stacks.
-_Avoid_: Chain. Setting each pull request's base to the branch below it, without a GitHub stack, does not make a stack. ADR 0015 replaces the chains that implement-tickets builds today.
+_Avoid_: Chain. Setting each pull request's base to the branch below it, without a GitHub stack, does not make a stack. implement-tickets built such chains before ADR 0015.
 
 **Feature branch**:
 A branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. It is a convention, and a spec does not need one (ADR 0016). When it has one, its feature PR is the bottom of the spec's stack, and each ticket PR sits on the one below it.

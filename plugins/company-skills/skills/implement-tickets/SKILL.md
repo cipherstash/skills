@@ -1,6 +1,6 @@
 ---
 name: implement-tickets
-description: "Runs the implement-tickets workflow, which builds a spec's ready-for-agent tickets into a chain of draft PRs, reviews each one, works its review feedback through with the review-fix-loop workflow, and writes a run report. Claude Code only. Started by the person, never by the model."
+description: "Runs the implement-tickets workflow, which builds a spec's ready-for-agent tickets into one GitHub stack of draft PRs on a feature PR, reviews each one, works its review feedback through with the review-fix-loop workflow, and writes a run report. Claude Code only. Started by the person, never by the model."
 argument-hint: "<spec issue number> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [agents <n>] [feature-branch off]"
 disable-model-invocation: true
 ---

@@ -136,7 +136,7 @@ class ReviewRulesTest(unittest.TestCase):
                 self.assertNotIn(phrase, text)
 
     def test_the_skill_change_version_rule_covers_only_pull_requests_into_main(self):
-        # A language's ticket PRs into its integration branch leave the version bump to the main PR.
+        # A ticket PR stacked on a feature branch leaves the version bump to the feature PR.
         text = flat(section(self.contributing, "Reviewing a skill change"))
         self.assertIn("A pull request into `main` that changes a published skill bumps the version", text)
 

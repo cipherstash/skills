@@ -225,7 +225,8 @@ STEP_REFERENCES = {
         "as step 6 says": {6: "stop"},
         "If step 4 filed": {4: "grill"},
         "goes back to step 1's list and is sorted as step 1 says": {1: "research"},
-        "The main PR bumps the version, as step 12 says": {12: "main pr"},
+        "the feature PR bumps the version, as step 7 says": {7: "feature"},
+        "open it first instead, as step 7 says": {7: "feature"},
         "its own ticket, as step 8 says": {8: "build each ticket"},
         "Run step 8's checks": {8: "build each ticket"},
         "the issue from step 13": {13: "file what the run learned"},
@@ -234,7 +235,7 @@ STEP_REFERENCES = {
         "When the grill, design step 4": {4: "grill"},
         "shared-text ticket from design step 4": {4: "grill"},
         "checks in build step 8": {8: "build each ticket"},
-        "as build step 12 says": {12: "main pr"},
+        "as build step 7 says": {7: "feature"},
     },
 }
 

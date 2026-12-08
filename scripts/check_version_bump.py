@@ -5,7 +5,7 @@ Usage: check_version_bump.py <base branch>
 
 Run from a checkout of a pull request. When the base is `main` and the pull request changes anything under
 plugins/company-skills/, tests included, every plugin manifest must be at a higher version than `main`'s. For any
-other base, such as a language's integration branch, it passes without checking. There is no opt-out.
+other base, such as the feature branch or ticket branch a stacked pull request targets, it passes without checking. There is no opt-out.
 
 The base is read from `origin/<base>` when that ref exists, as in CI after fetching the base, and from the local
 branch otherwise. Exit status: 0 when the check passes, 1 when it fails, 2 on a usage or git error.

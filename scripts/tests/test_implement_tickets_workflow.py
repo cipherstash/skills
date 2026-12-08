@@ -1225,11 +1225,12 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
 class ImplementTicketsSkillTest(unittest.TestCase):
     SKILL = SKILL_DIR / "SKILL.md"
 
-    def test_only_a_person_can_start_the_skill(self):
+    def test_claude_can_select_the_skill_for_approved_tickets(self):
         text = self.SKILL.read_text()
         front = text.split("---")[1]
         self.assertIn("name: implement-tickets", front)
-        self.assertIn("disable-model-invocation: true", front)
+        self.assertNotIn("disable-model-invocation: true", front)
+        self.assertIn("Use when asked to implement the approved tickets", front)
 
     def test_skill_passes_the_agents_setting_as_a_number(self):
         text = self.SKILL.read_text()
@@ -1269,12 +1270,12 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         self.assertIn("With no spec and no tickets, stop and say the run needs the spec issue number", text)
         self.assertNotIn("ask for the spec issue number", text)
 
-    def test_codex_never_selects_the_skill_implicitly(self):
-        # No YAML parser in the standard library, so require the exact shape: the key
-        # nested under policy:, set to false, with nothing commented out.
-        yaml = (SKILL_DIR / "agents" / "openai.yaml").read_text()
-        lines = [line.rstrip() for line in yaml.splitlines() if line.strip()]
-        self.assertEqual(lines, ["policy:", "  allow_implicit_invocation: false"])
+    def test_codex_allows_implicit_selection(self):
+        metadata = SKILL_DIR / "agents" / "openai.yaml"
+        if metadata.exists():
+            import yaml
+            policy = yaml.safe_load(metadata.read_text()).get("policy", {})
+            self.assertTrue(policy.get("allow_implicit_invocation", True))
 
 
 class ImplementTicketsInSessionTest(unittest.TestCase):
@@ -1291,7 +1292,30 @@ class ImplementTicketsInSessionTest(unittest.TestCase):
         self.assertIn("Without the Workflow tool", body)
         self.assertIn("[references/in-session.md](references/in-session.md)", body)
         self.assertNotIn("workflows need Claude Code", body)
-        self.assertIn("disable-model-invocation: true", self.SKILL.read_text())
+        self.assertIn("When the model selects this skill from a request", body)
+
+    def test_in_session_settings_match_the_typed_command(self):
+        hint = next(line for line in self.SKILL.read_text().splitlines() if line.startswith("argument-hint:"))
+        command_settings = {"spec", *(group.split()[0] for group in re.findall(r"\[([^]]+)\]", hint))}
+        settings = self.REF.read_text().split("## Settings", 1)[1].split("## ", 1)[0]
+        listed = re.findall(r"`([^`]+)`", settings.split("There is no", 1)[0])
+        self.assertEqual({name.split()[0] for name in listed}, command_settings)
+
+    @unittest.skipUnless(NODE or os.environ.get("CI"), "node is not installed")
+    def test_in_session_limits_match_the_default_workflow_run(self):
+        ref = self.flat(self.REF)
+        limits = re.search(r"up to (\d+) waits of (\d+) minutes", ref)
+        self.assertIsNotNone(limits, "the CI step must give the wait count and duration")
+        wait_count, minutes = map(int, limits.groups())
+        pending = {"headSha": "b2", "ci": "pending", "failingChecks": [], "deviations": []}
+        result = run([ticket(n) for n in range(2, 12)],
+                     overrides={f"wait #2.{n}": pending for n in range(1, wait_count + 2)})
+        self.assertIsNone(result["error"])
+        self.assertIn(f"up to `agents` at once ({result['peak']} by default)", ref)
+        self.assertEqual(len(labels(result, "wait #2.")), wait_count)
+        self.assertIn(f"Wait up to {minutes} minutes", prompt(result, "wait #2.1"))
+        self.assertEqual(result["loopsPeak"], 1)
+        self.assertIn("Run one fix loop at a time", ref)
 
     def test_in_session_path_keeps_the_workflow_output(self):
         ref = self.flat(self.REF)
@@ -1325,9 +1349,6 @@ class ImplementTicketsInSessionTest(unittest.TestCase):
         ref = self.flat(self.REF)
         self.assertIn("one ticket at a time in line order", ref)
         self.assertIn("The review is then not independent", ref)
-
-    def test_fix_loops_run_one_at_a_time(self):
-        self.assertIn("Run one fix loop at a time", self.flat(self.REF))
 
 
 class ImplementTicketsReadmeTest(unittest.TestCase):

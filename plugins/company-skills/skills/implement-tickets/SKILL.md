@@ -1,17 +1,16 @@
 ---
 name: implement-tickets
-description: "Builds a spec's ready-for-agent tickets into one GitHub stack of draft PRs on a feature PR, reviews each one, works its review feedback through with review-fix-loop, and writes a run report. Runs the implement-tickets workflow where the host has the Workflow tool, and otherwise, as in Codex or a cloud scheduled task, runs the same steps from this session. Started by the person, never by the model."
+description: "Builds a spec's ready-for-agent tickets into one GitHub stack of draft PRs on a feature PR, reviews each one, works its review feedback through with review-fix-loop, and writes a run report. Use when asked to implement the approved tickets for a spec or build named tickets into stacked draft PRs. Requests to plan the run can select this skill too. Filing tickets and reviewing existing PRs have their own skills."
 argument-hint: "<spec issue number> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [agents <n>] [feature-branch off]"
-disable-model-invocation: true
 ---
 
 # implement-tickets
 
-The person typing this command, in a terminal, as `$implement-tickets` in Codex, or in a cloud scheduled task's prompt, is their opt-in to a multi-agent run.
+A request such as “Implement the approved tickets for spec 56” selects this skill in Claude Code or Codex. A saved task prompt can make the same request. Read the spec, tickets and settings from the request. A request for the plan alone sets `plan`.
 
-With the Workflow tool, start the `implement-tickets` workflow in this skill's `workflows/implement-tickets.js`, as the steps below say. The Workflow tool does the work. This session does not.
+When Claude Code dispatches the slash command and the Workflow tool is available, start the `implement-tickets` workflow in this skill's `workflows/implement-tickets.js`, as the steps below say. The Workflow tool does the work. This session does not.
 
-Without the Workflow tool, as in Codex, never look for another way to start the script. Parse the arguments as step 2 says, then run the same phases from this session, as [references/in-session.md](references/in-session.md) says. Its output, rules and report are the workflow's. The steps below are for the Workflow tool.
+When the model selects this skill from a request, including a scheduled prompt containing the command as text, use the in-session path. Without the Workflow tool, as in Codex, use that path for the typed command too. Parse the arguments as step 2 says, then run the same phases from this session, as [references/in-session.md](references/in-session.md) says. Its output, rules and report are the workflow's. The steps below are for the Workflow tool.
 
 1. Find the scripts. Both ship with the company-skills plugin, in this skill's directory and its sibling `review-fix-loop`:
    - `${CLAUDE_SKILL_DIR}/workflows/implement-tickets.js`, the script to start;

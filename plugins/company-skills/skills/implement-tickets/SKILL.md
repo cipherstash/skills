@@ -1,7 +1,7 @@
 ---
 name: implement-tickets
 description: "Runs the implement-tickets workflow, which builds a spec's ready-for-agent tickets into a chain of draft PRs, reviews each one, works its review feedback through with the review-fix-loop workflow, and writes a run report. Claude Code only. Started by the person, never by the model."
-argument-hint: "<spec issue number> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [agents <n>]"
+argument-hint: "<spec issue number> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [agents <n>] [feature-branch off]"
 disable-model-invocation: true
 ---
 
@@ -21,7 +21,8 @@ This runs in Claude Code only. Codex cannot run workflows. In Codex, say that an
    - a bare number is `spec`;
    - `plan` sets `planOnly: true`;
    - `tickets 12,13` sets `tickets: [12, 13]`;
-   - `base <branch>` sets `base`;
+   - `base <branch>` sets `base`, the existing feature branch whose feature PR the run reuses;
+   - `feature-branch off` sets `featureBranch: false`: a spec with more than one ticket gets no feature branch or feature PR, and the bottom ticket PR targets `main` and carries the version bump and every `Closes` line (ADR 0016). Never pass it with `base <branch>`: the script stops and names both;
    - `rounds <n>` sets `maxFixRounds`, the fix loop's round cap on each PR. Leave it out for the default of 3, the fix loop's own;
    - `agents <n>` sets `agents` as a number: how many agents run at once, with a default of 4. When what follows `agents` is not a number, pass it as the text typed, such as `"lots"`, and never correct it. When nothing follows `agents`, or another setting's keyword does, pass `""`, and parse that keyword as its own setting. Either way the script stops the run before any agent starts and names the bad value. The runtime's own cap still applies on top: it may run fewer agents than asked;
 
@@ -37,6 +38,8 @@ The run's agents push and post with nobody present: `git push` of each ticket br
 
 A resume reruns most of the run. The runtime replays saved results in the order agents started. The run starts agents as earlier ones finish, so a resume can stop matching and run the remaining steps again. The build, pull request, and independent review steps look for their own earlier work first. A rerun then mostly finds that work instead of repeating it, but it still costs agents.
 
-To carry on after a run stopped, a fresh run with `base <branch>` picks up the open pull requests instead. It continues each ticket's open pull request on that base.
+To carry on after a run stopped, a fresh run with `base <branch>` picks up the open pull requests instead, with `base` naming the feature branch. It reuses that branch's feature PR and continues each ticket's open pull request on it.
+
+For a spec with more than one ticket, the run first creates a feature branch whose first commit is the version bump, and opens its feature PR into `main` as a draft, before any ticket is built. The feature PR closes the spec and every ticket and lists them in the stack's order. Ticket PRs never change the plugin manifests; each keeps its own `Closes #N` and says the feature PR closes it. A spec with one ticket gets one pull request into `main` that carries the bump.
 
 Never merge a PR, mark one ready, or change its tickets while the run is going. The workflow's own rules apply to every agent it starts.

@@ -1,9 +1,10 @@
 export const meta = {
   name: 'implement-tickets',
   description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in a chain, an independent review posted to the PR, a wait for CI, then the review-fix-loop workflow on each PR, then a run report',
-  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, planOnly?}',
+  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
+    { title: 'Feature PR', detail: 'with more than one ticket, the feature branch with the version bump as its first commit, and its draft feature PR into the default branch, before any build' },
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
     { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for CI only, and request no review' },
     { title: 'Fix', detail: 'the review-fix-loop workflow on each PR, with the round cap (ADR 0014); each runs as its own nested workflow, so its agents show there and this phase lists none' },
@@ -16,7 +17,11 @@ export const meta = {
 // Arguments
 //   spec          spec issue number (required unless tickets is given)
 //   tickets       ticket issue numbers to build (default: the spec's sub-issues labelled ready-for-agent)
-//   base          integration branch every unblocked ticket branches from (default: the default branch)
+//   base          an existing feature branch to reuse, with its feature PR (default: a new feature branch for a
+//                 spec with more than one ticket, or the default branch for one ticket)
+//   featureBranch false builds a spec with more than one ticket with no feature branch or feature PR: the bottom
+//                 ticket PR targets the default branch and carries the version bump and every Closes line
+//                 (ADR 0016). Default true.
 //   fixLoop       absolute path of the review-fix-loop.js copy that review-fix-loop's
 //                 scripts/stage-workflows.sh staged, which Workflow can read (required unless planOnly).
 //                 The installed workflows/review-fix-loop.js is outside Workflow's readable directories.
@@ -35,6 +40,12 @@ const A = args || {}
 // Type checks first, so a direct caller's wrong type stops here with the argument's name.
 if (A.tickets != null && !(Array.isArray(A.tickets) && A.tickets.every(n => Number.isInteger(n) && n > 0))) {
   throw new Error(`implement-tickets needs args.tickets to be an array of issue numbers, such as [57, 58], not ${JSON.stringify(A.tickets)}`)
+}
+if (A.featureBranch != null && typeof A.featureBranch !== 'boolean') {
+  throw new Error(`implement-tickets needs args.featureBranch to be true or false, not ${JSON.stringify(A.featureBranch)}`)
+}
+if (A.featureBranch === false && A.base) {
+  throw new Error(`implement-tickets was given base ${JSON.stringify(A.base)}, which names a feature branch to reuse, and featureBranch false, which builds with no feature branch. Give one or the other.`)
 }
 if (A.fixLoop != null && !absolutePath(A.fixLoop)) {
   throw new Error(`implement-tickets needs args.fixLoop to be an absolute path, not ${JSON.stringify(A.fixLoop)}`)
@@ -207,6 +218,15 @@ const PLAN_SCHEMA = {
   required: ['repo', 'defaultBranch', 'tickets', 'blockerStates', 'checks', 'decisions', 'deviations'],
 }
 
+const FEATURE_SCHEMA = {
+  type: 'object',
+  properties: {
+    branch: STR, number: INT, url: STR, headSha: STR, bumped: { type: 'boolean' }, worktree: STR, worktreeLeft: { type: 'boolean' },
+    decisions: STRS, deviations: STRS,
+  },
+  required: ['branch', 'number', 'url', 'headSha', 'bumped', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
+}
+
 const BUILD_SCHEMA = {
   type: 'object',
   properties: {
@@ -339,7 +359,8 @@ ${ticketScope}
    (\`gh api repos/<owner>/<name>/issues/<n>/dependencies/blocked_by\`), and from any
    "Blocked by: #n" line in its body. For each blocker, record its state, and the branch of its merged or
    open PR if it has one. State is exactly "open" or "closed"; put anything else you know in "note".
-3. Record any PR already open for a ticket (it closes or references the ticket), so the run updates it
+3. Identify the ticket's own open PR by its head branch and the work it implements. Exclude the feature PR and any other
+   ticket's PR, even when its body closes or references this ticket. Record the matching PR so the run updates it
    instead of opening a second. Record as headRepo the owner/name of the repository its head branch is in
    (\`head.repo.full_name\`); a PR from a fork has a head branch outside this repository.
 4. List the checks a change in this repository must pass, as exact commands, from AGENTS.md,
@@ -353,7 +374,7 @@ if (!plan) throw new Error('The Plan agent failed; nothing was built')
 note(null, 'plan', 'decision', plan.decisions)
 note(null, 'plan', 'deviation', plan.deviations)
 
-const BASE = A.base || plan.defaultBranch
+let BASE = A.base || plan.defaultBranch
 const REPO = plan.repo
 const sameRepo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
 const explicit = !!(A.tickets && A.tickets.length)
@@ -390,14 +411,96 @@ function visit(n, path) {
 }
 for (const t of inScope) visit(t.number, [])
 
+// The line the stack is built in: a topological order of the blocked-by graph, blockers first, ties broken by
+// ticket number (ADR 0015).
+const line = []
+{
+  const left = new Set(inScope.map(t => t.number))
+  while (left.size) {
+    const next = [...left].filter(n => byNum[n].blockedBy.every(b => !left.has(b))).sort((a, b) => a - b)[0]
+    line.push(next)
+    left.delete(next)
+  }
+}
+// A spec with more than one ticket gets a feature branch and feature PR at the bottom of its stack, unless
+// featureBranch is false (ADR 0016). base <branch> names an existing feature branch to reuse. Without a feature
+// PR, the bottom ticket PR targets the default branch and carries the version bump and every Closes line.
+const FEATURE = !!A.base || (inScope.length > 1 && A.featureBranch !== false)
+const BUMP_TICKET = FEATURE ? null : line[0]
+const STACK_SIZE = line.length + (FEATURE ? 1 : 0)
+const placeOf = n => line.indexOf(n) + (FEATURE ? 2 : 1)
+const SPEC_NUMBER = (plan.spec && plan.spec.number) || A.spec || null
+const closesAll = [...(SPEC_NUMBER ? [SPEC_NUMBER] : []), ...line].map(n => `Closes #${n}`).join('\n')
+const BUMP = `the version bump the repository's rules require (in this repository, CONTRIBUTING.md's Releases section:
+\`version\` raised in all three plugin manifests together, above the default branch's)`
+
 log(`${inScope.length} ticket(s) to build on ${BASE}: ${inScope.map(t => '#' + t.number).join(', ') || 'none'}`)
 if (A.planOnly || !inScope.length) {
-  return { plan, base: BASE, inScope: inScope.map(t => t.number), ledger }
+  return { plan, base: BASE, inScope: inScope.map(t => t.number), line, featureBranch: FEATURE, ledger }
 }
 // Builds fetch and push to origin of the working directory, while PRs open on the requested repository.
 const requestedRepo = A.repo || REPO
 if (requestedRepo && plan.workingRepo && !sameRepo(requestedRepo, plan.workingRepo)) {
   throw new Error(`implement-tickets was asked to build in ${requestedRepo}, but the working directory is a clone of ${plan.workingRepo}; start the run from a clone of ${requestedRepo}. Nothing was built.`)
+}
+
+// ---------------------------------------------------------------------------
+// Feature PR: before any build, so the bottom of the stack exists from the start (ADR 0015).
+// ---------------------------------------------------------------------------
+let feature = null
+if (FEATURE) {
+  phase('Feature PR')
+  const owner = REPO.split('/')[0]
+  const branchStep = A.base
+    ? `Reuse the feature branch \`${A.base}\`: fetch both branches into their remote-tracking refs:
+\`git fetch origin +refs/heads/${plan.defaultBranch}:refs/remotes/origin/${plan.defaultBranch} +refs/heads/${A.base}:refs/remotes/origin/${A.base}\`.
+If \`gh api 'repos/${REPO}/pulls?state=open&head=${owner}:${A.base}'\`
+lists a pull request from it into \`${plan.defaultBranch}\`, reuse that feature PR and update its body; otherwise open one as below.
+Bump the version again only if the branch's version is no longer above \`origin/${plan.defaultBranch}\`'s, with ${BUMP}.`
+    : `Run \`git fetch origin ${plan.defaultBranch}\` and create the feature branch from \`origin/${plan.defaultBranch}\`, named with a type
+prefix and the spec number, for example \`feat/${SPEC_NUMBER || line[0]}-<slug>\`. An earlier try at this step may have pushed it
+already: list \`git ls-remote --heads origin '*/${SPEC_NUMBER || line[0]}-*'\` first, and if a feature branch for this spec is
+there, check it out from origin and continue it, and reuse any pull request open from it, instead of creating a second.
+Commit ${BUMP} as the branch's first commit, signed, with the \`company-skills:authoring-pull-requests\` rules for
+commits. If the rules require no bump, record a decision and make the first commit an empty one
+(\`git commit --allow-empty\`), since GitHub opens no pull request without changes.`
+  try {
+    feature = await run(`Open the feature PR for ${SPEC_NUMBER ? `spec #${SPEC_NUMBER}` : 'this run'} of ${REPO}, before any ticket is built.
+${RULES}
+
+You are in a fresh git worktree. ${START}
+When reusing a remote feature branch, fetch it into its explicit remote-tracking ref. If a local branch with its
+name exists, verify \`git merge-base --is-ancestor <local branch> origin/<branch>\` before checkout. If that fails,
+stop and report both commits. If it passes, switch to the local branch and fast-forward with
+\`git merge --ff-only origin/<branch>\`. If no local branch exists, create it at the fetched remote tip. If checkout fails, report the
+failure and leave other worktrees alone.
+${branchStep}
+Push the branch to origin. Then open the feature PR from it into \`${plan.defaultBranch}\` as a draft, with the
+\`company-skills:authoring-pull-requests\` skill for the title and body. Ticket PRs will stack on it, so it is
+place 1, the bottom of the spec's stack. Its body:
+- closes the spec and every ticket in this run, one line each:
+${closesAll}
+- lists the tickets it will hold, in the stack's line order, bottom first:
+${line.map((n, i) => `${i + 1}. #${n} ${byNum[n].title}`).join('\n')}
+- says it carries the version bump, and that the person presses Merge on the top pull request once every pull
+  request is reviewed and green, so the whole stack lands together; merging this PR alone would release a
+  version with no ticket in it.
+Keep it a draft and request no review. On a failure, return the reason in deviations and zero as the PR number.
+${RELEASE}
+Return the branch, the PR's number and URL, the head commit read back from origin, and whether this step
+committed a bump.`, { label: 'feature pr', phase: 'Feature PR', model: SONNET, isolation: 'worktree', schema: FEATURE_SCHEMA })
+  } catch (e) {
+    note(null, 'feature pr', 'deviation', [`The feature PR agent threw: ${e && e.message}`])
+  }
+  keepWorktree(null, 'feature pr', feature)
+  note(null, 'feature pr', 'decision', feature && feature.decisions)
+  note(null, 'feature pr', 'deviation', feature && feature.deviations)
+  if (!feature || !feature.branch || !feature.number) {
+    const details = ledger.filter(e => e.step === 'feature pr').map(e => e.text)
+    throw new Error(['The feature PR step failed; nothing was built.', ...details].join(' '))
+  }
+  BASE = feature.branch
+  log(`Feature PR #${feature.number} on ${feature.branch}`)
 }
 
 // ---------------------------------------------------------------------------
@@ -451,6 +554,10 @@ function openTicket(t) {
     // A merged PR is history: a new PR continues the ticket. A PR whose branch is in another repository
     // (a fork), or whose repository the plan did not report, is not this run's to push to.
     let openPr = t.openPr && !t.openPr.merged ? t.openPr : null
+    if (openPr && feature && (openPr.number === feature.number || openPr.branch === feature.branch)) {
+      note(t.number, 'build', 'decision', [`The plan matched the feature PR #${feature.number} to this ticket. Locate the ticket's own branch and PR instead.`])
+      openPr = null
+    }
     if (openPr && !sameRepo(openPr.headRepo, REPO)) {
       note(t.number, 'build', 'decision', [`Did not continue PR #${openPr.number}: its branch is in ${openPr.headRepo || 'a repository the plan did not report'}, not ${REPO}.`])
       openPr = null
@@ -475,7 +582,12 @@ or the local-only commits. If both succeed, run \`git merge --ff-only origin/${o
 branch for this ticket from \`origin/${base}\`. Name it with a type prefix and the ticket number, for example \`feat/${t.number}-<slug>\`.
 An earlier try at this step may have pushed already: list \`git ls-remote --heads origin '*/${t.number}-*'\` first. If a
 branch for this ticket already exists on origin, check it out and continue it instead of creating a second one.`}
+${feature ? `Exclude the feature branch \`${feature.branch}\` from ticket branch discovery.` : ''}
 ${mergeIn.length ? `This ticket has more than one blocker: merge ${mergeIn.map(b => '`origin/' + b + '`').join(', ')} into your branch first.` : ''}
+${t.number === BUMP_TICKET
+  ? `This ticket's pull request targets \`${plan.defaultBranch}\` at the bottom of the run's stack, so it carries the version bump: commit
+${BUMP} as your branch's first commit, before the ticket's own, unless the branch already has it.`
+  : `Never change the plugin manifests or the version: ${FEATURE ? `feature PR #${feature.number}` : `the bottom pull request, for ticket #${BUMP_TICKET},`} carries the bump.`}
 
 How to work (this is the mattpocock-skills:implement procedure, which agents cannot invoke themselves):
 1. Invoke the \`mattpocock-skills:tdd\` skill and follow it: red, green, refactor, at the seams the ticket
@@ -519,17 +631,15 @@ ${openPr ? `PR #${openPr.number} is already open for it: update that one.` : `An
 Use the \`company-skills:authoring-pull-requests\` skill for the title and body, with two changes for a stack:
 its <base> is \`${build.base}\` for both the signature range and the PR, and a stacked branch is never
 re-signed by rebase (if a commit needs a new signature, record a deviation instead).
-The body links the ticket (Closes #${t.number}), says where the PR sits in the stack, and marks each
-acceptance criterion met or open, from this build record:
+The body marks each acceptance criterion met or open, from this build record:
 ${JSON.stringify({ criteria: build.criteria, checks: build.checks }, null, 2)}
-${build.base === plan.defaultBranch ? '' : BASE === plan.defaultBranch
-  ? `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, so \`Closes #${t.number}\` links it to the ticket only once the PR is retargeted to \`${plan.defaultBranch}\`, as the PR below it merges.
-Keep the line and make no other linking call: no GraphQL, and no \`company-skills:linking-github-issues\` call.
-In the body, say the PR links to the ticket on that retarget. Never say it is already linked or linked separately.
+${STACK_SIZE > 1 ? `It says where the PR sits: place ${placeOf(t.number)} of ${STACK_SIZE}, counted from the bottom of the stack${FEATURE ? ' (the feature PR is place 1)' : ''}.\n` : ''}${t.number === BUMP_TICKET
+  ? `It carries the version bump, and closes the spec and every ticket in this run, one line each:
+${closesAll}
 `
-  : `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, and this run's PRs end on \`${BASE}\`, so \`Closes #${t.number}\` never links it.
-After the PR is open, use the \`company-skills:linking-github-issues\` skill to link it as the pull request that closes ticket #${t.number}
-(\`addCloseIssueReferences\`), and read the link back. If the skill cannot make the link, record a deviation and say so in the body. Never say it is linked unless the read-back shows it.
+  : `It keeps \`Closes #${t.number}\`, and says that ${FEATURE ? `feature PR #${feature.number}` : `the bottom pull request, for ticket #${BUMP_TICKET},`} closes ticket #${t.number}: GitHub links a
+closing keyword only while a pull request targets the default branch, and this PR merges with the whole stack.
+Make no other linking call (no GraphQL, and no \`company-skills:linking-github-issues\` call), and never say this PR is linked.
 `}Keep it a draft. Request no review from anyone: the repository's automated reviewer reviews the PR once a
 person marks it ready.`, {
       label: `pr #${t.number}`, phase: 'Build', model: SONNET, schema: PR_SCHEMA,
@@ -771,6 +881,8 @@ ${RELEASE}`, {
 phase('Report')
 const summary = {
   repo: REPO, spec: plan.spec || null, base: BASE,
+  featurePr: feature ? { number: feature.number, url: feature.url, branch: feature.branch, bumped: feature.bumped } : null,
+  line,
   tickets: results,
   skipped: plan.tickets.filter(t => !byNum[t.number]).map(t => t.number),
   stackSync: sync ? sync.rebases : null,

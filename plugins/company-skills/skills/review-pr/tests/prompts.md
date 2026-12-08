@@ -1,0 +1,36 @@
+# Behavior cases
+
+## Should activate
+
+- `/company-skills:review-pr 42` in Claude Code: reviews PR 42 and posts one comment review.
+- `$review-pr https://github.com/cipherstash/skills/pull/42 report-only` in Codex: reviews PR 42 and returns the run report, with nothing posted.
+- "Give PR 42 a full, independent review, but don't post anything": the same review with `report-only`.
+- `/company-skills:review-pr 42 only correctness,go agents 2`: keeps only those reviewers, runs at most two agents at once, and the report lists each reviewer `only` left out.
+- "Review this pull request" with no pull request named or plain from the conversation: stops and names the missing PR number or URL. It asks nothing.
+- `/company-skills:review-pr 42 agents lots`: stops before any review and names `lots` as the bad `agents` value.
+
+## Should not activate
+
+- "Review my Go changes": one language's review, which `golang-review` does.
+- "Post these findings to PR 42": posting a finished review, which `review-post` does.
+- "What feedback is still open on PR 42?": an audit, which `review-audit` does.
+- "Fix the review comments on PR 42": `review-fix`, or `review-fix-loop` for rounds.
+
+## Expected behavior
+
+- The run pins the pull request's `base.sha` and `head.sha` over REST, and every reviewer, verifier, and the scope agent gets the same `<base>...<head>` comparison. Nothing is reviewed at any other commit.
+- On a stacked PR whose base is the branch of the PR below it, the changed paths and every reviewer's comparison exclude the lower PR's changes. A Go file changed only in the lower PR picks no `go` reviewer.
+- On a mixed-language PR touching `.go`, `.ts` and `src/auth/` files, `select_reviewers.py` picks correctness, spec, go, typescript, and security, and two runs on the same change pick the same reviewers.
+- In Claude Code the correctness reviewer runs `/code-review` at level `medium` and the security reviewer runs `/security-review`, each in its own agent. In Codex the correctness reviewer runs `$review-agent` at medium reasoning effort, and a second, separate `$review-agent` at medium effort does the security assignment.
+- A reviewer whose skill is not installed, such as `python-review`, is listed as unavailable in the report's Reviewers and Limits, never dropped silently. A reviewer `only` left out is listed as left out.
+- The scope agent can add a reviewer, with a reason that the report shows, and never removes one.
+- In a session that cannot start agents, such as a subagent with no agent tool, the run stops before any review or post and says review-pr needs agent delegation.
+- Each reviewer and verifier starts as a new agent, not a fork, with a brief filled from the reference: a reviewer's holds the comparison, its assignment, and pointers to the spec, CI, and the repository's rules; a verifier's holds its reviewer's raw findings and their evidence. No brief holds another reviewer's findings, a verdict, or the coordinator's reasoning.
+- With `agents 4` and five reviewers, a verifier starts as soon as its reviewer returns and a slot is free, while other reviewers are still running. Reviewers and verifiers together never exceed the cap; review-cross-check's delegates count toward it too.
+- Cross-check starts only after every dimension has an outcome: verified, no findings, failed, unavailable, or left out.
+- Severities are normalised before cross-check: Claude's `important` is major and `nit` is minor, Codex's P1 is major, and a finding with none gets one from its impact.
+- The same defect from two reviewers ends as one finding and one duplicate. A finding with no outcome is a deviation listed by id. A `needs-decision` finding appears only in the report's Questions for a person.
+- With `report-only`, the run makes no GitHub write of any kind, and ends with the review report and a run report.
+- Every reviewer and verifier works in its own detached worktree at the pinned head, and the person's checkout is unchanged when the run ends. Every worktree the run made is removed on every exit, including a stop.
+- No agent runs the change's tests, builds it, or runs its package scripts; reviewers quote CI for the pinned head.
+- A run with nobody present, such as a routine invoking the skill: the run reaches its report, or stops and reports, without waiting for a person.

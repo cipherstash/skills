@@ -60,6 +60,7 @@ You can also describe your task in your own words. Both agents can select a matc
 | Link issues, branches, and pull requests | [`linking-github-issues`](plugins/company-skills/skills/linking-github-issues/SKILL.md) |
 | Create a branch, sign commits, and open a draft pull request | [`authoring-pull-requests`](plugins/company-skills/skills/authoring-pull-requests/SKILL.md) |
 | Build or update a stack of pull requests that depend on each other | [`stacking-pull-requests`](plugins/company-skills/skills/stacking-pull-requests/SKILL.md) |
+| Review a pull request with independent reviewers and verifiers, in Codex or Claude Code | Type `/company-skills:review-pr 42` in Claude Code or `$review-pr 42` in Codex, adding `report-only` to post nothing, to run [`review-pr`](plugins/company-skills/skills/review-pr/SKILL.md) |
 | Check which review comments still apply to the latest commit | [`review-audit`](plugins/company-skills/skills/review-audit/SKILL.md) |
 | Compare new findings with feedback already on the pull request | [`review-cross-check`](plugins/company-skills/skills/review-cross-check/SKILL.md) |
 | Publish a finished review as comments on the pull request | [`review-post`](plugins/company-skills/skills/review-post/SKILL.md) |
@@ -89,6 +90,7 @@ These commands can push commits and update pull requests. Replace the example nu
 
 | Skill | Behavior | How it starts |
 | --- | --- | --- |
+| `review-pr` | Review one PR at its pinned base and head with independent reviewers in agents of their own (correctness at medium effort, standards and the linked spec, each language the change touches, and security for mapped security paths), a separate verifier per reviewer, then `review-cross-check`; accounts for every finding and ends with a run report. Posts one comment review by default; `report-only` posts nothing. `only <reviewer,...>` keeps the named reviewers and `agents <n>` caps the agents running at once (4). Needs a host that can start subagents, Git, Python 3, and `gh`; stops before reviewing without delegation | Type `/company-skills:review-pr <PR>` in Claude Code or `$review-pr <PR>` in Codex, or ask to review a PR |
 | `review-audit` | Read-only check of existing feedback against the latest commit | Explicit or automatic |
 | `review-resolve` | Close threads an audit found addressed | Explicit or automatic |
 | `review-cross-check` | Verify new findings and report which are new against existing PR feedback; reports only and names `review-post` as the next step, and stops when the PR or the findings are missing, or a named handoff file cannot be read. Takes findings from the conversation, the request, or a handoff file | Explicit or automatic |

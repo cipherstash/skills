@@ -1,0 +1,140 @@
+"""Tests for scripts/select_reviewers.py, the fixed mapping from changed paths to reviewers.
+
+Run: python3 -m unittest discover -s <skill>/tests
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "select_reviewers.py"
+
+
+def run(paths, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-I", str(SCRIPT), *args],
+        input="\n".join(paths) + "\n",
+        capture_output=True,
+        text=True,
+    )
+
+
+def select(*paths: str, args=()) -> dict:
+    out = run(paths, *args)
+    if out.returncode != 0:
+        raise AssertionError(out.stderr)
+    return json.loads(out.stdout)
+
+
+def dimensions(result: dict) -> list[str]:
+    return [r["dimension"] for r in result["reviewers"]]
+
+
+class AlwaysPicked(unittest.TestCase):
+    def test_a_docs_change_gets_correctness_and_spec_only(self):
+        result = select("README.md", "docs/guide.md")
+        self.assertEqual(dimensions(result), ["correctness", "spec"])
+
+
+class LanguageReviewers(unittest.TestCase):
+    def test_a_mixed_language_change_gets_one_reviewer_per_language(self):
+        result = select("cmd/main.go", "web/src/app.tsx", "tools/gen.py", "README.md")
+        langs = {r["dimension"]: r for r in result["reviewers"] if "skill" in r}
+        self.assertEqual(sorted(langs), ["go", "python", "typescript"])
+        self.assertEqual(langs["go"]["skill"], "golang-review")
+        self.assertEqual(langs["typescript"]["skill"], "typescript-review")
+        self.assertEqual(langs["python"]["skill"], "python-review")
+        self.assertEqual(langs["go"]["paths"], ["cmd/main.go"])
+
+    def test_manifests_and_javascript_map_to_their_language(self):
+        result = select("go.mod", "Cargo.lock", "lib/util.mjs", "package.json")
+        langs = {r["dimension"]: r["paths"] for r in result["reviewers"] if "skill" in r}
+        self.assertEqual(langs, {"go": ["go.mod"], "rust": ["Cargo.lock"], "typescript": ["lib/util.mjs", "package.json"]})
+
+    def test_language_reviewers_follow_correctness_and_spec_in_a_fixed_order(self):
+        a = dimensions(select("a.rs", "b.go"))
+        b = dimensions(select("b.go", "a.rs"))
+        self.assertEqual(a, b)
+        self.assertEqual(a[:2], ["correctness", "spec"])
+
+
+class SecurityReviewer(unittest.TestCase):
+    def security(self, *paths):
+        return next((r for r in select(*paths)["reviewers"] if r["dimension"] == "security"), None)
+
+    def test_mapped_security_paths_pick_the_security_reviewer(self):
+        cases = [
+            "src/auth/login.ts",
+            "pkg/crypto/aead.go",
+            "internal/secrets.rs",
+            "app/authMiddleware.ts",
+            "lib/jwt_verify.py",
+            ".github/workflows/ci.yml",
+            "deploy/Dockerfile",
+            ".env.example",
+            "iam/policy.json",
+        ]
+        for path in cases:
+            with self.subTest(path=path):
+                found = self.security(path)
+                self.assertIsNotNone(found)
+                self.assertEqual(found["paths"], [path])
+
+    def test_dependency_changes_pick_the_security_reviewer(self):
+        for path in ("go.sum", "web/package-lock.json", "Cargo.lock", "uv.lock"):
+            with self.subTest(path=path):
+                self.assertIsNotNone(self.security(path))
+
+    def test_ordinary_paths_do_not(self):
+        for path in ("src/keyboard.ts", "docs/authors.md", "pkg/tokenizer/lex.go", "README.md"):
+            with self.subTest(path=path):
+                self.assertIsNone(self.security(path))
+
+    def test_security_comes_last(self):
+        self.assertEqual(dimensions(select("src/auth/login.go")), ["correctness", "spec", "go", "security"])
+
+
+class AddAndOnly(unittest.TestCase):
+    def test_the_scope_agent_adds_a_reviewer_with_its_reason(self):
+        result = select("src/billing.go", args=["--add", "security=stores card numbers"])
+        sec = result["reviewers"][-1]
+        self.assertEqual(sec["dimension"], "security")
+        self.assertEqual(sec["reason"], "added: stores card numbers")
+
+    def test_an_addition_never_drops_or_duplicates_a_mapped_reviewer(self):
+        result = select("src/auth.go", args=["--add", "security=again", "--add", "python=generated stubs"])
+        self.assertEqual(dimensions(result), ["correctness", "spec", "go", "python", "security"])
+        self.assertEqual(result["reviewers"][-1]["reason"], "the change touches mapped security paths")
+        self.assertEqual(result["reviewers"][3]["skill"], "python-review")
+
+    def test_an_addition_needs_a_reason_and_a_known_dimension(self):
+        self.assertNotEqual(run(["a.go"], "--add", "security").returncode, 0)
+        self.assertNotEqual(run(["a.go"], "--add", "security=").returncode, 0)
+        self.assertNotEqual(run(["a.go"], "--add", "style=because").returncode, 0)
+
+    def test_only_keeps_the_named_reviewers_and_lists_every_one_left_out(self):
+        result = select("src/auth.go", "web/a.ts", args=["--only", "correctness,go"])
+        self.assertEqual(dimensions(result), ["correctness", "go"])
+        self.assertEqual([e["dimension"] for e in result["excluded"]], ["spec", "typescript", "security"])
+        self.assertTrue(all(e["excluded_by"] == "only" for e in result["excluded"]))
+
+    def test_only_applies_after_additions(self):
+        result = select("a.go", args=["--add", "security=reason", "--only", "go"])
+        self.assertEqual([e["dimension"] for e in result["excluded"]], ["correctness", "spec", "security"])
+
+    def test_only_naming_a_reviewer_not_picked_is_reported(self):
+        result = select("a.go", args=["--only", "go,rust"])
+        self.assertEqual(result["only_not_picked"], ["rust"])
+
+    def test_without_only_nothing_is_excluded(self):
+        result = select("a.go")
+        self.assertEqual(result["excluded"], [])
+        self.assertEqual(result["only_not_picked"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

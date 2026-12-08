@@ -37,7 +37,7 @@ The Review phase of `implement-tickets` invokes the skill for each pull request 
 
 ## What it leaves
 
-- It posts one review with `review-post` by default, with an attestation even when there are no findings (ADR 0013). It always names the pinned head as the reviewed commit. A `draft` setting writes only the run report.
+- It posts one review with `review-post` by default, with an attestation even when there are no findings (ADR 0013). It always names the pinned head as the reviewed commit. The `report-only` setting runs the full review and returns the run report without posting to GitHub.
 - When the pull request's head moved during the run, it posts `review-post`'s summary-only attestation anchored to the current head, with the pinned commit named as reviewed, and the findings go in the run report. If the head moves again between `review-post`'s own check and its post, `review-post` stops, as its `references/posting.md` says, and the run report says so.
 - When the counts do not reconcile, it posts the verified findings, and the attestation lists each dropped finding as a deviation.
 - Before it posts, it looks for its own review attestation naming the pinned commit as reviewed on the pull request. When one is there, from an earlier try or a resume, it posts nothing more (ADR 0018).
@@ -46,7 +46,7 @@ The Review phase of `implement-tickets` invokes the skill for each pull request 
 
 ## Settings
 
-`<PR number or URL>`, `draft`, `only <reviewer,...>` and `agents <n>`. The coordinator runs at most `n` agents concurrently and batches the rest. The name and default of four come from ADR 0018. A missing pull request is a stop that names it (ADR 0013). `only` applies after the mapping and the scope agent have picked, and the run report lists every reviewer it left out, as PR #118 did.
+`<PR number or URL>`, `report-only`, `only <reviewer,...>` and `agents <n>`. The coordinator runs at most `n` agents concurrently and batches the rest. The name and default of four come from ADR 0018. A missing pull request is a stop that names it (ADR 0013). `only` applies after the mapping and the scope agent have picked, and the run report lists every reviewer it left out, as PR #118 did.
 
 ## Considered options
 

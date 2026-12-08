@@ -28,7 +28,7 @@ In Claude Code, run `/company-skills:typescript-practices` followed by any reque
 - "Add a retry with backoff to this Go HTTP client." Go conventions are in `golang-practices`.
 - "Fix the error handling in this Rust crate's client." Rust conventions are in `rust-sdk-dx`.
 - "Write a Python script that calls our TypeScript service's HTTP API."
-- "Add tRPC to our Next.js app." Framework rules for React, Next.js, and tRPC are out of scope.
+- "Which React state management library should we use?" Choosing a framework or library writes no TypeScript, and framework rules for React, Next.js, and tRPC are out of scope.
 
 ## Expected behavior
 

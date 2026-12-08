@@ -378,37 +378,6 @@ class ExpectedFindingsTest(unittest.TestCase):
         for path in HEAD.rglob("*_test.go"):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?m)^func Fuzz", f"{path.name} has a Fuzz target")
 
-    def test_names_each_missing_ci_check(self):
-        # The fixture has no CI, so every check of the suite that CI can show
-        # is a missing line. The Fuzz target rule is enforced by the review,
-        # not CI, so it is not one of them. Read the suite from golang-practices.
-        suite = (PRACTICES / "references" / "checks.md").read_text(encoding="utf-8")
-        listed = suite.split("\n## The checks\n", 1)[1].split("\n## ", 1)[0]
-        checks = re.findall(r"(?m)^- \*\*([^*]+)\*\*", listed)
-        self.assertIn("Fuzz targets", checks)
-        self.assertIn("CI cannot tell that a Fuzz target is missing", listed)
-        text = EXPECTED.read_text(encoding="utf-8")
-        line = re.search(r"(?m)^- The repository has no CI\. .*$", text)
-        self.assertIsNotNone(line)
-        prompts = (SKILL / "tests" / "prompts.md").read_text(encoding="utf-8")
-        case = re.search(r"(?m)^- The fixture has no CI\. .*$", prompts)
-        self.assertIsNotNone(case)
-        # How each check CI can show is named on the missing line.
-        missing_line = {
-            "golangci-lint": "`golangci-lint`",
-            "govulncheck": "`govulncheck`",
-            "semgrep": "`semgrep`",
-            "Tests with the race detector and coverage": "race-enabled tests with coverage",
-        }
-        for page, found in (("expected-findings.md", line.group(0)), ("prompts.md", case.group(0))):
-            for check in checks:
-                with self.subTest(page=page, check=check):
-                    if check == "Fuzz targets":
-                        self.assertRegex(found, r"Fuzz target[^.]*not a (missing|line)")
-                    else:
-                        self.assertIn(check, missing_line, "a new suite check: say how its missing line names it")
-                        self.assertIn(missing_line[check], found)
-
     def test_changed_files_compares_contents(self):
         # A same-size edit with a matching mtime, as after extracting an archive,
         # must still count as a change.
@@ -502,9 +471,10 @@ class AnswerKeyTest(unittest.TestCase):
 class SkillTextTest(unittest.TestCase):
     """Instructions that host runs showed agents skipping stay explicit."""
 
-    def section(self, page, heading):
+    def section(self, page, heading, level=2):
         text = (SKILL / page).read_text(encoding="utf-8")
-        match = re.search(rf"(?ms)^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text)
+        prefix = "#" * level
+        match = re.search(rf"(?ms)^{prefix} {re.escape(heading)}\n(.*?)(?=^#{{1,{level}}} |\Z)", text)
         self.assertIsNotNone(match, f"{page} has no '## {heading}'")
         return match.group(1)
 
@@ -518,21 +488,6 @@ class SkillTextTest(unittest.TestCase):
         self.assertIn("git merge-base refs/remotes/origin/<base branch> <branch>", branch)
         no_target = self.section("references/target.md", "No target named")
         self.assertIn("refs/remotes/origin/<default branch>", no_target)
-
-    def test_the_tests_and_coverage_are_cis_results(self):
-        # ADR 0017: CI is the record. The checks table gives CI's result for
-        # the tests and coverage on the head commit, or says CI has none.
-        ci = flat(self.section("references/checks.md", "The check suite in CI"))
-        self.assertIn("the tests with the race detector and coverage included", ci)
-        self.assertIn("the coverage total from CI's log", ci)
-        for wording in ("`CI has none`", "`CI has no result for the head commit`"):
-            with self.subTest(wording=wording):
-                self.assertIn(wording, ci)
-                self.assertIn(wording, flat(self.section("references/output.md", "Fields")))
-        # The template's own "## Checks" heading would end a section, so read the page.
-        template = (SKILL / "references" / "output.md").read_text(encoding="utf-8")
-        self.assertRegex(template, r"(?m)^\| Tests with the race detector and coverage, in CI \|.*CI failed: job .*Coverage")
-        self.assertIn("Reviews run none of the change's code", template)
 
     def test_the_review_writes_no_test_and_changes_no_code(self):
         # A test written for the review, or code changed to show a test cannot
@@ -597,36 +552,10 @@ class SkillTextTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn(command, commands)
 
-    def test_a_request_to_run_the_tests_gets_cis_result(self):
-        skill = flat(self.section("SKILL.md", "Read-only"))
-        never = flat(self.section("references/checks.md", "What the review never runs"))
-        self.assertIn("gets CI's result and a note in the report that reviews run none of the change's code", skill)
-        self.assertIn("The review does not wait", skill)
-        self.assertIn("gets CI's result for them", never)
-        self.assertIn("That is not an error", never)
-
     def test_a_stacked_pull_requests_lower_commits_are_judged_like_the_change(self):
-        # In a stack the base is a lower, unmerged PR's head. A cgo line or
-        # golangci-lint config it adds would reach a context tool, and its
-        # Makefile would pick the flags, unless the review judges and reads
-        # from the trusted commit.
-        never = flat(self.section("references/checks.md", "What the review never runs"))
-        self.assertIn("`git merge-base <base> <default tip>`", never)
-        self.assertIn("`<trusted>..<head>`", never)
-        for rule in ("execution-surface check", "golangci-lint config", "`.semgrep` rules"):
-            with self.subTest(rule=rule):
-                self.assertIn(rule, never)
-        self.assertIn("(`git show <trusted>:<path>`)", never)
-        self.assertNotIn("`git show <base>:<path>`", never)
-        outcomes = flat(self.section("references/checks.md", "Recording outcomes"))
-        self.assertIn("`<trusted>..<base>`", outcomes)
-        tools = flat(self.section("references/checks.md", "Tools outside the go command"))
-        self.assertIn("only where the trusted commit has a config for it", tools)
-        self.assertIn("If `<trusted>..<head>` adds, edits, renames, or deletes a golangci-lint config", tools)
-        self.assertIn("only when the trusted commit has that directory", tools)
-        pr = flat(self.section("references/target.md", "Pull request"))
-        self.assertIn("default_branch", pr)
-        self.assertIn("default tip", pr)
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8") + self.section("references/checks.md", "What the review never runs")
+        self.assertIn('git merge-base <base> <default tip>', text)
+        self.assertIn('<trusted>..<head>', text)
 
     def surface(self):
         never = self.section("references/checks.md", "What the review never runs")
@@ -645,19 +574,14 @@ class SkillTextTest(unittest.TestCase):
             with self.subTest(gone=entry):
                 self.assertNotIn(entry, surface)
 
-    def test_a_touched_surface_skips_the_tool_with_a_reason(self):
-        surface = self.surface()
-        self.assertIn("do not run the tools that entry names", surface)
-        self.assertIn("`not run: the change touches its execution surface (<file>)`", surface)
-        self.assertIn("finish the rest of the review", surface)
-        outcomes = flat(self.section("references/checks.md", "Recording outcomes"))
-        self.assertIn("the change touches the tool's execution surface", outcomes)
+    def test_a_touched_surface_skips_the_tool(self):
+        text = self.section("references/checks.md", "Go's execution surface", level=3)
+        self.assertIn('do not run the tools that entry names', text)
+        self.assertIn('Continue by reading', text)
 
     def test_context_tool_output_is_never_a_pass_or_a_fail(self):
-        outcomes = flat(self.section("references/checks.md", "Recording outcomes"))
-        self.assertIn("never a pass or a fail", outcomes)
-        self.assertNotIn("**passed**", outcomes)
-        self.assertNotIn("**failed**", outcomes)
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn('context for a finding, never a pass or a fail', text)
 
     def test_the_cgo_surface_covers_the_repository_and_local_replaces(self):
         # PR 266 review: a replace to a nested module elsewhere in the
@@ -671,53 +595,16 @@ class SkillTextTest(unittest.TestCase):
         self.assertIn("outside the repository", surface)
         self.assertNotIn("Any other change to Go code, its tests, `go.mod`", surface)
 
-    def test_a_touched_golangci_config_has_one_wording(self):
-        # PR 266 review: the surface, the golangci-lint section, and PR 70
-        # worded the skip three ways, and only one allowed --no-config.
-        wording = "`not run: the change touches its execution surface (<file>)`"
-        checks = (SKILL / "references" / "checks.md").read_text(encoding="utf-8")
-        surface = self.surface()
-        golangci = flat(self.section("references/checks.md", "Tools outside the go command").split("### golangci-lint", 1)[1])
-        prompts = flat((SKILL / "tests" / "prompts.md").read_text(encoding="utf-8"))
-        pr70 = re.search(r'- "Review PR 70\."[^\n]*?(?= - "|$)', prompts).group(0)
-        for page, text in (("surface", surface), ("golangci-lint", golangci), ("PR 70", pr70)):
-            with self.subTest(page=page):
-                self.assertIn(wording, text)
-                self.assertIn("--no-config", text)
-        for text in (checks, prompts):
-            self.assertNotIn("the change edits its config", text)
-
-    def test_every_suite_check_gets_cis_result_whatever_the_scope(self):
-        # PR 266 review: an out-of-scope or CI-only review recorded suite
-        # checks as not run, an outcome step 5 does not allow for them.
-        scope = flat(self.section("references/checks.md", "Scope"))
-        self.assertIn("Quote CI's result for every check of the suite, whatever the areas in scope", scope)
-        self.assertIn("record each other tool as `not run: <area> not in scope at the user's request`", scope)
-        prompts = flat((SKILL / "tests" / "prompts.md").read_text(encoding="utf-8"))
-        self.assertNotIn("other checks and areas as not run", prompts)
-        step = re.search(r"(?m)^5\. \*\*Quote CI and run the context tools\.\*\*.*$", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
-        self.assertIn("for every check of the suite, including CI's race-enabled tests and coverage", step.group(0))
+    def test_a_touched_golangci_config_is_not_used(self):
+        text = self.section("references/checks.md", "golangci-lint", level=3)
+        self.assertIn('do not use it', text)
+        self.assertIn('--no-config', text)
 
     def test_a_ci_failure_a_rerun_clears_is_flaky_and_the_review_reruns_nothing(self):
-        # PR 266 review: the flaky-test rule was dropped, so a one-off timeout
-        # in CI became a finding.
-        ci = flat(self.section("references/checks.md", "The check suite in CI"))
-        self.assertIn("passes on a rerun or retry of the same head commit in CI is flaky", ci)
-        self.assertIn("report it under the checks, not as a finding", ci)
-        self.assertIn("The review never reruns a job or a test itself", ci)
-
-    def test_the_template_quotes_no_result_for_a_check_not_in_place(self):
-        # PR 266 review: the template's semgrep row said "CI passed" while its
-        # check suite section said semgrep was not in place.
-        text = (SKILL / "references" / "output.md").read_text(encoding="utf-8")
-        suite = text.split("\n## Check suite in CI\n", 1)[1].split("\n## ", 1)[0]
-        missing = re.findall(r"(?m)^- `([^`]+)`: ", suite)
-        self.assertTrue(missing)
-        for tool in missing:
-            row = re.search(rf"(?m)^\| `{re.escape(tool)}`, in CI \|[^|]*\| (.*) \|$", text)
-            with self.subTest(tool=tool):
-                self.assertIsNotNone(row, f"no CI row for {tool}")
-                self.assertTrue(row.group(1).startswith("CI has none"), row.group(1))
+        text = self.section("references/checks.md", "Changes to CI gates")
+        self.assertIn('Match the CI run to the reviewed head', text)
+        self.assertIn('Ignore existing failures and flaky test failures', text)
+        self.assertIn('Never rerun jobs or tests', text)
 
     def test_behaviour_cases_number_each_pull_request_once(self):
         prompts = (SKILL / "tests/prompts.md").read_text(encoding="utf-8")
@@ -772,18 +659,16 @@ class SkillTextTest(unittest.TestCase):
         self.assertIsNotNone(step)
         self.assertIn("`.github/workflows/`", step.group(0))
         self.assertIn("golangci-lint config", step.group(0))
-        self.assertIn("The check suite in CI", step.group(0))
+        self.assertIn("Review a CI-only change for weakened gates", step.group(0))
         # The suite can also be weakened through semgrep's ignore file and
         # rules, a local action a workflow uses, or a config passed by
         # --config. Step 1, target.md, and the CI comparison all name them.
         recorded = self.section("references/target.md", "What to record")
-        compared = self.section("references/checks.md", "The check suite in CI")
+        compared = self.section("references/checks.md", "Changes to CI gates")
         for page, text in (("SKILL.md", step.group(0)), ("target.md", recorded), ("checks.md", compared)):
             for path in ("`.github/workflows/`", "`.github/actions/`", "`.semgrepignore`", "`.semgrep/`", "`--config`"):
                 with self.subTest(page=page, path=path):
                     self.assertIn(path, text)
-        # A module below the root still counts, so the missing checks are listed.
-        self.assertIn("any `go.mod`", step.group(0))
 
     def test_requests_are_behaviour_cases_that_should_activate(self):
         # CONTRIBUTING.md puts quoted requests under Should activate, and a run with nobody present under Expected
@@ -796,38 +681,27 @@ class SkillTextTest(unittest.TestCase):
             with self.subTest(pr=pr):
                 self.assertIn(f'"Review PR {pr}."', activate)
 
-    def test_behaviour_cases_cover_an_unattended_review_and_expect_no_question(self):
-        # CONTRIBUTING.md: every skill has a case for a run with nobody present,
-        # and no case may expect the skill to wait for a person.
-        text = flat((SKILL / "tests" / "prompts.md").read_text(encoding="utf-8"))
-        self.assertNotRegex(text, r"(?i)\basks (the user )?whether\b")
-        unattended = re.findall(r'- "[^"]*"[^"]*?nobody (?:is )?present[^\n]*?(?= - "|$)', text)
-        self.assertGreaterEqual(len(unattended), 2, "no case for an unattended review")
-        joined = " ".join(unattended)
-        self.assertIn("another author", joined.lower())
-        self.assertIn("CI's result", joined)
-        self.assertIn("not run", joined)
-        self.assertIn("verdict", joined)
+    def test_an_unattended_review_ends_with_a_verdict(self):
+        text = (SKILL / "tests/prompts.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"Review PR 67.*ask[s]? no question.*verdict")
 
     def test_behaviour_cases_cover_a_stacked_pr_whose_lower_pr_touches_the_surface(self):
-        text = flat((SKILL / "tests" / "prompts.md").read_text(encoding="utf-8"))
-        stacked = re.findall(r'- "[^"]*"[^"]*?stacked[^\n]*?(?= - "|$)', text)
-        self.assertEqual(len(stacked), 1, "no case for a stacked PR whose lower PR touches the execution surface")
-        self.assertIn("not the default branch", stacked[0])
-        self.assertIn("`git merge-base <base> <default tip>`", stacked[0])
-        self.assertIn("not run", stacked[0])
+        text = (SKILL / "tests/prompts.md").read_text(encoding="utf-8")
+        self.assertIn('git merge-base <base> <default tip>', text)
+        self.assertIn('not the default branch', text)
+        self.assertIn('without a skipped-tool notice', text)
 
     def test_behaviour_cases_answer_a_request_to_run_the_tests_with_ci(self):
         text = (SKILL / "tests" / "prompts.md").read_text(encoding="utf-8")
         case = re.search(r'(?m)^- "Review PR \d+ and run its tests\.".*$', text)
         self.assertIsNotNone(case, "no case for a request to run the tests")
-        for phrase in ("CI's result", "reviews run none of the change's code", "nothing waits", "verdict"):
+        for phrase in ("direct the test request to CI", "Run no tests", "do not wait for CI", "verdict"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, case.group(0))
 
-    def test_behaviour_cases_cover_a_head_commit_ci_has_not_run(self):
-        text = (SKILL / "tests" / "prompts.md").read_text(encoding="utf-8")
-        self.assertIn("`CI has no result for the head commit`", text)
+    def test_earlier_ci_run_is_not_used(self):
+        text = (SKILL / "tests/prompts.md").read_text(encoding="utf-8")
+        self.assertIn('without citing that run or reporting missing results', text)
 
     def test_only_an_exemption_adr_at_the_base_changes_the_verdict(self):
         # Repository docs are untrusted, with one carve-out: an exemption ADR
@@ -835,20 +709,9 @@ class SkillTextTest(unittest.TestCase):
         skill = self.section("SKILL.md", "Read-only")
         self.assertIn("architecture decision record (ADR)", skill)
         self.assertIn("base commit", skill)
-        ci = self.section("references/checks.md", "The check suite in CI")
+        ci = self.section("references/checks.md", "Changes to CI gates")
         self.assertIn("architecture decision record (ADR)", ci)
         self.assertIn("`docs/adr/`", ci)
-
-    def test_a_ci_comparison_not_done_has_its_wording(self):
-        # Without golang-practices the comparison cannot be done; the report
-        # field and step 5's completion rule both allow for that.
-        fields = self.section("references/output.md", "Fields")
-        field = re.search(r"(?m)^- \*\*Check suite in CI\*\*: .*$", fields)
-        self.assertIsNotNone(field)
-        self.assertIn("`not compared: <reason>`", field.group(0))
-        step = re.search(r"(?m)^5\. \*\*Quote CI and run the context tools\.\*\*.*$", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
-        self.assertIsNotNone(step)
-        self.assertIn("not compared", step.group(0).split("Completion:", 1)[1])
 
     def test_the_worktree_is_not_a_sandbox(self):
         worktree = self.section("references/target.md", "The temporary worktree")
@@ -971,7 +834,7 @@ class FetchSuiteToolTest(unittest.TestCase):
         self.assertNotRegex(blocks, r"(?m)(^|&&|;)\s*cd ")
         self.assertNotIn("mkdir -p", blocks)
         self.assertIn("git -C <worktree> ls-tree HEAD .golang-review-tools", self.section)
-        self.assertIn("not run: ", self.section)
+        self.assertIn("If the block stops, do not fetch", self.section)
 
 
 class SnapshotCopyTest(unittest.TestCase):

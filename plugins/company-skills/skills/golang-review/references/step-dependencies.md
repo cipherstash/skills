@@ -23,9 +23,9 @@ Area 8, medium priority. Read this, and golang-practices' `references/dependenci
 
 ## Untidy module files
 
-`go mod tidy` would rewrite the files, so the review never runs it. With a local toolchain at Go 1.23 or later, `checks.md` runs `go mod tidy -diff` in the temporary worktree: it prints the changes tidy would make and changes nothing. A non-zero exit with a diff is evidence: quote the lines it adds or removes. It uses the local module cache only, under `GOPROXY=off` and `GOSUMDB=off`; if it fails because a module is missing from the cache, that is a limit, not a finding.
+`go mod tidy` would rewrite the files, so the review never runs it. With a local toolchain at Go 1.23 or later, `checks.md` runs `go mod tidy -diff` in the temporary worktree: it prints the changes tidy would make and changes nothing. A non-zero exit with a diff is evidence: quote the lines it adds or removes. It uses the local module cache only, under `GOPROXY=off` and `GOSUMDB=off`.
 
-With an older local toolchain, `go mod tidy -diff` does not exist. Record the tidy check as not run, and review by reading: compare the `require` lines with the imports in the module's `.go` files (`go list -deps -test -f '{{with .Module}}{{.Path}}{{end}}' ./...` lists the modules the packages use, without changing anything) and name any requirement nothing imports.
+With an older local toolchain, `go mod tidy -diff` does not exist. Review by reading: compare the `require` lines with the imports in the module's `.go` files (`go list -deps -test -f '{{with .Module}}{{.Path}}{{end}}' ./...` lists the modules the packages use, without changing anything) and name any requirement nothing imports.
 
 ## Known vulnerabilities
 
@@ -34,11 +34,9 @@ With an older local toolchain, `go mod tidy -diff` does not exist. Record the ti
 - it is installed (`command -v govulncheck`), or fetched at its pinned version as `checks.md` describes, and
 - the user has allowed network access for this review, or a local copy of the database is available to pass as `-db file:///<path>`.
 
-Otherwise record it as not run, with the reason, and the command the user can run: `govulncheck ./...`. Never run it with `go run ...@latest`, and never at a version taken from the change.
+When it runs, report each vulnerability in a function the code calls as a finding, with its ID, the module and version, the "Fixed in" version, and the call path it prints. Omit vulnerabilities that the change does not make reachable. A vulnerable local Go toolchain is not a finding unless the change lowers the `toolchain` line and makes the vulnerability reachable.
 
-When it runs, report each vulnerability in a function the code calls as a finding, with its ID, the module and version, the "Fixed in" version, and the call path it prints. Vulnerabilities only in imported packages or required modules, which the code does not call, go under the checks as context. A standard-library vulnerability fixed in a newer Go than the local toolchain is caused by the build's toolchain, not by the change, unless the change lowers the `toolchain` line: report it under the checks.
-
-Without `govulncheck`, review a change that adds or updates a dependency by reading: name the module and version, and say the vulnerability check is a limit.
+If the scanner is unavailable, review the changed dependencies by reading.
 
 ## Severity
 
@@ -52,4 +50,3 @@ Without `govulncheck`, review a change that adds or updates a dependency by read
 - A requirement marked `// indirect` that tidy keeps.
 - A `replace` to another module version, not a local path, with a reason in a comment.
 - A `replace` to a directory inside the repository. Importers ignore a dependency's `replace`, so it matters to them only through the requirement it serves: report that requirement when it is unused, or when importers need a version that exists nowhere but in the repository.
-- A vulnerability check that could not run. That is a limit.

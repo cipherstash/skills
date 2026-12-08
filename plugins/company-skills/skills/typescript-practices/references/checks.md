@@ -47,7 +47,7 @@ typescript-review may run `tsc`, Biome, oxlint, osv-scanner, and semgrep to unde
 - oxlint JavaScript plugins named in oxlint's configuration (`jsPlugins`, at the top level or in `overrides`), and the files they import. oxlint runs them while it lints.
 - oxlint's configuration when it is a TypeScript file, `oxlint.config.ts` or `oxlint.config.mts`, since oxlint runs that file to read it.
 
-When a change adds, edits, renames, or deletes one of these files, a review does not run oxlint, and records it as not run with the reason. A review also does not run oxlint when the configuration it would use names `jsPlugins` or is a TypeScript file, since that is code from the repository too.
+When a change adds, edits, renames, or deletes one of these files, a review does not run oxlint. A review also does not run oxlint when the configuration it would use names `jsPlugins` or is a TypeScript file, since that is code from the repository too.
 
 Nothing else is on the surface:
 

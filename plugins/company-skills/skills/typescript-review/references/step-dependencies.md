@@ -12,7 +12,7 @@ Area 9, medium priority. Read this, and typescript-practices' `references/depend
 
 ## What to report
 
-- **A tool not pinned exactly**: a devDependency that is a tool, above all one of the TypeScript check suite, added or changed with a caret or tilde range, a tag such as `latest`, or `*`. typescript-practices pins each tool at an exact version. A pair of tools that must match, such as CI's test runner and its coverage provider (`vitest` and `@vitest/coverage-v8`), can then install at different versions in CI. When CI runs that tool, the package has no committed lockfile, and the change unpins it, the check is weakened: report it once, under testing and coverage, as `ci-results.md` says under "The check suite in CI". With a committed lockfile the version CI installs does not move, so it stays a `minor` finding here.
+- **A tool not pinned exactly**: a devDependency that is a tool, above all one of the TypeScript check suite, added or changed with a caret or tilde range, a tag such as `latest`, or `*`. typescript-practices pins each tool at an exact version. A pair of tools that must match, such as CI's test runner and its coverage provider (`vitest` and `@vitest/coverage-v8`), can then install at different versions in CI. When CI runs that tool, the package has no committed lockfile, and the change unpins it, the check is weakened: report it once, under testing and coverage, as `ci-results.md` says under "Changes to CI gates". With a committed lockfile the version CI installs does not move, so it stays a `minor` finding here.
 - **`package.json` and the lockfile out of step**: a dependency added, removed, or moved in `package.json` with no matching change to `pnpm-lock.yaml`, or the reverse. `pnpm install --frozen-lockfile` then fails in CI. A second lockfile, `package-lock.json` or `yarn.lock`, beside `pnpm-lock.yaml`.
 - **A lockfile change the `package.json` change does not explain**: a package or version that moved with no dependency change asking for it, or many packages updated in one change with no reason given.
 - **Install scripts and exotic sources**: a new entry in `allowBuilds` with no comment saying why; `strictDepBuilds` or `blockExoticSubdeps` turned off; a dependency from a git or tarball URL, which has no registry version and no release age and can run code during install.
@@ -30,9 +30,9 @@ Read `pnpm-lock.yaml` at the base and the head with `git show`, as text. Compare
 
 ## Known vulnerabilities
 
-osv-scanner checks every lockfile against the OSV database, which it reads over the network from `osv.dev`. `checks.md` runs it only when the request allows the network. Otherwise record it as not run, with the command `context-tools.md` gives for it. Quote CI's osv-scanner result for the head commit when there is one.
+osv-scanner checks every lockfile against the OSV database, which it reads over the network from `osv.dev`. `checks.md` runs it only when the request allows the network.
 
-When it runs, report each vulnerability in a package the change adds or moves to an affected version as a finding, with its ID, the package and version, and the fixed version. Vulnerabilities in packages the change does not touch go under the checks as context: they are not caused by the change. Without osv-scanner, review a change that adds or updates a dependency by reading: name the package and version, and say the vulnerability check is a limit.
+When it runs, report each vulnerability in a package the change adds or moves to an affected version as a finding, with its ID, the package and version, and the fixed version. Ignore vulnerabilities that the change did not introduce or make reachable.
 
 ## Severity
 
@@ -45,4 +45,3 @@ When it runs, report each vulnerability in a package the change adds or moves to
 - An available update with no fix, vulnerability, or reason behind it.
 - A caret range on a runtime dependency of a published library, which lets its users share one copy. The lockfile still fixes what CI tests.
 - A lockfile entry that changes only because pnpm rewrote it for a dependency change in the same commit.
-- A vulnerability check that could not run. That is a limit.

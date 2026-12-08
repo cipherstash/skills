@@ -47,7 +47,7 @@ A changed type predicate (`value is T`) or assertion function (`asserts value is
 
 ## Evidence
 
-Read the change for each of these: the compiler accepts a cast or an assertion by design, so `tsc` passing is not evidence that one is safe. Biome's `noExplicitAny` reports an explicit `any` when the trusted commit's configuration turns it on, and Biome runs without the change's dependencies. oxlint's type-aware `no-unsafe-*` rules report an `any` value that reaches an assignment, a call, a property read, or a return, but they need the change's dependencies, so they are usually a limit: quote CI's oxlint result for the head commit instead, when there is one.
+Read the change for each of these: the compiler accepts a cast or an assertion by design, so `tsc` passing is not evidence that one is safe. Biome's `noExplicitAny` reports an explicit `any` when the trusted commit's configuration turns it on, and Biome runs without the change's dependencies. oxlint's type-aware `no-unsafe-*` rules report an `any` value that reaches an assignment, a call, a property read, or a return. Cite a matching head-commit diagnostic only when it supports a finding.
 
 To show the hidden case, quote the declaration of the type, the line that casts or asserts, and the input that reaches it. The review writes no test of its own, as `context-tools.md` says.
 

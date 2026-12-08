@@ -55,7 +55,7 @@ Report a map from a list of any length to promises that all start at once, where
 ## Evidence
 
 - Reading: quote the line that starts the work and the line that should have awaited or cancelled it.
-- oxlint's type-aware `no-floating-promises` and `no-misused-promises` rules report un-awaited promises and `async` callbacks in the wrong place, but they need the change's dependencies, so they are usually a limit: quote CI's oxlint result for the head commit instead, when there is one.
+- oxlint's type-aware `no-floating-promises` and `no-misused-promises` rules report un-awaited promises and `async` callbacks in the wrong place. Cite a matching head-commit diagnostic only when it supports a finding.
 - A failing or timed-out test in CI's log on the head commit. The review writes no test of its own, as `context-tools.md` says: name the two calls and the interleaving, or the timer or listener that is never cleared, instead.
 
 ## Not a finding

@@ -12,7 +12,7 @@ Building the Go skills showed that questions common to every language get answer
 6. Before a PR merges, every review finding deferred from it is filed as an issue and linked from the PR body.
 7. When a language's main PR is open, file one issue listing that run's deviations and process findings. That issue starts the next pass.
 
-Scope stays narrow. A language's skills do not roll their check suite out to other repositories; the review's "missing check" lines are each repository's backlog. A language's skills cover its files wherever they are, such as JavaScript in TypeScript repositories or Python scripts in Rust repositories. SHA-pinned actions and zizmor are not part of any language's suite. They get one ticket covering every language.
+Scope stays narrow. A language's skills do not roll their check suite out to other repositories. A language's skills cover its files wherever they are, such as JavaScript in TypeScript repositories or Python scripts in Rust repositories. SHA-pinned actions and zizmor are not part of any language's suite. They get one ticket covering every language.
 
 ## Considered options
 

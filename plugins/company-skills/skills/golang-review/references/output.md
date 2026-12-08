@@ -10,7 +10,7 @@ Read this in step 8. The review's output goes to the user in the conversation. I
 
 ## Report shape
 
-Use this shape. Keep every section, even when it is empty, so a reader can see what the review covered.
+Use this shape. Keep every section in scope, even when it is empty, so a reader can see what the review covered. Include CI or tool output only as evidence for a finding. Omit check tables and skipped tools.
 
 ````markdown
 # Go review: <target as given>
@@ -19,28 +19,6 @@ Reviewed `<base short SHA>`..`<head short SHA>` (full: `<base SHA>`..`<head SHA>
 Go version: 1.23 (`go.mod`)
 Source: golang-review · <model ID, or unknown> · host <Claude Code, Codex, or unknown>
 Skills: `golang-review`, `golang-practices`
-
-## Checks
-
-| Check | Scope | Outcome |
-| --- | --- | --- |
-| Tests with the race detector and coverage, in CI | `./...` | CI failed: job `test` on the head commit, `<run URL>`. `WARNING: DATA RACE`, write at `mailer/queue.go:58` reached through `mailer/queue.go:71`. Coverage 81.3% of statements |
-| `golangci-lint`, in CI | `./...` | CI passed: job `lint` on the head commit, `<run URL>` |
-| `govulncheck`, in CI | | CI has none |
-| `semgrep`, in CI | `./...` | CI has none: its step ran on the head commit but has `continue-on-error: true`, so it is not in place |
-| `go vet` | `./mailer` | ran: no output |
-| `gofmt -l` | changed `.go` files | ran: no output |
-| `go mod tidy -diff` | `.` | ran: marks `golang.org/x/sync v0.7.0` as `// indirect` |
-| `go doc -all` at base and head | `./mailer` | ran: 1 changed, 3 added; see API changes |
-| `staticcheck`, `gosec`, `apidiff` | | not run: not installed |
-| `govulncheck` | `./...` | not run: needs the vulnerability database over the network |
-
-Reviews run none of the change's code: the tests and coverage are CI's results on the head commit.
-
-## Check suite in CI
-
-- `govulncheck`: no workflow step runs it.
-- `semgrep`: not in place: its step has `continue-on-error: true` (`.github/workflows/ci.yml:41`).
 
 ## API changes
 
@@ -62,7 +40,6 @@ Reviews run none of the change's code: the tests and coverage are CI's results o
   9. Documentation: read `references/step-documentation.md`, golang-practices `references/project-structure.md`, golang-practices `references/testing.md`
   10. Breaking changes: read `references/step-breaking-changes.md`, golang-practices `references/dependencies.md`, golang-practices `references/project-structure.md`
 - Areas not reviewed: none.
-- Limits: `govulncheck` not run locally and not in CI, so known vulnerabilities were not checked; `staticcheck`, `gosec`, and `apidiff` not installed.
 
 ## Findings
 
@@ -98,10 +75,8 @@ REQUEST_CHANGES: <one to three sentences: what blocks the change, and any limit 
 
 - **Reviewed**: full SHAs for base and head. For uncommitted changes, write `HEAD <SHA> plus uncommitted changes`. A snapshot has no commit for `review-post` to post against, so say the user must commit before posting.
 - **Go version**: one line per module when the change touches several. Write `1.16 (no go line)` where the module has none.
-- **Checks**: one row for each check of the Go check suite, with CI's outcome on the reviewed head commit, its job, and the run's URL, or `CI has none` when the check is not in place, or `CI has no result for the head commit`. The row for the tests gives CI's coverage total, and each failing test and race report from CI's log with its file and line. Then one row per context tool, with the exact command and scope. Its outcome is `ran: no output`, `ran: <output>`, or `not run: <reason>`, as `checks.md` defines them. A context tool's output is context for a finding, never a pass or a fail. The line below the table always says that reviews run none of the change's code, so a request to run the tests gets CI's result there.
-- **Check suite in CI**: one line for each suite check that is not in place in CI at the head, as `checks.md` describes. Each line says what is missing. Write `All in place.` when none is missing. Write `not compared: <reason>` when the review could not compare CI with the suite. That is also a limit. A missing check is a line here, not a finding. A check the change removes or weakens is also a finding.
-- **API changes**: every removed, renamed, or changed exported declaration, the additions in one line, and the version note, as `step-breaking-changes.md` describes. Write `None.` when the exported API is unchanged, and `not compared: <reason>` when the review could not compare it, which is also a limit. Leave the section out only when breaking changes are not in scope at the user's request.
-- **Coverage and limits**: every area is listed once, as reviewed or not reviewed with the reason: left out at the user's request, cut for scope, or `step reference not read`. A reviewed area lists the files read for it in step 6: its step reference and each golang-practices reference, by path. An area is reviewed only if its step reference was read; otherwise it is listed as not reviewed, `step reference not read`, with no findings under it. A golang-practices reference the table names for a reviewed area but not read is a limit of that area. If the skill could not be loaded, write `golang-practices not loaded:` and the references not read under limits. Every check not run is a limit, as is any change to the user's tree found in step 8.
+- **API changes**: every removed, renamed, or changed exported declaration, the additions in one line, and the version note, as `step-breaking-changes.md` describes. Write `None.` when the exported API is unchanged, and `not compared: <reason>` only when the API itself could not be compared. Leave the section out only when breaking changes are not in scope at the user's request.
+- **Coverage and limits**: every area is listed once, as reviewed or not reviewed with the reason: left out at the user's request, cut for scope, or `step reference not read`. A reviewed area lists the files read for it in step 6: its step reference and each golang-practices reference, by path. An area is reviewed only if its step reference was read. Otherwise it is listed as not reviewed, `step reference not read`, with no findings under it. A golang-practices reference the table names for a reviewed area but not read is a limit of that area. If the skill could not be loaded, write `golang-practices not loaded:` and the references not read under limits.
 - **Findings**: most severe first, numbered `G1`, `G2`, and so on. A finding with no single line gives the files and says `design-level`. A deleted line gives the base line and says `deleted`. Write `Rule:` when the finding rests on a rule, and `Trigger and consequence:` when it rests on behaviour. Write both when both apply. With no findings, write `No findings.` and keep the coverage section, so the result is read as clean only within that coverage.
 - **Verdict**: the last section. `REQUEST_CHANGES` when any finding is critical or major, otherwise `APPROVE`. An `APPROVE` summary names the limits and areas not reviewed.
 

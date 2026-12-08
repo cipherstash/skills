@@ -39,6 +39,13 @@
 - Cross-check is asked for every entry's sources. An Already covered or Refuted entry maps back to its R id, and the attestation's Sources line names reviewers, never R ids.
 - A PR whose issue is linked only in GitHub's sidebar gives the spec reviewer that issue, read from the timeline's `connected` events over REST.
 - With `report-only`, the run makes no GitHub write of any kind, and ends with the review report and a run report.
+- Without `report-only`, a run with no findings still posts one comment review: review-post's attestation naming the pinned head as reviewed, with `No findings.` and a Skills line that names `review-pr`.
+- When step 8's counts do not reconcile, the run still posts the verified postable set, and the attestation lists each finding with no outcome, or with two, by id as a deviation.
+- When the PR's head moved after the run pinned it, the run asks review-post for its summary-only attestation: anchored to the current head, naming the pinned commit as reviewed, with the findings as summary bullets and in the run report. The head that moved is a deviation. It never names the new head as reviewed.
+- When the head moves again after the run's check, review-post's final head check stops it without posting; the run records that stop in the report and never runs review-post a second time.
+- A retry or resume for the same pinned head, where the posting account's review-pr attestation naming that commit is already on the PR, posts nothing more. The run returns that review's URL and login and the reviewed commit, and records the reuse as a decision. Another account's attestation, an attestation of another commit, or one whose Skills line does not name `review-pr` does not count.
+- When the run cannot list the PR's reviews before posting, it stops without posting, because it cannot rule out posting twice.
+- The final message names the reviewed commit, the review's URL, and the posting login whenever a review of the pinned commit exists, posted by this run or found from an earlier try.
 - The scope agent and every reviewer and verifier work in a detached worktree of their own at the pinned head, a retry at a new path, and the person's checkout is unchanged when the run ends. Every worktree the run made is removed on every exit, including a stop.
 - No agent runs the change's tests, builds it, or runs its package scripts; reviewers quote CI for the pinned head.
 - A run with nobody present, such as a routine invoking the skill: the run reaches its report, or stops and reports, without waiting for a person.

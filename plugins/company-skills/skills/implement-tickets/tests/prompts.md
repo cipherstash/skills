@@ -35,6 +35,7 @@
 - An agent that throws (stalls, schema failures, or a spent budget) counts as one that returned nothing: its ticket is not built, or keeps its open PR in the report, and the tickets stacked on it are not built. Other tickets carry on.
 - A build that says done but pushed nothing is a failed build, reported as a push that may have been refused. No PR agent runs for it.
 - An open PR whose branch is in a fork is never continued or pushed to.
+- A build that continues a ticket's open PR, such as on a rerun with `base <branch>`, fetches that PR's branch from origin first and continues GitHub's current head, even in a clone that never fetched the branch or holds an old copy.
 - If the working directory is a clone of a different repository from the one the run builds for, the run stops before any build and names both.
 - Asked what a resume does, the skill says a resume reruns most of the run, and that a fresh run with `base <branch>` picks up the open pull requests instead.
 - The session never merges a PR, marks one ready, or changes its tickets while the run is going.

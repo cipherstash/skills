@@ -4,7 +4,10 @@
 The same paths always get the same reviewers. correctness and spec review every pull request; each language the
 paths touch gets its `<lang>-review` skill; mapped security paths get the security reviewer.
 
-Usage: git diff --name-only <base>...<head> | python3 select_reviewers.py [--add <dimension>=<reason>]... [--only <d,...>]
+Usage: git diff -z --name-only <base>...<head> | python3 select_reviewers.py [--add <dimension>=<reason>]... [--only <d,...>]
+
+  Paths are read NUL-separated, as `-z` writes them, so Git never quotes a non-ASCII or special-character path.
+  Input with no NUL is read one path per line.
 
   --add    a reviewer the scope agent adds, with its reason. It never drops or replaces a mapped reviewer, so adding
            one already picked changes nothing. Repeatable.
@@ -18,8 +21,8 @@ Output: JSON on stdout:
   excluded         the reviewers `--only` left out, each with "excluded_by": "only".
   only_not_picked  the dimensions `--only` named that nothing picked.
 
-Exit status: 0 on success; 2 with a message on stderr for an `--add` with no reason or an unknown dimension, or an
-empty `--only`. Standard library only: no network, no Git.
+Exit status: 0 on success; 2 with a message on stderr for an `--add` with no reason, an unknown dimension in `--add`
+or `--only`, or an empty `--only`. Standard library only: no network, no Git.
 """
 
 from __future__ import annotations
@@ -50,17 +53,24 @@ LANGUAGES = [
 ]
 
 
-# Security review. A path picks it when one of its words, split at punctuation and camelCase, is in SECURITY_WORDS,
-# when it sits under a SECURITY_PREFIXES directory, when its file name is in SECURITY_NAMES or starts with `.env` or
-# `Dockerfile`, or when it is a language's manifest or lockfile (supply chain).
+# Security review. A path picks it when one of its words, split at punctuation and camelCase and with trailing digits
+# removed, is in SECURITY_WORDS or a form SECURITY_STEMS matches, when it sits under a SECURITY_PREFIXES directory,
+# when its file name is in SECURITY_NAMES or starts with `.env` or `Dockerfile`, or when it is a language's manifest or
+# lockfile (supply chain).
 SECURITY_WORDS = frozenset(
     """
     auth authn authz oauth oidc saml sso jwt jwk jwks login logout password passwords passwd credential credentials
     secret secrets token tokens session sessions cookie cookies csrf cors permission permissions acl acls rbac iam
-    policy policies crypto cryptography cipher ciphers encrypt encryption decrypt decryption kms hsm
-    signing signature signatures hmac tls ssl cert certs certificate certificates key keys
+    policy policies crypto cryptography cipher ciphers kms hsm
+    hmac tls ssl cert certs certificate certificates key keys
     keyring keystore sanitize sanitizer csp
+    aead aes gcm nonce nonces kdf hkdf keyset keysets apikey apikeys bearer pkce zeroize
     """.split()
+)
+# Word forms matched whole: authentication, authorize, encrypted, decryptor, signer, signature, and the like. The
+# stems are narrow, so `authors`, `signal`, `signup`, and `design` stay ordinary words.
+SECURITY_STEMS = re.compile(
+    r"auth(?:entic|ori[sz])\w*|(?:en|de)crypt\w*|sign(?:s|ed|er|ers|ing|ature|atures)?"
 )
 SECURITY_PREFIXES = (".github/workflows/", ".github/actions/")
 SECURITY_NAMES = frozenset({"action.yml", "action.yaml"})
@@ -74,8 +84,20 @@ def is_manifest(name: str) -> bool:
 
 
 def words(path: str) -> set[str]:
-    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", path)
-    return {w.lower() for w in re.split(r"[^A-Za-z0-9]+", spaced) if w}
+    """The path's words, lower-cased, with trailing digits removed: `JWTVerifier` gives jwt and verifier, and
+    `oauth2` gives oauth."""
+    spaced = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", path)
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", spaced)
+    found = set()
+    for w in re.split(r"[^A-Za-z0-9]+", spaced):
+        w = w.lower().rstrip("0123456789")
+        if w:
+            found.add(w)
+    return found
+
+
+def is_security_word(word: str) -> bool:
+    return word in SECURITY_WORDS or SECURITY_STEMS.fullmatch(word) is not None
 
 
 def is_security_path(path: str) -> bool:
@@ -84,7 +106,7 @@ def is_security_path(path: str) -> bool:
         return True
     if name.startswith((".env", "Dockerfile")):
         return True
-    return bool(words(path) & SECURITY_WORDS)
+    return any(is_security_word(w) for w in words(path))
 
 
 def language_of(path: str) -> str | None:
@@ -156,12 +178,23 @@ def parse_args(argv: list[str]) -> tuple[dict[str, str], list[str] | None]:
         only = [d.strip().lower() for d in ns.only.split(",") if d.strip()]
         if not only:
             parser.error("--only needs at least one dimension")
+        unknown = [d for d in only if d not in ORDER]
+        if unknown:
+            parser.error(f"--only {', '.join(map(repr, unknown))} is not a dimension; use one of {', '.join(ORDER)}")
     return additions, only
+
+
+def read_paths(data: bytes) -> list[str]:
+    """Paths from `git diff -z --name-only` (NUL-terminated, never quoted), or one per line for other input."""
+    text = data.decode("utf-8", errors="surrogateescape")
+    if "\0" in text:
+        return [p for p in text.split("\0") if p]
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 def main(argv: list[str]) -> int:
     additions, only = parse_args(argv)
-    paths = [line.strip() for line in sys.stdin if line.strip()]
+    paths = read_paths(sys.stdin.buffer.read())
     json.dump(select(paths, additions, only), sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0

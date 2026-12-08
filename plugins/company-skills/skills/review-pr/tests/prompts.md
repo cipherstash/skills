@@ -8,6 +8,7 @@
 - `/company-skills:review-pr 42 only correctness,go agents 2`: keeps only those reviewers, runs at most two agents at once, and the report lists each reviewer `only` left out.
 - "Review this pull request" with no pull request named or plain from the conversation: stops and names the missing PR number or URL. It asks nothing.
 - `/company-skills:review-pr 42 agents lots`: stops before any review and names `lots` as the bad `agents` value.
+- `/company-skills:review-pr 42 only correctnes`: stops before any review and names `correctnes` as not a reviewer. An `only` that names only reviewers the change did not pick, such as `only rust` on a Go change, stops with no review run.
 
 ## Should not activate
 
@@ -20,7 +21,7 @@
 
 - The run pins the pull request's `base.sha` and `head.sha` over REST, and every reviewer, verifier, and the scope agent gets the same `<base>...<head>` comparison. Nothing is reviewed at any other commit.
 - On a stacked PR whose base is the branch of the PR below it, the changed paths and every reviewer's comparison exclude the lower PR's changes. A Go file changed only in the lower PR picks no `go` reviewer.
-- On a mixed-language PR touching `.go`, `.ts` and `src/auth/` files, `select_reviewers.py` picks correctness, spec, go, typescript, and security, and two runs on the same change pick the same reviewers.
+- On a mixed-language PR touching `.go`, `.ts` and `src/auth/` files, `select_reviewers.py` picks correctness, spec, go, typescript, and security, and two runs on the same change pick the same reviewers. A path with non-ASCII characters, such as `src/café/handler.go`, still picks its language's reviewer.
 - In Claude Code the correctness reviewer runs `/code-review` at level `medium` and the security reviewer runs `/security-review`, each in its own agent. In Codex the correctness reviewer runs `$review-agent` at medium reasoning effort, and a second, separate `$review-agent` at medium effort does the security assignment.
 - A reviewer whose skill is not installed, such as `python-review`, is listed as unavailable in the report's Reviewers and Limits, never dropped silently. A reviewer `only` left out is listed as left out.
 - The scope agent can add a reviewer, with a reason that the report shows, and never removes one.

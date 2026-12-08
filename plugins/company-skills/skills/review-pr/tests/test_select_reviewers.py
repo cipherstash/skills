@@ -102,8 +102,42 @@ class SecurityReviewer(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(dimensions(select(path))[2:], [lang, "security"])
 
+    def test_a_leading_acronym_splits_from_the_next_word(self):
+        for path in ("src/JWTVerifier.ts", "cmd/TLSConfig.go", "app/OIDCProvider.ts", "web/CSRFGuard.tsx"):
+            with self.subTest(path=path):
+                self.assertIsNotNone(self.security(path))
+
+    def test_word_forms_and_crypto_terms_pick_the_security_reviewer(self):
+        cases = [
+            "src/authentication/checker.go",
+            "src/authorization.go",
+            "src/encrypted_store.rs",
+            "src/signer.rs",
+            "src/oauth2.ts",
+            "vitaminc-aead/src/lib.rs",
+            "packages/zerokms-keyset/src/lib.rs",
+            "src/nonce.rs",
+            "src/hkdf.rs",
+            "src/aes_gcm.rs",
+            "src/apiKey.ts",
+            "src/bearer.go",
+            "src/pkce.ts",
+            "src/zeroize.rs",
+        ]
+        for path in cases:
+            with self.subTest(path=path):
+                self.assertIsNotNone(self.security(path))
+
     def test_ordinary_paths_do_not(self):
-        for path in ("src/keyboard.ts", "docs/authors.md", "pkg/tokenizer/lex.go", "README.md"):
+        for path in (
+            "src/keyboard.ts",
+            "docs/authors.md",
+            "pkg/tokenizer/lex.go",
+            "README.md",
+            "src/signal.ts",
+            "src/signup_form.tsx",
+            "docs/design.md",
+        ):
             with self.subTest(path=path):
                 self.assertIsNone(self.security(path))
 
@@ -147,10 +181,38 @@ class AddAndOnly(unittest.TestCase):
         result = select("a.go", args=["--only", "go,rust"])
         self.assertEqual(result["only_not_picked"], ["rust"])
 
+    def test_only_rejects_an_unknown_dimension(self):
+        out = run(["a.go"], "--only", "correctnes")
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("correctnes", out.stderr)
+        self.assertEqual(out.stdout, "")
+
     def test_without_only_nothing_is_excluded(self):
         result = select("a.go")
         self.assertEqual(result["excluded"], [])
         self.assertEqual(result["only_not_picked"], [])
+
+
+class NulSeparatedPaths(unittest.TestCase):
+    """`git diff -z --name-only` output: paths end in NUL and are never quoted."""
+
+    def run_z(self, *paths: str) -> dict:
+        data = b"".join(p.encode("utf-8") + b"\0" for p in paths)
+        out = subprocess.run([sys.executable, "-I", str(SCRIPT)], input=data, capture_output=True)
+        if out.returncode != 0:
+            raise AssertionError(out.stderr.decode())
+        return json.loads(out.stdout)
+
+    def test_non_ascii_and_special_paths_keep_their_language_and_security(self):
+        result = self.run_z("src/café/handler.go", "dé/go.mod", 'odd\t"name"/x.rs')
+        by_dim = {r["dimension"]: r for r in result["reviewers"]}
+        self.assertEqual(by_dim["go"]["paths"], ["src/café/handler.go", "dé/go.mod"])
+        self.assertEqual(by_dim["rust"]["paths"], ['odd\t"name"/x.rs'])
+        self.assertEqual(by_dim["security"]["paths"], ["dé/go.mod"])
+
+    def test_a_path_with_a_newline_stays_one_path(self):
+        result = self.run_z("dir\nname/main.go")
+        self.assertEqual(result["reviewers"][2]["paths"], ["dir\nname/main.go"])
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ Take each from the request. Arguments carry short values only.
 
 - **PR** (required): a number or URL. Without one, stop and name the missing PR number or URL.
 - **`report-only`**: run the full review and return the run report. Nothing is written to GitHub: no review, comment, reply, reaction, or resolved thread. Without it, the run posts one comment review (step 9).
-- **`only <reviewer,...>`**: keep only these reviewers, after the mapping and the scope agent have picked. Names are `correctness`, `spec`, `go`, `typescript`, `python`, `rust`, and `security`. The report lists every reviewer it left out, and any name it gave that nothing picked. `only` with no names after it is a stop that names the setting.
+- **`only <reviewer,...>`**: keep only these reviewers, after the mapping and the scope agent have picked. Names are `correctness`, `spec`, `go`, `typescript`, `python`, `rust`, and `security`. The report lists every reviewer it left out, and any name it gave that nothing picked. `only` with no names after it, or with a name not in that list, is a stop before any review that names the setting and the bad name.
 - **`agents <n>`**: the most agents this run starts and has running at once, the scope agent, reviewers, and verifiers together. The default is 4. A value that is not a whole number of 1 or more is a stop that names it. When fewer slots are free than assignments are waiting, the rest wait for a slot. A skill or command that starts agents of its own, such as a built-in review or `review-cross-check`'s verify delegates, runs them inside its one slot, beyond this cap; the report says so.
 
 ## Rules for every step
@@ -54,12 +54,12 @@ The comparison is `<pinned base>...<pinned head>`: the changes on the head since
 
 Work in a scratch directory outside the person's repository. In a clone of the pull request's repository, fetch into it; otherwise `git init` a scratch repository. Fetch both commits from the pull request's repository, which serves the head even when it lives in a fork: `git fetch https://<host>/<owner>/<repo>.git pull/<number>/head <pinned base>`. When `FETCH_HEAD` for the pull request is not the pinned head, fetch the pinned head by sha; if that fails, stop and say the head moved during the fetch. Check `git merge-base <pinned base> <pinned head>` resolves.
 
-List the changed paths with `git diff --name-only <pinned base>...<pinned head>`. Completion: both commits are local and the path list saved.
+List the changed paths with `git diff -z --name-only <pinned base>...<pinned head>`. The `-z` keeps Git from quoting a path with non-ASCII or special characters, which would hide its file type from the mapping. Completion: both commits are local and the path list saved.
 
 ### 4. Pick the reviewers
 
-1. Pipe the path list into this skill's mapping: `git diff --name-only <base>...<head> | python3 <skill dir>/scripts/select_reviewers.py`. The script is the fixed mapping, so the same change always gets the same reviewers: correctness and spec always, one per language the paths touch, and security for mapped security paths. Its docstring lists its fields.
-2. Start one **scope agent** from [references/scope-brief.md](references/scope-brief.md). It reads the comparison and may name reviewers to add, each with a reason. It never drops one. Run the script again with each addition as `--add <reviewer>=<reason>` and, when the request set `only`, with `--only <reviewer,...>`. A scope agent that fails is a deviation; the mapping's picks stand.
+1. Pipe the path list into this skill's mapping: `git diff -z --name-only <base>...<head> | python3 <skill dir>/scripts/select_reviewers.py`. The script is the fixed mapping, so the same change always gets the same reviewers: correctness and spec always, one per language the paths touch, and security for mapped security paths. Its docstring lists its fields.
+2. Start one **scope agent** from [references/scope-brief.md](references/scope-brief.md). It reads the comparison and may name reviewers to add, each with a reason. It never drops one. Run the script again with each addition as `--add <reviewer>=<reason>` and, when the request set `only`, with `--only <reviewer,...>`. A scope agent that fails is a deviation; the mapping's picks stand. A non-zero exit, such as an `only` name that is not a reviewer, is a stop with the script's message. When the final `reviewers` list is empty, because `only` named no reviewer that was picked, stop: report the `only_not_picked` names and that no review was run.
 3. Check that each picked reviewer can run on this host, using the table in [references/reviewers.md](references/reviewers.md). A reviewer whose skill or command is not installed is **unavailable**: it is a limit of the review, listed in the report, never a silent gap.
 
 Completion: every reviewer is picked, added with a reason, left out by `only`, or unavailable, and each is recorded.

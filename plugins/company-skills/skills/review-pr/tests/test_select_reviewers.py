@@ -102,6 +102,27 @@ class SecurityReviewer(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(dimensions(select(path))[2:], [lang, "security"])
 
+    def test_registry_and_toolchain_files_pick_their_language_and_security(self):
+        cases = {
+            ".cargo/config.toml": "rust",
+            "crates/x/.cargo/config": "rust",
+            "deny.toml": "rust",
+            "rust-toolchain.toml": "rust",
+            "rust-toolchain": "rust",
+            "supply-chain/audits.toml": "rust",
+            ".npmrc": "typescript",
+            "web/.yarnrc.yml": "typescript",
+            "bun.lock": "typescript",
+            "bun.lockb": "typescript",
+            "go.work.sum": "go",
+        }
+        for path, lang in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(dimensions(select(path))[2:], [lang, "security"])
+
+    def test_a_config_file_outside_a_registry_directory_picks_nothing(self):
+        self.assertEqual(dimensions(select("app/config.toml", "docs/supply-chain.md")), ["correctness", "spec"])
+
     def test_a_leading_acronym_splits_from_the_next_word(self):
         for path in ("src/JWTVerifier.ts", "cmd/TLSConfig.go", "app/OIDCProvider.ts", "web/CSRFGuard.tsx"):
             with self.subTest(path=path):
@@ -186,6 +207,25 @@ class AddAndOnly(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("correctnes", out.stderr)
         self.assertEqual(out.stdout, "")
+
+    def test_additions_come_from_the_scope_agents_json_file(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "additions.json"
+            path.write_text(json.dumps({"additions": [{"reviewer": "Security", "reason": "it's `$(rm -rf ~)`; quoted"}]}))
+            result = select("a.go", args=["--additions-file", str(path)])
+        self.assertEqual(result["reviewers"][-1]["reason"], "added: it's `$(rm -rf ~)`; quoted")
+
+    def test_a_bad_additions_file_is_refused(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            for body in ("not json", '{"additions": [{"reviewer": "style", "reason": "x"}]}', '{"additions": [{"reviewer": "go"}]}'):
+                with self.subTest(body=body):
+                    path = Path(d) / "additions.json"
+                    path.write_text(body)
+                    self.assertEqual(run(["a.go"], "--additions-file", str(path)).returncode, 2)
 
     def test_without_only_nothing_is_excluded(self):
         result = select("a.go")

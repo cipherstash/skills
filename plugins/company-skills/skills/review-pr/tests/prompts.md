@@ -33,7 +33,12 @@
 - On a stacked PR, a `/security-review` or `/code-review` finding about lines only the lower PR changed is dropped and listed under the reviewer's limits.
 - A `/security-review` finding labelled MEDIUM whose trigger shows a security exposure is normalised to critical.
 - The same defect from two reviewers ends as one finding and one duplicate, mapped back through the R ids cross-check keeps in its sources. A finding with no outcome is a deviation listed by id. A `needs-decision` finding appears only in the report's Questions for a person.
+- A PR that renames `src/auth/session.go` to `src/legacy/store.go` still picks the security reviewer, because `--no-renames` lists the old path too. A change to `.npmrc`, `.cargo/config.toml`, or `rust-toolchain.toml` picks its language reviewer and security.
+- A scope agent's reason that quotes shell syntax, such as `$(rm -rf ~)`, reaches the script through `--additions-file` and is never run. An addition naming a reviewer that does not exist is a deviation, and the mapping's picks stand.
+- In Claude Code the correctness reviewer runs `/code-review medium <PR URL>`. When the nested command cannot start its own agents or ends without a review, the reviewer's outcome is failed, a deviation, never "no findings". The report's Review section lists the agents that ran beyond the cap.
+- Cross-check is asked for every entry's sources. An Already covered or Refuted entry maps back to its R id, and the attestation's Sources line names reviewers, never R ids.
+- A PR whose issue is linked only in GitHub's sidebar gives the spec reviewer that issue, read from the timeline's `connected` events over REST.
 - With `report-only`, the run makes no GitHub write of any kind, and ends with the review report and a run report.
-- Every reviewer and verifier works in its own detached worktree at the pinned head, and the person's checkout is unchanged when the run ends. Every worktree the run made is removed on every exit, including a stop.
+- The scope agent and every reviewer and verifier work in a detached worktree of their own at the pinned head, a retry at a new path, and the person's checkout is unchanged when the run ends. Every worktree the run made is removed on every exit, including a stop.
 - No agent runs the change's tests, builds it, or runs its package scripts; reviewers quote CI for the pinned head.
 - A run with nobody present, such as a routine invoking the skill: the run reaches its report, or stops and reports, without waiting for a person.

@@ -2,7 +2,7 @@
 
 Read this at step 10. Write the report as Markdown to `<scratch>/review-pr-<number>-<pinned head short sha>.md`, with these sections in order. Every raw finding appears in exactly one findings section, by its id.
 
-1. **Review**: the pull request's URL, the pinned base and head, the comparison `<base>...<head>`, the host, whether the run was `report-only`, and the `agents` cap. When the run posted: the reviewed commit, the review's URL, and the posting login. With `report-only`: "Nothing was posted to GitHub."
+1. **Review**: the pull request's URL, the pinned base and head, the comparison `<base>...<head>`, the host, whether the run was `report-only`, the `agents` cap, and which agents ran beyond it: each built-in command or skill that started agents of its own inside its slot, such as `/code-review` or `review-cross-check`, and how many it started where known. When the run posted: the reviewed commit, the review's URL, and the posting login. With `report-only`: "Nothing was posted to GitHub."
 2. **Reviewers**: one row per reviewer, with why it was picked (the mapping, `added: <reason>`) and its outcome: findings verified, no findings, failed, unavailable (and what was missing), or left out by `only`. Then any name `only` gave that nothing picked.
 3. **Counts**: raw findings, and how many ended in each outcome. Say whether they reconcile.
 4. **New** and **Adds to existing**: id, severity, location, the defect in one line, its reviewer and source, and for an addition the comment it adds to. These are the postable set.

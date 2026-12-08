@@ -26,4 +26,4 @@ You cannot drop a reviewer. Never suggest one.
 
 ## Return format
 
-- `additions`: a list, possibly empty, of `{reviewer, reason}`, where the reason names the file and lines.
+- `additions`: a JSON list, possibly empty, of `{"reviewer": ..., "reason": ...}`, where the reason names the file and lines.

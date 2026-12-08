@@ -4,11 +4,14 @@
 The same paths always get the same reviewers. correctness and spec review every pull request; each language the
 paths touch gets its `<lang>-review` skill; mapped security paths get the security reviewer.
 
-Usage: git diff -z --name-only <base>...<head> | python3 select_reviewers.py [--add <dimension>=<reason>]... [--only <d,...>]
+Usage: git diff -z --no-renames --name-only <base>...<head> | python3 select_reviewers.py
+           [--additions-file <path>] [--add <dimension>=<reason>]... [--only <d,...>]
 
   Paths are read NUL-separated, as `-z` writes them, so Git never quotes a non-ASCII or special-character path.
   Input with no NUL is read one path per line.
 
+  --additions-file  the scope agent's return as JSON, {"additions": [{"reviewer", "reason"}]} or the bare list. Its
+                    reasons quote the pull request, so they come from a file and never pass through a shell.
   --add    a reviewer the scope agent adds, with its reason. It never drops or replaces a mapped reviewer, so adding
            one already picked changes nothing. Repeatable.
   --only   keep only these dimensions, applied after the mapping and the additions.
@@ -21,8 +24,8 @@ Output: JSON on stdout:
   excluded         the reviewers `--only` left out, each with "excluded_by": "only".
   only_not_picked  the dimensions `--only` named that nothing picked.
 
-Exit status: 0 on success; 2 with a message on stderr for an `--add` with no reason, an unknown dimension in `--add`
-or `--only`, or an empty `--only`. Standard library only: no network, no Git.
+Exit status: 0 on success; 2 with a message on stderr for an addition with no reason, an unknown dimension in an
+addition or `--only`, an empty `--only`, or an additions file that cannot be read as that JSON. Standard library only: no network, no Git.
 """
 
 from __future__ import annotations
@@ -34,14 +37,26 @@ import re
 import sys
 
 # Language reviewers, in the order they are listed. Each maps file suffixes and exact file names to the language's
-# review skill. JavaScript goes to the TypeScript reviewer, which covers JavaScript files.
+# review skill. The names are the language's manifests, lockfiles, and registry and toolchain configuration, which also
+# pick security. JavaScript goes to the TypeScript reviewer, which covers JavaScript files.
 LANGUAGES = [
-    ("go", "golang-review", (".go",), ("go.mod", "go.sum", "go.work")),
+    ("go", "golang-review", (".go",), ("go.mod", "go.sum", "go.work", "go.work.sum")),
     (
         "typescript",
         "typescript-review",
         (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"),
-        ("package.json", "package-lock.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock"),
+        (
+            "package.json",
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "pnpm-workspace.yaml",
+            "yarn.lock",
+            "bun.lock",
+            "bun.lockb",
+            ".npmrc",
+            ".yarnrc",
+            ".yarnrc.yml",
+        ),
     ),
     (
         "python",
@@ -49,7 +64,12 @@ LANGUAGES = [
         (".py", ".pyi"),
         ("pyproject.toml", "uv.lock", "setup.cfg", "setup.py", "poetry.lock", "Pipfile", "Pipfile.lock"),
     ),
-    ("rust", "rust-review", (".rs",), ("Cargo.toml", "Cargo.lock")),
+    (
+        "rust",
+        "rust-review",
+        (".rs",),
+        ("Cargo.toml", "Cargo.lock", "deny.toml", "rust-toolchain", "rust-toolchain.toml"),
+    ),
 ]
 
 
@@ -76,11 +96,25 @@ SECURITY_PREFIXES = (".github/workflows/", ".github/actions/")
 SECURITY_NAMES = frozenset({"action.yml", "action.yaml"})
 
 
-def is_manifest(name: str) -> bool:
-    """A dependency manifest or lockfile of a mapped language, or a TypeScript or Python build configuration."""
+def manifest_language(path: str) -> str | None:
+    """The language whose manifest, lockfile, or registry or toolchain configuration this path is, or None."""
+    parts = path.split("/")
+    name = parts[-1]
     if name.startswith("requirements") and name.endswith(".txt"):
-        return True
-    return any(name in names for _dimension, _skill, _suffixes, names in LANGUAGES)
+        return "python"
+    # Cargo's registry and build settings, and cargo-vet's audits under supply-chain/.
+    if len(parts) > 1 and parts[-2] == ".cargo" and name in ("config", "config.toml"):
+        return "rust"
+    if "supply-chain" in parts[:-1] and name.endswith(".toml"):
+        return "rust"
+    for dimension, _skill, _suffixes, names in LANGUAGES:
+        if name in names:
+            return dimension
+    return None
+
+
+def is_manifest(path: str) -> bool:
+    return manifest_language(path) is not None
 
 
 def words(path: str) -> set[str]:
@@ -102,7 +136,7 @@ def is_security_word(word: str) -> bool:
 
 def is_security_path(path: str) -> bool:
     name = posixpath.basename(path)
-    if path.startswith(SECURITY_PREFIXES) or name in SECURITY_NAMES or is_manifest(name):
+    if path.startswith(SECURITY_PREFIXES) or name in SECURITY_NAMES or is_manifest(path):
         return True
     if name.startswith((".env", "Dockerfile")):
         return True
@@ -110,14 +144,16 @@ def is_security_path(path: str) -> bool:
 
 
 def language_of(path: str) -> str | None:
+    manifest = manifest_language(path)
+    if manifest:
+        return manifest
     name = posixpath.basename(path)
-    for dimension, _skill, suffixes, names in LANGUAGES:
-        if name in names or name.endswith(suffixes):
+    for dimension, _skill, suffixes, _names in LANGUAGES:
+        if name.endswith(suffixes):
             return dimension
+    # TypeScript's build configuration picks its reviewer but not security.
     if name.startswith("tsconfig") and name.endswith(".json"):
         return "typescript"
-    if name.startswith("requirements") and name.endswith(".txt"):
-        return "python"
     return None
 
 
@@ -161,17 +197,30 @@ def select(paths: list[str], additions: dict[str, str] | None = None, only: list
 
 def parse_args(argv: list[str]) -> tuple[dict[str, str], list[str] | None]:
     parser = argparse.ArgumentParser(description="Pick review-pr's reviewers from changed paths on stdin.")
+    parser.add_argument("--additions-file", metavar="PATH")
     parser.add_argument("--add", action="append", default=[], metavar="DIMENSION=REASON")
     parser.add_argument("--only", metavar="DIMENSION,...")
     ns = parser.parse_args(argv)
-    additions: dict[str, str] = {}
+    pairs: list[tuple[str, str, str]] = []
+    if ns.additions_file is not None:
+        try:
+            with open(ns.additions_file, encoding="utf-8") as f:
+                data = json.load(f)
+            items = data["additions"] if isinstance(data, dict) else data
+            for item in items:
+                pairs.append((str(item.get("reviewer", "")), str(item.get("reason", "")), json.dumps(item)))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
+            parser.error(f"--additions-file {ns.additions_file!r} is not a list of {{reviewer, reason}}: {err}")
     for item in ns.add:
         dimension, sep, reason = item.partition("=")
+        pairs.append((dimension, reason if sep else "", item))
+    additions: dict[str, str] = {}
+    for dimension, reason, item in pairs:
         dimension, reason = dimension.strip().lower(), reason.strip()
-        if not sep or not reason:
-            parser.error(f"--add {item!r} needs a reason: --add <dimension>=<reason>")
+        if not reason:
+            parser.error(f"addition {item!r} needs a reason")
         if dimension not in ORDER:
-            parser.error(f"--add {dimension!r} is not a dimension; use one of {', '.join(ORDER)}")
+            parser.error(f"addition {dimension!r} is not a dimension; use one of {', '.join(ORDER)}")
         additions.setdefault(dimension, reason)
     only = None
     if ns.only is not None:

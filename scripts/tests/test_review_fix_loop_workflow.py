@@ -43,7 +43,7 @@ function canned(label, prompt) {
   if (label === 'pr') {
     return { number: 7, url: 'https://example.test/o/r/pull/7', repo: 'o/r', headBranch: 'feat/x',
              base: 'main', baseSha: 'b0', headSha: 'h0', draft: true, hasReviewer: true, canPush: true, workingRepo: 'o/r', headRepo: 'o/r',
-             gitDir: '/clone/.git', decisions: [], deviations: [] };
+             workTree: '/clone', decisions: [], deviations: [] };
   }
   if (label === 'trust') {
     return { automatedReviewers: SCENARIO.automatedReviewers || ['cipherstash-agent'], deviations: [] };
@@ -209,7 +209,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     # The pr agent's result for a ready pull request.
     READY_PR = {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "headBranch": "feat/x",
                 "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False, "hasReviewer": True, "canPush": True,
-                "workingRepo": "o/r", "headRepo": "o/r", "gitDir": "/clone/.git", "decisions": [], "deviations": []}
+                "workingRepo": "o/r", "headRepo": "o/r", "workTree": "/clone", "decisions": [], "deviations": []}
 
     def setUp(self):
         if not NODE:
@@ -542,7 +542,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_the_same_repository_in_another_case_is_pushed_from_this_clone(self):
         same = {"number": 7, "url": "u", "repo": "O/R", "headBranch": "feat/x", "base": "main",
-                "headSha": "h0", "draft": False, "canPush": True, "workingRepo": "o/r", "headRepo": "o/R", "gitDir": "/clone/.git",
+                "headSha": "h0", "draft": False, "canPush": True, "workingRepo": "o/r", "headRepo": "o/R", "workTree": "/clone",
                 "decisions": [], "deviations": []}
         r = run({"pr": same})
         self.assertEqual(r["out"]["stop"], "nothing open")
@@ -602,22 +602,33 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
         self.assertIn("do not request a review", prompt(r, "wait r1"))
 
-    def test_findings_pass_as_handoff_files_under_the_git_directory(self):
+    def test_findings_pass_as_handoff_files_under_the_working_trees_scratch_folder(self):
+        # #334: the fix step runs in its own worktree, and isolation refuses writes to the clone's .git.
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
-        dir = "/clone/.git/review-fix-loop/pr-7"
-        self.assertIn(f"write its report to `{dir}/audit-r1.md`", prompt(r, "audit r1"))
+        dir = "/clone/.scratch/review-fix-loop/pr-7"
+        audit_text = prompt(r, "audit r1")
+        self.assertIn(f"write its report to `{dir}/audit-r1.md`", audit_text)
+        self.assertIn(f'mkdir -p "{dir}"', audit_text)
+        self.assertIn('printf \'*\\n\' > "/clone/.scratch/.gitignore"', audit_text)
         fix = prompt(r, "fix r1")
-        self.assertIn(f"to the handoff file `{dir}/fix-r1.json`", fix)
-        self.assertIn("never committed", fix)
+        # The fix step's file lives in its own worktree, never the session's working tree.
+        self.assertIn("to the handoff file `<root>/.scratch/review-fix-loop/pr-7/fix-r1.json`", fix)
+        self.assertIn("`git rev-parse --show-toplevel` prints in this worktree", fix)
+        self.assertIn('printf \'*\\n\' > "<root>/.scratch/.gitignore"', fix)
+        self.assertNotIn("/clone/", fix)
+        self.assertIn("Never write it outside this worktree", fix)
+        for text in (audit_text, fix):
+            self.assertIn("out of every commit", text)
+            self.assertNotIn(".git/", text)
         # review-fix's argument is a short value: the path, never the findings.
         self.assertIn("`company-skills:review-fix` with the handoff file's path as its only argument", fix)
         self.assertIn("by path", fix)
-        self.assertIn("never committed", prompt(r, "audit r1"))
         # Only the step that reads the pull request runs the command; every other prompt gets its result.
         for c in r["calls"]:
             if c["label"] != "pr":
                 self.assertNotIn("$(git rev-parse", c["prompt"], c["label"])
-        self.assertIn("git rev-parse --git-common-dir", prompt(r, "pr"))
+        self.assertIn("`git rev-parse --show-toplevel` in the working directory", prompt(r, "pr"))
+        self.assertNotIn("git-common-dir", prompt(r, "pr"))
 
     def test_the_strongest_model_audits_and_fixes_and_the_smallest_waits(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
@@ -702,7 +713,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # fix step fetches it from the fork and pushes to the fork, never to a branch of the same name in origin.
         fork = {"number": 7, "url": "u", "repo": "o/r", "headRepo": "c/r", "headBranch": "feat/x", "base": "main",
                 "baseSha": "b0", "headSha": "h0", "draft": True, "hasReviewer": True, "canPush": True,
-                "workingRepo": "o/r", "gitDir": "/clone/.git", "decisions": [], "deviations": []}
+                "workingRepo": "o/r", "workTree": "/clone", "decisions": [], "deviations": []}
         r = run({"pr": fork, "audit r1": audit("h0", finding("F1", "k1"))})
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "fix"), ["fix r1"])
@@ -961,7 +972,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_ready_pull_request_with_no_automated_reviewer_waits_for_ci_only(self):
         no_reviewer = {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "headBranch": "feat/x",
                        "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False, "hasReviewer": False, "canPush": True,
-                       "workingRepo": "o/r", "headRepo": "o/r", "gitDir": "/clone/.git", "decisions": [], "deviations": []}
+                       "workingRepo": "o/r", "headRepo": "o/r", "workTree": "/clone", "decisions": [], "deviations": []}
         r = run({"pr": no_reviewer, "audit r1": audit("h0", finding("F1", "k1")),
                  "wait r1": waited("h1", draft=False, minutes=2)})
         self.assertIsNone(r["error"])
@@ -1197,13 +1208,13 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(r["out"]["rounds"][0]["pushedNotFixed"], ["CI"])
         self.assertEqual(r["out"]["rounds"][1]["fixed"], ["CI"])
 
-    def test_a_pull_request_read_without_its_git_directory_stops(self):
+    def test_a_pull_request_read_without_its_working_tree_stops(self):
         nodir = {"number": 7, "url": "u", "repo": "o/r", "headBranch": "feat/x", "base": "main",
                  "headSha": "h0", "draft": False, "canPush": True, "workingRepo": "o/r", "headRepo": "o/r",
                  "decisions": [], "deviations": []}
         r = run({"pr": nodir})
         self.assertEqual(labels(r), ["pr", "run report", "closing comment"])
-        self.assertEqual(r["out"]["stop"], "git directory not read")
+        self.assertEqual(r["out"]["stop"], "working tree not read")
 
     def test_ci_keys_match_whatever_their_case(self):
         listed = finding("C2", "ci:test", source="CI")
@@ -1272,7 +1283,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "permissions r1", "comments r1", "fix r1", "wait r1", "audit r2",
                                      "provenance r2", "comments r2", "resolve r2", "fix r2", "wait r2", "audit r3", "resolve r3", "run report",
                                      "closing comment"])
-        dir = "/clone/.git/review-fix-loop/pr-7"
+        dir = "/clone/.scratch/review-fix-loop/pr-7"
         for n in (2, 3):
             text = prompt(r, f"resolve r{n}")
             self.assertIn("`company-skills:review-resolve`", text)
@@ -2403,7 +2414,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                       "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])},
             "ready": {"pr": {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "workingRepo": "o/r",
                              "headRepo": "o/r", "headBranch": "feat/x", "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False,
-                             "hasReviewer": True, "canPush": True, "gitDir": "/clone/.git", "decisions": [], "deviations": []},
+                             "hasReviewer": True, "canPush": True, "workTree": "/clone", "decisions": [], "deviations": []},
                       "audit r1": audit("h0", finding("F1", "k1")),
                       "wait r1": waited("h1", attestation("h1")),
                       "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])},

@@ -32,7 +32,7 @@ The file is a working record for this session and for a resume. It never outrank
 2. **Feature PR.** With a feature branch in the layout, run the workflow's Feature PR step before any build, in a worktree of its own.
 3. **Build the frontier.** A ticket is on the frontier when every blocker in this run has an open PR and every blocker outside it is closed or has an open PR in this repository. Compute the frontier from the progress file, never from GitHub's blocked-by counts, which drop only when a blocker closes. Start a build agent for each frontier ticket, up to `agents` at once (4 by default). Each one runs the workflow's Build step, on the base the script's `baseFor` gives: its blocker that comes last in the line, or the run's base. When a build returns `done` with a pushed `headSha`, open or update its draft PR as the workflow's PR step does, record it, and recompute the frontier. A build that is blocked, failed, or pushed nothing gets no PR, and the tickets that need it are not built.
 4. **Review, wait, fix.** For each PR, once it opens:
-   1. Run the workflow's Review step in an agent that did not build that ticket. Record the reviewed head.
+   1. Run the workflow's Review step in an agent that did not build that ticket. Before Post, record the reviewed head and the absolute findings file path together in the progress file.
    2. Post it with `company-skills:review-post`, as the workflow's Post step does, passing the findings file's path.
    3. Wait for CI on the head, up to 3 waits of 15 minutes. Request no review.
    4. Run `company-skills:review-fix-loop` on the PR's URL with the round cap, which runs its rounds in this session, as its "Running the rounds in this session" section says. Run one fix loop at a time: the loops share the clone's refs. Note whether the account the review was posted as is trusted, as the script does.
@@ -57,6 +57,7 @@ A run that stops partway, from an interruption, a context limit, or a session th
 
 - A ticket whose branch or PR exists on GitHub is continued, never rebuilt or opened again. The Plan step finds its open PR, and the Build and PR steps reuse it.
 - A review, a posted review, or a CI result counts only when its recorded head is the PR's head now. Otherwise run that step again on the current head.
+- Before resuming Post, check GitHub for this run's posted review of the current head first. If it exists, record its URL, author and head and continue to CI. Otherwise, reuse the findings file only if it belongs to the current head and is readable. If the file is missing or unreadable, repeat Review on the current head, save the new path and head, then run Post with that path. Apply the same recovery if the progress entry lacks a path. A missing file gives no evidence about the number of findings.
 - A fix loop whose PR head has moved since it stopped runs again.
 - The Feature PR and Stack steps already preserve existing tickets, closing lines and stack membership, so they run again as written.
 

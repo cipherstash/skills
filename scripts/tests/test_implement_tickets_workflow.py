@@ -1290,6 +1290,12 @@ class ImplementTicketsInSessionTest(unittest.TestCase):
         self.assertIn("counts only when its recorded head is the PR's head now", ref)
         self.assertIn("continued, never rebuilt or opened again", ref)
 
+    def test_resume_recovers_an_unposted_review_with_missing_findings(self):
+        ref = self.flat(self.REF)
+        self.assertIn("record the reviewed head and the absolute findings file path together", ref)
+        self.assertIn("check GitHub for this run's posted review of the current head first", ref)
+        self.assertIn("If the file is missing or unreadable, repeat Review on the current head", ref)
+
     def test_no_subagents_runs_in_line_order_and_says_the_review_is_not_independent(self):
         ref = self.flat(self.REF)
         self.assertIn("one ticket at a time in line order", ref)

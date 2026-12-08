@@ -23,7 +23,7 @@ Take each from the request. Arguments carry short values only.
 - **PR** (required): a number or URL. Without one, stop and name the missing PR number or URL.
 - **`report-only`**: run the full review and return the run report. Nothing is written to GitHub: no review, comment, reply, reaction, or resolved thread. Without it, the run posts one comment review (step 9).
 - **`only <reviewer,...>`**: keep only these reviewers, after the mapping and the scope agent have picked. Names are `correctness`, `spec`, `go`, `typescript`, `python`, `rust`, and `security`. The report lists every reviewer it left out, and any name it gave that nothing picked. `only` with no names after it is a stop that names the setting.
-- **`agents <n>`**: the most agents running at once, reviewers and verifiers together. The default is 4. A value that is not a whole number of 1 or more is a stop that names it. When fewer slots are free than assignments are waiting, the rest wait for a slot.
+- **`agents <n>`**: the most agents this run starts and has running at once, the scope agent, reviewers, and verifiers together. The default is 4. A value that is not a whole number of 1 or more is a stop that names it. When fewer slots are free than assignments are waiting, the rest wait for a slot. A skill or command that starts agents of its own, such as a built-in review or `review-cross-check`'s verify delegates, runs them inside its one slot, beyond this cap; the report says so.
 
 ## Rules for every step
 
@@ -83,13 +83,14 @@ Give every raw finding an id when its reviewer returns (R1, R2, …), with its r
 
 - P0, blocker, critical → critical; P1, important, major, high → major; P2 and below, medium, low, minor, nit, nitpick → minor.
 - Claude's `pre_existing` keeps the severity its impact earns and is marked pre-existing.
+- A label never lowers a finding below what its impact earns: a security exposure with a realistic trigger is critical, whatever the source called it.
 - A finding with no severity gets one from its impact, by the contract's meanings, and the ledger says the coordinator assigned it.
 
 Record each verifier's verdict on each finding: `confirmed`, `refuted`, or `needs-decision`. A finding missing from a verifier's return is `needs-decision`, a deviation. A different defect a verifier reports alongside becomes a raw finding of its own, `needs-decision`. Completion: every raw finding has an id and a normalised severity.
 
 ### 7. Cross-check
 
-Begin only when every dimension has a recorded outcome. Write the `confirmed` findings to a handoff file in the scratch directory, each with its id, file:line, claim, failure scenario, normalised severity, and sources, and run `company-skills:review-cross-check` on the pull request with that file's path. It merges duplicates across reviewers and matches each finding with the feedback already on the pull request. Its verify delegates count toward the `agents` cap. When the head it verified is not the pinned head, record that as a deviation. With no confirmed findings, skip it and say so. Completion: cross-check reported, or was skipped with no confirmed findings.
+Begin only when every dimension has a recorded outcome. Write the `confirmed` findings to a handoff file in the scratch directory, each with its file:line, claim, failure scenario, and normalised severity, and its R id as the first of its sources, then run `company-skills:review-cross-check` on the pull request with that file's path. It merges duplicates across reviewers and matches each finding with the feedback already on the pull request. Map each of its entries back through the R ids in its sources: an entry that lists several R ids gives the first its outcome and makes each other a duplicate of it. When the head it verified is not the pinned head, record that as a deviation. With no confirmed findings, skip it and say so. Completion: cross-check reported, or was skipped with no confirmed findings.
 
 ### 8. Account for every finding
 

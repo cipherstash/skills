@@ -89,6 +89,19 @@ class SecurityReviewer(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIsNotNone(self.security(path))
 
+    def test_every_language_manifest_picks_both_its_language_and_security(self):
+        cases = {
+            "go.work": "go",
+            "pnpm-workspace.yaml": "typescript",
+            "setup.py": "python",
+            "poetry.lock": "python",
+            "requirements-dev.txt": "python",
+            "Pipfile.lock": "python",
+        }
+        for path, lang in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(dimensions(select(path))[2:], [lang, "security"])
+
     def test_ordinary_paths_do_not(self):
         for path in ("src/keyboard.ts", "docs/authors.md", "pkg/tokenizer/lex.go", "README.md"):
             with self.subTest(path=path):
@@ -110,6 +123,10 @@ class AddAndOnly(unittest.TestCase):
         self.assertEqual(dimensions(result), ["correctness", "spec", "go", "python", "security"])
         self.assertEqual(result["reviewers"][-1]["reason"], "the change touches mapped security paths")
         self.assertEqual(result["reviewers"][3]["skill"], "python-review")
+
+    def test_reviewer_names_are_case_insensitive(self):
+        result = select("a.go", args=["--add", "Security=reason", "--only", "GO,security"])
+        self.assertEqual(dimensions(result), ["go", "security"])
 
     def test_an_addition_needs_a_reason_and_a_known_dimension(self):
         self.assertNotEqual(run(["a.go"], "--add", "security").returncode, 0)

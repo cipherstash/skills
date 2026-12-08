@@ -26,10 +26,12 @@
 - The scope agent can add a reviewer, with a reason that the report shows, and never removes one.
 - In a session that cannot start agents, such as a subagent with no agent tool, the run stops before any review or post and says review-pr needs agent delegation.
 - Each reviewer and verifier starts as a new agent, not a fork, with a brief filled from the reference: a reviewer's holds the comparison, its assignment, and pointers to the spec, CI, and the repository's rules; a verifier's holds its reviewer's raw findings and their evidence. No brief holds another reviewer's findings, a verdict, or the coordinator's reasoning.
-- With `agents 4` and five reviewers, a verifier starts as soon as its reviewer returns and a slot is free, while other reviewers are still running. Reviewers and verifiers together never exceed the cap; review-cross-check's delegates count toward it too.
+- With `agents 4` and five reviewers, a verifier starts as soon as its reviewer returns and a slot is free, while other reviewers are still running. The scope agent, reviewers, and verifiers together never exceed the cap. Agents a built-in review or review-cross-check starts inside its own slot are beyond the cap, and the report says so.
 - Cross-check starts only after every dimension has an outcome: verified, no findings, failed, unavailable, or left out.
 - Severities are normalised before cross-check: Claude's `important` is major and `nit` is minor, Codex's P1 is major, and a finding with none gets one from its impact.
-- The same defect from two reviewers ends as one finding and one duplicate. A finding with no outcome is a deviation listed by id. A `needs-decision` finding appears only in the report's Questions for a person.
+- On a stacked PR, a `/security-review` or `/code-review` finding about lines only the lower PR changed is dropped and listed under the reviewer's limits.
+- A `/security-review` finding labelled MEDIUM whose trigger shows a security exposure is normalised to critical.
+- The same defect from two reviewers ends as one finding and one duplicate, mapped back through the R ids cross-check keeps in its sources. A finding with no outcome is a deviation listed by id. A `needs-decision` finding appears only in the report's Questions for a person.
 - With `report-only`, the run makes no GitHub write of any kind, and ends with the review report and a run report.
 - Every reviewer and verifier works in its own detached worktree at the pinned head, and the person's checkout is unchanged when the run ends. Every worktree the run made is removed on every exit, including a stop.
 - No agent runs the change's tests, builds it, or runs its package scripts; reviewers quote CI for the pinned head.

@@ -40,14 +40,19 @@ LANGUAGES = [
         (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"),
         ("package.json", "package-lock.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock"),
     ),
-    ("python", "python-review", (".py", ".pyi"), ("pyproject.toml", "uv.lock", "setup.cfg", "setup.py")),
+    (
+        "python",
+        "python-review",
+        (".py", ".pyi"),
+        ("pyproject.toml", "uv.lock", "setup.cfg", "setup.py", "poetry.lock", "Pipfile", "Pipfile.lock"),
+    ),
     ("rust", "rust-review", (".rs",), ("Cargo.toml", "Cargo.lock")),
 ]
 
 
 # Security review. A path picks it when one of its words, split at punctuation and camelCase, is in SECURITY_WORDS,
-# when it sits under a SECURITY_PREFIXES directory, when its file name is in SECURITY_NAMES or starts with `.env`, or
-# when it is a dependency manifest or lockfile (supply chain).
+# when it sits under a SECURITY_PREFIXES directory, when its file name is in SECURITY_NAMES or starts with `.env` or
+# `Dockerfile`, or when it is a language's manifest or lockfile (supply chain).
 SECURITY_WORDS = frozenset(
     """
     auth authn authz oauth oidc saml sso jwt jwk jwks login logout password passwords passwd credential credentials
@@ -58,25 +63,14 @@ SECURITY_WORDS = frozenset(
     """.split()
 )
 SECURITY_PREFIXES = (".github/workflows/", ".github/actions/")
-SECURITY_NAMES = frozenset(
-    {
-        "Dockerfile",
-        "go.mod",
-        "go.sum",
-        "package.json",
-        "package-lock.json",
-        "pnpm-lock.yaml",
-        "yarn.lock",
-        "Cargo.toml",
-        "Cargo.lock",
-        "pyproject.toml",
-        "uv.lock",
-        "poetry.lock",
-        "Pipfile.lock",
-        "action.yml",
-        "action.yaml",
-    }
-)
+SECURITY_NAMES = frozenset({"action.yml", "action.yaml"})
+
+
+def is_manifest(name: str) -> bool:
+    """A dependency manifest or lockfile of a mapped language, or a TypeScript or Python build configuration."""
+    if name.startswith("requirements") and name.endswith(".txt"):
+        return True
+    return any(name in names for _dimension, _skill, _suffixes, names in LANGUAGES)
 
 
 def words(path: str) -> set[str]:
@@ -86,9 +80,9 @@ def words(path: str) -> set[str]:
 
 def is_security_path(path: str) -> bool:
     name = posixpath.basename(path)
-    if path.startswith(SECURITY_PREFIXES) or name in SECURITY_NAMES or name.startswith(".env"):
+    if path.startswith(SECURITY_PREFIXES) or name in SECURITY_NAMES or is_manifest(name):
         return True
-    if name.startswith("Dockerfile") or (name.startswith("requirements") and name.endswith(".txt")):
+    if name.startswith((".env", "Dockerfile")):
         return True
     return bool(words(path) & SECURITY_WORDS)
 
@@ -100,6 +94,8 @@ def language_of(path: str) -> str | None:
             return dimension
     if name.startswith("tsconfig") and name.endswith(".json"):
         return "typescript"
+    if name.startswith("requirements") and name.endswith(".txt"):
+        return "python"
     return None
 
 
@@ -149,7 +145,7 @@ def parse_args(argv: list[str]) -> tuple[dict[str, str], list[str] | None]:
     additions: dict[str, str] = {}
     for item in ns.add:
         dimension, sep, reason = item.partition("=")
-        dimension, reason = dimension.strip(), reason.strip()
+        dimension, reason = dimension.strip().lower(), reason.strip()
         if not sep or not reason:
             parser.error(f"--add {item!r} needs a reason: --add <dimension>=<reason>")
         if dimension not in ORDER:

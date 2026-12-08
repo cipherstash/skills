@@ -296,6 +296,39 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         texts = [e["text"] for e in r["out"]["ledger"]]
         self.assertTrue(any("no state for blocker #9" in t for t in texts))
 
+    # --- A skipped blocker's state comes from the plan's ticket list (#313) -----------------------
+
+    def test_a_closed_skipped_blocker_lets_its_dependant_build_from_the_base(self):
+        r = run([ticket(9, state="closed"), ticket(2, [9])])
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "build"), ["build #2"])
+        self.assertEqual(by_ticket(r)[2]["base"], "main")
+        texts = [e["text"] for e in r["out"]["ledger"]]
+        self.assertFalse(any("no state for blocker #9" in t for t in texts), texts)
+        self.assertTrue(any("#9" in t and "ticket list" in t for t in texts), texts)
+
+    def test_an_open_skipped_blocker_with_a_pr_becomes_its_dependants_base(self):
+        open_pr = {"number": 19, "url": "u", "branch": "feat/9-x", "merged": False, "headRepo": "o/r"}
+        r = run([ticket(9, labels=[], open_pr=open_pr), ticket(2, [9])])
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "build"), ["build #2"])
+        self.assertEqual(by_ticket(r)[2]["base"], "feat/9-x")
+
+    def test_an_open_skipped_blocker_without_a_pr_still_stops_its_dependant(self):
+        for pr in (None,
+                   {"number": 19, "url": "u", "branch": "feat/9-x", "merged": True, "headRepo": "o/r"},
+                   {"number": 19, "url": "u", "branch": "feat/9-x", "merged": False, "headRepo": "x/r"}):
+            with self.subTest(pr=pr):
+                r = run([ticket(9, labels=[], open_pr=pr), ticket(2, [9])])
+                self.assertEqual(labels(r, "build"), [])
+                self.assertEqual(by_ticket(r)[2]["status"], "not built")
+                texts = [e["text"] for e in r["out"]["ledger"]]
+                self.assertTrue(any("blocker #9 is open, outside this run, and has no PR" in t for t in texts), texts)
+
+    def test_blocker_states_win_over_the_ticket_list(self):
+        r = run([ticket(9, labels=[]), ticket(2, [9])], [{"number": 9, "state": "open", "openPrBranch": "feat/9"}])
+        self.assertEqual(by_ticket(r)[2]["base"], "feat/9")
+
     def test_does_not_build_after_a_blocker_fails(self):
         r = run([ticket(2), ticket(3, [2])], overrides={"build #2": None})
         self.assertEqual(labels(r, "build"), ["build #2"])

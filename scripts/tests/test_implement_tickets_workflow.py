@@ -1257,6 +1257,48 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         self.assertEqual(lines, ["policy:", "  allow_implicit_invocation: false"])
 
 
+class ImplementTicketsInSessionTest(unittest.TestCase):
+    """Without the Workflow tool, the session runs the same phases (#323)."""
+
+    SKILL = SKILL_DIR / "SKILL.md"
+    REF = SKILL_DIR / "references" / "in-session.md"
+
+    def flat(self, path):
+        return " ".join(path.read_text().split())
+
+    def test_skill_runs_in_session_without_the_workflow_tool(self):
+        body = self.flat(self.SKILL)
+        self.assertIn("Without the Workflow tool", body)
+        self.assertIn("[references/in-session.md](references/in-session.md)", body)
+        self.assertNotIn("workflows need Claude Code", body)
+        self.assertIn("disable-model-invocation: true", self.SKILL.read_text())
+
+    def test_in_session_path_keeps_the_workflow_output(self):
+        ref = self.flat(self.REF)
+        for phrase in ("Feature PR", "company-skills:review-post", "company-skills:review-fix-loop",
+                       "company-skills:run-report", "one atomic leased push", "Request no review"):
+            self.assertIn(phrase, ref)
+
+    def test_frontier_comes_from_the_progress_file(self):
+        ref = self.flat(self.REF)
+        self.assertIn("never from GitHub's blocked-by counts", ref)
+        self.assertIn("`<git common dir>/implement-tickets/", ref)
+        self.assertIn("It never outranks GitHub", ref)
+
+    def test_resume_ties_evidence_to_the_current_head(self):
+        ref = self.flat(self.REF)
+        self.assertIn("counts only when its recorded head is the PR's head now", ref)
+        self.assertIn("continued, never rebuilt or opened again", ref)
+
+    def test_no_subagents_runs_in_line_order_and_says_the_review_is_not_independent(self):
+        ref = self.flat(self.REF)
+        self.assertIn("one ticket at a time in line order", ref)
+        self.assertIn("The review is then not independent", ref)
+
+    def test_fix_loops_run_one_at_a_time(self):
+        self.assertIn("Run one fix loop at a time", self.flat(self.REF))
+
+
 class ImplementTicketsReadmeTest(unittest.TestCase):
     def test_readme_dependency_list_matches_the_script(self):
         text = (ROOT / "README.md").read_text()

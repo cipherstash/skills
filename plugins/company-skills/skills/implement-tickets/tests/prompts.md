@@ -1,6 +1,6 @@
 # Behavior cases
 
-`implement-tickets` is started only by a person typing the command. Claude Code never loads it on its own (`disable-model-invocation: true`), and Codex never selects it implicitly (`agents/openai.yaml`). "Should activate" lists commands a person types.
+`implement-tickets` is started only by a person typing the command, in a terminal, as `$implement-tickets` in Codex, or in a cloud scheduled task's prompt. Claude Code never loads it on its own (`disable-model-invocation: true`), and Codex never selects it implicitly (`agents/openai.yaml`). "Should activate" lists commands a person types. The cases that pass `args` are for a host with the Workflow tool; without it, the same settings drive the in-session path, with no `fixLoop`.
 
 ## Should activate
 
@@ -24,7 +24,11 @@
 
 - With the plugin installed outside the working directory and stale scripts in the checkout, Workflow starts the staged implement-tickets script. Its Fix phase starts the staged review-fix-loop through `args.fixLoop`. Both files match the installed plugin and remain available through the last nested call. The skill removes both files and their temporary directory when the parent finishes or launch fails.
 - If either script is missing from the installed plugin, the skill stops and names the path it checked. It never searches the working directory for a copy.
-- In Codex, the skill says that workflows need Claude Code and stops.
+- Without the Workflow tool, as in Codex (`$implement-tickets 56`) or a cloud scheduled task whose prompt is `/company-skills:implement-tickets 56`, the skill neither stops nor stages a script. It runs the in-session path from `references/in-session.md` and ends with the same output: a draft feature PR, ticket PRs in one GitHub stack, an independent review posted on each PR, a `review-fix-loop` run per PR (its in-session rounds), and a run report.
+- In the in-session path, ticket A blocks both B and C. A builds first; when A's PR opens, B and C build at once in their own worktrees, both on A's branch, up to the `agents` setting. The frontier comes from the session's progress file, not from GitHub's blocked-by counts, so B and C start while A is still open.
+- In the in-session path, the run is interrupted after B's PR opens and before its review is posted, and the person types the command again. The run reads the progress file and checks it against GitHub: it reuses A's and B's PRs and opens no second PR, reviews B at its current head, counts a review or CI result only for the head it names, keeps every `Closes` line, and gives merge instructions only after the read-back stack holds every planned PR.
+- In the in-session path on a host without subagents, the session builds the tickets one at a time in line order, each in its own worktree. Each posted review says the session that wrote the code reviewed it, and the run report records a deviation for each PR.
+- In the in-session path, `/company-skills:implement-tickets 56 agents lots` stops before anything is built and names `"lots"`, as the script does.
 - When the verified stack includes every planned PR, the reply gives the run report: the GitHub stack's number, each PR from the bottom up with its base, draft state and place as GitHub reports them, CI state, and open findings, the order to mark PRs Ready (bottom up), and the instruction to press Merge on the top PR once every PR is reviewed and green.
 - Three tickets, two of them blocked by the third: both build in parallel on the shared blocker's branch. The Stack phase puts them in one line by ticket number, rebases the higher one onto the lower, sets each base, and creates one GitHub stack over REST with the feature PR at the bottom.
 - A ticket with two blockers builds on the one that comes later in the line, and no branch merges another in.

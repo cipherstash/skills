@@ -43,7 +43,9 @@ function canned(label, prompt) {
   const n = ticketOf(label);
   if (label === 'plan') return SCENARIO.plan;
   if (label.startsWith('build')) {
-    const base = prompt.match(/from \`origin\/([^`]+)\`/)[1];
+    // A resumed build checks out its own PR branch. The first explicit fetch ref is its base.
+    const resumed = prompt.match(/git fetch origin \+refs\/heads\/([^:]+):refs\/remotes\/origin\//);
+    const base = resumed ? resumed[1] : prompt.match(/from \`origin\/([^`]+)\`/)[1];
     return { status: 'done', branch: 'feat/' + n, base, headSha: 'b' + n,
              criteria: [{ criterion: 'c', met: true }], checks: [], worktree: '/wt/build-' + n, worktreeLeft: false,
              decisions: [], deviations: [] };
@@ -291,6 +293,24 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         sync["bottomClosuresVerified"] = False
         r = run([ticket(8)], plan_extra={"existingStack": prior}, overrides={"sync stack": sync})
         self.assertIn("hold the merge", prompt(r, "run report"))
+
+    def test_resume_uses_the_verified_member_base_when_siblings_share_a_blocker(self):
+        members = [
+            {"number": 102, "branch": "feat/2", "base": "main"},
+            {"number": 103, "branch": "feat/3", "base": "feat/2"},
+            {"number": 104, "branch": "feat/4", "base": "feat/3"},
+        ]
+        prior = {"kind": "ticket", "bottomPr": 102, "bottomBranch": "feat/2", "members": members}
+        tickets = [
+            ticket(number, blockers, open_pr={**member, "headRepo": "o/r", "merged": False})
+            for number, blockers, member in zip((2, 3, 4), ([], [2], [2]), members)
+        ]
+        r = run(tickets, plan_extra={"existingStack": prior})
+        self.assertIsNone(r["error"])
+        self.assertIn("git fetch origin +refs/heads/feat/3:refs/remotes/origin/feat/3", prompt(r, "build #4"))
+        self.assertIn("check out the existing PR branch `feat/4`", prompt(r, "build #4"))
+        self.assertIn("its base is `feat/3`", prompt(r, "pr #4"))
+        self.assertIn("PR #104 is already open for it: update that one", prompt(r, "pr #4"))
 
     def test_verified_rerun_keeps_an_older_member_outside_this_run(self):
         members = [
@@ -1284,6 +1304,11 @@ class ImplementTicketsInSessionTest(unittest.TestCase):
         self.assertIn("never from GitHub's blocked-by counts", ref)
         self.assertIn("`<git common dir>/implement-tickets/", ref)
         self.assertIn("It never outranks GitHub", ref)
+
+    def test_resume_selects_the_verified_member_base_before_the_blocker_base(self):
+        ref = self.flat(self.REF)
+        self.assertIn("Choose the base for both Build and PR", ref)
+        self.assertLess(ref.index("existingMemberFor(t)"), ref.index("baseFor(t, blockerPrs).base"))
 
     def test_resume_ties_evidence_to_the_current_head(self):
         ref = self.flat(self.REF)

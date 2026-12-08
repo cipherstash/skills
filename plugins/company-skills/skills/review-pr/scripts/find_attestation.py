@@ -13,7 +13,8 @@ A review is review-pr's own review of the pinned commit when all of these hold:
   - its body has review-post's `## Review attestation` heading;
   - its `Reviewed `<sha>`` line names the pinned commit, by at least 7 characters of it. A summary-only
     attestation, posted when the head moved, names the pinned commit the same way;
-  - its `Skills:` line names `review-pr`, which review-pr's handoff to review-post always lists.
+  - its `Skills:` line names `review-pr`, which review-pr's handoff to review-post always lists. The name counts
+    bare or with a plugin prefix, such as `company-skills:review-pr`, in backticks or not.
 
 Output: JSON on stdout: {"found": false}, or {"found": true, "review": {id, html_url, login, commit_id, reviewed}}
 for the earliest match. `reviewed` is the pinned commit; `commit_id` is the commit GitHub anchored the review to,
@@ -35,6 +36,9 @@ FULL_SHA = re.compile(r"[0-9a-f]{40}")
 HEADING = re.compile(r"^## Review attestation\s*$", re.MULTILINE)
 REVIEWED = re.compile(r"^Reviewed `([0-9a-f]{7,40})`", re.MULTILINE)
 SKILLS = re.compile(r"^Skills: (.*)$", re.MULTILINE)
+# review-pr as a whole name in the Skills line: bare or with a plugin prefix such as `company-skills:`, in backticks
+# or not, so `review-pr-lite` or `pre-review-pr` never count.
+REVIEW_PR = re.compile(r"(?:^|[\s,`])(?:[\w-]+:)?review-pr`?(?=$|[\s,`])")
 
 
 class InputError(Exception):
@@ -73,7 +77,9 @@ def is_own_attestation(review: dict, reviewed: str, login: str) -> bool:
         return False
     named = REVIEWED.search(body)
     skills = SKILLS.search(body)
-    return bool(named) and reviewed.startswith(named.group(1)) and bool(skills) and "`review-pr`" in skills.group(1)
+    if not named or not reviewed.startswith(named.group(1)):
+        return False
+    return bool(skills) and bool(REVIEW_PR.search(skills.group(1)))
 
 
 def main(argv: list[str] | None = None) -> int:

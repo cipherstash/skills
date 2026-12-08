@@ -72,6 +72,12 @@ class FindsItsOwnReview(unittest.TestCase):
     def test_returns_the_earliest_of_several_matches(self):
         self.assertEqual(find([review(11), review(12)])["review"]["id"], 11)
 
+    def test_a_plugin_prefixed_review_pr_in_the_skills_line_counts(self):
+        for skills in ("`company-skills:review-pr`, `golang-review`", "golang-review, company-skills:review-pr",
+                       "review-pr"):
+            with self.subTest(skills=skills):
+                self.assertTrue(find([review(11, body=attestation(skills=skills))])["found"])
+
     def test_the_login_matches_whatever_its_case_or_a_leading_at(self):
         self.assertTrue(find([review(11)], login="@CipherStash-Agent")["found"])
 
@@ -122,6 +128,11 @@ class IgnoresOtherReviews(unittest.TestCase):
 
     def test_an_attestation_whose_skills_do_not_name_review_pr_is_not_its_own(self):
         self.assertFalse(find([review(11, body=attestation(skills="`golang-review`"))])["found"])
+
+    def test_a_skill_whose_name_only_contains_review_pr_is_not_review_pr(self):
+        for skills in ("`review-pr-lite`", "`pre-review-pr`", "`company-skills:review-prx`"):
+            with self.subTest(skills=skills):
+                self.assertFalse(find([review(11, body=attestation(skills=skills))])["found"])
 
     def test_a_body_that_is_not_an_attestation_is_not_its_own(self):
         body = attestation().replace("## Review attestation\n\n", "Quoting an old review:\n\n")

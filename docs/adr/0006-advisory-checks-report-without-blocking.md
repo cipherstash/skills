@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-11-27
 
-Some evidence helps a review but would make a bad gate. A public API comparison is one example: a PR that removes a function on purpose would fail. So a language may pin a tool as an advisory check (see GLOSSARY). CI runs it on every pull request, in a job of its own that is not a required status check. The step keeps the tool's exit status, so a failure shows as that job's failed check run, but it never blocks the merge. The review reads that check run, quotes the result in its own section of the report, and judges it. Python's first advisory check is `griffe check`.
+Some evidence helps a review but would make a bad gate. A public API comparison is one example: a PR that removes a function on purpose would fail. So a language may pin a tool as an advisory check (see GLOSSARY). CI runs it on every pull request, in a job of its own that is not a required status check. The step keeps the tool's exit status, so a failure shows as that job's failed check run, but it never blocks the merge. CI owns the result. A review cites it only as evidence for a finding, as [ADR 0017](0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) describes. Python's first advisory check is `griffe check`.
 
 The Python skills' grill made this decision on the Python ticket, [#64](https://github.com/cipherstash/skills/issues/64). [#152](https://github.com/cipherstash/skills/issues/152) added it to the shared text.
 
@@ -15,4 +15,4 @@ The Python skills' grill made this decision on the Python ticket, [#64](https://
 
 ## Consequences
 
-`checks.md` gains a second table for advisory checks, which the shared drift parser reads when given its heading. A repository must not make the advisory job a required status check, or the check would block. A failed advisory check never blocks, so it is easy to ignore. The review is what keeps it visible: it reports every advisory check in its own section.
+`checks.md` gains a second table for advisory checks, which the shared drift parser reads when given its heading. A repository must not make the advisory job a required status check, or the check would block. A failed advisory check never blocks, so it is easy to ignore. The check run makes the result visible.

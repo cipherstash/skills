@@ -50,7 +50,7 @@ The practices reference also covers these. Report them when the change introduce
 
 ## Evidence
 
-Most findings in this area come from reading the change, so quote the line and the code path that shows the consequence. oxlint's type-aware `only-throw-error` rule reports a thrown non-`Error` value, but it needs the change's dependencies, so it is usually a limit: quote CI's oxlint result for the head commit instead, when there is one. Biome's `noUselessCatch` reports a `catch` that only rethrows; an empty `catch` is found by reading.
+Most findings in this area come from reading the change, so quote the line and the code path that shows the consequence. oxlint's type-aware `only-throw-error` rule reports a thrown non-`Error` value. Cite a matching head-commit diagnostic only when it supports a finding. Biome's `noUselessCatch` reports a `catch` that only rethrows; an empty `catch` is found by reading.
 
 ## Version-sensitive rules
 

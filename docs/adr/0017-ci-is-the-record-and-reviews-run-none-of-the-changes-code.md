@@ -6,15 +6,17 @@ CI is the complete, trusted record of a change's builds, checks, tests, and ever
 
 This ADR applies to reviews only. Building or fixing a change still runs its code as usual.
 
-A review checks that CI meets the standards the practices skill sets. Each check is in place, configured as the practices say, and its result for the reviewed head commit is quoted. A check that is not in place is reported as missing.
+CI owns its check results and merge gates. A review does not collect or repeat those results, audit the existing suite, or list tools it did not run. Review a change to CI configuration as code. Report any check the change removes or weakens as a finding. Cite a result from the reviewed head only when it supports a finding caused by the change.
 
-A review may run a tool only to understand the code, such as Go's exported-API comparison, or a type checker that needs none of the change's dependencies. Its output is context for a finding, never a pass or a fail.
+A review may use tools to understand the code. Examples include comparing Go exports or running a type checker that needs no project dependencies. Tool output supports a finding. It does not determine whether a check passes.
 
-A review never runs the change's tests, builds it, or runs its package scripts. No request, `AGENTS.md`, or `CLAUDE.md` changes that, so there is no yes to look for. A review reads the tests and quotes CI's result for them.
+A review never runs the change's tests, builds it, or runs its package scripts. No request, `AGENTS.md`, or `CLAUDE.md` changes that, so there is no yes to look for. A review reads the tests as code. If asked to run them, direct the user to CI without repeating its results.
 
-A tool a review runs for context runs no code from the repository. Each language's skills list their execution surface (see GLOSSARY): the files and flags through which a tool would run code from the repository, such as an oxlint JavaScript plugin or Go's `-toolexec`. The review reads tool configuration at the trusted commit: the base, or for a stacked pull request, whose base is another unmerged pull request, where the base meets the default branch (`git merge-base <base> <default branch tip>`). The change counts from that commit. When the change touches a tool's execution surface, or the trusted configuration already loads code from the repository, such as an oxlint JavaScript plugin, the review does not run that tool, and records it as not run with the reason.
+Context tools run no repository code. The language skills list each tool's execution surface. A file or flag is on that surface if it would make the tool run repository code.
 
-A language's review skill may fetch only its check suite's own tools, at the versions the practices skill pins, into `.<lang>-review-tools/`, with install scripts turned off. It never installs the change's dependencies. A tool that needs them, such as TypeScript's type-aware lint or Python's mypy, is not run, and the review relies on CI's result.
+Read tool configuration from the trusted commit. For an ordinary pull request, use the base. For a pull request stacked on another unmerged pull request, use `git merge-base <base> <default branch tip>`. Skip a tool if the change from that commit alters its execution surface. Also skip it if the trusted configuration already loads repository code.
+
+A review may fetch only tools from its language's check suite. Use the versions pinned by the practices skill and install into `.<lang>-review-tools/` with install scripts off. Never install the change's dependencies. Skip tools that need those dependencies, such as TypeScript's type-aware lint or Python's mypy.
 
 ## Considered options
 
@@ -24,6 +26,6 @@ A language's review skill may fetch only its check suite's own tools, at the ver
 
 ## Consequences
 
-Each language's review skill drops its steps for running the change's tests and builds, and the rules for where a yes comes from. Its execution-surface list shrinks to what can make a tool it runs for context run code. Its behaviour cases expect tests and builds as CI results, never as local runs.
+Each language's review skill drops its steps for running the change's tests and builds, and the rules for where a yes comes from. Its execution-surface list shrinks to what can make a tool it runs for context run code. Its behaviour cases expect findings about the change, no CI results table, and no list of skipped tools.
 
-CONTRIBUTING.md and the shared tests that enforce ADR 0002 change to match. Go's skills, which predate this ADR, change through their own ticket. The TypeScript, Python, and Rust review skills follow this ADR before they reach main.
+CONTRIBUTING.md, the language-skill template, and the shared tests follow this decision.

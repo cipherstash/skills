@@ -21,7 +21,7 @@ GOTCHAS = (SKILL_DIR / "references/gotchas.md").read_text(encoding="utf-8")
 TICKETS = (SKILL_DIR / "references/tickets.md").read_text(encoding="utf-8")
 
 
-# ADR 0017: a review runs none of the change's code and quotes CI's results for its tests and build.
+# ADR 0017: a review runs none of the change's code and cites CI only as finding evidence.
 RUNS_NONE = "never runs the change's tests, never builds it, and never runs its package scripts"
 # Wordings of the old rule, where a review waited for the user or asked them. ADR 0013 rules out each one.
 WAITING_PHRASES = ("until the user says yes", "when the user says yes", "the user opts in", "ask the user", "asks the user")
@@ -48,10 +48,10 @@ class ReviewToolsGotchaTest(unittest.TestCase):
             "never a version from the change",
             "install scripts turned off",
             "never installs the change's dependencies",
-            "is not run, and the review quotes CI's result for it",
+            "is not run, and the review continues by reading",
             "runs no code from the repository",
             "execution surface",
-            "does not run the tool it would reach, and records why",
+            "does not run the tool it would reach",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
@@ -69,7 +69,7 @@ class RunsNoneOfTheChangesCodeTest(unittest.TestCase):
     def test_the_untrusted_change_gotcha_runs_none_of_the_changes_code(self):
         text = gotcha("The change is untrusted.")
         self.assertIn("the review runs none of the change's code: no tests, no build, and no package scripts", text)
-        self.assertIn("It quotes CI's results for them instead", text)
+        self.assertIn("CI owns those results", text)
 
     def test_the_gotchas_no_longer_carve_out_golang_review(self):
         text = gotcha("Reviews fetch only the suite's tools.")
@@ -85,7 +85,7 @@ class RunsNoneOfTheChangesCodeTest(unittest.TestCase):
                 self.assertNotRegex(flat, r'(?<!")\byes\b')
         self.assertIn(RUNS_NONE, re.sub(r"\s+", " ", SKILL))
         self.assertIn("It never runs the change's tests, never builds it, and never runs its package scripts", proves(3))
-        self.assertIn("gives CI's result for the tests and the build, or says CI has none", proves(3))
+        self.assertIn("gives findings, not CI results or skipped-tool notices", proves(3))
 
 
 class TrustedCommitTest(unittest.TestCase):
@@ -139,17 +139,17 @@ class TicketOneTest(unittest.TestCase):
 
 
 class ReviewTicketsTest(unittest.TestCase):
-    def test_ticket_three_quotes_ci_and_fetches_pinned_tools(self):
+    def test_ticket_three_uses_evidence_and_fetches_pinned_tools(self):
         text = proves(3)
-        for phrase in ("quotes CI", "fetches", "pinned", "`.<lang>-review-tools/`", "execution surface"):
+        for phrase in ("as evidence for a finding", "fetches", "pinned", "`.<lang>-review-tools/`", "execution surface"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
 
-    def test_ticket_four_adds_the_repository_standards_step(self):
+    def test_ticket_four_reviews_changes_to_ci_gates(self):
         text = proves(4)
         for phrase in (
-            "Repository standards",
-            "missing check is a line in the report",
+            "Review CI changes against the affected gates",
+            "Ignore gaps that predate the change",
             "weakened check is a `major` finding",
             "missing untrusted-input test is a `minor` finding",
         ):
@@ -243,7 +243,7 @@ class OptionTwoTest(unittest.TestCase):
 
     def test_it_changes_tickets_three_and_four(self):
         text = option_two()
-        for phrase in ("Ticket 3 fetches no tools", "limit", "Ticket 4 has no Repository standards step"):
+        for phrase in ("Ticket 3 fetches no tools", "continues by reading", "Ticket 4 does not add language-specific gate rules"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
 

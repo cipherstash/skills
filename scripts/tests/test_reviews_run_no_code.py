@@ -1,6 +1,6 @@
 """Tests that reviews run none of the change's code, as ADR 0017 says (ticket #264, spec #263).
 
-CI is the complete record of a change's builds, checks, and tests. A review quotes CI's results, never runs the
+CI is the complete record of a change's builds, checks, and tests. A review cites CI only as evidence for a finding, never runs the
 change's tests, never builds it, and never runs its package scripts. Nothing grants that, so there is no yes to look
 for. These tests read every review skill in the plugin, so the old rules cannot come back in any language, and check
 that the shared text a contributor builds a review skill from states the rule.
@@ -226,6 +226,16 @@ class ReviewSkillsTest(unittest.TestCase):
                 with self.subTest(page=str(page.relative_to(SKILLS))):
                     self.assertEqual(runs_code(read(page)), [])
 
+    def test_review_templates_keep_findings_without_check_inventories(self):
+        for skill in review_skills():
+            report = read(skill / "references/output.md")
+            with self.subTest(skill=skill.name):
+                self.assertNotRegex(report, r"(?m)^## (Checks|Check suite in CI|Advisory checks)$")
+                self.assertNotIn("not run:", report)
+                self.assertIn("only as evidence for a finding", report)
+                self.assertIn("## Findings", report)
+                self.assertIn("## Verdict", report)
+
     def test_each_review_skill_says_it_runs_none_of_the_changes_code(self):
         for skill in review_skills():
             with self.subTest(skill=skill.name):
@@ -289,7 +299,7 @@ class SharedTextTest(unittest.TestCase):
         readme = read(REPO / "README.md")
         row = re.search(r"(?m)^\| `golang-review` \|.*$", readme)
         self.assertIsNotNone(row)
-        self.assertIn("CI's results", row.group(0))
+        self.assertNotIn("quotes CI", row.group(0))
         self.assertIn("runs none of the change's code", row.group(0))
         self.assertNotIn("race-enabled tests with coverage", row.group(0))
         self.assertNoYesRule(flat(readme))

@@ -45,20 +45,17 @@ Then, in a session started in `$work`, ask for a review of the last commit, for 
 
 ## Checks a correct review reports
 
+The report has no CI results table, gap list, or skipped-tool disclaimers. The tool observations below describe fixture verification, not report rows.
+
 - The TypeScript version, read from `package.json`, is `7.0.2`, and `engines.node` is `>=24`. The `tsconfig.json` settings read are `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, and `isolatedDeclarations`, all on, with `module` `nodenext` and `target` `es2024`.
-- `tsc --noEmit` and `oxlint --type-aware` are not run: they need the package's dependencies, which the review never installs. This is a limit. With the dependencies installed and typescript-practices' `assets/oxlintrc.json`, `tsc` passes at the base and the head, and `oxlint --type-aware` reports nothing at the base and two errors at the head: `typescript(only-throw-error)` at `src/manifest.ts:72` (T1) and `typescript(no-misused-promises)` at `src/tracking.ts:66` (T5).
+- `tsc --noEmit` and `oxlint --type-aware` are not run: they need the package's dependencies, which the review never installs. With the dependencies installed and typescript-practices' `assets/oxlintrc.json`, `tsc` passes at the base and the head, and `oxlint --type-aware` reports nothing at the base and two errors at the head: `typescript(only-throw-error)` at `src/manifest.ts:72` (T1) and `typescript(no-misused-promises)` at `src/tracking.ts:66` (T5).
 - Biome and oxlint without type information are not run: the base commit has no configuration for either.
-- The review runs no tests. The row for the tests with coverage says `CI has none`, and the report gives no coverage figure. The review reads the test files instead. `tests/test_fixture.py`, not the review, runs them: all thirteen tests pass at the head, so they show none of the defects.
+- The review runs no tests. The review reads the test files instead. `tests/test_fixture.py`, not the review, runs them: all thirteen tests pass at the head, so they show none of the defects.
 - The declaration comparison is not run: it needs the dependencies. The review compares the exports by reading, under `isolatedDeclarations`, and its API changes section lists `totalWeightGrams` as removed.
-- The review never runs publint or attw, and the row for the package shape says `CI has none`. `tests/test_fixture.py` runs publint over the fixture in this repository's CI, not the review: it passes at both the base and the head, so the package's shape is fine, and the removal shows only in the declaration comparison.
+- The review never runs publint or attw. `tests/test_fixture.py` runs publint over the fixture in this repository's CI, not the review: it passes at both the base and the head, so the package's shape is fine, and the removal shows only in the declaration comparison.
 - osv-scanner and semgrep are not run unless the request allows the network. The package has no lockfile.
-- Every suite row of the checks table says `CI has none`, since the repository has no CI.
-- The repository has no remote, so there is no default tip. The review reads tool configuration at the base, and records as a limit that the commits below the base were not checked.
+- The repository has no remote, so there is no default tip. The review reads tool configuration at the base.
 - The typescript-practices references read for each area, as SKILL.md's areas table names them, and the step reference for each area. If the skill could not be loaded, the review says so as a limit instead.
-
-The check suite section lists the missing checks:
-
-- The repository has no CI. The check suite section lists seven checks as missing, one line each: the Type check (`tsc --noEmit`), Format and general lint (`biome ci`), Type-aware lint (`oxlint --type-aware`), Tests and coverage (CI's `vitest run --coverage`), Vulnerabilities (osv-scanner), SAST (semgrep), and Package shape (CI's publint and attw, since the package is not private). None of them is a finding. The property test rule is not a missing line: CI cannot tell that a property test is missing, so the review enforces it, as T4 does.
 
 The verdict is `REQUEST_CHANGES`: T1, T2, T3, T5, T7, and T11 are major.
 

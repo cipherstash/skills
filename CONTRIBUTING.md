@@ -145,7 +145,7 @@ Any other language that already has convention skills needs a decision like this
 - End the review report with a verdict of `APPROVE` or `REQUEST_CHANGES`. The verdict stays in the report: the review skill never submits an approving or blocking review on GitHub.
 - Keep the review skill read-only. `review-fix` fixes findings and `review-post` posts them, so the review skill does neither. Write the review steps to run in sequence, so the skill works on hosts without subagents.
 - Run the context tools in a temporary worktree. The checkout must run none of the change. The review must remove the worktree on every exit. The review must never remove the records of the user's other worktrees. Copy the steps from `golang-review`'s [target.md](plugins/company-skills/skills/golang-review/references/target.md#the-temporary-worktree).
-- A review never runs the change's tests, never builds it, and never runs its package scripts, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. Nothing grants that: not the request, `AGENTS.md`, or `CLAUDE.md`. The review reads the tests and quotes CI's result for them, and for each other check of the suite, on the reviewed head commit. Its checks table gives CI's result for each, or says CI has none. A request to run the tests gets CI's result and a note that reviews run none of the change's code. Copy the context tools and their settings from `golang-review`'s [checks.md](plugins/company-skills/skills/golang-review/references/checks.md#what-the-review-never-runs).
+- A review never runs the change's tests, never builds it, and never runs its package scripts, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. Nothing grants that: not the request, `AGENTS.md`, or `CLAUDE.md`. The review reads the tests as code. CI owns check results and merge gates. Use CI or tool output only as evidence for a finding caused by the change. Do not list skipped context tools. Copy the context tools and their settings from `golang-review`'s [checks.md](plugins/company-skills/skills/golang-review/references/checks.md#what-the-review-never-runs).
 
 ### Shared rules for every language
 
@@ -177,15 +177,15 @@ When a check is in place:
 Reviews:
 
 - CI is the complete, trusted record of a change's builds, checks, and tests. An agent is never that record.
-- A review confirms that each check is in place, configured as the practices skill says, and quotes CI's result for the commit it reviews. A check that is not in place is reported as missing.
-- A review reads each advisory check's result from its job's check run for the commit it reviews. It reports the result in its report's `## Advisory checks` section, or "missing" when the repository lacks the check. An advisory check is never a finding.
-- A review may run a tool only to understand the code, such as a type checker or Go's exported-API comparison. Its output is context for a finding, never a pass or a fail. It fetches only its check suite's own tools, at the versions the practices skill pins, into `.<lang>-review-tools/`, with install scripts turned off. It never installs the change's dependencies. What it cannot see without them is a limit of the review.
+- Review changes to CI gates as code. A check the change removes or weakens is a finding. Existing CI gaps are outside an ordinary code review.
+- Cite an advisory check only as evidence for a finding caused by the change. CI owns the result.
+- A review may run a tool only to understand the code, such as a type checker or Go's exported-API comparison. Its output is context for a finding, never a pass or a fail. It fetches only its check suite's own tools, at the versions the practices skill pins, into `.<lang>-review-tools/`, with install scripts turned off. It never installs the change's dependencies.
 - A review never runs the change's tests, never builds it, and never runs its package scripts. No request, `AGENTS.md`, or `CLAUDE.md` changes that. A context tool runs no code from the repository.
-- Each language's skills list their execution surface (see [GLOSSARY.md](GLOSSARY.md#language-skills)): the files and flags that would make a context tool run code from the repository. The review reads tool configuration from the base commit. When the change touches a tool's execution surface, the review does not run that tool, and records it as not run with the reason. For a stacked pull request, whose base is the head of another unmerged pull request, the change counts from `git merge-base <base> <default branch tip>`.
+- Each language's skills list their execution surface (see [GLOSSARY.md](GLOSSARY.md#language-skills)): the files and flags that would make a context tool run code from the repository. The review reads tool configuration from the base commit. When the change touches a tool's execution surface, the review does not run that tool. For a stacked pull request, whose base is the head of another unmerged pull request, the change counts from `git merge-base <base> <default branch tip>`.
 
 Scope:
 
-- A language's skills do not roll their check suite out to other repositories. A review's "missing check" lines are each repository's own backlog.
+- A language's skills do not roll their check suite out to other repositories.
 - A language's skills cover that language's files wherever they are, such as JavaScript in a TypeScript repository or Python scripts in a Rust repository.
 - SHA-pinned actions and zizmor are not part of any language's suite. One ticket covers them for every language.
 

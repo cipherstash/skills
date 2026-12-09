@@ -9,11 +9,12 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 - **Pull request:** [URL]
 - **Head commit:** [sha]
 - **Tree:** [absolute path to a checkout of the head commit]
+- **Scratch folder:** [absolute path to the run's `repro/` folder, outside the tree]
 - **Findings, verbatim and in ledger order:** [id, file:line, claim, failure scenario, severity, sources — for each finding]
 
 ## Constraints
 
-- Read-only. Edit, stage, commit, and push nothing in the tree; other agents read it concurrently. Reproductions and scratch tests go in a temporary directory outside it.
+- Read-only. Edit, stage, commit, and push nothing in the tree; other agents read it concurrently. Reproductions and scratch tests go in the scratch folder, never elsewhere; create it if it is missing.
 - Judge the code at the head commit. A finding may have been written against an earlier commit; locate its code at head by content, not line number.
 - Work the findings in ledger order.
 

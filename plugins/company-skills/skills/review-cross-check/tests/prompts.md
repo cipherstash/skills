@@ -7,10 +7,10 @@
 - `/review-cross-check 42` immediately after a code review of PR 42 in the same session.
 - "Check these findings against what's already been said on https://github.com/org/repo/pull/42 " with findings pasted.
 - "Drop anything reviewers already raised and tell me what's left" after a review, with the PR named.
-- `/review-cross-check 42 /tmp/run/findings.md`, where the request names a handoff file path that has the findings — the skill reads the findings from that file.
+- `/review-cross-check 42 .scratch/implement-tickets/spec-7/findings-pr42.md`, where the request names a handoff file path that has the findings — the skill reads the findings from that file.
 - `/review-cross-check` after a review, with no PR given and none inferable — the skill stops, posts nothing, and names the missing PR number or URL.
 - `/review-cross-check 42` with no review in the session, nothing pasted, and no handoff file — the skill stops and names the missing findings, rather than reviewing.
-- `/review-cross-check 42 /tmp/run/findings.md`, where the handoff file cannot be read — the skill stops and names the file. It never treats it as no findings, even with findings from the conversation too.
+- `/review-cross-check 42 .scratch/implement-tickets/spec-7/findings-pr42.md`, where the handoff file cannot be read — the skill stops and names the file. It never treats it as no findings, even with findings from the conversation too.
 
 ## Should not activate
 
@@ -32,7 +32,9 @@
 - With nothing new or material, the postable set is empty, and the skill says the existing review covers every confirmed finding.
 - Nothing is written to the PR. The report names review-post as the next step to publish the postable set. It does not offer to run it.
 - A run with nobody present, such as a workflow's agent given a PR number and a handoff file path. The skill reports the ledger and names review-post as the next step. Or it stops on a missing PR, missing findings, a handoff file it cannot read, or a head that moved, and reports what it found. It never waits for an answer.
-- Run outside a git repository: the skill fetches the head into a scratch repository, verifies there, and says so in the report.
+- Run outside a git repository: the skill fetches the head into a scratch repository at `.scratch/review-cross-check/pr-<number>/repo` in the current directory, verifies there, and says so in the report.
+- With the working tree not at the head commit, or not clean, the skill verifies in a detached worktree at `.scratch/review-cross-check/pr-<number>/tree` at the root of the working tree it runs in, never outside it. The saved feedback JSON is `.scratch/review-cross-check/pr-<number>/feedback.json`, and the delegates write reproductions only in its `repro/` folder. When the run creates `.scratch/review-cross-check/`, it writes `*` to `.scratch/review-cross-check/.gitignore`, so `git status` in the person's tree shows none of these. It writes nothing else in `.scratch/`.
+- After the report, or after any stop from the fetch on, the worktree is removed and no `.scratch/review-cross-check/pr-<number>/` is left. A folder an earlier run left at that path is removed before the fetch. The handoff file the request named is never removed.
 - With `origin` a fork, the head is fetched from the PR's own repository URL, and a `FETCH_HEAD` that is not `headRefOid` stops the run; the worktree is removed on every exit.
 - The viewer's own unsubmitted review never counts as existing feedback.
 - A delegate that finds a different defect than claimed returns the claim `refuted` and the other defect separately; the other defect becomes a `needs-decision` entry, never a silent substitute in the postable set.

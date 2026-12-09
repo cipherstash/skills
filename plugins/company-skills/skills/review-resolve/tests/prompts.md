@@ -7,7 +7,7 @@
 - `/review-resolve 42` right after review-audit reported on PR 42 in the same session.
 - "Resolve the threads that are fixed on https://github.com/org/repo/pull/42."
 - "Clean up the review threads on PR 42 now that the fixes are pushed."
-- "Resolve PR 42's addressed threads from the audit in /tmp/run/audit-42.md" — the report comes from the handoff file.
+- "Resolve PR 42's addressed threads from the audit in .scratch/review-fix-loop/pr-42/audit-r1.md" — the report comes from the handoff file.
 - "Resolve the fixed threads" with no PR given and none inferable: the skill stops and says it needs a PR number or URL. It asks no question and calls no gh command.
 
 ## Should not activate

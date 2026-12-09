@@ -8,7 +8,7 @@ Run `gh pr view <url> --json headRefOid` — under SKILL.md's REST fallback, `gh
 
 ## 2. Build the payload
 
-Write files under a scratch directory outside the user's repository, never in it. Build the JSON with a serializer — `jq -n --arg` or `python3 -c 'import json, …'` — never by pasting text into a JSON string by hand; comment bodies hold backticks, quotes, newlines, and fences.
+Write every file this skill makes in its run folder, `.scratch/review-post/pr-<number>/`, at the root of the working tree the skill runs in. Whenever the skill creates `.scratch/review-post/`, it writes `*` to `.scratch/review-post/.gitignore`, so no payload is committed or shows as untracked. It writes nothing else in `.scratch/`, where a person may keep their own files. A file an earlier run left in the run folder is written over. Never write a payload anywhere else in the repository. The commands below run from the root of that working tree. Build the JSON with a serializer — `jq -n --arg` or `python3 -c 'import json, …'` — never by pasting text into a JSON string by hand; comment bodies hold backticks, quotes, newlines, and fences.
 
 ```json
 {
@@ -29,13 +29,13 @@ Write files under a scratch directory outside the user's repository, never in it
 Record the posting account first: `gh api user --jq .login`. Then snapshot the ids of every review already on the pull request, from any person or bot. The snapshot lets a retry tell this attempt's review from an earlier one with the same commit and counts, and shows a review that someone else posts at the same time:
 
 ```sh
-gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[].id' > <scratch>/reviews-before.txt
+gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[].id' > .scratch/review-post/pr-<number>/reviews-before.txt
 ```
 
 Then post:
 
 ```sh
-gh api --method POST repos/<owner>/<repo>/pulls/<number>/reviews --input <scratch>/review.json
+gh api --method POST repos/<owner>/<repo>/pulls/<number>/reviews --input .scratch/review-post/pr-<number>/review.json
 ```
 
 The response's `html_url` is the review URL.
@@ -64,7 +64,11 @@ Otherwise post each reply. A reply attaches to the thread's first comment; the t
 
 ```sh
 gh api repos/<owner>/<repo>/pulls/comments/<id> --jq '.in_reply_to_id // .id'
-gh api --method POST repos/<owner>/<repo>/pulls/<number>/comments/<first comment id>/replies -F body=@<scratch>/reply-<n>.md
+gh api --method POST repos/<owner>/<repo>/pulls/<number>/comments/<first comment id>/replies -F body=@.scratch/review-post/pr-<number>/reply-<n>.md
 ```
 
 `<id>` is the number in the target's `#discussion_r<id>`. Each reply is its own call: report each one's URL (`html_url`) or error. A failed reply never re-posts the review; report its error and its body's path, so that reply alone can be posted again.
+
+## 6. Remove the run's files
+
+When the review and every reply posted, the skill removes `.scratch/review-post/pr-<number>/`: the report carries each URL, so nothing in it is needed again. When the run stopped, or a POST failed, the skill keeps the folder, because the report names the payload's path or a reply body's path for a person to post again. A later run on the same pull request writes over it. The skill never removes a handoff file the request named, which belongs to the skill or person that wrote it, or `.scratch/review-post/.gitignore`.

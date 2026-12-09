@@ -7,8 +7,8 @@
 - "Work through these and fix what's real" with findings pasted from parallel review agents, in a session that has no review of its own.
 - `/review-fix findings.md` where `findings.md` is an untracked file in the repository holding a long findings list from parallel review agents — the skill leaves the file out of its uncommitted-changes check and its list of files to commit, reads it in full, and works its findings.
 - `/review-fix` right after `/code-review` reviewed uncommitted changes in the working tree — the skill records the changed files as already changed, fixes the findings in them, and flags those files in its list of files to commit.
-- `/review-fix /tmp/review-findings-12-r1.json`, a handoff file holding a JSON array of findings with `id`, `severity`, `location`, `claim`, and `evidence` — the skill reads every finding from it.
-- `/review-fix /tmp/missing.json` where no such file exists — the skill stops, names the path it could not read, and changes nothing.
+- `/review-fix .scratch/review-fix-loop/pr-12/fix-r1.json`, a handoff file holding a JSON array of findings with `id`, `severity`, `location`, `claim`, and `evidence` — the skill reads every finding from it.
+- `/review-fix .scratch/review-fix-loop/pr-12/missing.json` where no such file exists — the skill stops, names the path it could not read, and changes nothing.
 - An empty JSON array or an audit with only addressed, refuted, or Needs decision entries, with no other findings supplied — the skill reports that there is nothing to fix and lists any decisions and their questions. It finishes before checkout or checks. If another source supplies an unresolved finding, the skill works it.
 - "Now fix them" right after review-audit reported unresolved feedback on PR 12 in the same session.
 - "Fix the review comments on PR 12" with no audit in the session — the skill runs review-audit on PR 12 first, then works its Unresolved entries.

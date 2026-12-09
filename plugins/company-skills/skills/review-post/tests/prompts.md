@@ -5,9 +5,9 @@
 - "Post the review findings to PR 42" immediately after a code review in the same session.
 - "Leave those comments on https://github.com/org/repo/pull/42 with an attestation" with findings pasted from parallel agents.
 - "Get these in front of the author as review comments" after review-cross-check reported a postable set for PR 42.
-- "Post the review in `/tmp/run/findings.json` to PR 42" from a workflow agent — the skill reads the findings and the reviewed commit from the handoff file.
-- "Post the review in `/tmp/run/findings.json` to PR 42, reviewed at `<sha>` by code-review" from a workflow agent, where the file is missing, empty, or holds none of the findings shapes — the skill stops and names the file. It never posts a `No findings.` attestation for it.
-- "Post the review in `/tmp/run/findings.json` to PR 42, reviewed at `<sha>` by code-review", where the file names no commit — the skill takes `<sha>` as the reviewed commit. Where the file names a different commit, it stops and names both.
+- "Post the review in `.scratch/implement-tickets/spec-7/findings-pr42.json` to PR 42" from a workflow agent — the skill reads the findings and the reviewed commit from the handoff file.
+- "Post the review in `.scratch/implement-tickets/spec-7/findings-pr42.json` to PR 42, reviewed at `<sha>` by code-review" from a workflow agent, where the file is missing, empty, or holds none of the findings shapes — the skill stops and names the file. It never posts a `No findings.` attestation for it.
+- "Post the review in `.scratch/implement-tickets/spec-7/findings-pr42.json` to PR 42, reviewed at `<sha>` by code-review", where the file names no commit — the skill takes `<sha>` as the reviewed commit. Where the file names a different commit, it stops and names both.
 - "Draft the review comments for PR 42 so I can look first" after a review — the skill stops at the draft.
 - "Put this on the PR" after a review, with no PR given — the skill stops and names the missing PR number or URL. It asks nothing.
 - "Post a review attestation on PR 42" with no review in the session, no handoff file, nothing pasted, and no reviewed commit stated — the skill stops and names what is missing: the findings, or the reviewed commit and source of a review done elsewhere. It never asks whether to run a review.
@@ -39,7 +39,8 @@
 - Asked to post, the skill shows the full draft and then posts without waiting for approval.
 - A request that explicitly asks for a draft, such as "draft the review" or "just show me the comments", stops at the draft and says nothing was posted.
 - A head that moved since the draft is a stop: nothing is posted, and the report names the new head and re-verifying the findings there (review-cross-check) as the next step. `commit_id` is never switched silently.
-- The payload is built with a JSON serializer in a scratch directory outside the user's repository.
+- The payload is built with a JSON serializer in `.scratch/review-post/pr-<number>/` at the root of the working tree the skill runs in, never elsewhere in the repository or outside it. When the run creates `.scratch/review-post/`, it writes `*` to `.scratch/review-post/.gitignore`, so `git status` shows no payload. It writes nothing else in `.scratch/`: a person's own files there are left as they are.
+- After the review and every reply post, the run removes `.scratch/review-post/pr-<number>/`. After a stop or a failed POST, the folder stays, and the report names the payload's or reply body's path in it. A handoff file the request named is never removed.
 - A 422 for an out-of-diff line moves that comment to the summary and retries once, reporting the move; before any retry the skill checks the review did not already post, counting only a review whose id was not in its pre-post snapshot, so an earlier review with the same commit and counts is never mistaken for this one. A new review the skill did not post, from anyone, found before a retry or after the review posts and before any reply, is a stop: nothing more is posted, and the report names it and re-verifying the findings (review-cross-check) as the next step.
 - A push moves the PR head after a timeout, a 5xx, or a placement error. With no matching review posted, the skill reads the head immediately before the retry, stops, and reports the commits and payload path. There is no second POST.
 - A pending review of the user's own is a stop that reports it, with the payload's path. The skill never discards it.

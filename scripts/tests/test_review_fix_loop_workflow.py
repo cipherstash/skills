@@ -8,6 +8,7 @@ ReviewFixLoopMutationTest checks the tests themselves (#337): it removes each gu
 script in turn and fails unless some scenario then fails.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -16,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 import zlib
 from pathlib import Path
 
@@ -24,8 +25,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SKILL_DIR = ROOT / "plugins" / "company-skills" / "skills" / "review-fix-loop"
 SCRIPT = SKILL_DIR / "workflows" / "review-fix-loop.js"
 NODE = shutil.which("node")
-# The mutation self-test runs the scenarios against a mutated copy of the script that this variable names.
+# The mutation self-test runs the scenarios against a mutated copy of the script that SOURCE_ENV names.
+# It also sets SELF_TEST_ENV to its own process id, so a SOURCE_ENV left set in a shell fails loudly
+# instead of running every scenario against a mutated copy.
 SOURCE_ENV = "REVIEW_FIX_LOOP_MUTATED_SCRIPT"
+SELF_TEST_ENV = "REVIEW_FIX_LOOP_SELF_TEST_PID"
 
 # The stub runtime. SCENARIO is a JSON object:
 #   args       the workflow's args
@@ -138,11 +142,29 @@ def ref_of(key):
     return "discussion_r" + comment_key(key).rsplit("discussion_r", 1)[1]
 
 
+def script_under_test():
+    """The script the scenarios run: the mutated copy only in a subprocess the self-test started."""
+    path = os.environ.get(SOURCE_ENV)
+    if not path:
+        return SCRIPT
+    if os.environ.get(SELF_TEST_ENV) != str(os.getppid()):
+        raise RuntimeError(f"{SOURCE_ENV} is set outside the mutation self-test; unset it to test {SCRIPT.name}")
+    return Path(path)
+
+
+def mutate(source, search, replace):
+    """The script's source with one guard's text replaced."""
+    return source.replace(search, replace, 1)
+
+
+def wrap(source):
+    """The program node runs: the script's source inside the stub runtime."""
+    return HARNESS.replace("/*SCRIPT*/", source.replace("export const meta", "const meta", 1))
+
+
 def run(overrides=None, permissions=None, review_agents=None, comment_authors=None, throws=None, comment_bodies=None,
         **args):
-    script = Path(os.environ[SOURCE_ENV]) if os.environ.get(SOURCE_ENV) else SCRIPT
-    body = script.read_text().replace("export const meta", "const meta", 1)
-    source = HARNESS.replace("/*SCRIPT*/", body)
+    source = wrap(script_under_test().read_text())
     scenario = {"args": {"pr": 7, **args}, "overrides": overrides or {}}
     if permissions is not None:
         scenario["permissions"] = permissions
@@ -2497,6 +2519,12 @@ MUTATIONS = [
     ("trust only a reviewer account or an author with write access",
      "const trustedAuthor = a => ",
      "const trustedAuthor = a => true || "),
+    ("trust a person only with write access, not read",
+     "return !!p && p.trusted }",
+     "return !!p }"),
+    ("trust an App only when it is a named automated reviewer",
+     "const isReviewer = a => automatedReviewers.has(loginOf(a))",
+     "const isReviewer = a => isApp(a) || automatedReviewers.has(loginOf(a))"),
     ("trust a CI finding only when the run read CI failing",
      "if (!isCi(f) || !ciFailing) return false",
      "if (!isCi(f)) return false"),
@@ -2518,9 +2546,18 @@ MUTATIONS = [
     ("resolve another thread only once CI on the audited head passed",
      "    if (audit.ci === 'passed') return true\n",
      "    return true\n"),
-    ("count a fix as fixed only once CI on its commit passed",
-     "const dropPending = (why, ciFailed = false) => {\n  if (!pending) return\n",
-     "const dropPending = (why, ciFailed = false) => {\n  return confirmFixed(why)\n"),
+    ("do not count a fix as fixed when the audit saw CI fail on its commit",
+     "else if (same && ci === 'failed') dropPending(",
+     "else if (same && ci === 'failed') confirmFixed("),
+    ("do not count a fix as fixed when the head moved or CI on it had not passed",
+     "else dropPending(!same ? ",
+     "else confirmFixed(!same ? "),
+    ("do not count a fix as fixed when the wait saw CI fail on its commit",
+     "else if (waited && waited.ci === 'failed') dropPending(",
+     "else if (waited && waited.ci === 'failed') confirmFixed("),
+    ("do not count a fix as fixed when the run stopped before CI on it passed",
+     "\ndropPending('the run stopped before CI",
+     "\nconfirmFixed('the run stopped before CI"),
     ("stop at the round cap",
      "if (round > MAX_ROUNDS) {",
      "if (false) {"),
@@ -2542,8 +2579,34 @@ def mutation_caught(returncode, output, target):
     return bool(red.search(output))
 
 
+class ScriptUnderTestTest(unittest.TestCase):
+    """run() uses a mutated script only when the mutation self-test started this process."""
+
+    def test_without_the_variable_it_is_the_real_script(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(SOURCE_ENV, None)
+            self.assertEqual(script_under_test(), SCRIPT)
+
+    def test_a_variable_left_set_outside_the_self_test_fails_loudly(self):
+        with mock.patch.dict(os.environ, {SOURCE_ENV: "/tmp/m.js"}):
+            os.environ.pop(SELF_TEST_ENV, None)
+            with self.assertRaisesRegex(RuntimeError, SOURCE_ENV):
+                script_under_test()
+        with mock.patch.dict(os.environ, {SOURCE_ENV: "/tmp/m.js", SELF_TEST_ENV: "1"}):
+            with self.assertRaisesRegex(RuntimeError, SOURCE_ENV):
+                script_under_test()
+
+    def test_the_self_tests_own_subprocess_uses_the_mutated_script(self):
+        with mock.patch.dict(os.environ, {SOURCE_ENV: "/tmp/m.js", SELF_TEST_ENV: str(os.getppid())}):
+            self.assertEqual(script_under_test(), Path("/tmp/m.js"))
+
+
 class MutationCaughtTest(unittest.TestCase):
-    """The self-test counts a mutation caught only when a scenario of the target class went red (PR #340 F1)."""
+    """The self-test counts a mutation caught only when a scenario of the target class went red.
+
+    A load failure or crash also exits non-zero, and counting it would let every mutation pass as caught
+    while no scenario ran.
+    """
 
     TARGET = "test_review_fix_loop_workflow.ReviewFixLoopWorkflowTest"
 
@@ -2595,9 +2658,8 @@ class ReviewFixLoopMutationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for i, (name, search, replace) in enumerate(MUTATIONS):
                 with self.subTest(name):
-                    body = source.replace(search, replace, 1).replace("export const meta", "const meta", 1)
                     path = Path(tmp) / f"m{i}.js"
-                    path.write_text(HARNESS.replace("/*SCRIPT*/", body))
+                    path.write_text(wrap(mutate(source, search, replace)))
                     result = subprocess.run([NODE, "--check", str(path)], capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -2613,7 +2675,7 @@ class ReviewFixLoopMutationTest(unittest.TestCase):
             # -f stops at the first failing scenario: one is enough.
             result = subprocess.run(
                 [sys.executable, "-m", "unittest", "-f", target], cwd=here, capture_output=True, text=True,
-                timeout=600, env={**os.environ, SOURCE_ENV: str(path)},
+                timeout=600, env={**os.environ, SOURCE_ENV: str(path), SELF_TEST_ENV: str(os.getpid())},
             )
             return result.returncode, result.stdout + result.stderr
 
@@ -2626,7 +2688,7 @@ class ReviewFixLoopMutationTest(unittest.TestCase):
             self.assertTrue(ran and int(ran.group(1)) > 0, f"The control run ran no scenarios:\n{output}")
             with ThreadPoolExecutor(max_workers=max(2, min(len(MUTATIONS), os.cpu_count() or 2))) as pool:
                 results = list(pool.map(
-                    lambda m: run_scenarios(f"m{m[0]}", source.replace(m[1][1], m[1][2], 1), tmp), enumerate(MUTATIONS),
+                    lambda m: run_scenarios(f"m{m[0]}", mutate(source, m[1][1], m[1][2]), tmp), enumerate(MUTATIONS),
                 ))
         survived = [name for (name, _, _), (code, output) in zip(MUTATIONS, results)
                     if not mutation_caught(code, output, target)]

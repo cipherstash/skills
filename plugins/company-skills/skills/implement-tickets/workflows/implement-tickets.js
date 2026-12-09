@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
-    { title: 'Feature PR', detail: 'with more than one ticket, the feature branch with the version bump as its first commit, and its draft feature PR into the default branch, before any build' },
+    { title: 'Feature PR', detail: 'with more than one ticket, the feature branch with an empty first commit, and its draft feature PR into the default branch, before any build' },
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
     { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for CI only, and request no review' },
     { title: 'Fix', detail: 'the review-fix-loop workflow on each PR, with the round cap (ADR 0014); each runs as its own nested workflow, so its agents show there and this phase lists none' },
@@ -20,7 +20,7 @@ export const meta = {
 //   base          an existing feature branch to reuse, with its feature PR (default: a new feature branch for a
 //                 spec with more than one ticket, or the default branch for one ticket)
 //   featureBranch false builds a spec with more than one ticket with no feature branch or feature PR: the bottom
-//                 ticket PR targets the default branch and carries the version bump and every Closes line
+//                 ticket PR targets the default branch and carries every Closes line
 //                 (ADR 0016). Default true.
 //   fixLoop       absolute path of the review-fix-loop.js copy that review-fix-loop's
 //                 scripts/stage-workflows.sh staged, which Workflow can read (required unless planOnly).
@@ -228,10 +228,10 @@ const PLAN_SCHEMA = {
 const FEATURE_SCHEMA = {
   type: 'object',
   properties: {
-    branch: STR, number: INT, url: STR, headSha: STR, bumped: { type: 'boolean' }, worktree: STR, worktreeLeft: { type: 'boolean' },
+    branch: STR, number: INT, url: STR, headSha: STR, worktree: STR, worktreeLeft: { type: 'boolean' },
     decisions: STRS, deviations: STRS,
   },
-  required: ['branch', 'number', 'url', 'headSha', 'bumped', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
+  required: ['branch', 'number', 'url', 'headSha', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
 }
 
 const BUILD_SCHEMA = {
@@ -453,7 +453,7 @@ const line = []
 }
 // A spec with more than one ticket gets a feature branch and feature PR at the bottom of its stack, unless
 // featureBranch is false (ADR 0016). base <branch> names an existing feature branch to reuse. Without a feature
-// PR, the bottom ticket PR targets the default branch and carries the version bump and every Closes line.
+// PR, the bottom ticket PR targets the default branch and carries every Closes line.
 const prior = plan.existingStack
 if (!prior || prior.kind === 'unknown' || (prior.kind !== 'none' && (!prior.bottomBranch || !prior.bottomPr))) {
   throw new Error("The existing spec stack could not be verified. Nothing was built.")
@@ -475,15 +475,13 @@ if (ticketStack) {
 }
 const featureBase = A.base || (prior.kind === 'feature' ? prior.bottomBranch : null)
 const FEATURE = !!featureBase || (prior.kind === 'none' && inScope.length > 1 && A.featureBranch !== false)
-const BUMP_TICKET = FEATURE || ticketStack ? null : line[0]
+const BOTTOM_TICKET = FEATURE || ticketStack ? null : line[0]
 const existingMemberFor = t => t.openPr && !t.openPr.merged && sameRepo(t.openPr.headRepo, REPO)
   && previousMembers.find(p => p.number === t.openPr.number)
 const STACK_SIZE = previousMembers.length + inScope.filter(t => !existingMemberFor(t)).length + (FEATURE ? 1 : 0)
-const ticketBottomLabel = ticketStack ? `bottom ticket PR #${prior.bottomPr}` : `the bottom pull request, for ticket #${BUMP_TICKET},`
+const ticketBottomLabel = ticketStack ? `bottom ticket PR #${prior.bottomPr}` : `the bottom pull request, for ticket #${BOTTOM_TICKET},`
 const SPEC_NUMBER = (plan.spec && plan.spec.number) || A.spec || null
 const closesAll = [...(SPEC_NUMBER ? [SPEC_NUMBER] : []), ...line].map(n => `Closes #${n}`).join('\n')
-const BUMP = `the version bump the repository's rules require (in this repository, CONTRIBUTING.md's Releases section:
-\`version\` raised in all three plugin manifests together, above the default branch's)`
 
 log(`${inScope.length} ticket(s) to build on ${BASE}: ${inScope.map(t => '#' + t.number).join(', ') || 'none'}`)
 if (A.planOnly || !inScope.length) {
@@ -506,15 +504,13 @@ if (FEATURE) {
     ? `Reuse the feature branch \`${featureBase}\`: fetch both branches into their remote-tracking refs:
 \`git fetch origin +refs/heads/${plan.defaultBranch}:refs/remotes/origin/${plan.defaultBranch} +refs/heads/${featureBase}:refs/remotes/origin/${featureBase}\`.
 If \`gh api 'repos/${REPO}/pulls?state=open&head=${owner}:${featureBase}'\`
-lists a pull request from it into \`${plan.defaultBranch}\`, reuse that feature PR and update its body; otherwise open one as below.
-Bump the version again only if the branch's version is no longer above \`origin/${plan.defaultBranch}\`'s, with ${BUMP}.`
+lists a pull request from it into \`${plan.defaultBranch}\`, reuse that feature PR and update its body; otherwise open one as below.`
     : `Run \`git fetch origin ${plan.defaultBranch}\` and create the feature branch from \`origin/${plan.defaultBranch}\`, named with a type
 prefix and the spec number, for example \`feat/${SPEC_NUMBER || line[0]}-<slug>\`. An earlier try at this step may have pushed it
 already: list \`git ls-remote --heads origin '*/${SPEC_NUMBER || line[0]}-*'\` first, and if a feature branch for this spec is
 there, check it out from origin and continue it, and reuse any pull request open from it, instead of creating a second.
-Commit ${BUMP} as the branch's first commit, signed, with the \`company-skills:authoring-pull-requests\` rules for
-commits. If the rules require no bump, record a decision and make the first commit an empty one
-(\`git commit --allow-empty\`), since GitHub opens no pull request without changes.`
+Make an empty commit (\`git commit --allow-empty\`) as the branch's first commit, signed, with the
+\`company-skills:authoring-pull-requests\` rules for commits, since GitHub opens no pull request without changes.`
   try {
     feature = await run(`Open the feature PR for ${SPEC_NUMBER ? `spec #${SPEC_NUMBER}` : 'this run'} of ${REPO}, before any ticket is built.
 ${RULES}
@@ -535,13 +531,12 @@ Its body:
 ${closesAll}
 - lists the tickets it will hold, in the stack's line order, bottom first:
 ${line.map((n, i) => `${i + 1}. #${n} ${byNum[n].title}`).join('\n')}
-- says it carries the version bump, and that the person presses Merge on the top pull request once every pull
-  request is reviewed and green, so the whole stack lands together; merging this PR alone would release a
-  version with no ticket in it.
+- says that the person presses Merge on the top pull request once every pull request is reviewed and green,
+  so the whole stack lands together; merging this PR alone would close the spec and its tickets with none of
+  their work in it.
 Keep it a draft and request no review. On a failure, return the reason in deviations and zero as the PR number.
 ${RELEASE}
-Return the branch, the PR's number and URL, the head commit read back from origin, and whether this step
-committed a bump.`, { label: 'feature pr', phase: 'Feature PR', model: SONNET, isolation: 'worktree', schema: FEATURE_SCHEMA })
+Return the branch, the PR's number and URL, and the head commit read back from origin.`, { label: 'feature pr', phase: 'Feature PR', model: SONNET, isolation: 'worktree', schema: FEATURE_SCHEMA })
   } catch (e) {
     note(null, 'feature pr', 'deviation', [`The feature PR agent threw: ${e && e.message}`])
   }
@@ -643,10 +638,7 @@ branch for this ticket from \`origin/${base}\`. Name it with a type prefix and t
 An earlier try at this step may have pushed already: list \`git ls-remote --heads origin '*/${t.number}-*'\` first. If a
 branch for this ticket already exists on origin, check it out and continue it instead of creating a second one.`}
 ${feature ? `Exclude the feature branch \`${feature.branch}\` from ticket branch discovery.` : ''}
-${t.number === BUMP_TICKET
-  ? `This ticket's pull request targets \`${plan.defaultBranch}\` at the bottom of the run's stack, so it carries the version bump: commit
-${BUMP} as your branch's first commit, before the ticket's own, unless the branch already has it.`
-  : `Never change the plugin manifests or the version: ${FEATURE ? `feature PR #${feature.number}` : ticketBottomLabel} carries the bump.`}
+Never change the version in the plugin manifests.
 
 How to work (this is the mattpocock-skills:implement procedure, which agents cannot invoke themselves):
 1. Invoke the \`mattpocock-skills:tdd\` skill and follow it: red, green, refactor, at the seams the ticket
@@ -692,11 +684,11 @@ its <base> is \`${build.base}\` for both the signature range and the PR, and a s
 re-signed by rebase (if a commit needs a new signature, record a deviation instead).
 The body marks each acceptance criterion met or open, from this build record:
 ${JSON.stringify({ criteria: build.criteria, checks: build.checks }, null, 2)}
-${STACK_SIZE > 1 ? "Keep any verified position in the existing PR body. The Stack phase fills in each position from GitHub after membership is confirmed.\n" : ''}${t.number === BUMP_TICKET
+${STACK_SIZE > 1 ? "Keep any verified position in the existing PR body. The Stack phase fills in each position from GitHub after membership is confirmed.\n" : ''}${t.number === BOTTOM_TICKET
   ? `Before updating an existing PR, verify the actual bottom PR from GitHub and its base against the default branch.
 If this is not that bottom, or the base is different, leave the closing lines alone and report the mismatch.
 For the verified bottom, read its latest body, preserve every existing ticket and closing line, and append only missing entries.
-It carries the version bump, and closes the spec and every ticket in this run, one line each:
+It closes the spec and every ticket in this run, one line each:
 ${closesAll}
 `
   : `It keeps \`Closes #${t.number}\`, and says that ${FEATURE ? `feature PR #${feature.number}` : ticketBottomLabel} closes ticket #${t.number}: GitHub links a
@@ -976,7 +968,7 @@ ${RELEASE}`, {
 phase('Report')
 const summary = {
   repo: REPO, spec: plan.spec || null, base: BASE,
-  featurePr: feature ? { number: feature.number, url: feature.url, branch: feature.branch, bumped: feature.bumped } : null,
+  featurePr: feature ? { number: feature.number, url: feature.url, branch: feature.branch } : null,
   line,
   tickets: results,
   skipped: plan.tickets.filter(t => !byNum[t.number]).map(t => t.number),
@@ -1008,7 +1000,7 @@ Then, for the person: ${STACK_SIZE > 1 ? `the stack number, and each pull reques
 fix loop did (fixLoop: why it stopped, its rounds and cap, the findings that came back, the findings that need
 a person's decision, the minor and pre-existing findings it reported and never fixed, the feedback from outside
 the trusted sources, the fixes no automated review looked at, and links to its own run report and PR comment);
-${stackReady ? `the order to mark pull requests Ready: bottom up, so no draft sits below a ready one; the merge instruction: press Merge on the top pull request once every pull request is reviewed and green, so the whole stack lands together; and why: never merge ${bottomAlone} alone, because it carries the version bump and the Closes lines, so merging it alone would release a version, or close issues, without the rest;` : singleReady ? 'that the person marks it Ready and merges it once it is reviewed and green;' : 'tell the person to keep the PRs in draft and hold the merge: the complete intended line was not verified. Identify every missing PR or failed step;'}
+${stackReady ? `the order to mark pull requests Ready: bottom up, so no draft sits below a ready one; the merge instruction: press Merge on the top pull request once every pull request is reviewed and green, so the whole stack lands together; and why: never merge ${bottomAlone} alone, because it carries the Closes lines, so merging it alone would close issues without the rest;` : singleReady ? 'that the person marks it Ready and merges it once it is reviewed and green;' : 'tell the person to keep the PRs in draft and hold the merge: the complete intended line was not verified. Identify every missing PR or failed step;'}
 each retained worktree and its path from worktreesLeft, and what waits on the PRs (decisions, reviews, merges).
 Do not change any code, PR, or issue.
 

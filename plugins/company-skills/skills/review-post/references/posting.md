@@ -8,7 +8,13 @@ Run `gh pr view <url> --json headRefOid` — under SKILL.md's REST fallback, `gh
 
 ## 2. Build the payload
 
-Write every file this skill makes in its run folder, `.scratch/review-post/pr-<number>/`, at the root of the working tree the skill runs in. Outside a git repository, the run folder is under the current directory. The skill reads the pull request by its URL, so it needs no checkout. Whenever the skill creates `.scratch/review-post/`, it writes `*` to `.scratch/review-post/.gitignore`, so no payload is committed or shows as untracked. It writes nothing else in `.scratch/`, where a person may keep their own files. A file an earlier run left in the run folder is written over. Never write a payload anywhere else in the repository. The commands below run from the directory that contains `.scratch/`. Build the JSON with a serializer — `jq -n --arg` or `python3 -c 'import json, …'` — never by pasting text into a JSON string by hand; comment bodies hold backticks, quotes, newlines, and fences.
+Write every file this skill makes in its run folder, `.scratch/review-post/pr-<number>/`, at the working tree's root, `git rev-parse --show-toplevel`. Outside a git repository, the run folder is under the current directory. The skill reads the pull request by its URL, so it needs no checkout. Run the commands in this file from that root, or that current directory. Before writing anything in `.scratch/`, run this command:
+
+```sh
+test ! -L .scratch && test ! -L .scratch/review-post && test ! -L .scratch/review-post/.gitignore && test -z "$(git ls-files -- .scratch/review-post)" && mkdir -p .scratch/review-post/pr-<number> && printf '*\n' > .scratch/review-post/.gitignore
+```
+
+When it fails, post nothing and write nothing in `.scratch/`. Stop, and report that `.scratch/review-post/` is not safe to write in. The command writes `*` to `.scratch/review-post/.gitignore` on every run, so no payload is committed or shows as untracked. The skill writes nothing else in `.scratch/`, where a person may keep their own files. Then the skill removes every file an earlier run left in the run folder, except a handoff file the request named. Then no old reply body or payload can pass for this run's. Never write a payload anywhere else in the repository. Build the JSON with a serializer — `jq -n --arg` or `python3 -c 'import json, …'` — never by pasting text into a JSON string by hand; comment bodies hold backticks, quotes, newlines, and fences.
 
 ```json
 {
@@ -71,4 +77,4 @@ gh api --method POST repos/<owner>/<repo>/pulls/<number>/comments/<first comment
 
 ## 6. Remove the run's files
 
-When the review and every reply posted, the skill removes `.scratch/review-post/pr-<number>/`: the report carries each URL, so nothing in it is needed again. When the run stopped, or a POST failed, the skill keeps the folder, because the report names the payload's path or a reply body's path for a person to post again. A later run on the same pull request writes over it. The skill never removes a handoff file the request named, which belongs to the skill or person that wrote it, or `.scratch/review-post/.gitignore`.
+When the review and every reply posted, the skill removes `.scratch/review-post/pr-<number>/`: the report carries each URL, so nothing in it is needed again. When the run stopped, or a POST failed, the skill keeps the folder, because the report names the payload's path or a reply body's path for a person to post again. A later run on the same pull request removes those files before it writes its own, as step 2 says. The skill never removes a handoff file the request named, which belongs to the skill or person that wrote it, or `.scratch/review-post/.gitignore`.

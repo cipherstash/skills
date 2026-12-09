@@ -164,15 +164,17 @@ The [command and exit code reference](references/commands.md) lists the commands
 
 ### Record the starting tips once
 
-Before any edit or rewrite, run `git fetch origin`. Run the bundled [push guard](scripts/guard_push.py) from the target repository with Python 3. Its installed path is `<skill dir>/scripts/guard_push.py`. Here and below, substitute the installed skill directory’s literal absolute path for `<skill dir>`. Create a private run folder under `.scratch/stacking-pull-requests/` at the root of the working tree you run in. Each time, write `*` to its `.gitignore` first:
+Before any edit or rewrite, run `git fetch origin`. Run the bundled [push guard](scripts/guard_push.py) from the target repository with Python 3. Its installed path is `<skill dir>/scripts/guard_push.py`. Here and below, substitute the installed skill directory’s literal absolute path for `<skill dir>`. Keep the lease file in a run folder, `.scratch/stacking-pull-requests/<stack name>/`, at the root of the working tree you run in. `<stack name>` is the bottom branch's name with each `/` replaced by `-`. `git rev-parse --show-toplevel` prints that root. Before writing anything in `.scratch/`, run this command from it:
 
 ```bash
-mkdir -p "$(git rev-parse --show-toplevel)/.scratch/stacking-pull-requests"
-printf '*\n' > "$(git rev-parse --show-toplevel)/.scratch/stacking-pull-requests/.gitignore"
-mktemp -d "$(git rev-parse --show-toplevel)/.scratch/stacking-pull-requests/run-XXXXXXXX"
+test ! -L .scratch && test ! -L .scratch/stacking-pull-requests && test ! -L .scratch/stacking-pull-requests/.gitignore && test -z "$(git ls-files -- .scratch/stacking-pull-requests)" && mkdir -p .scratch/stacking-pull-requests/<stack name> && printf '*\n' > .scratch/stacking-pull-requests/.gitignore
 ```
 
-The skill writes `*` to `.scratch/stacking-pull-requests/.gitignore` every time, so the lease file is never committed and never shows as untracked, and Git leaves it in place through checkouts and rebases. It writes nothing else in `.scratch/`, where a person may keep their own files. The guard keeps its own hook folder in the system temp directory while one guarded command runs, and removes it before it exits: the script makes it, nothing of it outlives the command, and you never write to it. Use a new file in the run folder for `<lease file>` and use its literal absolute path in every shell call:
+When it fails, write nothing in `.scratch/`, and edit and push nothing. Stop, and report that `.scratch/stacking-pull-requests/` is not safe to write in. The command writes `*` to `.scratch/stacking-pull-requests/.gitignore` on every run. Then the lease file is never committed and never shows as untracked. Git also leaves it in place through checkouts and rebases. The skill writes nothing else in `.scratch/`, where a person may keep their own files.
+
+The lease file is `.scratch/stacking-pull-requests/<stack name>/lease`. A later run on the same stack may find a lease file that a stopped run kept. Before it records, that run reports the old file's `branch=OID` lines, because they are the tips from before the stopped rewrite. Then the record below writes over the file.
+
+The guard keeps its own hook folder in the system temp directory while one guarded command runs, and removes it before it exits: the script makes it, nothing of it outlives the command, and you never write to it. The folder sits outside every checkout because the guarded command checks out and rebases branches while it runs. A branch can put files at any path in the working tree, `.scratch/` included. A hook folder there could change under the push it checks. Use the lease file's literal absolute path for `<lease file>` in every shell call:
 
 ```bash
 python3 "<skill dir>/scripts/guard_push.py" record <bottom branch> <next branch> <top branch> > "<lease file>"
@@ -434,4 +436,4 @@ Name each issue that no `Closes` line links yet, as step 5 says.
 Name anything you installed or configured, such as `rerere.enabled`, each worktree of yours that you detached, any commits you brought in from GitHub and whether you merged or copied them, anything skipped, and any check you could not run.
 If you stopped, say what you found, what you had already done, and what would let the run go on.
 
-When the operation ends with every push, submit, or sync it set out to run done, the skill removes its run folder, `.scratch/stacking-pull-requests/run-XXXXXXXX/`, with the lease file in it. After a stop, it keeps the run folder, because the lease file holds the tips recorded before the rewrite, and the report gives the lease file's path. It never removes `.scratch/stacking-pull-requests/.gitignore` or another run's folder.
+When the operation ends with every push, submit, or sync it set out to run done, the skill removes its run folder, `.scratch/stacking-pull-requests/<stack name>/`, with the lease file in it. After a stop, it keeps the run folder, because the lease file holds the tips recorded before the rewrite, and the report gives the lease file's path. It never removes `.scratch/stacking-pull-requests/.gitignore` or another stack's folder.

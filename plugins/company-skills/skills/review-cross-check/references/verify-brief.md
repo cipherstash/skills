@@ -15,7 +15,7 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 ## Constraints
 
 - Read-only. Edit, stage, commit, and push nothing in the tree; other agents read it concurrently. Reproductions and scratch tests go in the scratch folder, never elsewhere; create it if it is missing.
-- The scratch folder can sit inside the tree, under `.scratch/`, where other delegates write their reproductions. Nothing under `.scratch/` is head code. Search the tree with `git grep`, because it skips `.scratch/`. Exclude `.scratch/` from any other search.
+- The scratch folder can sit inside the tree, in `.scratch/review-cross-check/` at the tree's root. Other delegates write their reproductions there too. Those files are not head code. Search the tree with `git -C <tree> grep`, where `<tree>` is the **Tree** path above. It reads only tracked files, so it skips the reproductions. With any other search tool, search only inside the tree, and leave out `.scratch/review-cross-check/` at the tree's root. The tree's own path can contain `.scratch/`. Never leave out every path that contains `.scratch/`, or the search skips the whole tree.
 - Judge the code at the head commit. A finding may have been written against an earlier commit; locate its code at head by content, not line number.
 - Work the findings in ledger order.
 

@@ -212,8 +212,15 @@ Rules for every step of this run:
 // earlier run's later audit-r<round>.md files), and a fix step's file goes with its worktree.
 const RUN_SCRATCH = workTree => `${workTree.replace(/[\\/]+$/, '')}/.scratch/review-fix-loop`
 const HANDOFF_DIR = (workTree, n) => `${RUN_SCRATCH(workTree)}/pr-${n}`
-// The shell text that makes a handoff directory and the run's ignore file.
-const MAKE_SCRATCH = (workTree, n) => `mkdir -p "${HANDOFF_DIR(workTree, n)}" && printf '*\\n' > "${RUN_SCRATCH(workTree)}/.gitignore"`
+// The shell text that makes a handoff directory and the run's ignore file: CONTRIBUTING.md's command,
+// run from the working tree's root. It fails, writing nothing, when .scratch, the run's folder or its
+// .gitignore is a symbolic link, or git tracks a file in the run's folder: the pull request's head
+// commit controls those paths in the fix worktree, and a committed symlink would turn the write into
+// one outside the working tree.
+const MAKE_SCRATCH = (workTree, n) => `(cd "${workTree.replace(/[\\/]+$/, '')}" && test ! -L .scratch`
+  + ' && test ! -L .scratch/review-fix-loop && test ! -L .scratch/review-fix-loop/.gitignore'
+  + ' && test -z "$(git ls-files -- .scratch/review-fix-loop)"'
+  + ` && mkdir -p .scratch/review-fix-loop/pr-${n} && printf '*\\n' > .scratch/review-fix-loop/.gitignore)`
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -315,6 +322,7 @@ const AUDIT_SCHEMA = {
       properties: { total: INT, unresolved: INT, addressed: INT, refuted: INT, needsDecision: INT },
       required: ['total', 'unresolved', 'addressed', 'refuted', 'needsDecision'],
     },
+    scratchRefused: STR,
     deviations: STRS,
   },
   required: ['headSha', 'unresolved', 'addressed', 'needsDecision', 'ci', 'failingChecks', 'counts', 'deviations'],
@@ -876,6 +884,8 @@ unresolved + addressed + refuted + needsDecision.
 
 Handoff file: run \`${MAKE_SCRATCH(pr.workTree, pr.number)}\`, and ask review-audit to write its report to \`${auditFile}\`.
 The \`.gitignore\` that command writes in \`.scratch/review-fix-loop/\` keeps the folder out of every commit.
+If that command fails, a path in it is a symbolic link or git tracks a file in that folder: write nothing
+there, and return why as "scratchRefused". The run stops.
 
 For each unresolved finding also return:
 - "key": a stable identity that stays the same when a later audit finds the same problem: the URL of the
@@ -910,6 +920,11 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
     break
   }
   note(`audit r${round}`, 'deviation', audit.deviations)
+  if (String(audit.scratchRefused || '').trim()) {
+    note(`audit r${round}`, 'deviation', [`No handoff file was written, as .scratch/review-fix-loop/ is not safe to write in: ${String(audit.scratchRefused).trim()}`])
+    stop = 'audit failed'
+    break
+  }
   const counts = audit.counts
   if (counts.total !== counts.unresolved + counts.addressed + counts.refuted + counts.needsDecision) {
     note(`audit r${round}`, 'deviation', [`Audit counts do not reconcile: ${JSON.stringify(counts)}`])
@@ -1141,7 +1156,9 @@ and the person may have it checked out in their own clone.
    \`${fixFile}\`, where \`<root>\` is the absolute path \`git rev-parse --show-toplevel\` prints in this
    worktree. Run \`${MAKE_SCRATCH('<root>', pr.number)}\` first, with \`<root>\` filled in. The
    \`.gitignore\` that command writes keeps the file out of every commit. Never write it outside this worktree. Read no
-   other file in that directory.
+   other file in that directory. If that command fails, a path in it is a symbolic link or the head commit tracks a
+   file in that folder: write no handoff file, skip the rest of this step and steps 3 and 4, push nothing, and say
+   why in "notPushedReason".
    Then prepare what the repository's checks need. This worktree holds only tracked files: no installed
    dependencies, build outputs or local settings. Do what the repository's contributing guide or agent
    instructions say its checks need, such as installing dependencies without changing the lockfile

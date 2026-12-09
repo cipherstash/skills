@@ -143,7 +143,7 @@ The way a skill ends early instead of asking. It takes no further action and rep
 _Avoid_: Pause, ask, wait
 
 **Handoff file**:
-A file that carries one step's output, such as review findings, to the next skill when the two run in separate agents. The request names its path. The skill that writes it puts it under `.scratch/<skill>/` in its working tree ([CONTRIBUTING.md](CONTRIBUTING.md#where-a-skill-writes-its-files)). An input counts as given when it is in the request, in the conversation from an earlier skill, or in a handoff file. Arguments carry only short values: ids, numbers and paths.
+A file that carries one step's output, such as review findings, to the next skill when the two run in separate agents. The request names its path, and the skill writes the file there. The skill that names the path puts it in its own folder, `.scratch/<skill>/`, in its working tree ([CONTRIBUTING.md](CONTRIBUTING.md#where-a-skill-writes-its-files)). An input counts as given when it is in the request, in the conversation from an earlier skill, or in a handoff file. Arguments carry only short values: ids, numbers and paths.
 _Avoid_: Pasted findings, asset
 
 ## Language skills

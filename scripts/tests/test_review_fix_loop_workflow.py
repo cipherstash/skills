@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 import zlib
 from pathlib import Path
@@ -608,15 +609,17 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         dir = "/clone/.scratch/review-fix-loop/pr-7"
         audit_text = prompt(r, "audit r1")
         self.assertIn(f"write its report to `{dir}/audit-r1.md`", audit_text)
-        self.assertIn(f'mkdir -p "{dir}"', audit_text)
+        self.assertIn('(cd "/clone" && ', audit_text)
+        self.assertIn("mkdir -p .scratch/review-fix-loop/pr-7", audit_text)
         # PR #335 review: the run owns only .scratch/review-fix-loop/, and always writes its ignore file,
         # so an existing .scratch/.gitignore neither hides the person's own files nor leaves handoffs tracked.
-        self.assertIn('printf \'*\\n\' > "/clone/.scratch/review-fix-loop/.gitignore"', audit_text)
+        self.assertIn("printf '*\\n' > .scratch/review-fix-loop/.gitignore", audit_text)
         fix = prompt(r, "fix r1")
         # The fix step's file lives in its own worktree, never the session's working tree.
         self.assertIn("to the handoff file `<root>/.scratch/review-fix-loop/pr-7/fix-r1.json`", fix)
         self.assertIn("`git rev-parse --show-toplevel` prints in this worktree", fix)
-        self.assertIn('printf \'*\\n\' > "<root>/.scratch/review-fix-loop/.gitignore"', fix)
+        self.assertIn('(cd "<root>" && ', fix)
+        self.assertIn("printf '*\\n' > .scratch/review-fix-loop/.gitignore", fix)
         self.assertNotIn("/clone/", fix)
         self.assertIn("Never write it outside this worktree", fix)
         for text in (audit_text, fix):
@@ -633,6 +636,80 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                 self.assertNotIn("$(git rev-parse", c["prompt"], c["label"])
         self.assertIn("`git rev-parse --show-toplevel` in the working directory", prompt(r, "pr"))
         self.assertNotIn("git-common-dir", prompt(r, "pr"))
+
+    def scratch_command(self, work_tree):
+        """The shell text the audit prompt gives for making the handoff folder in work_tree."""
+        r = run({"pr": {**self.READY_PR, "workTree": work_tree}, "audit r1": audit("h0")})
+        text = next(c["prompt"] for c in r["calls"] if c["label"] == "audit r1")
+        return text.split("Handoff file: run `", 1)[1].split("`", 1)[0]
+
+    def test_the_scratch_command_refuses_symlinks_and_tracked_files_and_always_writes_its_ignore_file(self):
+        # PR #356 review: the head commit controls .scratch/ in the fix worktree, so a committed symlink
+        # must never turn the ignore-file write into a write outside the folder.
+        def git(root, *a):
+            subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True)
+
+        def attempt(setup):
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp).resolve()
+                root, outside = tmp / "repo", tmp / "outside"
+                root.mkdir()
+                outside.mkdir()
+                (outside / ".gitignore").write_text("keep\n")
+                git(root, "init", "-q")
+                setup(root, outside)
+                done = subprocess.run(["sh", "-c", self.scratch_command(str(root))], capture_output=True, text=True)
+                ignore = root / ".scratch" / "review-fix-loop" / ".gitignore"
+                return (done.returncode, (outside / ".gitignore").read_text(),
+                        ignore.read_text() if ignore.is_file() and not ignore.is_symlink() else None)
+
+        def folder_link(root, outside):
+            (root / ".scratch").mkdir()
+            (root / ".scratch" / "review-fix-loop").symlink_to(outside)
+
+        def scratch_link(root, outside):
+            (root / ".scratch").symlink_to(outside)
+
+        def ignore_link(root, outside):
+            (root / ".scratch" / "review-fix-loop").mkdir(parents=True)
+            (root / ".scratch" / "review-fix-loop" / ".gitignore").symlink_to(outside / ".gitignore")
+
+        def tracked(root, outside):
+            (root / ".scratch" / "review-fix-loop").mkdir(parents=True)
+            (root / ".scratch" / "review-fix-loop" / "notes").write_text("x\n")
+            git(root, "add", "-f", ".scratch/review-fix-loop/notes")
+
+        for setup in (folder_link, scratch_link, ignore_link, tracked):
+            code, kept, _ = attempt(setup)
+            self.assertNotEqual(code, 0, setup.__name__)
+            self.assertEqual(kept, "keep\n", setup.__name__)
+
+        def stale_ignore(root, outside):
+            (root / ".scratch" / "review-fix-loop").mkdir(parents=True)
+            (root / ".scratch" / "review-fix-loop" / ".gitignore").write_text("other\n")
+
+        for setup in (lambda root, outside: None, stale_ignore):
+            code, kept, ignore = attempt(setup)
+            self.assertEqual(code, 0)
+            self.assertEqual(ignore, "*\n")
+
+    def test_the_scratch_command_is_contributings_command_unchanged_but_for_the_skill_and_run(self):
+        contributing = (ROOT / "CONTRIBUTING.md").read_text()
+        rule = contributing.split("## Where a skill writes its files", 1)[1].split("```sh\n", 1)[1].split("\n```", 1)[0]
+        expected = rule.replace("<skill>", "review-fix-loop").replace("<run>", "pr-7")
+        self.assertEqual(self.scratch_command("/clone"), f'(cd "/clone" && {expected})')
+
+    def test_a_refused_scratch_folder_stops_the_run_before_any_handoff_file_is_written(self):
+        refused = {**audit("h0", finding("F1", "k1")), "scratchRefused": ".scratch/review-fix-loop is a symbolic link"}
+        r = run({"audit r1": refused})
+        self.assertNotIn("fix r1", labels(r))
+        self.assertTrue(any("symbolic link" in t for t in texts(r, "deviation")))
+        audit_text = prompt(r, "audit r1")
+        self.assertIn("If that command fails", audit_text)
+        self.assertIn('"scratchRefused"', audit_text)
+        fix = prompt(run({"audit r1": audit("h0", finding("F1", "k1"))}), "fix r1")
+        self.assertIn("If that command fails", fix)
+        self.assertIn("push nothing", fix)
 
     def test_the_strongest_model_audits_and_fixes_and_the_smallest_waits(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})

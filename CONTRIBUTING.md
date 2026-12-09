@@ -107,12 +107,26 @@ A skill or workflow writes its temporary files and its [handoff files](GLOSSARY.
 
 Give each skill its own folder, `.scratch/<skill>/`. Inside it, give each run a folder named for what the run works on, such as `.scratch/review-fix-loop/pr-332/` for pull request 332. Then a person can find what a run left.
 
-A later run on the same work may use the same folder. The skill says what that run does with the files an earlier run left there. `review-fix-loop` follows this rule.
+A later run on the same work may use the same folder. The skill says what that run does with the files an earlier run left there.
 
-- A skill owns only its own folder, `.scratch/<skill>/`. Whenever it creates that folder, it writes `*` to `.scratch/<skill>/.gitignore`. Then nothing it writes is committed or shows as untracked, even in a repository that does not ignore `.scratch/`. The skill writes nothing else in `.scratch/`, because a person may keep their own files there.
+Two runs on the same work at the same time share the folder too. This rule does not cover that case. A skill need not lock its folder or give each run a folder of its own. A later run, or a later skill such as `review-resolve`, reuses files from the folder named for the work.
+
+On every run, before a skill writes in its folder, it runs this command from the working tree's root, with `<skill>` and `<run>` filled in:
+
+```sh
+test ! -L .scratch && test ! -L .scratch/<skill> && test ! -L .scratch/<skill>/.gitignore && test -z "$(git ls-files -- .scratch/<skill>)" && mkdir -p .scratch/<skill>/<run> && printf '*\n' > .scratch/<skill>/.gitignore
+```
+
+The command fails, and writes nothing, when `.scratch`, `.scratch/<skill>` or `.scratch/<skill>/.gitignore` is a symbolic link, or when git tracks a file in `.scratch/<skill>/`. A commit controls those paths in its checkout. A symbolic link it adds would turn the write into one outside the working tree. When the command fails, the skill writes nothing in `.scratch/`, stops, and reports that its folder is not safe to write in.
+
+- A skill owns only its own folder, `.scratch/<skill>/`. The command above writes `*` to `.scratch/<skill>/.gitignore` on every run, whatever the file held. Then nothing it writes is committed or shows as untracked, even in a repository that does not ignore `.scratch/`. The skill writes nothing else in `.scratch/`, because a person may keep their own files there.
+- `.scratch/workflows/` is the one shared folder that is not a skill's. Only `stage-workflows.sh` in `review-fix-loop` writes there. It stages the workflow scripts that `implement-tickets` and `review-fix-loop` run. It runs the command above with `workflows` in place of `<skill>`.
+- A skill writes a file at the path its request names, such as a handoff file's path that the calling skill gives. That write does not break this rule. The skill that names the path puts it in its own folder.
 - A skill says which of its files it removes at the end of a run. The skill also says which files it keeps for a later run or a person, such as audit reports `review-resolve` can reuse.
-- An agent in its own git worktree writes under that worktree's `.scratch/`, never outside it. A worktree-isolated agent may be refused a write anywhere else.
-- A skill that must keep a file outside `.scratch/` says in its own text where the file goes and why.
+- An agent in its own git worktree writes under that worktree's `.scratch/`, and never outside that worktree. A worktree-isolated agent may be refused a write anywhere else.
+- A skill that must keep a file outside `.scratch/` says in its own text where the file goes and why. The exception covers only files outside `.scratch/`. An agent in its own git worktree still never writes outside that worktree.
+
+`review-fix-loop`'s handoff files follow this rule. Its script `stage-workflows.sh` still stages the workflow script in a temporary folder outside `.scratch/`. The ticket for issue #350 moves that folder to `.scratch/workflows/`.
 
 ## Convention skills
 
@@ -320,5 +334,5 @@ A review of a pull request that changes a published skill applies these rules. A
 - The skill never checks whether a person is present, and behaves the same either way.
 - The skill's `tests/prompts.md` includes a run with nobody present, and no case expects a wait.
 - A review skill runs none of the change's code, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. Flag a step that runs the change's tests, builds it, or runs its package scripts, and any rule about who may allow that. Tests and builds are CI's results, quoted for the reviewed head commit.
-- The skill writes its temporary and handoff files under `.scratch/<skill>/` in the working tree it runs in, as [Where a skill writes its files](#where-a-skill-writes-its-files) says. Flag a write to another skill's folder, or anywhere else in `.scratch/`. Flag a write to the git directory, `/tmp`, the host's scratchpad, or `mktemp -d`, unless the skill says where the file goes and why. Check that each run writes in a folder inside `.scratch/<skill>/` named for what it works on. Check that the skill says what a later run on the same work does with the files already there. Check that an agent in its own git worktree writes under that worktree's `.scratch/`. Check that the skill writes `*` to `.scratch/<skill>/.gitignore` whenever it creates that folder. Check that it says which files it removes at the end of a run and which it keeps.
+- The skill writes its temporary and handoff files under `.scratch/<skill>/` in the working tree it runs in, as [Where a skill writes its files](#where-a-skill-writes-its-files) says. Flag a write to another skill's folder, or anywhere else in `.scratch/`, except at a path the request names and, for `stage-workflows.sh`, in `.scratch/workflows/`. Flag a write to the git directory, `/tmp`, the host's scratchpad, or `mktemp -d`, unless the skill says where the file goes and why. Flag any write outside its own git worktree by an agent that runs in one. Check that each run writes in a folder inside `.scratch/<skill>/` named for what it works on. Check that the skill says what a later run on the same work does with the files already there. Check that the skill runs that section's command before it writes in its folder, on every run, changing only `<skill>` and `<run>`. Check that it stops when the command fails. Check that it says which files it removes at the end of a run and which it keeps.
 - A pull request into `main` that changes a published skill bumps the version in all three manifests, as [Releases](#releases) says.

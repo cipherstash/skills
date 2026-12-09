@@ -1,8 +1,8 @@
 name: Validate skills
 
 on:
-  # edited runs the checks again when a pull request's base changes, such as a stacked pull request retargeted to
-  # main, which the version bump check then compares against.
+  # edited runs the checks again when a pull request's title or base changes: a fixed title passes the title check,
+  # and a stacked pull request retargeted to main gets the release version check.
   pull_request:
     types: [opened, synchronize, reopened, edited]
   push:
@@ -15,7 +15,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      # Full history, so the version bump check can find where the pull request branched from its base.
+      # Full history, so the release version check can find where the pull request branched from its base.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -99,16 +99,23 @@ jobs:
               python3 -m unittest discover -s "$d"
             fi
           done
-      # ADR 0012: a pull request into main that changes the plugin must raise the version above main's.
-      # scripts/tests/test_version_bump_workflow.py checks this step is in place. It runs last, because a failed
-      # step skips the steps after it, and a missing bump should not hide the other checks' results.
-      - name: Version bump
+      # ADR 0022: release-please builds the version and changelog from the squash-merge commit titles, which are the
+      # pull request titles, so a title must follow Conventional Commits. scripts/tests/test_release_workflow.py
+      # checks this step and the next.
+      - name: Pull request title
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python3 scripts/check_pr_title.py
+      # ADR 0022: only the Release PR, on a release-please-- branch, changes the version in the plugin manifests.
+      - name: Release version
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.base_ref }}
+          HEAD_BRANCH: ${{ github.head_ref }}
         run: |
           git fetch --no-tags origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
-          python3 scripts/check_version_bump.py "$BASE"
+          python3 scripts/check_release_version.py "$BASE" "$HEAD_BRANCH"
 
   # The Go check suite, listed with its pinned versions in golang-practices'
   # references/checks.md, over the golang-practices examples module.

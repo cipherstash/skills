@@ -1,5 +1,5 @@
 """#253: the repository says stack, feature branch and feature PR, with no "chain" of pull requests and no
-"integration branch" left in the published skills, CONTRIBUTING.md, AGENTS.md, the README, or the version bump check.
+"integration branch" left in the published skills, CONTRIBUTING.md, AGENTS.md, the README, or the release version check.
 """
 
 from pathlib import Path
@@ -35,8 +35,8 @@ class StackWordsTest(unittest.TestCase):
                 self.check(path, INTEGRATION)
 
     def test_the_top_level_docs_say_stack_and_feature_branch(self):
-        for name in ("CONTRIBUTING.md", "AGENTS.md", "README.md", "scripts/check_version_bump.py",
-                     "scripts/tests/test_check_version_bump.py", "scripts/tests/test_skills_never_wait.py"):
+        for name in ("CONTRIBUTING.md", "AGENTS.md", "README.md", "scripts/check_release_version.py",
+                     "scripts/tests/test_check_release_version.py", "scripts/tests/test_skills_never_wait.py"):
             path = REPO / name
             if not path.exists():
                 continue

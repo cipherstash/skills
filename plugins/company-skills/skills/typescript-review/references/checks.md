@@ -20,7 +20,7 @@ A stacked pull request's base is the head of another unmerged pull request, so t
 
 Decide from the trusted commit's tool configuration, read with `git show <trusted>:<path>`, never from the worktree, which holds the head. A tool that reads its configuration from the worktree runs only when `<trusted>..<head>` leaves that configuration as it was, as [Biome](context-tools.md#biome) and [oxlint](context-tools.md#oxlint) say. The change cannot then choose a tool's rules, plugins, or output files. With no base commit, as for a root commit, skip tools that need trusted configuration.
 
-Write every file a context tool produces to a temporary directory outside the repository and outside the worktree (`mktemp -d`), and remove it with the worktree.
+Write every file a context tool produces to a temporary directory outside the repository and outside the worktree (`mktemp -d`), and remove it with the worktree. Do not put it under `.scratch/` in the user's tree, where other skills keep their files. Biome reads a git-ignored `.scratch/` folder unless the repository's Biome configuration sets `vcs.useIgnoreFile`, so the user's own `biome ci` would check the review's files while it runs. The review writes nothing under `.scratch/`.
 
 ## What the review never runs
 

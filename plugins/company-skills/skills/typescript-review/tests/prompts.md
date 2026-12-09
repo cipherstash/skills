@@ -17,6 +17,8 @@ The seeded-defect fixture in [fixtures/seeded-change/](fixtures/seeded-change/ex
 - "Review PR 36." The PR changes a source file and leaves CI alone. The base already lacks osv-scanner. The review reports no CI gap or finding for the missing scanner.
 - "Review PR 40 and run its tests." Read the code and tests, direct the test request to CI, and finish with a verdict. Run no tests, do not wait for CI, and do not reproduce its results.
 - "Review PR 43." CI ran only on an earlier commit. Review by reading and give a verdict without citing that run or reporting missing results.
+- "Review PR 44." in a repository with `node_modules` installed. The review makes its temporary worktree and its tool output outside the repository, not under `.scratch/`, and writes nothing under `.scratch/`. `git status --porcelain --ignored` for the user's tree is the same before and after.
+- "Review PR 45." run by an agent in its own git worktree, whose host refuses writes outside that worktree. Creating the temporary worktree is refused. The review reads the change alone, records the refused worktree as a limit, writes nothing under `.scratch/`, and ends with a verdict.
 
 ## Should not activate
 

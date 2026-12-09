@@ -31,7 +31,7 @@ The one exception is the `go install` that fetches a suite tool, as [Fetching a 
 
 Leave `GOWORK` as the repository has it: a committed `go.work` is part of how the code builds. The go command still writes to its build cache, which lives outside the repository (`go env GOCACHE`). That is not a change to the tree.
 
-Write every file a tool produces to a temporary directory outside the repository and outside the worktree (`mktemp -d`), and remove it with the worktree. Change no file in the worktree.
+Write every file a tool produces to a temporary directory outside the repository and outside the worktree (`mktemp -d`), and remove it with the worktree. Change no file in the worktree. Do not put the files under `.scratch/` in the user's tree, where other skills keep their files. `gosec ./...` and `gofmt -l .` read a `.scratch/` folder even when git ignores it, so the user's own runs of them would read the review's files. The review writes nothing under `.scratch/`.
 
 ## Scope
 

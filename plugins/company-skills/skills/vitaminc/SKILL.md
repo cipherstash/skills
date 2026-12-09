@@ -7,7 +7,7 @@ description: Using the vitaminc Rust crates for secrets and cryptography. Use wh
 
 vitaminc is a suite of Rust crates that replace common cryptography footguns with types. When Rust code touches a secret, use the vitaminc type for the job instead of a raw value or a hand-rolled routine. Code written this way is checked by the compiler rather than by the reviewer.
 
-For the reasoning behind these types, and for designing APIs of your own, see the `misuse-resistance` skill.
+For the reasoning behind these types, and for designing APIs of your own, see [misuse-resistance](https://github.com/cipherstash/vitaminc/tree/main/.claude/skills/misuse-resistance) in cipherstash/vitaminc, which this plugin does not ship.
 
 ## Install
 

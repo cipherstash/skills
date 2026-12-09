@@ -3,15 +3,17 @@
 #
 # Input: one argument, implement-tickets or review-fix-loop. review-fix-loop stages
 # review-fix-loop.js; implement-tickets stages that and implement-tickets.js.
-# Output: a new directory .scratch/workflows/XXXXXXXX under the current directory, mode
-# 0700, holding only the staged scripts. Its absolute path is the only line on stdout.
+# Output: a new directory .scratch/workflows/XXXXXXXX at the root of the git working tree
+# holding the current directory, or under the current directory when it is in none,
+# mode 0700, holding only the staged scripts. Its absolute path is the only line on stdout.
 # The helper owns .scratch/workflows/ and writes '*' to .scratch/workflows/.gitignore
 # on every run, so no staged script is committed or shows as untracked. It writes
 # nothing else in .scratch/, where a person may keep their own files. The caller
 # removes the staged scripts and their directory when the run ends, and keeps
 # .scratch/workflows/.gitignore, which covers any other run staged at the same time.
-# Dependencies: POSIX sh, mktemp, mkdir, cp, rm, rmdir, and the installed plugin layout,
-# with this script in review-fix-loop/scripts/ beside the other skills' directories.
+# Dependencies: POSIX sh, mktemp, mkdir, cp, rm, rmdir, git to find the working tree's
+# root, and the installed plugin layout, with this script in review-fix-loop/scripts/
+# beside the other skills' directories.
 # Failure: any other argument prints an error to stderr and exits 1 before creating
 # anything. A failed copy, or HUP, INT or TERM, removes the partial directory, and any
 # .scratch/workflows/ or .scratch/ this run created, and exits non-zero with nothing
@@ -23,7 +25,8 @@ case "${1-}" in
 esac
 
 skills=$(dirname "$(dirname "$(dirname "$0")")")
-scratch="$PWD/.scratch"
+root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$PWD
+scratch="$root/.scratch"
 workflows="$scratch/workflows"
 made_scratch=false
 made_workflows=false

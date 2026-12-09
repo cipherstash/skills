@@ -74,6 +74,19 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.project.iterdir()),
                          sorted([".scratch", LOOP + ".js", TICKETS + ".js"]))
 
+    def test_stages_at_the_root_of_the_working_tree_from_a_subdirectory(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
+        subdirectory = self.project / "src" / "nested"
+        subdirectory.mkdir(parents=True)
+        result = subprocess.run(["sh", self.install / HELPER, LOOP], cwd=subdirectory,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        directory = Path(result.stdout.strip())
+        self.assertEqual(directory.parent.resolve(), (self.project / ".scratch/workflows").resolve())
+        self.assertEqual((self.project / ".scratch/workflows/.gitignore").read_text(), "*\n")
+        self.assertEqual(sorted(p.name for p in subdirectory.iterdir()), [])
+        self.assertFalse((self.project / "src" / ".scratch").exists())
+
     def test_ignore_file_is_rewritten_when_the_folder_already_exists(self):
         workflows = self.project / ".scratch/workflows"
         workflows.mkdir(parents=True)

@@ -47,6 +47,7 @@
 - A finding that will not go red is re-verified, not fixed blind; a refuted or needs-decision entry has any test written for it reverted.
 - A confirmed finding with no behaviour to regress, or untestable in practice, is reported `fixed` with `no test — <reason>`.
 - A confirmed finding that the code does not do what its docs or threat model promise is fixed in the code, never by rewording, narrowing or deleting the promise. When the promise cannot be met, the entry ends `needs-decision`, naming the guarantee and what it conflicts with.
+- A confirmed finding that a doc is wrong about code that behaves correctly is fixed in the doc, and does not end `needs-decision`.
 - No fix adds a comment, doc text or name that refers to the review, a round, a finding, or an earlier fix, such as `// fixed per review`, "previously this…" or "round 2".
 - A fix changes only what its finding needs: no unrelated cleanup, renaming or reformatting in the same file.
 - A fix to a heuristic over strings, severities or categories, such as a severity mapping, has a regression test that covers each class of input the heuristic decides between, not only the finding's example.

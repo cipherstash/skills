@@ -577,8 +577,15 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         fix = prompt(r, "fix r1")
         self.assertIn("Never weaken a documented guarantee, threat model or stated behaviour to make a finding go away", fix)
         self.assertIn("Rewording, narrowing or deleting its text counts as weakening", fix)
-        self.assertIn("return the entry as `needs-decision` and say which guarantee conflicts with what", fix)
+        self.assertIn("return the entry as `needs-decision`", fix)
+        self.assertIn("A finding that the text is wrong about code that behaves correctly is fixed in the text", fix)
         self.assertIn("No comments, doc text or names that refer to the review, a round, a finding, or an earlier fix", fix)
+
+    def test_the_fix_prompt_puts_a_needs_decision_reason_where_the_schema_has_room_for_it(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        fix = prompt(r, "fix r1")
+        self.assertIn('"needsDecision" holds only the finding\'s id', fix)
+        self.assertIn('which guarantee conflicts with what goes in "decisions"', fix)
 
     def test_waits_never_request_a_review(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})

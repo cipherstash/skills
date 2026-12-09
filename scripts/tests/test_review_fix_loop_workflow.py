@@ -3,13 +3,21 @@
 The workflow is a Claude Code Workflow script. These tests run it under Node with a stub
 agent() that returns canned results per agent label, and assert on the agents it starts and
 what it returns. No model, git or GitHub call is made.
+
+ReviewFixLoopMutationTest checks the tests themselves (#337): it removes each guard in MUTATIONS from the
+script in turn and fails unless some scenario then fails.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
+from unittest import mock
 import zlib
 from pathlib import Path
 
@@ -17,6 +25,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SKILL_DIR = ROOT / "plugins" / "company-skills" / "skills" / "review-fix-loop"
 SCRIPT = SKILL_DIR / "workflows" / "review-fix-loop.js"
 NODE = shutil.which("node")
+# The mutation self-test runs the scenarios against a mutated copy of the script that SOURCE_ENV names.
+# It also sets SELF_TEST_ENV to its own process id, so a SOURCE_ENV left set in a shell fails loudly
+# instead of running every scenario against a mutated copy.
+SOURCE_ENV = "REVIEW_FIX_LOOP_MUTATED_SCRIPT"
+SELF_TEST_ENV = "REVIEW_FIX_LOOP_SELF_TEST_PID"
 
 # The stub runtime. SCENARIO is a JSON object:
 #   args       the workflow's args
@@ -129,10 +142,29 @@ def ref_of(key):
     return "discussion_r" + comment_key(key).rsplit("discussion_r", 1)[1]
 
 
+def script_under_test():
+    """The script the scenarios run: the mutated copy only in a subprocess the self-test started."""
+    path = os.environ.get(SOURCE_ENV)
+    if not path:
+        return SCRIPT
+    if os.environ.get(SELF_TEST_ENV) != str(os.getppid()):
+        raise RuntimeError(f"{SOURCE_ENV} is set outside the mutation self-test; unset it to test {SCRIPT.name}")
+    return Path(path)
+
+
+def mutate(source, search, replace):
+    """The script's source with one guard's text replaced."""
+    return source.replace(search, replace, 1)
+
+
+def wrap(source):
+    """The program node runs: the script's source inside the stub runtime."""
+    return HARNESS.replace("/*SCRIPT*/", source.replace("export const meta", "const meta", 1))
+
+
 def run(overrides=None, permissions=None, review_agents=None, comment_authors=None, throws=None, comment_bodies=None,
         **args):
-    body = SCRIPT.read_text().replace("export const meta", "const meta", 1)
-    source = HARNESS.replace("/*SCRIPT*/", body)
+    source = wrap(script_under_test().read_text())
     scenario = {"args": {"pr": 7, **args}, "overrides": overrides or {}}
     if permissions is not None:
         scenario["permissions"] = permissions
@@ -2463,6 +2495,205 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         source = SCRIPT.read_text()
         schema = source[source.index("const COMMENT_SCHEMA"):]
         self.assertNotIn("detached", schema[:schema.index("\n}\n")])
+
+# Mutations of the script, each disabling one guard: (name, the text it replaces, the replacement).
+# The self-test below runs the workflow scenarios against each mutated script and fails unless some
+# scenario goes red, so a guard no scenario checks any more is caught. Each text must occur exactly once
+# in the script, so a renamed or moved guard cannot drop out of the list unnoticed.
+MUTATIONS = [
+    ("stop when a fixed finding comes back",
+     "if (cameBack.length) {",
+     "if (false) {"),
+    ("stop on untrusted failing CI rather than call the head clean",
+     "stop = ciUntrusted ? 'CI failing, not trusted'",
+     "stop = false ? 'CI failing, not trusted'"),
+    ("stop while CI is still running rather than call the head clean",
+     ": ci === 'pending' ? 'CI still running'",
+     ": false ? 'CI still running'"),
+    ("act only on trusted findings",
+     "const trusted = f => trustedCi(f) || ",
+     "const trusted = f => true || "),
+    ("trust a comment's finding only once its own text is read",
+     " && commentBody.has(refOf(f.key)))",
+     ")"),
+    ("trust only a reviewer account or an author with write access",
+     "const trustedAuthor = a => ",
+     "const trustedAuthor = a => true || "),
+    ("trust a person only with write access, not read",
+     "return !!p && p.trusted }",
+     "return !!p }"),
+    ("trust an App only when it is a named automated reviewer",
+     "const isReviewer = a => automatedReviewers.has(loginOf(a))",
+     "const isReviewer = a => isApp(a) || automatedReviewers.has(loginOf(a))"),
+    ("trust a CI finding only when the run read CI failing",
+     "if (!isCi(f) || !ciFailing) return false",
+     "if (!isCi(f)) return false"),
+    ("trust a named CI finding only for a check the run saw failing",
+     "return failingChecks.has(checkName(String(f.key || '').replace(/^ci:/i, '')))",
+     "return true"),
+    ("never trust github-actions[bot] as an automated reviewer",
+     "if (SHARED_BOT.test(login)) note(",
+     "if (false) note("),
+    ("never trust github-actions[bot] as the reviewer account",
+     "if (SHARED_BOT.test(REVIEWER)) {",
+     "if (false) {"),
+    ("resolve a thread only when its comment is trusted",
+     "const fixed = withThread.filter(trustedComment).filter(",
+     "const fixed = withThread.filter(a => true).filter("),
+    ("resolve a thread this run fixed only once CI on its fixing commit passed",
+     "    if (pushedIn) {\n",
+     "    if (false) {\n"),
+    ("resolve another thread only once CI on the audited head passed",
+     "    if (audit.ci === 'passed') return true\n",
+     "    return true\n"),
+    ("do not count a fix as fixed when the audit saw CI fail on its commit",
+     "else if (same && ci === 'failed') dropPending(",
+     "else if (same && ci === 'failed') confirmFixed("),
+    ("do not count a fix as fixed when the head moved or CI on it had not passed",
+     "else dropPending(!same ? ",
+     "else confirmFixed(!same ? "),
+    ("do not count a fix as fixed when the wait saw CI fail on its commit",
+     "else if (waited && waited.ci === 'failed') dropPending(",
+     "else if (waited && waited.ci === 'failed') confirmFixed("),
+    ("do not count a fix as fixed when the run stopped before CI on it passed",
+     "\ndropPending('the run stopped before CI",
+     "\nconfirmFixed('the run stopped before CI"),
+    ("stop at the round cap",
+     "if (round > MAX_ROUNDS) {",
+     "if (false) {"),
+    ("stop when a round pushes nothing",
+     "  if (!fix.pushed) {\n",
+     "  if (false) {\n"),
+]
+
+
+def mutation_caught(returncode, output, target):
+    """A mutation is caught only when a test of the `target` class failed or errored.
+
+    A non-zero exit alone is not enough: a class that failed to load, or a crash before any test ran,
+    also exits 1 without checking any guard.
+    """
+    if returncode == 0:
+        return False
+    red = re.compile(rf"^(?:FAIL|ERROR): test\w* \({re.escape(target)}[.)]", re.MULTILINE)
+    return bool(red.search(output))
+
+
+class ScriptUnderTestTest(unittest.TestCase):
+    """run() uses a mutated script only when the mutation self-test started this process."""
+
+    def test_without_the_variable_it_is_the_real_script(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(SOURCE_ENV, None)
+            self.assertEqual(script_under_test(), SCRIPT)
+
+    def test_a_variable_left_set_outside_the_self_test_fails_loudly(self):
+        with mock.patch.dict(os.environ, {SOURCE_ENV: "/tmp/m.js"}):
+            os.environ.pop(SELF_TEST_ENV, None)
+            with self.assertRaisesRegex(RuntimeError, SOURCE_ENV):
+                script_under_test()
+        with mock.patch.dict(os.environ, {SOURCE_ENV: "/tmp/m.js", SELF_TEST_ENV: "1"}):
+            with self.assertRaisesRegex(RuntimeError, SOURCE_ENV):
+                script_under_test()
+
+    def test_the_self_tests_own_subprocess_uses_the_mutated_script(self):
+        with mock.patch.dict(os.environ, {SOURCE_ENV: "/tmp/m.js", SELF_TEST_ENV: str(os.getppid())}):
+            self.assertEqual(script_under_test(), Path("/tmp/m.js"))
+
+
+class MutationCaughtTest(unittest.TestCase):
+    """The self-test counts a mutation caught only when a scenario of the target class went red.
+
+    A load failure or crash also exits non-zero, and counting it would let every mutation pass as caught
+    while no scenario ran.
+    """
+
+    TARGET = "test_review_fix_loop_workflow.ReviewFixLoopWorkflowTest"
+
+    def test_a_scenario_failure_is_caught(self):
+        for line in (
+            # Python 3.11 and later name the test after the class.
+            f"FAIL: test_x ({self.TARGET}.test_x)",
+            f"ERROR: test_x ({self.TARGET}.test_x) (case='a')",
+            # Python 3.10 and earlier name the class alone.
+            f"FAIL: test_x ({self.TARGET})",
+        ):
+            with self.subTest(line):
+                self.assertTrue(mutation_caught(1, f"====\n{line}\n----\nFAILED (failures=1)\n", self.TARGET))
+
+    def test_a_class_that_failed_to_load_is_not_caught(self):
+        # A renamed class makes unittest report a _FailedTest and exit 1, which checks no guard.
+        output = (
+            "ERROR: ReviewFixLoopWorkflowTest (unittest.loader._FailedTest.ReviewFixLoopWorkflowTest)\n"
+            "AttributeError: module 'test_review_fix_loop_workflow' has no attribute 'ReviewFixLoopWorkflowTest'\n"
+            "FAILED (errors=1)\n"
+        )
+        self.assertFalse(mutation_caught(1, output, self.TARGET))
+
+    def test_a_failure_of_another_class_or_a_crash_is_not_caught(self):
+        self.assertFalse(mutation_caught(1, "FAIL: test_x (other_module.OtherTest.test_x)\n", self.TARGET))
+        self.assertFalse(mutation_caught(1, "Traceback (most recent call last):\nImportError: boom\n", self.TARGET))
+
+    def test_a_passing_run_is_not_caught(self):
+        self.assertFalse(mutation_caught(0, "Ran 21 tests\nOK\n", self.TARGET))
+
+
+@unittest.skipUnless(NODE or os.environ.get("CI"), "node is not installed")
+class ReviewFixLoopMutationTest(unittest.TestCase):
+    """The self-test: every guard in MUTATIONS is still checked by some workflow scenario (#337)."""
+
+    def setUp(self):
+        if not NODE:
+            self.fail("node is not installed, but CI must run the workflow tests")
+
+    def test_every_mutation_still_matches_the_script_once(self):
+        source = SCRIPT.read_text()
+        for name, search, _ in MUTATIONS:
+            with self.subTest(name):
+                self.assertEqual(source.count(search), 1, f"{name}: {search!r} must occur exactly once in {SCRIPT.name}")
+
+    def test_every_mutated_script_still_parses(self):
+        # A mutation that broke the syntax would fail every scenario without its guard being tested.
+        source = SCRIPT.read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, (name, search, replace) in enumerate(MUTATIONS):
+                with self.subTest(name):
+                    path = Path(tmp) / f"m{i}.js"
+                    path.write_text(wrap(mutate(source, search, replace)))
+                    result = subprocess.run([NODE, "--check", str(path)], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_every_guard_fails_a_scenario_when_removed(self):
+        source = SCRIPT.read_text()
+        here = Path(__file__).resolve().parent
+        # Named from the class, so a rename fails here rather than leave the subprocess loading nothing.
+        target = f"{Path(__file__).stem}.{ReviewFixLoopWorkflowTest.__name__}"
+
+        def run_scenarios(name, body, tmp):
+            path = Path(tmp) / f"review-fix-loop-{name}.js"
+            path.write_text(body)
+            # -f stops at the first failing scenario: one is enough.
+            result = subprocess.run(
+                [sys.executable, "-m", "unittest", "-f", target], cwd=here, capture_output=True, text=True,
+                timeout=600, env={**os.environ, SOURCE_ENV: str(path), SELF_TEST_ENV: str(os.getpid())},
+            )
+            return result.returncode, result.stdout + result.stderr
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # The control run: the unmutated copy must load the scenarios, run some, and pass, or a red
+            # mutated run would say nothing about the guard it removed.
+            code, output = run_scenarios("control", source, tmp)
+            self.assertEqual(code, 0, f"The scenarios fail on the unmutated script:\n{output}")
+            ran = re.search(r"^Ran (\d+) tests?", output, re.MULTILINE)
+            self.assertTrue(ran and int(ran.group(1)) > 0, f"The control run ran no scenarios:\n{output}")
+            with ThreadPoolExecutor(max_workers=max(2, min(len(MUTATIONS), os.cpu_count() or 2))) as pool:
+                results = list(pool.map(
+                    lambda m: run_scenarios(f"m{m[0]}", mutate(source, m[1][1], m[1][2]), tmp), enumerate(MUTATIONS),
+                ))
+        survived = [name for (name, _, _), (code, output) in zip(MUTATIONS, results)
+                    if not mutation_caught(code, output, target)]
+        self.assertEqual(survived, [], "No scenario fails or errors with these guards removed, so none checks them")
+
 
 class ReviewFixLoopSkillTest(unittest.TestCase):
     SKILL = SKILL_DIR / "SKILL.md"

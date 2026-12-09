@@ -609,16 +609,20 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         audit_text = prompt(r, "audit r1")
         self.assertIn(f"write its report to `{dir}/audit-r1.md`", audit_text)
         self.assertIn(f'mkdir -p "{dir}"', audit_text)
-        self.assertIn('printf \'*\\n\' > "/clone/.scratch/.gitignore"', audit_text)
+        # PR #335 review: the run owns only .scratch/review-fix-loop/, and always writes its ignore file,
+        # so an existing .scratch/.gitignore neither hides the person's own files nor leaves handoffs tracked.
+        self.assertIn('printf \'*\\n\' > "/clone/.scratch/review-fix-loop/.gitignore"', audit_text)
         fix = prompt(r, "fix r1")
         # The fix step's file lives in its own worktree, never the session's working tree.
         self.assertIn("to the handoff file `<root>/.scratch/review-fix-loop/pr-7/fix-r1.json`", fix)
         self.assertIn("`git rev-parse --show-toplevel` prints in this worktree", fix)
-        self.assertIn('printf \'*\\n\' > "<root>/.scratch/.gitignore"', fix)
+        self.assertIn('printf \'*\\n\' > "<root>/.scratch/review-fix-loop/.gitignore"', fix)
         self.assertNotIn("/clone/", fix)
         self.assertIn("Never write it outside this worktree", fix)
         for text in (audit_text, fix):
             self.assertIn("out of every commit", text)
+            self.assertNotIn(".scratch/.gitignore", text)
+            self.assertNotIn("[ -e", text)
             self.assertNotIn(".git/", text)
         # review-fix's argument is a short value: the path, never the findings.
         self.assertIn("`company-skills:review-fix` with the handoff file's path as its only argument", fix)

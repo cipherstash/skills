@@ -572,6 +572,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("Do not change any code, pull request, or issue", report)
         self.assertIn("draft state was left as it was", report)
 
+    def test_the_fix_prompt_forbids_weakening_a_documented_guarantee_and_narrating_the_review(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        fix = prompt(r, "fix r1")
+        self.assertIn("Never weaken a documented guarantee, threat model or stated behaviour to make a finding go away", fix)
+        self.assertIn("Rewording, narrowing or deleting its text counts as weakening", fix)
+        self.assertIn("return the entry as `needs-decision` and say which guarantee conflicts with what", fix)
+        self.assertIn("No comments, doc text or names that refer to the review, a round, a finding, or an earlier fix", fix)
+
     def test_waits_never_request_a_review(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
         self.assertIn("do not request a review", prompt(r, "wait r1"))

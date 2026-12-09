@@ -120,6 +120,10 @@ _Avoid_: Authorised comments, valid feedback
 A finding about code the pull request did not change. By default a fix loop reports it and never fixes it, whatever its severity; a run with `scope all` fixes it like any other finding at or above its severity setting.
 _Avoid_: Legacy issue, out-of-scope finding
 
+**Refuted finding**:
+A finding whose claim is wrong at the pull request's head, shown by file:line evidence at that head. A review audit or a fixer can refute a finding, and someone who did not make the verdict checks its evidence first; evidence that does not show the claim wrong or impossible makes it a decision for a person instead. A refuted finding's thread is never resolved for the reviewer: a fix loop replies on it with the evidence and leaves it open, so the reviewer can answer it or resolve it.
+_Avoid_: Rejected finding, invalid finding, false positive
+
 ## Workflows
 
 **Workflow script**:

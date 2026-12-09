@@ -136,7 +136,7 @@ class SharedFilesTest(unittest.TestCase):
 
     def test_the_release_ticket_pr_does_the_readme_and_catalogs(self):
         # CONTRIBUTING.md Pull requests: the release ticket PR updates the catalogs, the dependencies, and the
-        # README; the main PR bumps the version. The skill, the ticket breakdown, and the gotchas must agree.
+        # README; no PR changes the version (ADR 0022). The skill, the ticket breakdown, and the gotchas must agree.
         _, _, build = build_step("Build each ticket")
         self.assertIn("the release ticket PR updates the README, the catalogs, and the company-skills dependencies",
                       build)

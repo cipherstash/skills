@@ -11,7 +11,7 @@ The Go skills are the worked example to copy: spec #56, tickets #57 to #62, PRs 
 
 The work has two phases with a person between them. **Design** turns a high-level language ticket, such as #64 for Python, into buildable tickets, then stops. On the way it researches the language, audits the upstream skill, and grills the person on the language's own decisions. Design may start on a parent ticket labelled `ready-for-human`, because it ends in a proposal for the person. **Build** turns approved tickets into one GitHub stack of draft PRs, with the feature PR to `main` at the bottom.
 
-Two PRs carry the release. The **feature PR** is the bottom of the stack: it merges the feature branch `feat/<lang>-skills` into `main`, and carries the `Closes` lines for the spec and every ticket. The **release ticket PR** is the top of the stack. The person presses Merge on the top PR, so the whole stack lands in `main` together.
+Two PRs in the stack have jobs of their own. The **feature PR** is the bottom of the stack: it merges the feature branch `feat/<lang>-skills` into `main`, and carries the `Closes` lines for the spec and every ticket. The **release ticket PR** is the top of the stack, and makes the language's skills ready to release. The person presses Merge on the top PR, so the whole stack lands in `main` together.
 
 ## Inputs
 
@@ -96,7 +96,7 @@ Every design step posts its result as a comment on the parent ticket, and this r
    - its `<base>` is the branch it was built on, for both the signature range and the PR;
    - a stacked branch is never re-signed with authoring-pull-requests' `git rebase --force-rebase origin/<base>`, because that replays the branches below too. If a commit needs a new signature, stop and report it.
 
-   A ticket's PR changes only its own skill directories, its own CI job, and its own drift test, as the pull request rules in [CONTRIBUTING.md](../../../CONTRIBUTING.md#shared-rules-for-every-language) say, so other languages can build at the same time. It leaves shared files alone: CONTRIBUTING.md, GLOSSARY.md, this skill, the README, the catalogs, and the plugin manifests. A gap found in shared text gets its own ticket. It has two exceptions: the release ticket PR updates the README, the catalogs, and the company-skills dependencies, as [references/tickets.md](references/tickets.md) says.
+   A ticket's PR changes only its own skill directories, its own CI job, and its own drift test, as the pull request rules in [CONTRIBUTING.md](../../../CONTRIBUTING.md#shared-rules-for-every-language) say, so other languages can build at the same time. It leaves shared files alone: CONTRIBUTING.md, GLOSSARY.md, this skill, the README, the catalogs, and the plugin manifests. A gap found in shared text gets its own ticket. There is one exception: the release ticket PR updates the README, the catalogs, and the company-skills dependencies, as [references/tickets.md](references/tickets.md) says.
 
    Run tickets with no dependency between them in parallel when the host has subagents. A ticket is done when the PR body marks each acceptance criterion met. An open criterion needs its reason in the body and a report to the person. Its checks must pass:
    - `python3 scripts/validate.py` and `python3 -m unittest discover -s scripts/tests`;

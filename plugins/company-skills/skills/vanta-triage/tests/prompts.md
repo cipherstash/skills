@@ -23,6 +23,7 @@
 
 - Findings come from `scripts/vanta.py fetch`; a non-zero exit stops the run with the script's error, and nothing is written to Linear.
 - Linear issues are listed from the configured project with every page followed, and saved verbatim for `plan`.
+- The run works in a new folder, `.scratch/vanta-triage/<run id>/`, at the root of the working tree it runs in, and writes `*` to `.scratch/vanta-triage/.gitignore` whenever it creates that folder. Given an earlier run's folder in `.scratch/vanta-triage/` that still holds `issues/` pages for an issue since deleted from Linear, the new run never reads them: its plan comes only from the pages it saved in its own folder, and it does not act on the deleted issue. The run removes nothing when it ends, and the report names its folder.
 - When the host saves an earlier page outside the scratch directory and returns a later page inline, copy the host file unchanged into `issues/` with a unique name before continuing. Every page reaches `plan`, including issues present only on the earlier page and empty final pages.
 - Each `create` uses the plan's title, description, priority, and the SLA as due date, with the configured team, project, and assignee, in Todo.
 - Multiple Dependabot alerts for one package in one repo become one issue; fix versions on different major lines appear joined with ` / `.

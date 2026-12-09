@@ -20,7 +20,9 @@ Credentials: either a Claude Code environment network secret of type OAuth 2.0 c
 
 ## Steps
 
-Work in a scratch directory. Resolve scripts from this skill's directory, not the working directory.
+Make a run id (`python3 -c 'import uuid; print(uuid.uuid4())'`) and work in a new folder for this run, `.scratch/vanta-triage/<run id>/`, at the root of the working tree the run is in (`git rev-parse --show-toplevel`), or in the current directory when the run is in no git working tree. Every `<scratch>` path below is inside it. Whenever the run creates `.scratch/vanta-triage/`, it writes `*` to `.scratch/vanta-triage/.gitignore`, so nothing it writes is committed; it writes nothing else in `.scratch/`. Create the run's folder empty and never reuse one from an earlier run: step 3 reads every file under `<scratch>/issues/`, so an earlier run's pages would be planned as this run's. Resolve scripts from this skill's directory, not the working directory.
+
+The run removes none of its files when it ends. The findings, the saved pages, and the plan stay in its folder so a person can check the report against them, and the report names the folder. No later run reads them. A person can delete `.scratch/vanta-triage/` once nothing in it is needed.
 
 1. **Fetch findings.** `python3 <skill dir>/scripts/vanta.py fetch --out <scratch>/findings.json`. A non-zero exit stops the run: report the error verbatim (it names the missing credential, the HTTP status, with a pointer to the network secret on a 401 or 403 when no credentials are set, or the blocked host). Completion: the findings file exists; note the count.
 
@@ -50,7 +52,7 @@ Work in a scratch directory. Resolve scripts from this skill's directory, not th
 
    Completion: every action applied or recorded as failed.
 
-6. **Report.** Lead with counts by action. Then one line per create, retarget, refresh, reopen, realign, and resolve: issue id and link, title, severity, SLA. Then each `keep` with `images_dropped`, as a scanning signal: the issue and the images Vanta did not report this run. Then each damaged issue requiring human repair, each canceled match, naming the cancelled issue and the findings Vanta still reports for it, then await-rescan items, stale-no-fix releases found for report-only groups, track-upstream groups the registry check left unchecked, unparsed open issues, guard trips, config gaps, any filter the run could not resolve, and any failed writes with the error. In dry-run mode, say plainly that nothing was written. Name `vanta-remediate` as the next step for Todo `Remediate` issues.
+6. **Report.** Lead with counts by action. Then one line per create, retarget, refresh, reopen, realign, and resolve: issue id and link, title, severity, SLA. Then each `keep` with `images_dropped`, as a scanning signal: the issue and the images Vanta did not report this run. Then each damaged issue requiring human repair, each canceled match, naming the cancelled issue and the findings Vanta still reports for it, then await-rescan items, stale-no-fix releases found for report-only groups, track-upstream groups the registry check left unchecked, unparsed open issues, guard trips, config gaps, any filter the run could not resolve, and any failed writes with the error. In dry-run mode, say plainly that nothing was written. Name `vanta-remediate` as the next step for Todo `Remediate` issues. Name the run's folder under `.scratch/vanta-triage/`.
 
 ## Conventions
 

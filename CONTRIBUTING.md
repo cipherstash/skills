@@ -2,7 +2,7 @@
 
 Add skills under `plugins/company-skills/skills/<skill-name>/`. The directory is the single source published to Codex and Claude Code.
 
-A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. Of the [content checks](#content-checks), only the link and anchor check covers it. The frontmatter, description, and version bump checks do not. AGENTS.md points to it, so Codex can follow it too.
+A skill for working on this repository itself, such as `building-language-skills`, goes in `.claude/skills/` instead. It is not published, the validator does not check it, and it needs no behavior cases. Of the [content checks](#content-checks), only the link and anchor check covers it. The frontmatter, description, title, and release version checks do not. AGENTS.md points to it, so Codex can follow it too.
 
 A multi-agent workflow script runs in Claude Code only, through the Workflow tool. To publish one, ship it inside the skill that starts it, as `<skill>/workflows/<name>.js`, and read it from `${CLAUDE_SKILL_DIR}/workflows/<name>.js`. Workflow can refuse a path in the installed plugin cache. Copy the installed script and any nested workflow scripts into a fresh private directory under the working directory. Pass those copies to Workflow and remove them after the run finishes. Use the installed files as the source in every project. A workflow that only works on this repository may stay unpublished in `.claude/workflows/`.
 
@@ -191,7 +191,7 @@ Scope:
 
 Pull requests:
 
-- A language's PRs change only its own skill directories, its own CI job, and its own drift test, so several languages can build at once. The drift test may use the shared parser; it does not change it. Two exceptions: the feature PR bumps the version, as [Releases](#releases) says; and the release ticket PR updates the catalogs, the company-skills dependencies, and the README, as [Taking in upstream material](#taking-in-upstream-material) says.
+- A language's PRs change only its own skill directories, its own CI job, and its own drift test, so several languages can build at once. The drift test may use the shared parser; it does not change it. One exception: the release ticket PR updates the catalogs, the company-skills dependencies, and the README, as [Taking in upstream material](#taking-in-upstream-material) says.
 - Shared text, such as this file, GLOSSARY.md, and the process skill, changes only through its own ticket. A language that finds a gap in shared text files a ticket for it.
 
 ### Taking in upstream material
@@ -243,7 +243,13 @@ Install and refresh the plugin using the [README's Codex instructions](README.md
 
 ## Releases
 
-Installed copies are cached by plugin version, so users receive a change only when the version changes. For every pull request into `main` that changes anything under `plugins/company-skills/`, tests included, bump `version` in all three manifests together (see [Content checks](#content-checks)): `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`. The validator fails when they differ. CI enforces the bump: on a pull request into `main`, `scripts/check_version_bump.py` compares the three manifests with `main`'s version as semantic versions, so 0.10.0 is above 0.9.0. CI fails when the plugin changed and any manifest is not above `main`'s version, and the message names both versions. Pull requests into other branches are not checked, and there is no opt-out. To run the check yourself, fetch `main` into `origin/main`, which the check reads first, with `git fetch origin +refs/heads/main:refs/remotes/origin/main`, then run `python3 scripts/check_version_bump.py main`. The explicit refspec updates `origin/main` even in a single-branch clone or one with a custom fetch refspec, where `git fetch origin main` would leave it stale.
+Installed copies are cached by plugin version, so users receive a change only when the version changes. release-please makes releases ([ADR 0022](docs/adr/0022-releases-are-made-by-release-please.md)). It keeps one Release PR open against `main`. The Release PR collects the changes merged since the last release, raises the version in the three manifests, and adds the changes to `plugins/company-skills/CHANGELOG.md`. Merging it makes a release: a `v<version>` tag and a GitHub Release. A maintainer merges the Release PR whenever they want a release, for example after a spec's stack lands.
+
+release-please works out the version and the changelog from the commit titles on `main`. Pull requests merge by squash, with the pull request title as the commit title, so the title must follow [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`, with an optional scope and an optional `!` for a breaking change. Use `feat` when a skill gains a behaviour, `fix` when it corrects one, and `docs` for text-only changes. All three appear in the changelog and make a release. `chore`, `refactor`, `test`, `ci`, `build` and `perf` are allowed too, and make no release. `scripts/check_pr_title.py` checks the title in CI, and runs again when the title is edited. To run it yourself: `TITLE='feat(example): add a case' python3 scripts/check_pr_title.py`.
+
+Never change the version by hand. Only the Release PR changes it. On a pull request into `main`, `scripts/check_release_version.py` fails when any manifest's version differs from `main`'s, unless the head branch starts with `release-please--`, as the Release PR's does. Pull requests into other branches are not checked. To run the check yourself, fetch `main` into `origin/main`, which the check reads first, with `git fetch origin +refs/heads/main:refs/remotes/origin/main`, then run `python3 scripts/check_release_version.py main "$(git branch --show-current)"`. The explicit refspec updates `origin/main` even in a single-branch clone or one with a custom fetch refspec, where `git fetch origin main` would leave it stale. The validator still fails when the three manifests differ: `plugins/company-skills/plugin.json`, `plugins/company-skills/.codex-plugin/plugin.json`, and `plugins/company-skills/.claude-plugin/plugin.json`.
+
+`code-improver` and `skill-improver` raise the target plugin's version by default in their Finalize step. Run them on company-skills with `version_bump: false`.
 
 Keep all three manifests aligned on identity as well. The Codex compatibility manifest must publish `./skills/`. Both marketplace catalogs must point to `./plugins/company-skills` relative to the repository root. Keep Codex marketplace policies and its display name populated. Update the README's skill list when adding or removing a workflow.
 
@@ -253,7 +259,7 @@ A released skill name is part of the public interface: users invoke it by name, 
 
 1. Move the directory with `git mv` and update the frontmatter `name`, the heading, and every reference to it in other skills, behavior cases, the README, and this file.
 2. Leave a deprecated alias at the old name: a `SKILL.md` with `disable-model-invocation: true`, a description starting `Deprecated alias for <new-name>`, and a body that reads `../<new-name>/SKILL.md` and follows it with the same inputs, stating that the target's `<skill dir>`, `scripts/`, and `references/` paths resolve from `../<new-name>/` (the alias directory holds none of them); an `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; and a `tests/prompts.md`. Do not symlink the old directory — the validator rejects a name that differs from its directory, and both copies would trigger.
-3. Bump the version in all three manifests and add the rename to the README's **Renamed skills** table, noting any behaviour that changed with it and the release that will remove the alias.
+3. Add the rename to the README's **Renamed skills** table, noting any behaviour that changed with it and the release that will remove the alias. Leave the version to the Release PR, as [Releases](#releases) says.
 4. In that later release, delete the alias directories only. Keep the table rows: they are the permanent record that points an old name to its replacement.
 
 A name that never shipped in a release needs no alias.
@@ -280,11 +286,12 @@ The validator checks this repository's packaging contract, skill metadata, size 
 
 ## Content checks
 
-Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them. Each check below names the tool that runs it.
+Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them, and [ADR 0022](docs/adr/0022-releases-are-made-by-release-please.md) adds the title and release version checks. Each check below names the tool that runs it.
 
 - **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys. `scripts/validate.py` runs it.
-- **Version bump**: a pull request into `main` that changes anything under `plugins/company-skills/` raises the version above `main`'s. GitHub requires the `validate` job to pass and the pull request branch to be up to date with `main`. `scripts/check_version_bump.py` runs it.
+- **Pull request title**: a pull request title follows Conventional Commits, because release-please reads it from the squash-merge commit. `scripts/check_pr_title.py` runs it.
+- **Release version**: a pull request into `main` leaves the version in every plugin manifest at `main`'s, unless it is the Release PR, whose branch starts with `release-please--`. `scripts/check_release_version.py` runs it.
 - **Agent instructions**: `AGENTS.md` stays at or under 200 lines, and `CLAUDE.md` holds only `@AGENTS.md`. `scripts/validate.py` runs it.
 - **Descriptions**: each skill description stays at or under 1,024 characters. The job summary reports the total. `scripts/validate.py` runs it.
 - **Claude Code's validator**: `claude plugin validate --strict` passes on the marketplace root and on `plugins/company-skills`. A step in `.github/workflows/validate.yml` runs it.
@@ -306,4 +313,4 @@ A review of a pull request that changes a published skill applies these rules. A
 - The skill never checks whether a person is present, and behaves the same either way.
 - The skill's `tests/prompts.md` includes a run with nobody present, and no case expects a wait.
 - A review skill runs none of the change's code, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. Flag a step that runs the change's tests, builds it, or runs its package scripts, and any rule about who may allow that. Tests and builds are CI's results, quoted for the reviewed head commit.
-- A pull request into `main` that changes a published skill bumps the version in all three manifests, as [Releases](#releases) says.
+- The change leaves the version in the plugin manifests alone. Only the Release PR changes it, as [Releases](#releases) says.

@@ -15,8 +15,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# The plugin and its three manifests, as paths from the repository root. scripts/check_version_bump.py and the tests
-# import these, so adding or moving a manifest is one edit here.
+# The plugin and its three manifests, as paths from the repository root. scripts/check_release_version.py and the
+# tests import these, so adding or moving a manifest is one edit here.
 PLUGIN_PATH = "plugins/company-skills"
 MANIFESTS = (
     f"{PLUGIN_PATH}/plugin.json",
@@ -26,8 +26,7 @@ MANIFESTS = (
 PLUGIN = ROOT / PLUGIN_PATH
 SKILLS = PLUGIN / "skills"
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-# The grammar from semver.org's specification, version 2.0.0, shared with scripts/check_version_bump.py so a version
-# this validator accepts is one the version bump check can compare. [0-9], not \d, which matches any Unicode digit.
+# The grammar from semver.org's specification, version 2.0.0. [0-9], not \d, which matches any Unicode digit.
 SEMVER_NUMBER = r"(?:0|[1-9][0-9]*)"
 SEMVER_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
 SEMVER = re.compile(
@@ -114,8 +113,8 @@ def load_json(path: Path) -> dict:
 
 @functools.cache
 def require_yaml():
-    """Import PyYAML on first use, so scripts/check_version_bump.py, which imports this module's constants and reads
-    no YAML, runs without it."""
+    """Import PyYAML on first use, so scripts/check_release_version.py, which imports this module's constants and
+    reads no YAML, runs without it."""
     try:
         import yaml
     except ImportError:

@@ -124,6 +124,26 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in workflows.iterdir()), before)
         self.assertEqual((workflows / ".gitignore").read_text(), "*\n")
 
+    def test_failure_never_removes_the_ignore_file_a_concurrent_run_relies_on(self):
+        # PR #358 F2: a failed run that made .scratch/workflows/ checked it held only
+        # .gitignore, then removed it. A run staged in between lost its ignore file.
+        (self.install / TICKETS / "workflows" / (TICKETS + ".js")).unlink()
+        workflows = self.project / ".scratch/workflows"
+        shims = self.project.parent / "shims"
+        shims.mkdir()
+        shim = shims / "rm"
+        # Before the failing run deletes the ignore file, another run stages beside it.
+        shim.write_text('#!/bin/sh\nfor a; do case "$a" in */workflows/.gitignore) '
+                        f'mkdir "{workflows}/concurrent" ;; esac; done\nexec /bin/rm "$@"\n')
+        shim.chmod(0o755)
+        env = {"PATH": f"{shims}:/usr/bin:/bin"}
+        result = subprocess.run(["sh", self.install / HELPER, TICKETS], cwd=self.project,
+                                capture_output=True, text=True, env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual((workflows / ".gitignore").read_text(), "*\n")
+        self.assertEqual([p.name for p in workflows.iterdir()], [".gitignore"])
+
     def test_skill_commands_use_the_installed_helper_and_its_output(self):
         for name in (LOOP, TICKETS):
             body = (self.install / name / "SKILL.md").read_text()
@@ -152,4 +172,9 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         result = self.stage(TICKETS)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(str(missing), result.stderr)
-        self.assertEqual(set(self.project.iterdir()), before)
+        # Only the shared ignore file stays, which a run staged at the same time needs.
+        self.assertEqual(set(self.project.iterdir()), before | {self.project / ".scratch"})
+        self.assertEqual([p.name for p in (self.project / ".scratch").iterdir()], ["workflows"])
+        workflows = self.project / ".scratch/workflows"
+        self.assertEqual([p.name for p in workflows.iterdir()], [".gitignore"])
+        self.assertEqual((workflows / ".gitignore").read_text(), "*\n")

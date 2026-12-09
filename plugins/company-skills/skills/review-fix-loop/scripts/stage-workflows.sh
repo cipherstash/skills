@@ -15,9 +15,9 @@
 # root, and the installed plugin layout, with this script in review-fix-loop/scripts/
 # beside the other skills' directories.
 # Failure: any other argument prints an error to stderr and exits 1 before creating
-# anything. A failed copy, or HUP, INT or TERM, removes the partial directory, and any
-# .scratch/workflows/ or .scratch/ this run created, and exits non-zero with nothing
-# on stdout.
+# anything. A failed copy, or HUP, INT or TERM, removes the partial directory and exits
+# non-zero with nothing on stdout. It keeps .scratch/workflows/.gitignore, as the
+# caller does, because a run staged at the same time may already rely on it.
 set -eu
 case "${1-}" in
     implement-tickets|review-fix-loop) ;;
@@ -28,28 +28,18 @@ skills=$(dirname "$(dirname "$(dirname "$0")")")
 root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$PWD
 scratch="$root/.scratch"
 workflows="$scratch/workflows"
-made_scratch=false
-made_workflows=false
 stage=''
 cleanup() {
     if [ -n "$stage" ]; then
         rm -f "$stage/review-fix-loop.js" "$stage/implement-tickets.js"
         rmdir "$stage"
     fi
-    # Another run may have staged here since this one made the folder: its scripts stay ignored.
-    if [ "$made_workflows" = true ] && [ "$(ls -A "$workflows")" = .gitignore ]; then
-        rm -f "$workflows/.gitignore"
-        rmdir "$workflows"
-    fi
-    if [ "$made_scratch" = true ]; then
-        rmdir "$scratch" 2>/dev/null || true
-    fi
+    # Never remove .scratch/workflows/ or its .gitignore: no check and removal can be one
+    # step, so a run staging in between would lose its ignore file or fail mktemp.
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-# A run staged at the same time may make either folder first.
-if mkdir "$scratch" 2>/dev/null; then made_scratch=true; fi
-if mkdir "$workflows" 2>/dev/null; then made_workflows=true; fi
+mkdir -p "$workflows"
 # Keeps the staged scripts out of git status and git add in the person's checkout.
 printf '*\n' > "$workflows/.gitignore"
 stage=$(mktemp -d "$workflows/XXXXXXXX")

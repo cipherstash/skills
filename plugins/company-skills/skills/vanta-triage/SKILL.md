@@ -20,9 +20,19 @@ Credentials: either a Claude Code environment network secret of type OAuth 2.0 c
 
 ## Steps
 
-Make a run id (`python3 -c 'import uuid; print(uuid.uuid4())'`) and work in a new folder for this run, `.scratch/vanta-triage/<run id>/`, at the root of the working tree the run is in (`git rev-parse --show-toplevel`), or in the current directory when the run is in no git working tree. Every `<scratch>` path below is inside it. Whenever the run creates `.scratch/vanta-triage/`, it writes `*` to `.scratch/vanta-triage/.gitignore`, so nothing it writes is committed; it writes nothing else in `.scratch/`. Create the run's folder empty and never reuse one from an earlier run: step 3 reads every file under `<scratch>/issues/`, so an earlier run's pages would be planned as this run's. Resolve scripts from this skill's directory, not the working directory.
+Work in a new folder for this run, `.scratch/vanta-triage/<run>/`, at the root of its working tree (`git rev-parse --show-toplevel`). With no git working tree, use the current directory. Every `<scratch>` path below is inside it. Name the folder `<YYYYMMDD-HHMMSS>-<mode>-<short id>`, such as `20261211-013000-apply-3f9c2a1b`. The time is the run's start time in UTC. The mode is `apply` or `dry-run`, as the request asks. The short id is 8 random hex characters (`python3 -c 'import secrets; print(secrets.token_hex(4))'`).
 
-The run removes none of its files when it ends. The findings, the saved pages, and the plan stay in its folder so a person can check the report against them, and the report names the folder. No later run reads them. A person can delete `.scratch/vanta-triage/` once nothing in it is needed.
+Before the run writes anything there, run this command from that root, with `<run>` filled in:
+
+```sh
+test ! -L .scratch && test ! -L .scratch/vanta-triage && test ! -L .scratch/vanta-triage/.gitignore && test -z "$(git ls-files -- .scratch/vanta-triage)" && mkdir -p .scratch/vanta-triage/<run> && printf '*\n' > .scratch/vanta-triage/.gitignore
+```
+
+It writes `*` to `.scratch/vanta-triage/.gitignore` on every run, so nothing the run writes is committed. When the command fails, the run writes nothing in `.scratch/`, stops, and reports that its folder is not safe to write in. A symbolic link or a file git tracks is in the way. The run writes nothing else in `.scratch/`.
+
+The run's folder must be empty after the command. The run never reuses a folder from an earlier run. Step 3 reads every file under `<scratch>/issues/`, so it would plan an earlier run's pages as this run's. If the folder contains anything, make a new short id and run the command again. Resolve scripts from this skill's directory, not the working directory.
+
+The run removes none of its files when it ends. The findings, the saved pages, and the plan stay in its folder so a person can check the report against them. The report names the folder. A later run never reads or changes them, because it works in a new folder of its own. A person can delete `.scratch/vanta-triage/` once nothing in it is needed.
 
 1. **Fetch findings.** `python3 <skill dir>/scripts/vanta.py fetch --out <scratch>/findings.json`. A non-zero exit stops the run: report the error verbatim (it names the missing credential, the HTTP status, with a pointer to the network secret on a 401 or 403 when no credentials are set, or the blocked host). Completion: the findings file exists; note the count.
 

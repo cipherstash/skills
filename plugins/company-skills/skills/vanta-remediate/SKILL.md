@@ -12,10 +12,17 @@ The run never asks a question, and behaves the same whether a person is present 
 
 ## Start of run
 
-- Make a run id (`python3 -c 'import uuid; print(uuid.uuid4())'`) and pass it as `--run-id` to every `--create` and `--cleanup` call.
-- Create a new, empty folder for this run's files, `.scratch/vanta-remediate/<run id>/`, at the root of the working tree the run is in (`git rev-parse --show-toplevel`), or in the current directory when the run is in no git working tree. Every `<scratch>` path below is inside it, and `<scratch>/todo/` is created empty when the queue is built; never reuse one from an earlier run, because stale pages or results would be read as this run's. Whenever the run creates `.scratch/vanta-remediate/`, it writes `*` to `.scratch/vanta-remediate/.gitignore`, so nothing it writes is committed; it writes nothing else in `.scratch/`.
+- Name the run `<YYYYMMDD-HHMMSS>-<work>-<short id>`, such as `20261211-013000-queue-3f9c2a1b`. The time is the run's start time in UTC. The work is `queue` for a queue run. When the request names issues, it is the first issue id in lower case, such as `cip-123`. When the request names a package and no issue, it is `vanta-<package slug>`. A dry run adds `-dry-run` after the work. The short id is 8 random hex characters (`python3 -c 'import secrets; print(secrets.token_hex(4))'`). The name is also the run id: pass it as `--run-id` to every `--create` and `--cleanup` call.
+- The run keeps its files in a new folder named for the run, `.scratch/vanta-remediate/<run>/`, at the root of its working tree (`git rev-parse --show-toplevel`). With no git working tree, it uses the current directory. Before it writes anything there, it runs this command from that root, with `<run>` filled in:
+
+  ```sh
+  test ! -L .scratch && test ! -L .scratch/vanta-remediate && test ! -L .scratch/vanta-remediate/.gitignore && test -z "$(git ls-files -- .scratch/vanta-remediate)" && mkdir -p .scratch/vanta-remediate/<run> && printf '*\n' > .scratch/vanta-remediate/.gitignore
+  ```
+
+  It writes `*` to `.scratch/vanta-remediate/.gitignore` on every run, so nothing the run writes is committed. When the command fails, the run writes nothing in `.scratch/`, stops, and reports that its folder is not safe to write in. A symbolic link or a file git tracks is in the way. The run writes nothing else in `.scratch/`.
+- Every `<scratch>` path below is inside the run's folder. The run creates `<scratch>/todo/` empty when it builds the queue. The folder must be empty after the command. The run never reuses a folder from an earlier run, because it would read stale pages or results as this run's. If the folder contains anything, make a new short id and run the command again. A file the run writes for one issue starts with `<id>`: the issue id, or `vanta-<package slug>` for a request with no issue. So each issue in a queue run keeps its own files.
 - Create a second new, empty directory outside any working tree for the repositories this run clones and the worktrees it makes from them (`mktemp -d`); `<clones>` below is that directory. Clones stay out of `.scratch/` because Cargo, pnpm, npm and Go look for a workspace in parent directories, so a clone inside another repository's working tree can resolve, build, or verify against that repository's workspace instead of its own.
-- When the run ends it removes nothing else: the worktrees `workspace.py --cleanup` removes are the only files it deletes. The queue, the saved issues, the checks, and the PR bodies stay in `<scratch>` for a person to check the report against, and the clones stay in `<clones>`, where a dry run's kept worktree may be. The report names both. No later run reads either, since each run makes its own. A person can delete `.scratch/vanta-remediate/` and `<clones>` once nothing in them is needed.
+- When the run ends, it removes nothing else. It deletes only the worktrees `workspace.py --cleanup` removes and, in an apply run, the clones the [end of the run](#end-of-run) removes. The queue, the saved issues, the checks, and the PR bodies stay in `<scratch>` for a person to check the report against. The report names `<scratch>`, `<clones>`, and any clone it kept. A later run never reads or changes them, because it makes its own folder and its own `<clones>`. A person can delete `.scratch/vanta-remediate/` and any kept clones once nothing in them is needed.
 
 ## Inputs
 
@@ -67,7 +74,7 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
 2. **Measure the default branch.**
    - Find a clone: `$VANTA_REPOS_BASE/<repo name>` whose `origin` is the repo, else `git clone https://github.com/<owner/repo>.git <clones>/<repo name>`. Never patch the user's checkout or its branches.
    - Run `git -C <clone> fetch origin`, and read the default branch from `git -C <clone> ls-remote --symref origin HEAD` (the `ref: refs/heads/<default>` line).
-   - Create a measurement worktree: `workspace.py --clone <clone> --path <new path under <clones>> --detach origin/<default> --create --run-id <id>`. Measure in it, then `--cleanup` it.
+   - Create a measurement worktree: `workspace.py --clone <clone> --path <new path under <clones>> --detach origin/<default> --create --run-id <run>`. Measure in it, then `--cleanup` it.
    - Run `gate.py --claim already-fixed --ref-kind default` with every check from that measurement.
      - `already-fixed`: mark the issue **Done** with a comment carrying the deps.py summaries, the commit sha (`git -C <clone> rev-parse origin/<default>`), and the `Advisory set:` value. Vanta clears it on its next scan, and vanta-triage reports it as awaiting rescan until then. Outcome **already fixed**.
      - `patch`: the default branch is still vulnerable; continue.
@@ -84,12 +91,12 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
    - On `not-linked`: note the PR and the gate's reasons in the report and in this skill's PR body. A PR whose head is this issue's branch is resumed in step 4 and updated in step 7, never duplicated.
 
 4. **Worktree.** The branch is `fix/<id lowercased>-<package slug>`. The package slug is the package name with `@` dropped and `/` turned into `-`. The path is `<clone>-<id lowercased>` for a local clone, or a new path under `<clones>` otherwise.
-   - Save the PRs for that head: call `list_pull_requests` with `state: "all"`, `head: "<owner>:<branch>"`, and `fields: ["number", "state", "merged_at"]`, and write the PRs to `<scratch>/prs.json` as a JSON list of `{number, state, merged_at}`.
-   - Run `workspace.py --clone <clone> --path <path> --branch <branch> --default <default> --pr-json <scratch>/prs.json --create --run-id <id>`.
+   - Save the PRs for that head: call `list_pull_requests` with `state: "all"`, `head: "<owner>:<branch>"`, and `fields: ["number", "state", "merged_at"]`, and write the PRs to `<scratch>/<id>-prs.json` as a JSON list of `{number, state, merged_at}`.
+   - Run `workspace.py --clone <clone> --path <path> --branch <branch> --default <default> --pr-json <scratch>/<id>-prs.json --create --run-id <run>`.
      - `blocked`: the outcome is **blocked**. Report its `reasons` and `evidence` (the leftover's status, including ignored files, or the commits that would be lost), and delete nothing. Never work around it with `git worktree add -B`, `worktree remove`, or `branch -D`: `-B` silently resets a branch holding commits.
      - `resume`: a previous run pushed `<branch>`. The worktree starts from `origin/<branch>`, which may already carry the patch, and may hold a human's later commits, which are kept. When `pr` is set, that open PR is this issue's PR: update it in step 7.
      - `create`: the worktree starts from `origin/<default>`.
-   - **Every outcome from here on ends with `workspace.py --clone <clone> --path <path> --cleanup --run-id <id>`.** The exceptions are a dry run that left a diff, and a refused cleanup, which goes in the report.
+   - **Every outcome from here on ends with `workspace.py --clone <clone> --path <path> --cleanup --run-id <run>`.** The exceptions are a dry run that left a diff, and a refused cleanup, which goes in the report.
 
 5. **Patch.** Follow [references/ecosystems.md](references/ecosystems.md) for the ecosystem. It escalates from an in-range update, to a manifest bump, to an override, and says when to stop. Fix every lockfile deps.py listed, not only the root one. A resumed worktree whose fix checks already all exit 0 needs no patch.
 
@@ -106,7 +113,7 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
 
 7. **Push and open or update the PR** (skip in dry-run mode).
    - Push with `git -C <path> push -u origin <branch>`, never forced. A rejected push is **blocked**: someone pushed meanwhile.
-   - PR body: each advisory (id, link, severity), each lockfile's version before and after, the verification run, and every advisory in `must_name_unfixed`, marked as still unfixed. Write it to `<scratch>/pr-body.md`.
+   - PR body: each advisory (id, link, severity), each lockfile's version before and after, the verification run, and every advisory in `must_name_unfixed`, marked as still unfixed. Write it to `<scratch>/<id>-pr-body.md`.
    - When step 4 returned a `pr`, update that PR in place with `update_pull_request` (`pullNumber: <pr>`, `body`: the file's contents). Otherwise open one with `create_pull_request`: `title: "fix(deps): patch <package> to <version>"`, `head: <branch>`, `base: <default>`, `body`: the file's contents, and `draft: true` or `false`.
    - Draft when the patch changed a direct dependency's major line (0.x minor counts as major), or when the container gate returned `draft-todo` (mark it unverified), and say why in the body.
    - Linear:
@@ -119,6 +126,15 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
 
 A blocked issue stays in, or moves back to, **Todo**. An In Review issue whose PR has merged, but whose residual check (an advisory with no fix) still matches on the default branch, goes back to Todo with the residual summary. Post a blocked comment only when its evidence differs from this skill's last comment on the issue, so scheduled runs don't repeat themselves. A blocked issue in a request with no Linear issue goes in the report only.
 
+## End of run
+
+At the end of an apply run, remove each clone in `<clones>` that nothing still needs. A dry run removes no clone, since a kept worktree may need it. Check each clone first:
+
+- `git -C <clone> worktree list --porcelain` lists only the clone itself. A clone that still has a worktree, such as one whose `workspace.py --cleanup` was refused, is kept.
+- `git -C <clone> log --branches --not --remotes --oneline` prints nothing. A clone with a local branch that has commits not on its remote, such as a branch `--cleanup` kept, is kept.
+
+Remove a clone that passes both checks with `rm -rf <clone>`, then remove `<clones>` with `rmdir` when it is empty. Never remove a clone under `$VANTA_REPOS_BASE`: the run did not make it. The report lists each kept clone and why.
+
 ## Report
 
 For a queue run, give `issues_read`, `pages_read`, and `selected`, list `aws_configuration` ids as left out, and list every `unrecognised` id as skipped because its title needs human correction. Include these ids even when no issue was selected.
@@ -129,5 +145,5 @@ One line per issue: id, outcome, repo, package, versions before → after, the P
 
 - Never force-push, rewrite a branch that has a PR with review activity, merge PRs, or push to a default branch.
 - Never weaken a lockfile check (`--no-frozen-lockfile` in CI config) or delete a lockfile to regenerate it, to make a bump pass.
-- Never remove a worktree or delete a branch except through `workspace.py --cleanup`.
+- Never remove a worktree or delete a branch except through `workspace.py --cleanup`. The one exception is a clone in `<clones>` that the end of an apply run removes after both its checks pass.
 - Close nothing on the strength of a PR alone; vanta-triage closes issues when Vanta stops reporting them. The one exception is step 2's already-fixed case, which rests on the default branch's lockfile evidence.

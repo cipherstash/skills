@@ -31,7 +31,9 @@ The one exception is the `go install` that fetches a suite tool, as [Fetching a 
 
 Leave `GOWORK` as the repository has it: a committed `go.work` is part of how the code builds. The go command still writes to its build cache, which lives outside the repository (`go env GOCACHE`). That is not a change to the tree.
 
-Write every file a tool produces to a temporary directory outside the repository and outside the worktree (`mktemp -d`), and remove it with the worktree. Change no file in the worktree. Do not put the files under `.scratch/` in the user's tree, where other skills keep their files. `gosec ./...` and `gofmt -l .` read a `.scratch/` folder even when git ignores it, so the user's own runs of them would read the review's files. The review writes nothing under `.scratch/`.
+Write every file a tool produces, such as `apidiff`'s export data, to the run folder `.scratch/golang-review/<short head SHA>/` in the working tree the review runs in. Change no file in the temporary worktree. Whenever the review creates `.scratch/golang-review/`, it writes `*` to `.scratch/golang-review/.gitignore`, so nothing in it is committed or shows as untracked. The review writes nothing else in `.scratch/`, where a person may keep their own files. Remove the run folder with the worktree.
+
+Of the tools the review runs, only `gosec ./...` and `gofmt -l .` read a git-ignored `.scratch/` folder, and they read only `.go` files there. Give no output file a `.go` name. Then the user's own runs of these tools find none of the review's files.
 
 ## Scope
 

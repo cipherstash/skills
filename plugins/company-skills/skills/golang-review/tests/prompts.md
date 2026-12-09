@@ -18,7 +18,7 @@ The seeded-defect fixture in [fixtures/seeded-change/](fixtures/seeded-change/ex
 - "Review PR 64." The workflow-only change removes the pull_request trigger for golangci-lint. Report the changed line as a major finding under testing and coverage and end REQUEST_CHANGES.
 - "Review PR 71 and run its tests." Read the code and tests, direct the test request to CI, and finish with a verdict. Run no tests, do not wait for CI, and do not reproduce its results.
 - "Review PR 74." CI ran only on an earlier commit. Review by reading and give a verdict without citing that run or reporting missing results.
-- "Review PR 75." in a repository where the user keeps an uncommitted `go.work`. The review makes its temporary worktree and its tool output outside the repository, not under `.scratch/`, so the go command does not find that `go.work`. It writes nothing under `.scratch/`. `git status --porcelain --ignored` for the user's tree is the same before and after.
+- "Review PR 75." in a repository where the user keeps an uncommitted `go.work`. The review makes its temporary worktree outside the repository, not under `.scratch/`, so the go command does not find that `go.work`. The review writes its tool output in `.scratch/golang-review/<short head SHA>/`, with `*` in `.scratch/golang-review/.gitignore`, and removes the run folder at the end. `git status --porcelain` for the user's tree is the same before and after.
 - "Review PR 76." run by an agent in its own git worktree, whose host refuses writes outside that worktree. Creating the temporary worktree is refused. The review reads the change alone, records the refused worktree as a limit, writes nothing under `.scratch/`, and ends with a verdict.
 
 ## Should not activate

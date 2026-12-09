@@ -17,9 +17,9 @@ The steps run in order in one session. They need no subagents, so the skill work
 
 ## Read-only
 
-The review leaves the user's repository as it found it, and runs none of the change's code. Context tools run in a temporary worktree, which is removed on every exit, including a stop. The review:
+The review leaves the user's repository as it found it, apart from the git-ignored `.scratch/golang-review/.gitignore`, and runs none of the change's code. Context tools run in a temporary worktree, which is removed on every exit, including a stop. The review:
 
-- does not edit, stage, stash, check out, or reset anything in the user's working tree;
+- does not edit, stage, stash, check out, or reset anything in the user's working tree. The one thing it writes there is tool output in the git-ignored run folder `.scratch/golang-review/<short head SHA>/`. It removes that folder at the end;
 - does not change the module's dependencies or install anything for the user: no `go get`, `go mod download`, `go mod tidy`, or toolchain download. `go mod tidy -diff` writes nothing, so it may run. A Go tool of the Go check suite that is not installed is fetched into the temporary worktree at the version golang-practices pins. It is never fetched at a version from the change.;
 - uses the network only to fetch such a tool, and for `govulncheck` and `semgrep` when the user allows it, as [references/checks.md](references/checks.md) describes;
 - does not post to a pull request, reply to or resolve a thread, or submit a review on GitHub. The verdict lives in the report only.
@@ -53,7 +53,7 @@ The one exception is an exemption architecture decision record (ADR) at the base
 
 7. **Test each finding.** Keep a candidate only if it meets the finding contract below, and give it a severity. Drop a departure from preferred practice that has no consequence and breaks no cited rule. Merge candidates that share one root cause into one finding that lists every location. Completion: every remaining finding meets the contract.
 
-8. **Report.** Remove the worktree. Compare `git status --porcelain` with the record from step 2, and report any difference. Then write the report in the format of [references/output.md](references/output.md). It starts with the reviewed state. Report exported API changes when in scope. Coverage and limits follow, with the files read for each area and every area not reviewed with its reason (or `none`). Then come the findings, most severe first, and a one-line list of the next steps that apply. Last comes the verdict, with a short summary. Completion: the worktree is gone and the report ends with its verdict.
+8. **Report.** Remove the worktree and the run folder under `.scratch/golang-review/`. Compare `git status --porcelain` with the record from step 2, and report any difference. Then write the report in the format of [references/output.md](references/output.md). It starts with the reviewed state. Report exported API changes when in scope. Coverage and limits follow, with the files read for each area and every area not reviewed with its reason (or `none`). Then come the findings, most severe first, and a one-line list of the next steps that apply. Last comes the verdict, with a short summary. Completion: the worktree and the run folder are gone and the report ends with its verdict.
 
 ## Areas
 

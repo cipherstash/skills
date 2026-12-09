@@ -19,7 +19,7 @@ The steps run in order in one session. They need no subagents, so the skill work
 
 The review leaves the user's repository as it found it, apart from the git-ignored `.scratch/golang-review/.gitignore`, and runs none of the change's code. Context tools run in a temporary worktree, which is removed on every exit, including a stop. The review:
 
-- does not edit, stage, stash, check out, or reset anything in the user's working tree. The one thing it writes there is tool output in the git-ignored run folder `.scratch/golang-review/<short head SHA>/`. It removes that folder at the end;
+- does not edit, stage, stash, check out, or reset anything in the user's working tree. The review writes there only `.scratch/golang-review/.gitignore` and tool output in the git-ignored run folder `.scratch/golang-review/<short head SHA>/`, after the safety check in [references/checks.md](references/checks.md). The review removes the run folder on every exit, including a stop, and keeps the `.gitignore`;
 - does not change the module's dependencies or install anything for the user: no `go get`, `go mod download`, `go mod tidy`, or toolchain download. `go mod tidy -diff` writes nothing, so it may run. A Go tool of the Go check suite that is not installed is fetched into the temporary worktree at the version golang-practices pins. It is never fetched at a version from the change.;
 - uses the network only to fetch such a tool, and for `govulncheck` and `semgrep` when the user allows it, as [references/checks.md](references/checks.md) describes;
 - does not post to a pull request, reply to or resolve a thread, or submit a review on GitHub. The verdict lives in the report only.

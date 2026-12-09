@@ -31,9 +31,21 @@ The one exception is the `go install` that fetches a suite tool, as [Fetching a 
 
 Leave `GOWORK` as the repository has it: a committed `go.work` is part of how the code builds. The go command still writes to its build cache, which lives outside the repository (`go env GOCACHE`). That is not a change to the tree.
 
-Write every file a tool produces, such as `apidiff`'s export data, to the run folder `.scratch/golang-review/<short head SHA>/` in the working tree the review runs in. Change no file in the temporary worktree. Whenever the review creates `.scratch/golang-review/`, it writes `*` to `.scratch/golang-review/.gitignore`, so nothing in it is committed or shows as untracked. The review writes nothing else in `.scratch/`, where a person may keep their own files. Remove the run folder with the worktree.
+Write every file a tool produces, such as `apidiff`'s export data, to the run folder `.scratch/golang-review/<short head SHA>/` in the working tree the review runs in. Change no file in the temporary worktree, apart from the `.golang-review-tools/` folder that [Fetching a suite tool](#fetching-a-suite-tool) creates there. The review writes nothing else in `.scratch/`, where a person may keep their own files. Remove the run folder with the worktree.
 
-Of the tools the review runs, only `gosec ./...` and `gofmt -l .` read a git-ignored `.scratch/` folder, and they read only `.go` files there. Give no output file a `.go` name. Then the user's own runs of these tools find none of the review's files.
+Before the first tool writes there, run this command from the root of the review's working tree. Put the short head SHA in place of `<short head SHA>`:
+
+```sh
+test ! -L .scratch && test ! -L .scratch/golang-review && test ! -L .scratch/golang-review/.gitignore && test -z "$(git ls-files -- .scratch/golang-review)" && mkdir -p .scratch/golang-review/<short head SHA> && printf '*\n' > .scratch/golang-review/.gitignore
+```
+
+It writes `*` to `.scratch/golang-review/.gitignore` on every run, so nothing in the folder is committed or shows as untracked.
+
+The command fails when `.scratch`, `.scratch/golang-review`, or its `.gitignore` is a symbolic link. It also fails when git tracks a file in `.scratch/golang-review/`. A symbolic link there would send the review's writes outside the working tree. When the command fails, write nothing in `.scratch/`, remove the worktree, and stop. The report says the run folder was not safe to write in.
+
+A later review of the same head uses the same run folder. An earlier run that stopped before its cleanup may have left files there, and the review makes all its output again. So once the command succeeds, the review removes the run folder and makes it again, empty, before the first tool writes: `rm -rf .scratch/golang-review/<short head SHA> && mkdir .scratch/golang-review/<short head SHA>`. The review reads no file an earlier run left.
+
+Give no output file a `.go` name. A person's own `gofmt -l .` reads the `.go` files in a git-ignored `.scratch/` folder. `./...` skips a directory whose name starts with `.`, so `gosec ./...` and the other tools that take `./...` do not read the folder. With no `.go` file in the run folder, a person's own runs of these tools find none of the review's files.
 
 ## Scope
 

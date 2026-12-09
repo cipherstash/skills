@@ -10,6 +10,7 @@ script in turn and fails unless some scenario then fails.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -2529,6 +2530,51 @@ MUTATIONS = [
 ]
 
 
+def mutation_caught(returncode, output, target):
+    """A mutation is caught only when a test of the `target` class failed or errored.
+
+    A non-zero exit alone is not enough: a class that failed to load, or a crash before any test ran,
+    also exits 1 without checking any guard.
+    """
+    if returncode == 0:
+        return False
+    red = re.compile(rf"^(?:FAIL|ERROR): test\w* \({re.escape(target)}[.)]", re.MULTILINE)
+    return bool(red.search(output))
+
+
+class MutationCaughtTest(unittest.TestCase):
+    """The self-test counts a mutation caught only when a scenario of the target class went red (PR #340 F1)."""
+
+    TARGET = "test_review_fix_loop_workflow.ReviewFixLoopWorkflowTest"
+
+    def test_a_scenario_failure_is_caught(self):
+        for line in (
+            # Python 3.11 and later name the test after the class.
+            f"FAIL: test_x ({self.TARGET}.test_x)",
+            f"ERROR: test_x ({self.TARGET}.test_x) (case='a')",
+            # Python 3.10 and earlier name the class alone.
+            f"FAIL: test_x ({self.TARGET})",
+        ):
+            with self.subTest(line):
+                self.assertTrue(mutation_caught(1, f"====\n{line}\n----\nFAILED (failures=1)\n", self.TARGET))
+
+    def test_a_class_that_failed_to_load_is_not_caught(self):
+        # A renamed class makes unittest report a _FailedTest and exit 1, which checks no guard.
+        output = (
+            "ERROR: ReviewFixLoopWorkflowTest (unittest.loader._FailedTest.ReviewFixLoopWorkflowTest)\n"
+            "AttributeError: module 'test_review_fix_loop_workflow' has no attribute 'ReviewFixLoopWorkflowTest'\n"
+            "FAILED (errors=1)\n"
+        )
+        self.assertFalse(mutation_caught(1, output, self.TARGET))
+
+    def test_a_failure_of_another_class_or_a_crash_is_not_caught(self):
+        self.assertFalse(mutation_caught(1, "FAIL: test_x (other_module.OtherTest.test_x)\n", self.TARGET))
+        self.assertFalse(mutation_caught(1, "Traceback (most recent call last):\nImportError: boom\n", self.TARGET))
+
+    def test_a_passing_run_is_not_caught(self):
+        self.assertFalse(mutation_caught(0, "Ran 21 tests\nOK\n", self.TARGET))
+
+
 @unittest.skipUnless(NODE or os.environ.get("CI"), "node is not installed")
 class ReviewFixLoopMutationTest(unittest.TestCase):
     """The self-test: every guard in MUTATIONS is still checked by some workflow scenario (#337)."""
@@ -2558,23 +2604,33 @@ class ReviewFixLoopMutationTest(unittest.TestCase):
     def test_every_guard_fails_a_scenario_when_removed(self):
         source = SCRIPT.read_text()
         here = Path(__file__).resolve().parent
-        target = f"{Path(__file__).stem}.ReviewFixLoopWorkflowTest"
+        # Named from the class, so a rename fails here rather than leave the subprocess loading nothing.
+        target = f"{Path(__file__).stem}.{ReviewFixLoopWorkflowTest.__name__}"
 
-        def scenarios_pass(i, search, replace, tmp):
-            path = Path(tmp) / f"review-fix-loop-m{i}.js"
-            path.write_text(source.replace(search, replace, 1))
+        def run_scenarios(name, body, tmp):
+            path = Path(tmp) / f"review-fix-loop-{name}.js"
+            path.write_text(body)
             # -f stops at the first failing scenario: one is enough.
             result = subprocess.run(
-                [sys.executable, "-m", "unittest", "-f", "-q", target], cwd=here, capture_output=True, text=True,
+                [sys.executable, "-m", "unittest", "-f", target], cwd=here, capture_output=True, text=True,
                 timeout=600, env={**os.environ, SOURCE_ENV: str(path)},
             )
-            return result.returncode == 0
+            return result.returncode, result.stdout + result.stderr
 
         with tempfile.TemporaryDirectory() as tmp:
+            # The control run: the unmutated copy must load the scenarios, run some, and pass, or a red
+            # mutated run would say nothing about the guard it removed.
+            code, output = run_scenarios("control", source, tmp)
+            self.assertEqual(code, 0, f"The scenarios fail on the unmutated script:\n{output}")
+            ran = re.search(r"^Ran (\d+) tests?", output, re.MULTILINE)
+            self.assertTrue(ran and int(ran.group(1)) > 0, f"The control run ran no scenarios:\n{output}")
             with ThreadPoolExecutor(max_workers=max(2, min(len(MUTATIONS), os.cpu_count() or 2))) as pool:
-                passed = list(pool.map(lambda m: scenarios_pass(m[0], m[1][1], m[1][2], tmp), enumerate(MUTATIONS)))
-        survived = [name for (name, _, _), ok in zip(MUTATIONS, passed) if ok]
-        self.assertEqual(survived, [], "Every scenario still passes with these guards removed, so none checks them")
+                results = list(pool.map(
+                    lambda m: run_scenarios(f"m{m[0]}", source.replace(m[1][1], m[1][2], 1), tmp), enumerate(MUTATIONS),
+                ))
+        survived = [name for (name, _, _), (code, output) in zip(MUTATIONS, results)
+                    if not mutation_caught(code, output, target)]
+        self.assertEqual(survived, [], "No scenario fails or errors with these guards removed, so none checks them")
 
 
 class ReviewFixLoopSkillTest(unittest.TestCase):

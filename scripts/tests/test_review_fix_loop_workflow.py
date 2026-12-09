@@ -579,7 +579,18 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("Rewording, narrowing or deleting its text counts as weakening", fix)
         self.assertIn("return the entry as `needs-decision`", fix)
         self.assertIn("A finding that the text is wrong about code that behaves correctly is fixed in the text", fix)
-        self.assertIn("No comments, doc text or names that refer to the review, a round, a finding, or an earlier fix", fix)
+        self.assertIn("Commit no code comment, doc text or identifier that refers to the review, a round, a finding, or an earlier fix", fix)
+
+    def test_the_narration_rule_covers_only_committed_files_so_replies_and_the_closing_comment_still_post(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])})
+        self.assertIsNone(r["error"])
+        scoped = "Commit no code comment, doc text or identifier that refers to the review, a round, a finding, or an earlier fix"
+        for label in ("fix r1", "resolve r2", "closing comment"):
+            text = prompt(r, label)
+            self.assertNotIn("No comments, doc text or names that refer to the review", text, label)
+            self.assertIn(scoped, text, label)
+        self.assertIn("Fixed in h1, audited at h1.", prompt(r, "resolve r2"))
 
     def test_the_fix_prompt_puts_a_needs_decision_reason_where_the_schema_has_room_for_it(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})

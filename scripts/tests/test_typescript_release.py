@@ -79,19 +79,30 @@ class ReadmeTests(unittest.TestCase):
                 self.assertNotIn(command, self.readme)
         self.assertNotIn(f"`{UPSTREAM}`", readme_section(self.readme, "Optional marketplace plugins"))
 
-    def test_update_note_names_the_replacement_and_affected_releases(self):
+    def test_update_note_names_the_retired_plugin_and_links_the_changelog(self):
+        # #344: per-release notes live in the changelog; the README keeps what still applies and links to it.
         section = readme_section(self.readme, "Update the plugin")
-        for term in (RELEASE, "typescript-practices", "typescript-review", f"0.13.0 or later, before {RELEASE}"):
-            with self.subTest(term=term):
-                self.assertIn(term, section)
+        self.assertIn(f"`claude plugin uninstall {UPSTREAM}@company`", section)
+        self.assertIn("](plugins/company-skills/CHANGELOG.md)", section)
+        self.assertNotIn(f"Release {RELEASE}", section)
 
     def test_dependency_cleanup_explains_the_error_and_orders_the_commands(self):
         section = readme_section(self.readme, "Update the plugin")
-        self.assertIn(f"0.13.0 to 0.18.0 installed `{UPSTREAM}` as a dependency", section)
         self.assertIn("cannot determine orphans", section)
         uninstall = f"`claude plugin uninstall {UPSTREAM}@company`"
         prune = "`claude plugin prune`"
         self.assertLess(section.index(uninstall), section.index(prune))
+
+    def test_changelog_names_the_replacement_and_affected_releases(self):
+        changelog = (REPO / "plugins" / "company-skills" / "CHANGELOG.md").read_text(encoding="utf-8")
+        entry = after(changelog, f"\n## {RELEASE}\n").split("\n## ", 1)[0]
+        for term in ("typescript-practices", "typescript-review", f"0.13.0 or later, before {RELEASE}",
+                     f"`claude plugin uninstall {UPSTREAM}@company`"):
+            with self.subTest(term=term):
+                self.assertIn(term, entry)
+        dependency = after(changelog, "\n## 0.18.1\n").split("\n## ", 1)[0]
+        self.assertIn(f"0.13.0 to 0.18.0 installed `{UPSTREAM}` as a dependency", dependency)
+        self.assertIn("cannot determine orphans", dependency)
 
     def test_a_missing_marker_fails_with_a_message(self):
         with self.assertRaisesRegex(AssertionError, "no longer contains 'gone'"):

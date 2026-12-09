@@ -135,10 +135,11 @@ class ReviewRulesTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertNotIn(phrase, text)
 
-    def test_the_skill_change_version_rule_covers_only_pull_requests_into_main(self):
-        # A language's ticket PRs into its integration branch leave the version bump to the main PR.
+    def test_the_skill_change_version_rule_leaves_the_version_to_the_release_pr(self):
+        # ADR 0022: only the Release PR changes the version, so a review flags a change to it, not a missing bump.
         text = flat(section(self.contributing, "Reviewing a skill change"))
-        self.assertIn("A pull request into `main` that changes a published skill bumps the version", text)
+        self.assertIn("The change leaves the version in the plugin manifests alone", text)
+        self.assertNotIn("bumps the version", text)
 
     def test_skill_change_reviews_check_for_an_approval_gate(self):
         body = section(self.contributing, "Reviewing a skill change")

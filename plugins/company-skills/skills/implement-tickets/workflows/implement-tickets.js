@@ -1,13 +1,14 @@
 export const meta = {
   name: 'implement-tickets',
-  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in a chain, an independent review posted to the PR, the Claude review routine where the repository has it, then the review-fix-loop workflow on each PR, then a run report',
-  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, routine?, agents?, planOnly?}',
+  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a wait for CI, then the review-fix-loop workflow on each PR, then a run report',
+  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
+    { title: 'Feature PR', detail: 'with more than one ticket, the feature branch with an empty first commit, and its draft feature PR into the default branch, before any build' },
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
-    { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for the Claude review routine (if any) and CI' },
+    { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for CI only, and request no review' },
     { title: 'Fix', detail: 'the review-fix-loop workflow on each PR, with the round cap (ADR 0014); each runs as its own nested workflow, so its agents show there and this phase lists none' },
-    { title: 'Stack', detail: 'rebase each branch onto the fixed branch it is stacked on, in stack order' },
+    { title: 'Stack', detail: 'rebase each branch onto the one below it in the line, set each base, then create one GitHub stack over REST' },
     { title: 'Report', detail: 'run-report with every decision and deviation' },
   ],
 }
@@ -16,7 +17,11 @@ export const meta = {
 // Arguments
 //   spec          spec issue number (required unless tickets is given)
 //   tickets       ticket issue numbers to build (default: the spec's sub-issues labelled ready-for-agent)
-//   base          integration branch every unblocked ticket branches from (default: the default branch)
+//   base          an existing feature branch to reuse, with its feature PR (default: a new feature branch for a
+//                 spec with more than one ticket, or the default branch for one ticket)
+//   featureBranch false builds a spec with more than one ticket with no feature branch or feature PR: the bottom
+//                 ticket PR targets the default branch and carries every Closes line
+//                 (ADR 0016). Default true.
 //   fixLoop       absolute path of the review-fix-loop.js copy that review-fix-loop's
 //                 scripts/stage-workflows.sh staged, which Workflow can read (required unless planOnly).
 //                 The installed workflows/review-fix-loop.js is outside Workflow's readable directories.
@@ -24,12 +29,8 @@ export const meta = {
 //                 fix loop's rules (ADR 0014).
 //   repo          owner/name (default: the repository of the working directory)
 //   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 3, as the fix loop's)
-//   waitRounds    times to wait for the Claude review routine and CI before the fix loop (default 3); also
-//                 passed to the fix loop, when given, for its CI waits on a draft
-//   routine       request and wait for the Claude review routine (default: whether the repository has
-//                 .github/workflows/claude-review.yml). When false, nothing requests a routine review or
-//                 waits for one: a haiku wait step waits for CI only, and the audit covers the
-//                 independent review, the PR's threads and CI.
+//   waitRounds    times to wait for CI before the fix loop (default 3); also passed to the fix loop, when
+//                 given, for its CI waits on a draft
 //   agents        how many agents run at once (default 4); a positive integer. The runtime's own cap
 //                 still applies on top of it.
 //   planOnly      stop after Plan and return the plan (default false)
@@ -40,8 +41,11 @@ const A = args || {}
 if (A.tickets != null && !(Array.isArray(A.tickets) && A.tickets.every(n => Number.isInteger(n) && n > 0))) {
   throw new Error(`implement-tickets needs args.tickets to be an array of issue numbers, such as [57, 58], not ${JSON.stringify(A.tickets)}`)
 }
-if (A.routine != null && typeof A.routine !== 'boolean') {
-  throw new Error(`implement-tickets needs args.routine to be true or false, not ${JSON.stringify(A.routine)}`)
+if (A.featureBranch != null && typeof A.featureBranch !== 'boolean') {
+  throw new Error(`implement-tickets needs args.featureBranch to be true or false, not ${JSON.stringify(A.featureBranch)}`)
+}
+if (A.featureBranch === false && A.base) {
+  throw new Error(`implement-tickets was given base ${JSON.stringify(A.base)}, which names a feature branch to reuse, and featureBranch false, which builds with no feature branch. Give one or the other.`)
 }
 if (A.fixLoop != null && !absolutePath(A.fixLoop)) {
   throw new Error(`implement-tickets needs args.fixLoop to be an absolute path, not ${JSON.stringify(A.fixLoop)}`)
@@ -160,12 +164,8 @@ Rules for every step of this run:
 - CI is where the checks gate. Run the checks a skill tells you to run, report their real results,
   and never claim a check passed that you did not see pass.`
 
-// The Claude review routine (.github/workflows/claude-review.yml) starts on a review request for
-// cipherstash-agent, or on a team member's comment whose first line starts "@cipherstash-agent review".
-// GitHub refuses a review request from a PR's own author, which is cipherstash-agent when this runs as it.
-const ROUTINE = `request a review from \`cipherstash-agent\` with the call that updates a pull request. If GitHub
-refuses it because cipherstash-agent wrote the PR, post a PR comment whose first line is
-"@cipherstash-agent review" instead, and record that as a deviation.`
+// The run never requests a review or waits for one (#225, ADR 0014). Its PRs stay drafts, a push to a draft
+// starts no automated review, and the repository's reviewer reviews each push once a person marks a PR ready.
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -189,6 +189,13 @@ const PLAN_SCHEMA = {
     repo: STR,
     workingRepo: STR,
     defaultBranch: STR,
+    existingStack: {
+      type: 'object',
+      properties: { kind: { type: 'string', enum: ['none', 'feature', 'ticket', 'unknown'] }, bottomBranch: STR, bottomPr: INT,
+        members: { type: 'array', items: { type: 'object', properties: { number: INT, branch: STR, base: STR }, required: ['number', 'branch', 'base'] } },
+      },
+      required: ['kind'],
+    },
     spec: { type: 'object', properties: { number: INT, title: STR, url: STR } },
     tickets: {
       type: 'array',
@@ -212,11 +219,19 @@ const PLAN_SCHEMA = {
       },
     },
     checks: STRS,
-    reviewRoutine: { type: 'boolean' },
     decisions: STRS,
     deviations: STRS,
   },
-  required: ['repo', 'defaultBranch', 'tickets', 'blockerStates', 'checks', 'reviewRoutine', 'decisions', 'deviations'],
+  required: ['repo', 'defaultBranch', 'existingStack', 'tickets', 'blockerStates', 'checks', 'decisions', 'deviations'],
+}
+
+const FEATURE_SCHEMA = {
+  type: 'object',
+  properties: {
+    branch: STR, number: INT, url: STR, headSha: STR, worktree: STR, worktreeLeft: { type: 'boolean' },
+    decisions: STRS, deviations: STRS,
+  },
+  required: ['branch', 'number', 'url', 'headSha', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
 }
 
 const BUILD_SCHEMA = {
@@ -244,7 +259,6 @@ const PR_SCHEMA = {
   type: 'object',
   properties: {
     number: INT, url: STR, headSha: STR, base: STR, draft: { type: 'boolean' },
-    reviewRequested: { type: 'boolean' },
     decisions: STRS, deviations: STRS,
   },
   required: ['number', 'url', 'headSha', 'base', 'decisions', 'deviations'],
@@ -290,13 +304,11 @@ const WAIT_SCHEMA = {
   type: 'object',
   properties: {
     headSha: STR,
-    routineReviewLanded: { type: 'boolean' },
-    routineReviewUrl: STR,
     ci: { type: 'string', enum: ['passed', 'failed', 'pending', 'none'] },
     failingChecks: STRS,
     deviations: STRS,
   },
-  required: ['headSha', 'routineReviewLanded', 'ci', 'failingChecks', 'deviations'],
+  required: ['headSha', 'ci', 'failingChecks', 'deviations'],
 }
 
 const POST_SCHEMA = {
@@ -316,12 +328,26 @@ const SYNC_SCHEMA = {
         required: ['branch', 'onto', 'result'],
       },
     },
+    stack: {
+      type: 'object',
+      properties: { number: { type: ['integer', 'null'] }, action: { type: 'string', enum: ['created', 'added', 'none', 'refused'] }, message: STR },
+      required: ['action'],
+    },
+    pullRequests: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { number: INT, branch: STR, base: STR, size: INT, draft: { type: 'boolean' }, stackNumber: { type: ['integer', 'null'] }, position: { type: ['integer', 'null'] } },
+        required: ['number', 'branch', 'base', 'size', 'draft', 'stackNumber', 'position'],
+      },
+    },
+    bottomClosuresVerified: { type: 'boolean' },
     worktree: STR,
     worktreeLeft: { type: 'boolean' },
     decisions: STRS,
     deviations: STRS,
   },
-  required: ['rebases', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
+  required: ['rebases', 'stack', 'pullRequests', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
 }
 
 const REPORT_SCHEMA = {
@@ -354,15 +380,22 @@ ${ticketScope}
    (\`gh api repos/<owner>/<name>/issues/<n>/dependencies/blocked_by\`), and from any
    "Blocked by: #n" line in its body. For each blocker, record its state, and the branch of its merged or
    open PR if it has one. State is exactly "open" or "closed"; put anything else you know in "note".
-3. Record any PR already open for a ticket (it closes or references the ticket), so the run updates it
+3. Identify the ticket's own open PR by its head branch and the work it implements. Exclude the feature PR and any other
+   ticket's PR, even when its body closes or references this ticket. Record the matching PR so the run updates it
    instead of opening a second. Record as headRepo the owner/name of the repository its head branch is in
    (\`head.repo.full_name\`); a PR from a fork has a head branch outside this repository.
 4. List the checks a change in this repository must pass, as exact commands, from AGENTS.md,
    CONTRIBUTING.md, CI workflows and the spec.
 5. Record the default branch, and as workingRepo the owner/name of the working directory's \`origin\` remote
    (\`git remote get-url origin\`), which is where the build agents fetch and push.
-6. Set reviewRoutine to whether \`.github/workflows/claude-review.yml\` exists on the default branch of the
-   repository (the Claude review routine).
+6. Before sizing this run, discover the spec's existing stack or feature PR, even if only one ticket is ready.
+   Paginate the spec's sub-issues and open PRs, including tickets outside this run. Check candidate PRs for the
+   spec and its tickets, not just the requested head branch. Read their stack membership and the stack's full
+   ordered PR list and trunk. Verify the bottom PR's head repository, branch, purpose and default-branch base.
+   Return existingStack.kind as "feature" or "ticket" with bottomBranch and bottomPr. For a ticket-bottom stack,
+   return every member from bottom to top as members, with its PR number, head branch and base. An existing unstacked
+   feature PR for this spec is also "feature". Return "none" only after confirming no match, and "unknown" if
+   requests fail, multiple stacks match, or the true bottom cannot be established.
 Return every ticket in scope, including ones that are closed or not labelled ready-for-agent, with their
 labels and state, so the run can report why it skipped them.`, { label: 'plan', phase: 'Plan', model: SONNET, schema: PLAN_SCHEMA })
 
@@ -370,18 +403,7 @@ if (!plan) throw new Error('The Plan agent failed; nothing was built')
 note(null, 'plan', 'decision', plan.decisions)
 note(null, 'plan', 'deviation', plan.deviations)
 
-const BASE = A.base || plan.defaultBranch
-// Whether the repository has the Claude review routine. Without it, nothing requests a routine review
-// or waits for one: the audit covers the independent review, the PR's threads and CI.
-// A plan that does not say counts as no routine, so a run never waits for a review that cannot come.
-const USE_ROUTINE = A.routine ?? plan.reviewRoutine === true
-if (A.routine !== undefined) {
-  note(null, 'plan', 'decision', [`Claude review routine ${USE_ROUTINE ? 'on' : 'off'}, as args.routine says.`])
-} else if (typeof plan.reviewRoutine === 'boolean') {
-  note(null, 'plan', 'decision', [`Claude review routine ${USE_ROUTINE ? 'on' : 'off'}: the plan found ${plan.reviewRoutine ? '' : 'no '}.github/workflows/claude-review.yml.`])
-} else {
-  note(null, 'plan', 'deviation', ['The plan did not report whether .github/workflows/claude-review.yml exists; Claude review routine off.'])
-}
+let BASE = A.base || plan.defaultBranch
 const REPO = plan.repo
 const sameRepo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
 const explicit = !!(A.tickets && A.tickets.length)
@@ -396,6 +418,16 @@ const inScope = plan.tickets.filter(t => {
 })
 const byNum = Object.fromEntries(inScope.map(t => [t.number, t]))
 const blockerState = Object.fromEntries(plan.blockerStates.map(b => [b.number, b]))
+// A blocker in the plan's ticket list but outside the run (closed, or not labelled ready-for-agent) that the plan
+// left out of blockerStates takes its state, and its open PR's branch, from its own ticket entry (#313). A merged PR
+// or a fork's PR gives no branch to build on.
+for (const t of plan.tickets) {
+  if (byNum[t.number] || blockerState[t.number]) continue
+  if (!inScope.some(x => x.blockedBy.includes(t.number))) continue
+  const pr = t.openPr && !t.openPr.merged && sameRepo(t.openPr.headRepo, REPO) ? t.openPr : null
+  blockerState[t.number] = { number: t.number, state: t.state, ...(pr ? { openPrBranch: pr.branch } : {}) }
+  note(null, 'plan', 'decision', [`Took the state of blocker #${t.number} (${t.state}${pr ? `, PR #${pr.number} on ${pr.branch}` : ''}) from the plan's ticket list: blockerStates had no entry for it.`])
+}
 
 // Refuse a cycle before any work starts.
 const seen = {}
@@ -408,9 +440,52 @@ function visit(n, path) {
 }
 for (const t of inScope) visit(t.number, [])
 
+// The line the stack is built in: a topological order of the blocked-by graph, blockers first, ties broken by
+// ticket number (ADR 0015).
+const line = []
+{
+  const left = new Set(inScope.map(t => t.number))
+  while (left.size) {
+    const next = [...left].filter(n => byNum[n].blockedBy.every(b => !left.has(b))).sort((a, b) => a - b)[0]
+    line.push(next)
+    left.delete(next)
+  }
+}
+// A spec with more than one ticket gets a feature branch and feature PR at the bottom of its stack, unless
+// featureBranch is false (ADR 0016). base <branch> names an existing feature branch to reuse. Without a feature
+// PR, the bottom ticket PR targets the default branch and carries every Closes line.
+const prior = plan.existingStack
+if (!prior || prior.kind === 'unknown' || (prior.kind !== 'none' && (!prior.bottomBranch || !prior.bottomPr))) {
+  throw new Error("The existing spec stack could not be verified. Nothing was built.")
+}
+if (prior.kind === 'feature' && (A.featureBranch === false || (A.base && A.base !== prior.bottomBranch))) {
+  throw new Error(`The spec already uses feature PR #${prior.bottomPr} on ${prior.bottomBranch}. Nothing was built.`)
+}
+const ticketStack = prior.kind === 'ticket'
+const previousMembers = ticketStack && Array.isArray(prior.members) ? prior.members : []
+if (ticketStack) {
+  const bottom = previousMembers[0]
+  if (A.base || A.featureBranch === true || !bottom || bottom.number !== prior.bottomPr || bottom.branch !== prior.bottomBranch
+      || new Set(previousMembers.map(p => p.number)).size !== previousMembers.length
+      || new Set(previousMembers.map(p => p.branch)).size !== previousMembers.length
+      || !previousMembers.every((p, i) => p.number > 0 && p.branch && p.base === (i ? previousMembers[i - 1].branch : plan.defaultBranch))) {
+    throw new Error(`The requested layout or membership does not match the existing stack on PR #${prior.bottomPr}. Nothing was built.`)
+  }
+  BASE = previousMembers[previousMembers.length - 1].branch
+}
+const featureBase = A.base || (prior.kind === 'feature' ? prior.bottomBranch : null)
+const FEATURE = !!featureBase || (prior.kind === 'none' && inScope.length > 1 && A.featureBranch !== false)
+const BOTTOM_TICKET = FEATURE || ticketStack ? null : line[0]
+const existingMemberFor = t => t.openPr && !t.openPr.merged && sameRepo(t.openPr.headRepo, REPO)
+  && previousMembers.find(p => p.number === t.openPr.number)
+const STACK_SIZE = previousMembers.length + inScope.filter(t => !existingMemberFor(t)).length + (FEATURE ? 1 : 0)
+const ticketBottomLabel = ticketStack ? `bottom ticket PR #${prior.bottomPr}` : `the bottom pull request, for ticket #${BOTTOM_TICKET},`
+const SPEC_NUMBER = (plan.spec && plan.spec.number) || A.spec || null
+const closesAll = [...(SPEC_NUMBER ? [SPEC_NUMBER] : []), ...line].map(n => `Closes #${n}`).join('\n')
+
 log(`${inScope.length} ticket(s) to build on ${BASE}: ${inScope.map(t => '#' + t.number).join(', ') || 'none'}`)
 if (A.planOnly || !inScope.length) {
-  return { plan, base: BASE, inScope: inScope.map(t => t.number), ledger }
+  return { plan, base: BASE, inScope: inScope.map(t => t.number), line, featureBranch: FEATURE, ledger }
 }
 // Builds fetch and push to origin of the working directory, while PRs open on the requested repository.
 const requestedRepo = A.repo || REPO
@@ -419,25 +494,90 @@ if (requestedRepo && plan.workingRepo && !sameRepo(requestedRepo, plan.workingRe
 }
 
 // ---------------------------------------------------------------------------
-// Per-ticket chain. A ticket starts once every blocker in scope has an open PR;
+// Feature PR: before any build, so the bottom of the stack exists from the start (ADR 0015).
+// ---------------------------------------------------------------------------
+let feature = null
+if (FEATURE) {
+  phase('Feature PR')
+  const owner = REPO.split('/')[0]
+  const branchStep = featureBase
+    ? `Reuse the feature branch \`${featureBase}\`: fetch both branches into their remote-tracking refs:
+\`git fetch origin +refs/heads/${plan.defaultBranch}:refs/remotes/origin/${plan.defaultBranch} +refs/heads/${featureBase}:refs/remotes/origin/${featureBase}\`.
+If \`gh api 'repos/${REPO}/pulls?state=open&head=${owner}:${featureBase}'\`
+lists a pull request from it into \`${plan.defaultBranch}\`, reuse that feature PR and update its body; otherwise open one as below.`
+    : `Run \`git fetch origin ${plan.defaultBranch}\` and create the feature branch from \`origin/${plan.defaultBranch}\`, named with a type
+prefix and the spec number, for example \`feat/${SPEC_NUMBER || line[0]}-<slug>\`. An earlier try at this step may have pushed it
+already: list \`git ls-remote --heads origin '*/${SPEC_NUMBER || line[0]}-*'\` first, and if a feature branch for this spec is
+there, check it out from origin and continue it, and reuse any pull request open from it, instead of creating a second.
+Make an empty commit (\`git commit --allow-empty\`) as the branch's first commit, signed, with the
+\`company-skills:authoring-pull-requests\` rules for commits, since GitHub opens no pull request without changes.`
+  try {
+    feature = await run(`Open the feature PR for ${SPEC_NUMBER ? `spec #${SPEC_NUMBER}` : 'this run'} of ${REPO}, before any ticket is built.
+${RULES}
+
+You are in a fresh git worktree. ${START}
+When reusing a remote feature branch, fetch it into its explicit remote-tracking ref. If a local branch with its
+name exists, verify \`git merge-base --is-ancestor <local branch> origin/<branch>\` before checkout. If that fails,
+stop and report both commits. If it passes, switch to the local branch and fast-forward with
+\`git merge --ff-only origin/<branch>\`. If no local branch exists, create it at the fetched remote tip. If checkout fails, report the
+failure and leave other worktrees alone.
+${prior.kind === 'feature' ? `Before changing any branch or PR, confirm PR #${prior.bottomPr} is still the spec's feature PR from ${prior.bottomBranch} into ${plan.defaultBranch}. Stop on any mismatch.` : ''} ${branchStep}
+Push the branch to origin. Then open the feature PR from it into \`${plan.defaultBranch}\` as a draft, with the
+\`company-skills:authoring-pull-requests\` skill for the title and body. Ticket PRs will stack on it, so it is
+place 1, the bottom of the spec's stack. When updating a reused PR, read its latest body, preserve every existing
+ticket and closing line, and append only missing entries. Keep all earlier tickets in their order and preserve unrelated prose.
+Its body:
+- closes the spec and every ticket in this run, one line each:
+${closesAll}
+- lists the tickets it will hold, in the stack's line order, bottom first:
+${line.map((n, i) => `${i + 1}. #${n} ${byNum[n].title}`).join('\n')}
+- says that the person presses Merge on the top pull request once every pull request is reviewed and green,
+  so the whole stack lands together; merging this PR alone would close the spec and its tickets with none of
+  their work in it.
+Keep it a draft and request no review. On a failure, return the reason in deviations and zero as the PR number.
+${RELEASE}
+Return the branch, the PR's number and URL, and the head commit read back from origin.`, { label: 'feature pr', phase: 'Feature PR', model: SONNET, isolation: 'worktree', schema: FEATURE_SCHEMA })
+  } catch (e) {
+    note(null, 'feature pr', 'deviation', [`The feature PR agent threw: ${e && e.message}`])
+  }
+  keepWorktree(null, 'feature pr', feature)
+  note(null, 'feature pr', 'decision', feature && feature.decisions)
+  note(null, 'feature pr', 'deviation', feature && feature.deviations)
+  if (!feature || !feature.branch || !feature.number) {
+    const details = ledger.filter(e => e.step === 'feature pr').map(e => e.text)
+    throw new Error(['The feature PR step failed; nothing was built.', ...details].join(' '))
+  }
+  if (prior.kind === 'feature' && (feature.number !== prior.bottomPr || feature.branch !== prior.bottomBranch)) {
+    throw new Error(`The feature step did not return the verified bottom PR #${prior.bottomPr}. No tickets were built.`)
+  }
+  BASE = feature.branch
+  log(`Feature PR #${feature.number} on ${feature.branch}`)
+}
+
+// ---------------------------------------------------------------------------
+// Per-ticket work. A ticket starts once every blocker in scope has an open PR;
 // it does not wait for its blockers' reviews.
 // ---------------------------------------------------------------------------
 const opened = {}   // ticket number -> Promise<{branch, pr} | null>
 const finished = {} // ticket number -> Promise<result>
 
 function baseFor(t, blockerPrs) {
-  // A ticket stacks on the branch of the ticket that blocks it. With two or more open blockers it
-  // branches from the first and merges the others in. A blocker outside the run stacks on its open PR's
-  // branch, or on BASE once merged or closed.
-  const branches = []
+  // A ticket builds on the branch of its blocker that comes last in the line, so no branch merges another in
+  // (#252); the Stack phase then rebases it onto the ticket just below it. A blocker outside the run sits below
+  // the line: the ticket builds on its open PR's branch, or on BASE once it is merged or closed.
+  let base = null
+  let at = -2
   for (const b of t.blockedBy) {
-    if (blockerPrs[b]) branches.push(blockerPrs[b].branch)
+    let branch = null
+    let place = -1
+    if (blockerPrs[b]) { branch = blockerPrs[b].branch; place = line.indexOf(b) }
     else if (!byNum[b]) {
       const s = blockerState[b]
-      if (s && s.state === 'open' && s.openPrBranch) branches.push(s.openPrBranch)
+      if (s && s.state === 'open' && s.openPrBranch) branch = s.openPrBranch
     }
+    if (branch && place > at) { base = branch; at = place }
   }
-  return { base: branches[0] || BASE, mergeIn: branches.slice(1) }
+  return { base: base || BASE }
 }
 
 function openTicket(t) {
@@ -465,28 +605,40 @@ function openTicket(t) {
       }
       blockerPrs[b] = r
     }
-    const { base, mergeIn } = baseFor(t, blockerPrs)
+    const base = existingMemberFor(t)?.base || baseFor(t, blockerPrs).base
     // A merged PR is history: a new PR continues the ticket. A PR whose branch is in another repository
     // (a fork), or whose repository the plan did not report, is not this run's to push to.
     let openPr = t.openPr && !t.openPr.merged ? t.openPr : null
+    if (openPr && feature && (openPr.number === feature.number || openPr.branch === feature.branch)) {
+      note(t.number, 'build', 'decision', [`The plan matched the feature PR #${feature.number} to this ticket. Locate the ticket's own branch and PR instead.`])
+      openPr = null
+    }
     if (openPr && !sameRepo(openPr.headRepo, REPO)) {
       note(t.number, 'build', 'decision', [`Did not continue PR #${openPr.number}: its branch is in ${openPr.headRepo || 'a repository the plan did not report'}, not ${REPO}.`])
       openPr = null
     }
 
     // Build: tdd in its own worktree.
+    const fetchBranches = [base]
+    const fetchRefs = openPr
+      ? [...new Set([...fetchBranches, openPr.branch])].map(branch => `+refs/heads/${branch}:refs/remotes/origin/${branch}`)
+      : fetchBranches
     const build = await tryRun(t.number, 'build', `Implement ticket #${t.number} ("${t.title}") of ${REPO} with test-driven development.
 ${RULES}
 
 Ticket: ${t.url || '#' + t.number}. ${plan.spec ? `Spec: #${plan.spec.number} (${plan.spec.url || ''}).` : ''}
 Read the ticket and spec in full before you write code. Their acceptance criteria define done.
 
-Branch: you are in a fresh git worktree. ${START} Then run \`git fetch origin ${base}${mergeIn.map(b => ' ' + b).join('')}\`, then create a
-branch for this ticket from \`origin/${base}\`${openPr ? `, or check out the existing PR branch \`${openPr.branch}\` and continue it` : ''}.
-Name it with a type prefix and the ticket number, for example \`feat/${t.number}-<slug>\`.
+Branch: you are in a fresh git worktree. ${START} Then run \`git fetch origin ${fetchRefs.join(' ')}\`, then ${openPr ? `check out the existing PR branch \`${openPr.branch}\` from \`origin/${openPr.branch}\`.
+If no local branch exists, create it with \`git switch -c ${openPr.branch} origin/${openPr.branch}\`.
+Otherwise run \`git switch ${openPr.branch}\`, then \`git merge-base --is-ancestor HEAD origin/${openPr.branch}\`.
+If either command fails, leave the branch alone and return blocked before building or pushing: report the Git error
+or the local-only commits. If both succeed, run \`git merge --ff-only origin/${openPr.branch}\` before building.` : `create a
+branch for this ticket from \`origin/${base}\`. Name it with a type prefix and the ticket number, for example \`feat/${t.number}-<slug>\`.
 An earlier try at this step may have pushed already: list \`git ls-remote --heads origin '*/${t.number}-*'\` first. If a
-branch for this ticket already exists on origin, check it out and continue it instead of creating a second one.
-${mergeIn.length ? `This ticket has more than one blocker: merge ${mergeIn.map(b => '`origin/' + b + '`').join(', ')} into your branch first.` : ''}
+branch for this ticket already exists on origin, check it out and continue it instead of creating a second one.`}
+${feature ? `Exclude the feature branch \`${feature.branch}\` from ticket branch discovery.` : ''}
+Never change the version in the plugin manifests.
 
 How to work (this is the mattpocock-skills:implement procedure, which agents cannot invoke themselves):
 1. Invoke the \`mattpocock-skills:tdd\` skill and follow it: red, green, refactor, at the seams the ticket
@@ -530,19 +682,22 @@ ${openPr ? `PR #${openPr.number} is already open for it: update that one.` : `An
 Use the \`company-skills:authoring-pull-requests\` skill for the title and body, with two changes for a stack:
 its <base> is \`${build.base}\` for both the signature range and the PR, and a stacked branch is never
 re-signed by rebase (if a commit needs a new signature, record a deviation instead).
-The body links the ticket (Closes #${t.number}), says where the PR sits in the stack, and marks each
-acceptance criterion met or open, from this build record:
+The body marks each acceptance criterion met or open, from this build record:
 ${JSON.stringify({ criteria: build.criteria, checks: build.checks }, null, 2)}
-${build.base === plan.defaultBranch ? '' : BASE === plan.defaultBranch
-  ? `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, so \`Closes #${t.number}\` links it to the ticket only once the PR is retargeted to \`${plan.defaultBranch}\`, as the PR below it merges.
-Keep the line and make no other linking call: no GraphQL, and no \`company-skills:linking-github-issues\` call.
-In the body, say the PR links to the ticket on that retarget. Never say it is already linked or linked separately.
+${STACK_SIZE > 1 ? "Keep any verified position in the existing PR body. The Stack phase fills in each position from GitHub after membership is confirmed.\n" : ''}${t.number === BOTTOM_TICKET
+  ? `Before updating an existing PR, verify the actual bottom PR from GitHub and its base against the default branch.
+If this is not that bottom, or the base is different, leave the closing lines alone and report the mismatch.
+For the verified bottom, read its latest body, preserve every existing ticket and closing line, and append only missing entries.
+It closes the spec and every ticket in this run, one line each:
+${closesAll}
 `
-  : `The PR's base is \`${build.base}\`, not the default branch \`${plan.defaultBranch}\`, and this run's PRs end on \`${BASE}\`, so \`Closes #${t.number}\` never links it.
-After the PR is open, use the \`company-skills:linking-github-issues\` skill to link it as the pull request that closes ticket #${t.number}
-(\`addCloseIssueReferences\`), and read the link back. If the skill cannot make the link, record a deviation and say so in the body. Never say it is linked unless the read-back shows it.
-`}Keep it a draft. ${USE_ROUTINE ? `Then start the Claude review routine: ${ROUTINE}
-Record whether the request went through.` : 'This repository has no Claude review routine: request no review.'}`, {
+  : `It keeps \`Closes #${t.number}\`, and says that ${FEATURE ? `feature PR #${feature.number}` : ticketBottomLabel} closes ticket #${t.number}: GitHub links a
+closing keyword only while a pull request targets the default branch, and this PR merges with the whole stack.
+For a run without a feature PR, hold any claim about who closes this ticket until the named bottom PR is verified
+against GitHub's stack (or the planned default-branch PR before stack creation) and its body contains this closing line.
+Make no other linking call (no GraphQL, and no \`company-skills:linking-github-issues\` call), and never say this PR is linked.
+`}Keep it a draft. Request no review from anyone: the repository's automated reviewer reviews the PR once a
+person marks it ready.`, {
       label: `pr #${t.number}`, phase: 'Build', model: SONNET, schema: PR_SCHEMA,
     })
     if (!pr) { note(t.number, 'pr', 'deviation', ['The PR agent failed.']); return null }
@@ -589,7 +744,7 @@ not review as limits. ${HANDOFF}`, {
       note(t.number, 'review', 'deviation', review.limits.map(l => `Review limit: ${l}`))
       reviewFindings = review.findings
     } else {
-      note(t.number, 'review', 'deviation', [`The independent review agent failed; the fix loop audits only ${USE_ROUTINE ? 'the routine review, PR threads and CI' : 'PR threads and CI'}.`])
+      note(t.number, 'review', 'deviation', [`The independent review agent failed; the fix loop audits only the PR's threads and CI.`])
     }
 
     // The fix loop audits only the feedback on the PR, so the independent review is posted there first.
@@ -623,35 +778,21 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
       }
     }
 
-    // Wait for CI on the PR's first head, and for the Claude review routine's review when it is on, so
-    // the fix loop's first audit sees them. The fix loop never requests a review, and on a draft it waits
-    // for CI only. Polling is haiku's job, so this step runs with the routine off too.
+    // Wait for CI on the PR's first head, so the fix loop's first audit sees it. Nothing requests a review or
+    // waits for one: the PR is a draft, and a push to a draft starts no automated review. Polling is haiku's job.
     let wait = null
     for (let w = 1; w <= WAIT_ROUNDS; w++) {
-      const got = await tryRun(t.number, 'wait', USE_ROUTINE ? `Check pull request #${pr.number} of ${REPO} for the Claude review routine's review and CI.
-Do not change anything except as step 1 says.
-1. If no review from \`cipherstash-agent\` is requested or submitted for head ${head}, and no comment whose
-   first line starts "@cipherstash-agent review" was posted after that head was pushed, start the Claude
-   review routine: ${ROUTINE}
-2. Wait up to 15 minutes for a submitted review from the routine whose commit is the PR's current head, and
-   for its check runs to finish. Use the Monitor tool with an until-loop if you have one. Otherwise check
-   with Bash, \`sleep 120\` between checks. If waiting is blocked, check once and return.
-3. Return the current head, whether that review landed (and its URL), CI's state and the failing checks.`
-        : `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
+      const got = await tryRun(t.number, 'wait', `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
 1. Wait up to 15 minutes for the check runs on the PR's current head to finish. Use the Monitor tool with an
    until-loop if you have one. Otherwise check with Bash, \`sleep 120\` between checks. If waiting is
    blocked, check once and return.
-2. Return the current head, CI's state and the failing checks. Return routineReviewLanded false: this
-   repository has no Claude review routine.`, {
+2. Return the current head, CI's state and the failing checks.`, {
         label: `wait #${t.number}.${w}`, phase: 'Review', model: HAIKU, schema: WAIT_SCHEMA,
       })
       if (!got) continue
       wait = got
       note(t.number, 'wait', 'deviation', wait.deviations)
-      if ((wait.routineReviewLanded || !USE_ROUTINE) && wait.ci !== 'pending') break
-    }
-    if (USE_ROUTINE && (!wait || !wait.routineReviewLanded)) {
-      note(t.number, 'wait', 'deviation', [`The Claude review routine had not reviewed ${head} after ${WAIT_ROUNDS} waits; the fix loop audits without it.`])
+      if (wait.ci !== 'pending') break
     }
     if (!wait) note(t.number, 'wait', 'deviation', [`No wait agent reported CI on ${head}; the fix loop checks it.`])
 
@@ -670,7 +811,7 @@ Do not change anything except as step 1 says.
     if (!loop) {
       return {
         ticket: t.number, status: 'not fixed', ci: (wait && wait.ci) || 'unknown',
-        pr: pr.url, branch: o.branch, base: o.base, head, criteriaOpen, openFindings: [], fixLoop: null,
+        pr: pr.url, prNumber: pr.number, branch: o.branch, base: o.base, head, criteriaOpen, openFindings: [], fixLoop: null,
       }
     }
     for (const e of loop.ledger || []) note(t.number, `fix loop: ${e.step}`, e.kind, [e.text])
@@ -696,7 +837,7 @@ Do not change anything except as step 1 says.
         : loop.stop !== 'nothing open' ? `stopped: ${loop.stop}`
         : ciOk ? 'clean' : `ci ${ci}`,
       ci,
-      pr: pr.url, branch: o.branch, base: o.base, head: loop.head || head,
+      pr: pr.url, prNumber: pr.number, branch: o.branch, base: o.base, head: loop.head || head,
       criteriaOpen,
       openFindings,
       fixLoop: {
@@ -715,57 +856,81 @@ Do not change anything except as step 1 says.
 }
 
 const results = await Promise.all(inScope.map(t => finishTicket(t).catch(async e => {
-  note(t.number, 'run', 'deviation', [`Ticket chain threw: ${e && e.message}`])
+  note(t.number, 'run', 'deviation', [`Ticket work threw: ${e && e.message}`])
   // A PR that opened before the throw stays in the result, so the report still names it.
   const o = opened[t.number] ? await opened[t.number].catch(() => null) : null
   return o
-    ? { ticket: t.number, status: 'failed', pr: o.pr.url, branch: o.branch, base: o.base, head: o.pr.headSha }
+    ? { ticket: t.number, status: 'failed', pr: o.pr.url, prNumber: o.pr.number, branch: o.branch, base: o.base, head: o.pr.headSha }
     : { ticket: t.number, status: 'failed' }
 })))
 
 // ---------------------------------------------------------------------------
-// Stack: fixes move up by rebasing each branch onto the branch it is stacked on (ADR 0015).
-// One agent, in stack order, after every chain is done, so no two agents race.
+// Stack: one line, bottom first: the feature PR (if any), then each ticket PR in line order. One agent rebases each
+// branch onto the one below it, sets each base, then creates one GitHub stack over REST (ADR 0015, #284).
+// It runs after every ticket is done, so no two agents race, and every base is final before the stack exists.
 // ---------------------------------------------------------------------------
-const stacked = results.filter(r => r.branch && r.base !== BASE)
+const entries = previousMembers.map((p, i) => ({ place: i + 1, pr: p.number, branch: p.branch, base: p.base, stackBase: p.base }))
+if (feature) {
+  entries.push({ place: 1, pr: feature.number, branch: feature.branch, base: plan.defaultBranch, stackBase: plan.defaultBranch, feature: true })
+}
+for (const n of line) {
+  const r = results.find(x => x.ticket === n)
+  if (!r || !r.branch || !r.prNumber || entries.some(e => e.pr === r.prNumber)) continue
+  const below = entries.length ? entries[entries.length - 1].branch : r.base
+  entries.push({ place: entries.length + 1, ticket: n, pr: r.prNumber, branch: r.branch, base: r.base, stackBase: below })
+}
 let sync = null
-if (stacked.length) {
+let stack = null
+if (entries.length !== STACK_SIZE || results.some(r => !r.prNumber || !r.branch)) {
+  note(null, 'stack', 'deviation', ['A planned ticket has no pull request. The Stack phase cannot publish the complete line.'])
+} else if (entries.length > 1) {
   phase('Stack')
-  const order = []
-  const done = {}
-  const add = n => { if (done[n] || !byNum[n]) return; done[n] = 1; byNum[n].blockedBy.forEach(add); order.push(n) }
-  inScope.forEach(t => add(t.number))
-  const edges = order
-    .map(n => results.find(r => r.ticket === n))
-    .filter(r => r && r.branch)
-    .map(r => ({ ticket: r.ticket, branch: r.branch, base: r.base }))
-  sync = await tryRun(null, 'stack', `Rebase fixes up the PR stack of ${REPO}, in this order. Each entry's branch is stacked on its base.
+  sync = await tryRun(null, 'stack', `Line up the pull requests of ${REPO} in one line and create one GitHub stack from them.
+The entries below run from the bottom of the stack to the top. Each entry's branch must sit on its stackBase, the
+branch of the entry below it; the bottom entry's stackBase is the stack's trunk. \`base\` is the PR's base now.
 ${RULES}
 
-${JSON.stringify(edges, null, 2)}
+${JSON.stringify(entries, null, 2)}
 
-Follow the \`company-skills:stacking-pull-requests\` skill's rules for a rebase: \`commit.gpgsign\` must print \`true\`
-(otherwise rebase nothing, and record it), the signature check runs before each push, and you never write a bare \`--force\`.
-Its one-push procedure is for a single line of branches. This stack can branch, so rebase and push one entry at a time, as below.
-While processing the entries, work on a detached HEAD so each stack branch stays available to other worktrees.
-${START} Then run \`git fetch origin\`, and record \`git rev-parse origin/<branch>\` for every branch and base above. Then, for
-each entry in order, where its base is not \`${BASE}\`:
-- Run \`git fetch origin\`, so its base is GitHub's current commit. If \`origin/<branch>\` is no longer its recorded commit,
-  someone else pushed: record "push refused" with their commits, mark every entry stacked on it "skipped", and go on with the others.
-- If the branch already contains \`origin/<base>\`, it is "up to date".
-- If \`git rev-list --merges origin/<base>..<its recorded commit>\` prints anything, a second blocker was merged into the branch.
-  A rebase would copy that blocker's commits or keep a stale merge, so do not rebase it: record it as "skipped" with the
-  merge commit, mark every entry stacked on it "skipped", and go on with the others.
-- Otherwise start from GitHub's copy, never a stale local one, detached: \`git switch --detach origin/<branch>\`, which
-  the check above found is still its recorded commit, then \`git rebase origin/<base>\`. Git skips the commits whose
-  change \`origin/<base>\` already has.
-- If the rebase conflicts, run \`git rebase --abort\` and record the branch, the commits and the files that conflict.
-  Never resolve a conflict. Mark every entry stacked on that branch "skipped", and go on with the others.
-- Rerun the checks (${plan.checks.map(c => '`' + c + '`').join('; ') || 'the repository checks'}), then push with
-  \`git push --force-with-lease=<branch>:<its recorded commit> origin HEAD:refs/heads/<branch>\`, and return the pushed
-  commit as that rebase's headSha. If GitHub refuses the push, someone else pushed: record "push refused" with their
-  commits, and mark every entry stacked on it "skipped".
-Do not change \`${BASE}\`. After the last entry, follow the release step below.
+Follow the \`company-skills:stacking-pull-requests\` REST path (references/rest.md) for worktree ownership,
+origin host selection, preflight, signatures and publication. ${START}
+Worktrees reported by returned workers in this run: ${JSON.stringify(worktreesLeft)}.
+
+1. Before changing any ref, read each PR's current head, base, and stack. If any is already in a stack,
+   read the full ordered membership and trunk from \`gh api repos/${REPO}/stacks/<stack number>\`.
+   If membership or the current top cannot be verified, stop before changing anything and report the missing evidence.
+   Keep every existing member in its current position, including members outside this run. Append new
+   PRs after the actual current top in the input's relative order. Derive new bases from that complete line.
+   Stop if the existing trunk, bottom, order of overlapping PRs, or stack numbers disagree; never open a second stack.
+2. Run \`git worktree list\`; inspect detached worktrees for a rebase or bisect holding any branch.
+   Apply the skill's ownership check before any rewrite or push. Stop on a branch held by another person's
+   worktree. Detach only a worktree this session owns whose worker returned. Record the path and status.
+3. Use the REST reference's original tips and explicit leases. Run \`git fetch origin\` and record every tip before rewriting;
+   require each existing local branch OID to equal its recorded remote OID exactly. Stop on a mismatch,
+   preserving unpublished work. Check ancestry and signing
+   before changes. For each branch that needs to move, use its original fork and the prepared tip below:
+   \`git rebase --onto <prepared tip below> <original fork>\`. Follow the reference's check for rewritten
+   lower commits. Stop if the fork cannot be established, or a merge would require replaying another blocker.
+   On a conflict run \`git rebase --abort\`. Never resolve a conflict. Stop without publishing any branch.
+4. Prepare every rebase locally and verify every adjacent pair, the signatures, and the repository checks
+   (${plan.checks.join(', ') || 'the repository checks'}). Before changing bases, publish all rewritten tips
+   together with one \`git push --atomic\` to origin and one explicit \`--force-with-lease\` per branch,
+   using the pre-rewrite OIDs. On refusal stop and record the diagnostic. Verify the published OIDs.
+   Return a rebased headSha only for a verified published commit. Never publish a prefix on failure.
+5. For new members only, set each changed base using \`gh api --method PATCH repos/${REPO}/pulls/<number> -f base=<stackBase>\`.
+   Create the complete line using \`gh api --method POST repos/${REPO}/stacks\` or append new PRs using
+   \`gh api --method POST repos/${REPO}/stacks/<stack number>/add\` as the REST reference says.
+   On refusal stop changes, return "refused" and the diagnostic, and report each successful earlier change.
+6. Read back every pull request's \`stack\` field and the complete stack membership, including members outside
+   this run. If the full stack or its top cannot be read back, record a deviation and return no verified members. Return each member's PR number, branch, base, draft state, stackNumber, size and position in order.
+   When membership matches the complete intended line, update each PR body this run owns with its verified
+   position and total size, preserving existing content and closing lines. Report any failure.
+${ticketStack ? `7. Reconfirm the bottom ticket PR #${prior.bottomPr} from ${prior.bottomBranch} into ${plan.defaultBranch}.
+   Read its latest body, preserve every existing ticket and closing line, and append only missing tickets and
+   the following closing lines. Read back the body and return bottomClosuresVerified true only if every
+   requested closing line is present on that bottom. If the read or update fails, report it and return false.
+${closesAll}` : ''}
+After the last entry, follow the release step below.
 ${RELEASE}`, {
     label: 'sync stack', phase: 'Stack', model: OPUS, isolation: 'worktree', schema: SYNC_SCHEMA,
   })
@@ -773,6 +938,13 @@ ${RELEASE}`, {
   if (sync) {
     note(null, 'stack', 'decision', sync.decisions)
     note(null, 'stack', 'deviation', sync.deviations)
+    const st = sync.stack || { action: 'none' }
+    stack = { number: st.number ?? null, action: st.action, pullRequests: sync.pullRequests || [] }
+    if (st.action === 'refused') {
+      note(null, 'stack', 'deviation', [`GitHub refused the stack call: ${st.message || 'no message'}. Inspect the reported branch tips, bases and membership before retrying.`])
+    } else if (st.action === 'none' && !(sync.pullRequests || []).some(p => p.stackNumber)) {
+      note(null, 'stack', 'deviation', ['The Stack phase made no GitHub stack, and no pull request reports one.'])
+    }
     // A rebase pushed after the fix loop moves that ticket's head to a commit no review saw and whose CI is
     // unknown, so the ticket is no longer clean.
     const plainBranch = b => String(b || '').trim().replace(/^origin\//, '')
@@ -786,7 +958,7 @@ ${RELEASE}`, {
       note(r.ticket, 'stack', 'deviation', [`The stack sync rebased ${m.branch} onto ${m.onto} at ${m.headSha}, after the fix loop: no review saw that commit and its CI is unknown.`])
     }
   } else {
-    note(null, 'stack', 'deviation', ['The stack sync agent failed; fixes were not rebased up the stack.'])
+    note(null, 'stack', 'deviation', ['The stack sync agent failed. GitHub membership and any changes it made are unverified.'])
   }
 }
 
@@ -796,20 +968,40 @@ ${RELEASE}`, {
 phase('Report')
 const summary = {
   repo: REPO, spec: plan.spec || null, base: BASE,
+  featurePr: feature ? { number: feature.number, url: feature.url, branch: feature.branch } : null,
+  line,
   tickets: results,
   skipped: plan.tickets.filter(t => !byNum[t.number]).map(t => t.number),
-  stackSync: sync ? sync.rebases : null,
+  stack,
   worktreesLeft,
+  stackSync: sync ? sync.rebases : null,
 }
+// GitHub's full readback must account for every planned PR, including when older stack members
+// precede new work on a rerun. A success response from create/add alone cannot authorize a merge.
+const members = stack ? stack.pullRequests : []
+const expected = new Set(entries.map(e => e.pr))
+const plannedMembers = members.filter(p => expected.has(p.number))
+const singleReady = prior.kind === 'none' && STACK_SIZE === 1 && entries.length === 1 && entries[0].base === plan.defaultBranch
+const stackReady = STACK_SIZE > 1 && entries.length === STACK_SIZE && stack && stack.number > 0
+  && stack.action !== 'refused' && members.length >= STACK_SIZE && members[0].number === entries[0].pr
+  && new Set(members.map(p => p.number)).size === members.length
+  && members.every((p, i) => p.stackNumber === stack.number && p.size === members.length && p.position === i + 1
+    && p.branch && p.base === (i ? members[i - 1].branch : plan.defaultBranch))
+  && plannedMembers.length === entries.length
+  && plannedMembers.every((p, i) => p.number === entries[i].pr && p.branch === entries[i].branch)
+  && (!ticketStack || sync.bottomClosuresVerified === true)
+  && sync.rebases.every(m => m.result === 'up to date' || m.result === 'rebased')
+const bottomAlone = FEATURE ? `feature PR #${feature.number}` : ticketBottomLabel
 const report = await tryRun(null, 'report', `Write the run report for this implementation run with \`company-skills:run-report\`.
 The run was unattended. Every entry below is a decision or a deviation from it; report each one with its
 analysis and impact. Entries whose step starts "fix loop:" come from the review-fix-loop run on that ticket's PR.
-Then, for the person: each PR, its place in the chain, its CI state and open findings; for each PR, what its
+Then, for the person: ${STACK_SIZE > 1 ? `the stack number, and each pull request from the bottom up, with its base, draft state and place as GitHub reports them
+(summary.stack.pullRequests; if there is no stack, say so and why), its CI state and open findings` : 'the pull request, its CI state and open findings'}; for each PR, what its
 fix loop did (fixLoop: why it stopped, its rounds and cap, the findings that came back, the findings that need
 a person's decision, the minor and pre-existing findings it reported and never fixed, the feedback from outside
 the trusted sources, the fixes no automated review looked at, and links to its own run report and PR comment);
-the merge order for the stack; each agent worktree the run may have left (worktreesLeft), with its path, and that
-\`git worktree remove <path>\` removes it once nothing in it is needed; and what waits on them (decisions, reviews, merges).
+${stackReady ? `the order to mark pull requests Ready: bottom up, so no draft sits below a ready one; the merge instruction: press Merge on the top pull request once every pull request is reviewed and green, so the whole stack lands together; and why: never merge ${bottomAlone} alone, because it carries the Closes lines, so merging it alone would close issues without the rest;` : singleReady ? 'that the person marks it Ready and merges it once it is reviewed and green;' : 'tell the person to keep the PRs in draft and hold the merge: the complete intended line was not verified. Identify every missing PR or failed step;'}
+each retained worktree and its path from worktreesLeft, and what waits on the PRs (decisions, reviews, merges).
 Do not change any code, PR, or issue.
 
 Summary:

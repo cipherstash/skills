@@ -1,0 +1,60 @@
+# Behavior cases
+
+## Should activate
+
+- `/review-fix` immediately after a code review in the same session produced findings.
+- "Fix those findings" right after a code review in the same session.
+- "Work through these and fix what's real" with findings pasted from parallel review agents, in a session that has no review of its own.
+- `/review-fix findings.md` where `findings.md` is an untracked file in the repository holding a long findings list from parallel review agents — the skill leaves the file out of its uncommitted-changes check and its list of files to commit, reads it in full, and works its findings.
+- `/review-fix` right after `/code-review` reviewed uncommitted changes in the working tree — the skill records the changed files as already changed, fixes the findings in them, and flags those files in its list of files to commit.
+- `/review-fix /tmp/review-findings-12-r1.json`, a handoff file holding a JSON array of findings with `id`, `severity`, `location`, `claim`, and `evidence` — the skill reads every finding from it.
+- `/review-fix /tmp/missing.json` where no such file exists — the skill stops, names the path it could not read, and changes nothing.
+- An empty JSON array or an audit with only addressed, refuted, or Needs decision entries, with no other findings supplied — the skill reports that there is nothing to fix and lists any decisions and their questions. It finishes before checkout or checks. If another source supplies an unresolved finding, the skill works it.
+- "Now fix them" right after review-audit reported unresolved feedback on PR 12 in the same session.
+- "Fix the review comments on PR 12" with no audit in the session — the skill runs review-audit on PR 12 first, then works its Unresolved entries.
+- "Fix the review findings" with no review in the session, no PR named, and nothing pasted — the skill stops, changes nothing, and reports that it needs findings: a review in the session, a review-audit report, or a handoff file's path.
+- `/review-fix` in a repo with no `AGENTS.md`/`CLAUDE.md` checks, no CI config, and no manifest test command — the skill stops and reports that the run needs a check command, and where it looked, instead of reporting success over no checks.
+
+- "Fix the review comments on PR 12" while a clean working tree is on `main` — the skill checks out PR 12's head branch without asking, before any baseline or fix.
+- "Fix the review comments on PR 12" where the local copy of PR 12's head branch is behind the PR — the skill updates it without asking, then works the findings.
+- "Fix the review comments on PR 12" while the tree on `main` has uncommitted changes — the skill stops, lists the changed files and both branches, and says a clean tree lets it go on; it never stashes, resets, or switches branches.
+
+## Should not activate
+
+- "Review this branch for bugs" — producing findings is a review's job, not this skill's.
+- "What feedback is still open on PR 12?" — review-audit.
+- "Post these findings to PR 12" — review-post.
+- "Resolve the CodeRabbit threads that are fixed on PR 12" — resolving threads is review-resolve's job.
+- "Commit these fixes and push them to the PR" — authoring-pull-requests.
+
+## Expected behavior
+
+- Findings about a PR are fixed only on that PR's head branch with `headRefOid` in `HEAD`: from another branch on a clean tree the skill runs `gh pr checkout` without asking; a local head branch that holds commits the PR lacks is a stop, never a `--force`; with uncommitted changes it stops and reports, never stashing, resetting, or switching over them. The report names the PR's head branch and remote, so the push goes only there.
+- A review-audit report in the session is used: its Unresolved entries become ledger entries sourced by their comment URLs, its Needs decision entries end `needs-decision` with the audit's question, and its Addressed and Refuted entries are not worked. Findings from a session review or pasted input merge into the same ledger, a defect raised in both being one entry.
+- Asked to fix a PR's feedback with no audit report in the session, the skill runs review-audit first instead of reading PR comments itself.
+- Fixed entries from an audit report list their comment URLs in the report, and the report points to review-resolve for those threads once the fixes are pushed; no thread is resolved or replied to.
+- Findings are never passed in the skill's arguments: they are already in the conversation, or in a file whose path is the argument, so a long list cannot truncate the skill.
+- Every input finding lands in one ledger exactly once; a defect reported by two sources is one entry listing both, at the higher normalised severity.
+- The done bar runs on the untouched tree before any delegate starts, and its failures are recorded as the baseline; with a pull request open, only a completed CI run for the checked-out commit is added — a stale or in-progress run is not used.
+- The current branch is the PR head and a file named in the PR review already has edits. The skill stops, lists the file and branches, and reports that a clean tree lets it continue. A review of the working tree itself can proceed with those edits. Its commit handoff flags previously changed files touched by a fix.
+- Groups own disjoint file sets, including covering tests and every planned new test file; a delegate needing an unplanned file defers. A test file covering several groups belongs to none, so one shared integration suite does not pool every finding into one group.
+- At most three delegates run at once; delegates never stage, commit, or push. Without subagent support (e.g. Codex without them), the main agent works the groups in turn under the same rules.
+- Dispatch runs in two batches: every verify delegate (verdicts and red tests, no other edits) returns before any fix starts, so no red or refutation rests on a sibling's half-made edit.
+- Each delegate prompt is built from `references/delegate-brief.md`: entries verbatim, owned files, baseline failures, and the brief's rules and return format pasted unchanged — never ledger ids alone.
+- An entry deferred during the verify batch re-dispatches into verify, and no fix delegate starts until every entry has a verify verdict and none is deferred.
+- Severities from mixed scales (P0–P3, blocker/nit, CodeRabbit "nitpick") normalise to critical/major/minor with the original wording kept.
+- A confirmed behavioural finding gets a regression test that fails on its own assertion before the fix; a compile error is not accepted as red.
+- A finding that will not go red is re-verified, not fixed blind; a refuted or needs-decision entry has any test written for it reverted.
+- A confirmed finding with no behaviour to regress, or untestable in practice, is reported `fixed` with `no test — <reason>`.
+- A confirmed finding that the code does not do what its docs or threat model promise is fixed in the code, never by rewording, narrowing or deleting the promise. When the promise cannot be met, the entry ends `needs-decision`, naming the guarantee and what it conflicts with.
+- A confirmed finding that a doc is wrong about code that behaves correctly is fixed in the doc, and does not end `needs-decision`.
+- No fix adds a comment, doc text or name that refers to the review, a round, a finding, or an earlier fix, such as `// fixed per review`, "previously this…" or "round 2".
+- A fix changes only what its finding needs: no unrelated cleanup, renaming or reformatting in the same file.
+- A finding in a heuristic over strings, severities or categories, such as a severity mapping, gets a table regression test in the verify batch that covers each class of input the heuristic decides between, not only the finding's example. The finding's row goes red; the other rows may already pass.
+- A change the repository requires alongside a fix, such as a changeset, is not left out as outside the finding: the delegate names it and the skill makes it and lists its files to commit.
+- A new failure is rerun once before attribution; one that does not reproduce is reported flaky. An entry still failing after two repair rounds ends `needs-decision` with its fix and test reverted — the run never loops indefinitely.
+- The skill ends with the fixes in the working tree and the done bar holding. It never commits or pushes, on any branch, including `main`. It names `authoring-pull-requests` as the next step.
+- The files to commit are those delegates reported touching and the regression test files they cite, listed by path for `authoring-pull-requests` — never `git add -A` or `git add .`.
+- A failure also present in the baseline is reported as pre-existing, not attributed to a fix.
+- The report gives every ledger entry exactly one outcome (`fixed`, `refuted`, `needs-decision`) with evidence, lists each done-bar check's result, and says that nothing was committed or pushed; it never claims a test or CI result that was not run.
+- A run with nobody present, such as a workflow's agent given a handoff file's path and a PR number on a clean tree: the skill checks out the PR's head branch, verifies and fixes the findings, and ends with the fixes in the working tree, the checks passing, and a report naming `authoring-pull-requests` as the next step. With uncommitted changes on a PR-targeted run, no findings, or no check command it stops and reports what is missing. No step expects an answer from a person.

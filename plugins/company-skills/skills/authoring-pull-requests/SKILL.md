@@ -1,6 +1,6 @@
 ---
 name: authoring-pull-requests
-description: Takes finished work from the working tree to a draft pull request on a CipherStash GitHub repository — a type-prefixed branch, signed conventional commits that explain why, the repository's own pre-PR checklist and lint/build/test commands, and a plain-language PR body (Summary, Changes, Verification, Related, Review notes) with honest verification. Use when committing work, opening or updating a pull request, writing a PR title or body, re-signing or rebasing a branch that has an open PR, or asked to "ship", "push this up", or "raise a PR". Opens PRs as drafts and never merges, closes, or marks one ready without being asked. Not for addressing or auditing review comments on an existing PR (address-code-review, audit-pr-feedback) or for filing GitHub issues (filing-github-issues).
+description: "Takes finished work from the working tree to a draft pull request on a CipherStash GitHub repository: branch, signed commits, the repository's own checks, and a plain-language PR body. Use when committing work, opening or updating a pull request, writing a PR title or body, re-signing or rebasing a branch with an open PR, or asked to ship work or push it up for review. Not for fixing or auditing review findings (review-fix, review-audit), filing GitHub issues (filing-github-issues), or a stack of pull requests that each need the one below (stacking-pull-requests)."
 ---
 
 # authoring-pull-requests
@@ -10,11 +10,13 @@ Turn finished work into a branch, signed commits, and a draft pull request a rev
 ## Inputs
 
 - **The work**: uncommitted changes or local commits in the user's repository.
-- **The issue** it serves, if any: a GitHub issue number or URL. Ask when the user mentions one without naming it; otherwise proceed without one.
-- **Ready or draft**: draft unless the user explicitly says "open it ready" or "mark it ready".
+- **The issue** it serves, if any: a GitHub issue number or URL, from the request or the conversation. When an issue is mentioned but not named, proceed without one, and say in the report that no issue was linked and why.
+- **Ready or draft**: draft unless the request explicitly says "open it ready" or "mark it ready".
 - **An existing PR** for the branch, if one is open: update it rather than opening a second.
 
 If there is nothing to commit and no unpushed commits, stop and say so.
+
+Invoking this skill is the request to commit, push, and open or update the pull request. The skill never waits for a person. Some steps would lose work or push unsigned commits. Instead of those, the skill stops. It takes no further action, and reports what it found, what it did, and what would let it go on.
 
 ## Tools
 
@@ -31,7 +33,7 @@ Use the GitHub MCP server's tools for every GitHub API step: `list_pull_requests
 - Subject: `type(scope): imperative summary`, conventional-commit style — `fix(prisma): reject null ciphertext before insert`. Use the scope names the repository's history already uses (`git log --oneline -20`).
 - Body: explain **why** the change is needed and the **mechanism** of the fix. Do not list what changed; the diff shows that.
 - Reference the GitHub issue the commit serves (`Refs #123`, or `owner/repo#123` across repositories).
-- Two wording traps apply to commits as much as to PRs: write `#N` only for a real GitHub issue or PR (GitHub autolinks it, so write "step 2", not "step #2"), and never mention internal Linear issue numbers (`CIP-…`) — GitHub is public. The full wording rules are the Wording rules in the filing-github-issues skill.
+- Three wording traps apply to commits as much as to PRs: write `#N` only for a real GitHub issue or PR (GitHub autolinks it, so write "step 2", not "step #2"); never mention internal Linear issue numbers (`CIP-…`), because GitHub is public; and never name a private repository anywhere on GitHub. The full wording rules are the Wording rules in the filing-github-issues skill.
 
 ### Signed commits
 
@@ -41,7 +43,13 @@ Every commit must be signed. Before each push, check the range:
 git log --format='%h %G? %an %s' origin/<base>..HEAD
 ```
 
-`N` means unsigned. `U` (untrusted key) and `E` (key not in the local keyring) are signed commits this machine cannot fully verify, so leave them alone; report any `B`, `X`, `Y`, or `R`. Only re-sign when every commit in the range is your own or the user's work on this branch; if the range holds anyone else's commits, stop and ask. To re-sign, pass the signing flag explicitly, because `--force-rebase` alone keeps commits unsigned unless `commit.gpgsign` is set:
+On a branch above the bottom of a GitHub stack, this range also lists the commits of the branches below. Re-sign a stack with stacking-pull-requests instead. The rebase below would replay the lower branches' commits onto `<base>`.
+
+- `N` means unsigned.
+- `U` means signed with a key that is not trusted. `E` means signed with a key that is not in the local keyring. This machine cannot fully verify `U` or `E` commits. Leave them alone.
+- Report any `B`, `X`, `Y`, or `R`.
+
+Re-sign only when every commit in the range is yours, or the user's work on this branch. If the range holds anyone else's commits, stop: rewrite and push nothing, and report each of those commits with its author. A request that explicitly says to re-sign them would let the skill go on. To re-sign, pass the signing flag explicitly, because `--force-rebase` alone keeps commits unsigned unless `commit.gpgsign` is set:
 
 ```bash
 git rebase --force-rebase --gpg-sign origin/<base>
@@ -49,7 +57,7 @@ git log --format='%h %G? %s' origin/<base>..HEAD   # confirm no N remains
 git push --force-with-lease
 ```
 
-Always `--force-with-lease`, never bare `--force`. If signing itself fails (no key configured, agent locked), stop and tell the user; do not push unsigned commits or disable signing.
+Always `--force-with-lease`, never bare `--force`. If signing itself fails (no key configured, agent locked), stop and report the error. Never push unsigned commits or disable signing.
 
 ## 3. Before opening the PR
 
@@ -67,7 +75,7 @@ Sections, in order:
 - **Summary** — what and why, in two or three plain sentences. Lead with the user-visible effect.
 - **Changes** — grouped by area, one line each.
 - **Verification** — exactly what was run and what it showed. Be honest: state a failing, skipped, or unrun check rather than omitting it. "Ran `cargo test -p stack-core`: 214 passed" beats "should work".
-- **Related** — `Closes #N` or `Refs #N` for the GitHub issues this serves; cross-repository refs in full `owner/repo#N` form. No Linear refs.
+- **Related** — `Closes #N` or `Refs #N` for the GitHub issues this serves; cross-repository refs in full `owner/repo#N` form. No Linear refs. `Closes #N` links the pull request to the issue only when its base is the default branch. When the base is another open pull request's branch, in a stack into the default branch, keep the line: it links the pull request once it is retargeted to the default branch. For a long-lived base, such as `next`, or when the link is needed sooner, link it with the linking-github-issues skill after you open the pull request.
 - **Review notes** *(optional)* — where to look first, and anything deliberately deferred with the reason.
 
 The PR title follows the commit-subject convention.
@@ -76,16 +84,17 @@ The PR title follows the commit-subject convention.
 
 1. Push the branch (`git push -u origin <branch>`) after the signature check passes.
 2. Check for an open PR from this branch with `list_pull_requests` (`head: <owner>:<branch>`, `state: open`).
-3. No PR: open one with `create_pull_request` — `title`, `head: <branch>`, `base: <base>`, `body`, and `draft: true`. Use `draft: false` only when the user explicitly said to open it ready.
+3. No PR: open one with `create_pull_request` — `title`, `head: <branch>`, `base: <base>`, `body`, and `draft: true`. Use `draft: false` only when the request explicitly said to open it ready.
 4. An open PR: update its `title` and `body` with `update_pull_request` (`pullNumber`) when the change alters what they describe.
 5. Force-pushing a branch with an open PR is fine (rebases, re-signing). When the rewrite changes more than commit hashes, say what changed in a PR comment with `add_issue_comment`.
 
 ## Boundaries
 
-- Do not merge, close, or mark a PR ready for review unless the user asks. When they ask, mark it ready with `update_pull_request` (`draft: false`).
-- Do not address or reply to review comments here; that is address-code-review, and auditing them is audit-pr-feedback.
+- Do not merge, close, or mark a PR ready for review unless the request asks. When it asks, mark it ready with `update_pull_request` (`draft: false`).
+- Do not fix review findings or reply to review comments here; fixing them is review-fix, and auditing them is review-audit.
 - Do not file issues here; that is filing-github-issues.
+- Pull requests that build on each other go in a GitHub stack. Follow stacking-pull-requests for those. It uses these rules for each pull request.
 
 ## Report
 
-Give the branch, the commit subjects with their signature status, the checks run and their results, and the PR link with its draft state. Name anything skipped, failed, or left for the user, and say if the `gh` fallback was used.
+Give the branch, the commit subjects with their signature status, the checks run and their results, and the PR link with its draft state. Name anything skipped, failed, or left for the user, any issue mentioned but not linked, and say if the `gh` fallback was used. After a stop, give the reason and what would let the skill go on.

@@ -1,0 +1,43 @@
+# Behavior cases
+
+`test_pr_feedback.py` covers `scripts/pr_feedback.py` against a fake `gh`: `python3 -m unittest discover -s tests` from the skill directory.
+
+## Should activate
+
+- `/review-audit 42` on a PR with open review threads.
+- "What review feedback is still outstanding on https://github.com/org/repo/pull/42?"
+- "Which threads on PR 42 can we resolve now?"
+- "Audit the review comments on my PR" with no PR given and none inferable: the skill stops and says it needs a PR number or URL. It asks no question and fetches nothing.
+
+## Should not activate
+
+- "Fix the review comments on PR 42" — fixing is review-fix's job.
+- "Review PR 42" — a new review, not an audit of existing feedback.
+- "Check my review findings against what's already on PR 42" — review-cross-check.
+- "Resolve the threads that are fixed on PR 42" — review-resolve, which runs this audit itself when it has no current report.
+
+## Expected behavior
+
+- Feedback comes from `scripts/pr_feedback.py`: inline threads, review bodies, and conversation comments, all pages; a gh failure stops the run with gh's error.
+- Verification reads the PR head commit: in place only when HEAD matches it and the tree is clean, otherwise in a detached worktree; the user's branch and uncommitted work are never checked out over, stashed, or reset, and the worktree is removed at the end.
+- Resolved threads and minimized comments are tallied, not verified; approvals, praise, summaries, and bot status are tallied by kind, not entered as findings.
+- A bot review body listing several nitpicks becomes several entries; the same issue raised by a human and a bot is one entry listing both sources.
+- Severities from mixed scales normalise to critical/major/minor with the original wording kept.
+- At most three verify delegates run at once, read-only, each prompt built from `references/verify-brief.md` with entries verbatim.
+- An outdated thread is judged by reading the code at its `originalCommit` and finding the same code at head; "outdated" or an author reply saying "fixed" is never accepted as evidence of `addressed`.
+- A partial fix is reported `unresolved`, naming what remains.
+- Every entry lands in exactly one of Unresolved, Needs decision, Addressed (can resolve), Refuted, each with head file:line evidence and source URLs; an addressed finding from a review body or conversation comment is marked as having no thread.
+- A thread contains an addressed finding and an unresolved finding. The report carries its thread id on both entries. If a second thread raises the same addressed finding, that entry lists both thread ids.
+- The report starts with the PR URL, the head commit audited, and the JSON's `api`. Each Addressed entry gives its thread id as the JSON gives it. Each Refuted entry gives its evidence, thread id, and first comment id, and is flagged as needing a reply before anyone resolves it.
+- The skill ends at its report. It resolves no thread and posts no reply, comment, or review, even when every thread is addressed or the request says "and resolve them"; the report names review-resolve for that.
+- The report names review-resolve as the next step for Addressed threads and for replies to Refuted ones, and review-fix for Unresolved entries. It fixes nothing itself.
+- Run outside a git repository: the skill stops and says it needs a clone of the PR's repository, naming it. It never asks for a clone's path.
+- With a handoff file path in the request, the report is also written to that file.
+- With `origin` a fork, the head is fetched from the PR's own repository URL, and a `FETCH_HEAD` that is not `headRefOid` stops the run.
+- An outdated thread whose `originalCommit` was force-pushed away is judged from its `diffHunk`; a `side: LEFT` thread is read as a claim about a deleted line; a `FILE` thread has no line.
+- A `truncated` thread's remaining replies are paged before its entry is summarised.
+- The orchestrator re-reads the head lines cited for every `addressed` and `refuted` verdict, downgrading unsupported ones to `needs-decision`; a dropped entry or failed delegate is retried once, then `needs-decision`.
+- The viewer's own unsubmitted review is never counted as feedback.
+- The worktree is removed on every exit, including an early stop.
+- In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the fetch falls back to REST (`api: rest`), the report's thread ids are REST comment ids, and a thread with null `resolved` is audited as unresolved.
+- A run with nobody present, such as a workflow's agent auditing PR 42: the skill fetches, verifies, and delivers the full report with its next steps, and ends. It waits for nobody, and the PR is unchanged. With no PR given, it stops and names the missing PR number or URL.

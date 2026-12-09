@@ -1,6 +1,6 @@
 # Behavior cases
 
-This is a background convention skill: it is applied while the agent writes code, not invoked by name.
+In Claude Code, run `/company-skills:rust-testing` followed by any request below under “Should activate”. The same request should also activate the skill automatically.
 
 ## Should activate
 

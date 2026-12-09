@@ -1,0 +1,68 @@
+---
+name: review-post
+description: "Posts a finished code review to a GitHub pull request as one comment review, without waiting for approval: an inline comment per finding, or a reply on an existing thread it adds to, and an attestation summary, posted even with no findings. Never approves or requests changes. Use when asked to post or leave review findings or a review attestation on a PR. Takes a PR number or URL. Does not perform, verify, or cross-check the review (review-cross-check), or resolve threads (review-resolve)."
+argument-hint: "<PR number or URL> [handoff file path]"
+---
+
+# review-post
+
+Publish a review as an **attestation**: a durable record on the PR that a named commit was examined, by what, and what it found. Every review posts one, findings or not. An attestation states only what is known — never a commit that was not reviewed, a source not stated, or a model not used. Comments are terse: the defect, its trigger, the fix.
+
+Invoking this skill is the request to post. It shows the target and the full draft, then posts, and never waits for approval. It stops at the draft only when the request explicitly asks for a draft, such as "draft the review" or "just show me the comments". Every review is a comment review: approving a pull request, or requesting changes on it, is left to a person in GitHub. A **stop** posts nothing more and reports what the skill found, what it had already posted, and what would let it go on.
+
+## Inputs
+
+- A PR number or URL. Without one, stop and name the missing PR number or URL.
+- The findings: this session's review, merged with any pasted, or a **handoff file** whose path the request names. A handoff file holds the findings in any of the shapes this list describes: review-cross-check's report, or a list of findings each with file:line, claim, severity, and source, and the reviewed commit. Keep findings out of the skill's arguments: a long list goes in a file. Each carries file:line or range (none for a design-level finding), claim, severity, and source — the skill or agent and the model that produced it. A source not stated is `unattributed`; never guess one. A finding may carry a **reply target** — an existing comment's URL — when it adds to feedback already on the PR (review-cross-check's Adds to existing); it then carries only the addition.
+- The **reviewed commit**: the commit the findings were checked against. Take review-cross-check's stated head commit verified; for this session's own review, the commit it read, as recorded when it ran — if it was not recorded, run `git rev-parse HEAD` and `git status --porcelain` now only when nothing in the session has committed, edited, or checked out since the review, and accept HEAD only with a clean tree; for pasted findings or a handoff file, the commit they name or the request states. When they name different commits, stop and name both. Otherwise it is `unknown`.
+- The posting session's provenance: host (Claude Code, Codex), model ID, effort level when one was set. Any value the session does not reveal is `unknown`.
+
+A handoff file the request names that cannot be read, or holds none of these shapes, is a stop that names the file; never treat it as no findings.
+
+With no review in the session, nothing pasted, no handoff file, and no stated reviewed commit, stop and name what is missing: the findings, or the reviewed commit and source of a review done elsewhere. Never ask whether to run a review. Post a no-findings attestation only with a stated reviewed commit and source.
+
+## Steps
+
+1. **Ledger.** One entry per finding. Normalise severity to critical/major/minor — P0, blocker, or critical → critical; P1, major, or high → major; anything else, or unstated, → minor — keeping the original wording. The same defect reported twice is one entry listing both sources, at the higher severity. An entry is **blocking** when it is critical or a source called it blocking. Order blocking first, then by severity. Completion: every input finding is in exactly one entry.
+
+2. **Resolve the PR.** Run `gh pr view <PR> --json url,headRefOid`. Where `gh` refuses GraphQL — a 403 starting `GitHub GraphQL is not available`, as in Claude Code cloud sessions and scheduled tasks — `gh pr` subcommands fail; use REST: `gh api repos/<owner>/<repo>/pulls/<number>` for a URL, or `gh api repos/{owner}/{repo}/pulls/<number>` for a bare number, reading `html_url` as `url` and `head.sha` as `headRefOid`. Parse host, owner, repo, and number from `url` and use them for every later call — `gh pr diff <url>`, `gh api repos/<owner>/<repo>/…`, with `--hostname <host>` when the host is not github.com, at the end of the call, after the endpoint — never the working directory's remote, which may be a fork. A non-zero exit from any `gh` call stops the run with gh's error shown; given only a number where `gh pr view` fails, the stop names the PR's URL as the input that would let it go on. A bare number resolves against the working directory's default repository, which in a fork can be a different PR with the same number — the output names the resolved PR so the record shows which one was posted to. Compare the reviewed commit with `headRefOid`: when they differ or it is `unknown`, stop. Report the reviewed commit and the head, and name re-verifying the findings at head (review-cross-check) as the next step. Only when the request explicitly asks for a **summary-only attestation** go on to post one, naming the reviewed commit and the current head, every entry as a summary bullet. With the reviewed commit `unknown`, that attestation reads `Reviewed commit unknown`; with no findings as well, stop and name the reviewed commit as missing. Completion: host, owner, repo, number, and head recorded, and the reviewed commit equals head or the request asked for the summary-only attestation.
+
+3. **Place.** Read the diff with `gh pr diff <url>`, or under the REST fallback `gh api repos/<owner>/<repo>/pulls/<number> -H 'Accept: application/vnd.github.diff'`; when it is too large, page `gh api --paginate repos/<owner>/<repo>/pulls/<number>/files` and read each file's `patch`, a file without one being outside the diff. Each entry is exactly one of:
+   - **reply** — its reply target is a review thread comment (`#discussion_r<id>`).
+   - **inline** — every line it cites is an added or context line in one hunk on the new side of the diff, under the file's new path; a range is inline as `start_line`..`line`.
+   - **summary** — everything else: no file:line, lines outside the diff or spanning hunks, deleted lines, a reply target that is a review body (`#pullrequestreview-<id>`) or conversation comment (`#issuecomment-<id>`), and every entry of a summary-only attestation.
+
+   Completion: every entry is reply, inline, or summary.
+
+4. **Draft.** Write each inline comment:
+
+   ```markdown
+   **blocking · critical** `parse()` returns `None` on an empty header, so `auth()` admits the request. Return `Err(Invalid)` instead.
+
+   <sub>Source: code-review · claude-opus-5-5</sub>
+   ```
+
+   Lead with `**blocking · <severity>**` or `**<severity>**`. At most three sentences, identifiers in backticks, no hedging, praise, or narration. A ```` ```suggestion ```` block only when the replacement is exact and complete; its content replaces exactly the commented lines, `start_line` through `line`. A reply uses the same format with only the addition — never restating, agreeing with, or crediting the existing comment.
+
+   Write the summary:
+
+   ```markdown
+   ## Review attestation
+
+   Reviewed `<reviewed short sha>` · posted from Claude Code · `claude-opus-5-5` · effort high
+   Sources: code-review · claude-opus-5-5; security agent · gpt-5.2-codex
+   Skills: `code-review`, `rust-security`
+
+   **Blocking (1)**
+   - `src/auth.rs:42` empty header admits the request
+
+   **Findings (3):** 1 critical, 1 major, 1 minor — 2 inline, 1 below.
+
+   - `src/lib.rs:7` (outside diff) **minor** `Config` derives `Debug` over `api_key`.
+   ```
+
+   **Sources** lists every distinct source and model across the ledger; **Skills** is the union of the skills they used. The **Findings** line counts every entry and how it was placed — inline, below, or in reply. Omit **Blocking** when there are none. Summary entries follow as bullets in the inline comment's format, led by `path:line`, the file alone, or `general`, and link their reply target when they have one. A summary-only attestation adds `Head is now <head short sha>; findings were not re-checked against it.` With no findings, the body after the provenance lines is `No findings.` Completion: every entry appears once — reply, inline, or summary bullet — and every blocking entry is also listed under **Blocking**.
+
+5. **Show.** Show the target PR's URL, the reviewed commit, and the head above the full draft — summary, inline comments with their `path:line`, and replies with their target URL — in one fenced block whose fence is longer than any fence inside it (````` ```` ````` around suggestion blocks). Then go straight on to Post; do not wait for approval. When the request explicitly asks for a draft, end here and say that nothing was posted. When the request asks to approve or to request changes, say above the draft that the review posts as a comment review and the verdict is left to a person in GitHub. Completion: the draft was shown, and the run ended at the draft or went on to Post.
+
+6. **Post.** Read [references/posting.md](references/posting.md) and follow it: re-check the head, build the payload with a serializer in a scratch directory, post one comment review, handle a rejection, then post the replies. Completion: the URL of the review and of each reply reported, any comment moved to the summary or reply that failed named, and, when the request asked to approve or to request changes, the report says the verdict is left to a person in GitHub.

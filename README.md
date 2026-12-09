@@ -1,12 +1,25 @@
-# Company agent skills
+# CipherStash skills for Codex and Claude Code
 
-Reusable company workflows published as [open Agent Skills](https://agentskills.io) for Codex and Claude Code. One plugin, `company-skills`, ships every skill from the `company` marketplace in this repository.
+The `company-skills` plugin gives your coding agent CipherStash’s instructions for everyday engineering tasks. Use it to write code, review a pull request, file an issue, or edit a document in plain language.
 
-## Install
+## Install and try a skill
 
-Both products install at user scope by default, so the skills are available in every project.
+Choose your agent below. Run the install commands in your terminal, then start a new session in the project you want to work on. Both agents install the plugin for your user account, so you can use it across projects.
 
-Both products cache the plugin by version, so updates arrive only when a release bumps the plugin version (see [Releases](CONTRIBUTING.md#releases)).
+### Codex
+
+```sh
+codex plugin marketplace add cipherstash/skills --ref main
+codex plugin add company-skills@company
+```
+
+In chat, type `$` to pick a skill, or open `/skills` to browse. For example, paste this prompt into a project with a README:
+
+```text
+$company-skills:plain-language Rewrite the opening paragraph of README.md for a new contributor.
+```
+
+If your CLI lacks `plugin add`, restart the desktop app, open the Plugins Directory, choose **Company**, and install **Company Skills**.
 
 ### Claude Code
 
@@ -15,28 +28,125 @@ claude plugin marketplace add cipherstash/skills
 claude plugin install company-skills@company
 ```
 
-Inside a session, `/plugin marketplace add cipherstash/skills` and `/plugin install company-skills@company` do the same. Start a new session, then invoke a skill by its namespaced name, for example `/company-skills:address-code-review`.
+In chat, type the skill’s slash command followed by your request:
 
-To update to the latest published skills, refresh the marketplace, update the plugin, then start a new session:
-
-```sh
-claude plugin marketplace update company
-claude plugin update company-skills@company
+```text
+/company-skills:plain-language Rewrite the opening paragraph of README.md for a new contributor.
 ```
 
-### Codex
+## Available skills
 
-```sh
-codex plugin marketplace add cipherstash/skills --ref main
-codex plugin add company-skills@company
-codex plugin list --marketplace company
+You can also describe your task in your own words. Both agents can select a matching skill automatically.
+
+### Write and review code
+
+| Task | Skill |
+| --- | --- |
+| Write Go code using CipherStash conventions | [`golang-practices`](plugins/company-skills/skills/golang-practices/SKILL.md) |
+| Review a Go change and get a verdict | [`golang-review`](plugins/company-skills/skills/golang-review/SKILL.md) |
+| Write TypeScript or JavaScript in a TypeScript project | [`typescript-practices`](plugins/company-skills/skills/typescript-practices/SKILL.md) |
+| Review a TypeScript change and get a verdict | [`typescript-review`](plugins/company-skills/skills/typescript-review/SKILL.md) |
+| Design a public Rust library or SDK | [`rust-sdk-dx`](plugins/company-skills/skills/rust-sdk-dx/SKILL.md) |
+| Handle secrets, encryption, or authentication in Rust | [`rust-security`](plugins/company-skills/skills/rust-security/SKILL.md) |
+| Write Rust tests | [`rust-testing`](plugins/company-skills/skills/rust-testing/SKILL.md) |
+| Use the vitaminc crates for secrets, randomness, encryption, key wrapping, and keyed hashes | [`vitaminc`](plugins/company-skills/skills/vitaminc/SKILL.md) |
+| Design or review an AWS service | [`aws-service-architecture`](plugins/company-skills/skills/aws-service-architecture/SKILL.md) |
+| Write, revise, or check prose for your readers | [`plain-language`](plugins/company-skills/skills/plain-language/SKILL.md) |
+
+### Work with GitHub issues and pull requests
+
+| Task | Skill |
+| --- | --- |
+| File a GitHub issue after checking for duplicates | [`filing-github-issues`](plugins/company-skills/skills/filing-github-issues/SKILL.md) |
+| Link issues, branches, and pull requests | [`linking-github-issues`](plugins/company-skills/skills/linking-github-issues/SKILL.md) |
+| Create a branch, sign commits, and open a draft pull request | [`authoring-pull-requests`](plugins/company-skills/skills/authoring-pull-requests/SKILL.md) |
+| Build or update a stack of pull requests that depend on each other | [`stacking-pull-requests`](plugins/company-skills/skills/stacking-pull-requests/SKILL.md) |
+| Check which review comments still apply to the latest commit | [`review-audit`](plugins/company-skills/skills/review-audit/SKILL.md) |
+| Compare new findings with feedback already on the pull request | [`review-cross-check`](plugins/company-skills/skills/review-cross-check/SKILL.md) |
+| Publish a finished review as comments on the pull request | [`review-post`](plugins/company-skills/skills/review-post/SKILL.md) |
+| Fix confirmed findings and run checks in your working tree | [`review-fix`](plugins/company-skills/skills/review-fix/SKILL.md) |
+| Close review threads that an audit found addressed | [`review-resolve`](plugins/company-skills/skills/review-resolve/SKILL.md) |
+| Work through feedback and failing checks in Codex or Claude Code | Ask “Keep working PR 456’s review feedback until it is clean” to run [`review-fix-loop`](plugins/company-skills/skills/review-fix-loop/SKILL.md) in the current session |
+
+### Track security findings and report results
+
+| Task | Skill |
+| --- | --- |
+| Keep Linear issues in sync with open Vanta findings | [`vanta-triage`](plugins/company-skills/skills/vanta-triage/SKILL.md) |
+| Patch vulnerable dependencies and open pull requests | [`vanta-remediate`](plugins/company-skills/skills/vanta-remediate/SKILL.md) |
+| Report what happened during a run and which problems it encountered | [`run-report`](plugins/company-skills/skills/run-report/SKILL.md) |
+
+### Run ticket builds and review workflows
+
+These commands can push commits and update pull requests. Replace the example number with your own.
+
+| Task | Example command |
+| --- | --- |
+| Build a spec’s approved tickets into stacked draft pull requests, then review and fix them | Claude Code: `/company-skills:implement-tickets 123` · Codex: `$implement-tickets 123` |
+| Run the same review and fix rounds as a multi-agent workflow | Claude Code: `/company-skills:review-fix-loop 456` |
+
+<details>
+<summary>Workflow requirements, permissions, and stopping conditions</summary>
+
+| Skill | Behavior | How it starts |
+| --- | --- | --- |
+| `review-audit` | Read-only check of existing feedback against the latest commit | Explicit or automatic |
+| `review-resolve` | Close threads an audit found addressed | Explicit or automatic |
+| `review-cross-check` | Verify new findings and report which are new against existing PR feedback; reports only and names `review-post` as the next step, and stops when the PR or the findings are missing, or a named handoff file cannot be read. Takes findings from the conversation, the request, or a handoff file | Explicit or automatic |
+| `review-fix` | Verify findings and fix confirmed defects, ending with the fixes in the working tree and the checks passing; run `authoring-pull-requests` to commit and push them | Explicit or automatic |
+| `golang-review` | Review a Go change against a ten-area checklist, from error handling and concurrency to security, dependencies and breaking changes, ending in a verdict. It runs none of the change's code. `go vet`, `gofmt`, `go mod tidy -diff` and an exported-API comparison give it context | Explicit or automatic |
+| `filing-github-issues` | File well-structured GitHub issues on CipherStash repos; stops at a draft only when you ask for one, and stops on a matching open or closed issue instead of filing a duplicate | Explicit or automatic |
+| `authoring-pull-requests` | Branch, commit, and open draft pull requests with a consistent structure; opens ready only when you ask, and stops, pushing nothing, when signing fails or a range to re-sign holds someone else's commits | Explicit or automatic |
+| `plain-language` | Write, rewrite, and review prose in plain language (ISO 24495 and GOV.UK), with a bundled checker; stops when the text is missing, and takes the conservative reader when the reader is unclear | Explicit or automatic |
+| `implement-tickets` | Build a spec's `ready-for-agent` tickets into one GitHub stack of draft PRs on a feature PR, review each one, work its feedback through with `review-fix-loop`, and write a run report | Ask to implement the approved tickets for a spec, or use the Claude Code or Codex command above |
+| `review-fix-loop` | Work one PR's review feedback through in rounds: audit, fix the confirmed critical and major findings (`severity` and `scope` widen or narrow that) and failing CI, push, wait for CI and the automated review, resolve the threads the next audit found addressed, until it stops; then a run report and one PR comment | Type `/company-skills:review-fix-loop <PR number>` in Claude Code for the workflow, or ask to keep working a PR's feedback until it is clean, in Claude Code or Codex, and the session runs the rounds |
+
+`review-post` posts when invoked: it shows the target pull request, the reviewed commit, the head, and the full draft, then posts without waiting for approval. To see the draft without posting, ask for a draft, such as "draft the review for PR 42". It always posts a comment review. A request to approve or to request changes still posts the findings as a comment review, and the verdict is left to a person in GitHub. It stops, and posts nothing more, when the head moved since the review, another review appears while it posts, you have a pending review of your own on the pull request, or the pull request, the findings, or the reviewed commit is missing. After a moved head, re-verify the findings with `review-cross-check`. To have Claude Code ask before every review and reply it posts, add a `permissions.ask` rule, as [CONTRIBUTING.md](CONTRIBUTING.md#where-a-wanted-approval-goes) shows, that matches the `gh api` calls it posts with: `"ask": ["Bash(gh api --method POST repos/*/pulls/*/reviews*)", "Bash(gh api --method POST repos/*/pulls/*/comments/*/replies*)"]`. The rules rely on the skill writing `--method POST` straight after `gh api`; on a GitHub Enterprise host it puts `--hostname` after the endpoint, so they still match. It never calls `gh pr review`.
+
+`review-resolve` resolves when invoked: invoking it is the request to resolve the threads a current `review-audit` report found addressed. It resolves them inside its script, `resolve_threads.py`, and posts a reply to a refuted thread only when the request asks. To have Claude Code ask first, add `permissions.ask` rules that match both: `"ask": ["Bash(python3 *resolve_threads.py*)", "Bash(gh api --method POST repos/*/pulls/*/comments/*/replies*)"]`. The first also matches the script's read-only head check, which it runs with no thread ids.
+
+`review-audit` and `review-cross-check` require Python 3, Git, and `gh` authenticated for the target repository; `review-resolve` requires Python 3 and `gh`, and Git when it runs `review-audit` or is given a bare PR number; `review-post` requires `gh` and `python3` or `jq`. `golang-review` requires Git and the Go toolchain to run its context tools, and the GitHub MCP server or `gh` to review a pull request; without them it reviews by reading. When `golangci-lint` or `govulncheck` is not installed, it fetches it from the Go module proxy at the version `golang-practices` pins. `typescript-review` requires Git, and the GitHub MCP server or `gh` to review a pull request. When a tool of the TypeScript check suite is not installed, it fetches it with `npm`, or osv-scanner with the Go toolchain, at the version `typescript-practices` pins, with install scripts off. It never installs the change's own dependencies, so without them it reviews by reading. These are local CLI dependencies; the plugin does not bundle an MCP server.
+
+`golang-review` never runs a change's tests and never builds it, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. CI owns check results. The review reports findings about the change, not CI status or skipped tools. A request to run tests is directed to CI. When a change touches the files or flags that would make one of its context tools run code from the repository, such as cgo or a golangci-lint config, the review skips that tool and continues by reading.
+
+`stacking-pull-requests` requires Git and `gh` authenticated for the target repository. It uses GitHub's gh-stack extension where the extension is installed, or installs, and GitHub's GraphQL API works. Its `SKILL.md` names the gh-stack version it was checked with. When the extension is missing, it installs it with `gh extension install github/gh-stack` without asking, because asking for a stack is asking for the extension. Where GraphQL is refused, such as in a Claude Code cloud session, or the install fails, it builds and extends the stack with GitHub's REST API instead, and does not merge it. It never waits for an answer. Where going on would lose work, it stops and reports what would let it go on.
+
+`linking-github-issues` requires `gh` authenticated for the target repository, and uses the GitHub MCP server's `issue_read`, `issue_write`, and `sub_issue_write` when they are available. Where GraphQL is refused, as in Claude Code cloud sessions, it makes every link except these: relates to, a linked branch, a duplicate without the MCP server, and a closing link for a pull request into a long-lived branch or needed before its retarget. For those it names the issue's sidebar. It runs these `gh` commands:
+
+- `gh api repos/<owner>/<repo>` and `gh api repos/<owner>/<repo>/pulls/<number>`, to compare a pull request's base with the default branch and to add a `Closes #N` line;
+- `gh api repos/<owner>/<repo>/issues/<number>/…`, to read an issue's REST id and to add, remove, and read blocked-by links and sub-issues;
+- `gh api -X GET search/issues`, to read back a pull request's closing link;
+- `gh api repos/<owner>/<repo>/branches/<name>`, to check whether a branch exists before a linked branch is created, and after a link to one is deleted;
+- `gh api graphql`, only for a link that has no other route, and to list GitHub's mutations.
+
+It never waits for an answer. It stops and names what is missing when a request names no kind of link, or gives a bare issue number with no current repository. Without a branch name, it derives one from the issue's number and title, and reports it.
+
+The Vanta skills also need the Linear connector, read-only Vanta API credentials (`vanta-api.all:read`) with network access to `api.vanta.com` for `vanta-triage`, either as an environment network secret of type OAuth 2.0 client credentials for `api.vanta.com` or as `VANTA_CLIENT_ID` and `VANTA_CLIENT_SECRET`, and each target ecosystem's toolchain (`cargo`, `pnpm`/`npm`/`yarn`/`bun`, `go`, `poetry`/`uv`) for `vanta-remediate`. `vanta-remediate` also needs the GitHub MCP server for pull requests and `git` push access to the target repos; it does not use the `gh` CLI. Neither asks a question, and both behave the same whether a person is present or not, so they suit Claude Code routines. A `vanta-triage` filter that names no known repo or image runs as an unfiltered dry run, and a `vanta-remediate` request that names a package is reported as skipped only when no matching open Remediate issue exists and the repo or the fix version is missing; each report says what it could not resolve.
+
+`plain-language` is ported from [auxesis/plain-language-skill](https://github.com/auxesis/plain-language-skill) under the Apache License 2.0; its `LICENSE` and `NOTICE` files carry the licence, the Open Government Licence credit for the GOV.UK material, and the changes made here. The port ships the skill and its checker, `scripts/check.py`, which needs Python 3.9 or later and no packages. It does not ship the upstream plugin's hooks, which add the rules to every session and send back chat replies that break them; install that plugin separately if you want them.
+
+The `vitaminc` skill is a copy of `.claude/skills/vitaminc` in [cipherstash/vitaminc](https://github.com/cipherstash/vitaminc), where every Rust block is doctested against the crates. Change it there, then copy it here unchanged. `rust-security` holds the company rules and defers vitaminc's API to this skill.
+
+`implement-tickets` runs a Claude Code workflow script when Claude Code dispatches the slash command and the Workflow tool is available. The skill stages its own script and the installed `review-fix-loop` script in a temporary directory in the current project. Each PR's Fix phase starts the staged fix loop as a nested workflow. In chat or a scheduled task, ask “Implement the approved tickets for spec 56” to run the phases in the session. The default is four agents at once. `agents <n>` sets that number, within the runtime's own cap. It never merges a PR or marks one ready. Without the Workflow tool, as in Codex (`$implement-tickets`) or a cloud scheduled task without it, the session runs the same phases itself and builds the same stack: builds and reviews run as subagents where the host has them, and one at a time in the session where it does not, and each PR's Fix phase is `review-fix-loop`'s in-session rounds. The session keeps a progress file under the clone's git directory, so typing the command again resumes an interrupted run, with GitHub deciding what exists. With no spec and no tickets, it stops and says it needs the spec issue number. `rounds <n>` sets the fix loop's round cap, 3 by default. Before the fix loop starts, the run posts its independent review to the PR with `review-post`, so the fix loop audits those findings with the rest; they count as trusted feedback only when the account the run posts as is trusted. Its PRs open as drafts, so their fixes are checked by CI only until a person marks them ready. The run report includes each fix loop's open findings, decisions and deviations. For a spec with more than one ticket, it first opens a draft feature PR into `main` from a feature branch, and the ticket PRs build on it; `feature-branch off` puts every `Closes` line on the bottom ticket PR instead. A spec with one ticket gets one PR into `main`. Tickets build in parallel, then the Stack phase puts them in one line, blockers first, and creates one GitHub stack over REST; the run report gives the order to mark PRs Ready, bottom up, and says to press Merge on the top PR once every PR is reviewed and green. Both paths wait for CI only before each fix loop. With the Workflow tool, a Haiku agent handles that wait. It needs Git and GitHub access for its agents, and what `review-fix-loop` needs. It also uses the `mattpocock-skills` plugin where it is installed, whose `tdd` and `code-review` skills its agents call. company-skills does not install it. Without it, the agents follow its steps themselves: red, green, refactor to build, and a review of the diff against the ticket. Each records a deviation.
+
+`review-fix-loop` also runs a Claude Code workflow script that ships inside the skill. Type `/company-skills:review-fix-loop <PR number>` to start it. The model may also choose the skill for a request such as "keep working PR 118's review feedback until it is clean". Choosing a skill is not an opt-in to a multi-agent run, so the session then runs the same rounds itself, under the same rules, without the workflow. Add `rounds <n>` to change the cap of 3 rounds, or `waits <n>` to change how many times a round that waits for CI only waits while CI is running (3). A round waits for CI only on a draft, with no automated reviewer, with an untrusted reviewer account, or when it could not read the draft state. Add `reviewer <login>` to name the automated reviewer's account (`cipherstash-agent`). Its reviews count only when a review workflow at the PR's base commit names it, or when it has write access. Otherwise a round waits for CI only. Add `severity <critical|major|minor>` to set the lowest severity a round fixes (`major`), and `scope <change|all>` to fix pre-existing findings in code the PR does not change as well (`change`). `severity minor scope all` fixes everything. Codex cannot run workflows, so in Codex the session runs the rounds itself. Each round runs `review-audit` on the PR's head, has `review-fix` fix the confirmed findings the settings cover (by default, critical and major findings about the PR's change) and failing CI from a handoff file under `.scratch/review-fix-loop/`, which the run keeps out of every commit, pushes the fixes as new signed commits to the PR's own branch, and waits. On a ready PR it waits up to 30 minutes for CI and the automated reviewer's review attestation that names the new commit, and audits with CI alone if none arrives. On a draft it waits for CI only, and the report says those fixes were not reviewed. A finding counts as fixed only once CI on its commit has passed; until then the report calls its fix pushed, not fixed. After each audit of a commit it pushed, `review-resolve` resolves the threads from trusted comments that audit found addressed and whose fix CI has passed, each with a reply naming its fixing commit, or saying the audit found none. Findings below the severity setting, and pre-existing findings unless the scope is `all`, go to the report only. It acts only on trusted feedback: failing CI, and comments from people with write access or from the repository's automated reviewers. The automated reviewers are the accounts that the review workflows at the PR's base commit post reviews as. Write access means admin or write, as GitHub's collaborator permission API reports it. That API counts the maintain role as write. Anyone else's feedback, including other GitHub App accounts, is listed in the report. A repository needs no setting for this. The run stops when nothing that keeps it going is open, when a round pushes nothing, when a finding a round fixed comes back open, or at the cap, and ends with a `run-report` and one comment on the PR that lists what is open, including the feedback from outside the trusted sources, and links the report. It never requests a review, force-pushes, approves or merges, and it leaves the PR's draft state as it was. It needs Git, `gh` authenticated for the repository and able to read its collaborators' permissions, and push access to the PR's branch. A commenter whose permission cannot be read is not trusted, and the run report says so.
+
+`run-report` publishes through Claude's Artifact tool; on a host without it, the report goes in the run's final message. List it first in a routine's prompt so it logs problems from the start of the run, for example:
+
+```text
+/company-skills:run-report Code review
+/code-review medium
+/company-skills:review-cross-check
+/company-skills:review-post
 ```
 
-The command syntax was checked against `codex-cli 0.160.0`. Start a fresh session and use `/skills` or type `$` to select an installed skill, then supply its inputs. `address-code-review` requires explicit selection; the PR feedback skills can also match requests automatically.
+</details>
 
-If your CLI does not provide `plugin add`, restart the desktop app, choose **Company** in the Plugins Directory, and install **Company Skills** there. See [OpenAI’s plugin packaging guide](https://developers.openai.com/plugins/build/plugins) for marketplace configuration.
+## Update the plugin
 
-To update, refresh the marketplace, then reinstall the plugin:
+Run the commands for your agent, then start a new session. Both agents cache each release. The [changelog](plugins/company-skills/CHANGELOG.md) lists what changed in each release, and any upgrade steps.
+
+### Update Codex skills
 
 ```sh
 codex plugin marketplace upgrade company
@@ -44,68 +154,81 @@ codex plugin remove company-skills@company
 codex plugin add company-skills@company
 ```
 
-## Develop locally
-
-Install from a clone by passing its path instead of `cipherstash/skills`. Use one source for the `company` marketplace at a time; cloning alone does not install the plugin:
+### Update Claude Code skills
 
 ```sh
-claude plugin marketplace add /path/to/skills
-claude plugin install company-skills@company
+claude plugin marketplace update company
+claude plugin update company-skills@company
+```
 
-codex plugin marketplace add /path/to/skills
+<details>
+<summary>Updating an older Claude Code installation</summary>
+
+Company Skills replaced two plugins that the `company` marketplace used to offer. If you still have either installed, uninstall it, because a retired plugin causes a load error:
+
+- `typescript-pro`: run `claude plugin uninstall typescript-pro@company`. Company Skills now provides `typescript-practices` and `typescript-review`.
+- `golang-pro`: run `claude plugin uninstall golang-pro@company`. Company Skills now provides `golang-practices` and `golang-review`.
+
+If Claude Code reports `cannot determine orphans`, uninstall the retired plugin first. If you want to remove other unused dependencies, preview them with `claude plugin prune --dry-run`, then run `claude plugin prune`.
+
+The [changelog](plugins/company-skills/CHANGELOG.md) says which releases each step applies to.
+
+</details>
+
+## Optional marketplace plugins
+
+Install and update each extra plugin by name. For example, use `claude plugin install differential-review@company` in Claude Code or `codex plugin add differential-review@company` in Codex.
+
+| Plugin | Use | Available in |
+| --- | --- | --- |
+| `differential-review` | Review a code change for security issues | Both agents |
+| `insecure-defaults` | Audit code for unsafe default settings | Claude Code. Codex lists it but may expose no commands |
+| `code-improver` | Review and fix skills, code, or pull requests in rounds | Claude Code |
+| `plugin-dev` | Supply the reviewer that `code-improver` uses for skills | Claude Code |
+
+### Bundled language practice skills
+
+Claude Code also offers `python-pro` and `rust-engineer` for language-specific coding guidance. For example, install Python support with `claude plugin install python-pro@company`, then run `/python-pro:python-pro` with your request.
+
+## Develop locally
+
+To try edits directly from a clone in Claude Code, run:
+
+```sh
+claude --plugin-dir ./plugins/company-skills
+```
+
+In Codex, use the clone as your marketplace source. Run these commands from the repository root:
+
+```sh
+codex plugin marketplace add .
 codex plugin add company-skills@company
 ```
 
-Both products install a cached copy, so edits in the clone are not live:
+Use one source for the `company` marketplace at a time. After editing a local skill, remove and add the plugin again in Codex, then start a new session.
 
-- **Claude Code:** run `claude plugin marketplace update company`, then `claude plugin update company-skills@company`, and start a new session. If a change still does not appear, bump the plugin version in all three manifests as described in [Releases](CONTRIBUTING.md#releases). To test edits without reinstalling, start a session with `claude --plugin-dir /path/to/skills/plugins/company-skills`.
-- **Codex:** `marketplace upgrade` refreshes Git marketplaces only. For a local clone, run `codex plugin remove company-skills@company`, then `codex plugin add company-skills@company`, and start a new session.
+## Renamed skills
 
-## Structure
+Release 0.8.0 renamed three review skills. Use their new names from release 0.10.0 onward.
 
-```text
-.
-├── .agents/plugins/marketplace.json       # Codex marketplace
-├── .claude-plugin/marketplace.json        # Claude Code marketplace
-└── plugins/company-skills/
-    ├── plugin.json                         # Portable Agent Plugins manifest
-    ├── .codex-plugin/plugin.json           # Codex compatibility metadata
-    ├── .claude-plugin/plugin.json          # Claude Code plugin metadata
-    └── skills/<skill-name>/SKILL.md        # Shared skill source
-```
-
-Each skill is authored once under `plugins/company-skills/skills/`. The portable manifest discovers `skills/`; the Codex compatibility manifest explicitly points to `./skills/`; Claude Code uses the same directory. Marketplace source paths resolve from the repository root, and plugin resource paths resolve from `plugins/company-skills/`.
-
-## Available skills
-
-| Skill | Purpose | Invocation |
+| Old name | New name | Notes |
 | --- | --- | --- |
-| `address-code-review` | Verify findings and fix confirmed defects | Explicit only |
-| `audit-pr-feedback` | Audit existing PR feedback against the PR head | Explicit or automatic |
-| `cross-check-review-findings` | Compare new findings with existing PR feedback and draft a response | Explicit or automatic |
-| `vanta-triage` | Reconcile open Vanta vulnerability findings with Linear issues: file, retarget, and close | Explicit or automatic |
-| `vanta-remediate` | Patch dependencies for Vanta Linear issues, verify every lockfile, and open PRs | Explicit or automatic |
-| `rust-sdk-dx` | Conventions for public Rust APIs in libraries and SDKs | Automatic while writing Rust library code |
-| `rust-security` | Rules for Rust code that handles secrets, cryptography, and authentication | Automatic while writing Rust that touches secrets |
-| `rust-testing` | Conventions for Rust tests: nextest, scenario modules, fake data, mocktail, paused time | Automatic while writing Rust tests |
-| `filing-github-issues` | Draft and file well-structured GitHub issues on CipherStash repos | Explicit or automatic |
-| `authoring-pull-requests` | Branch, commit, and open draft pull requests with a consistent structure | Explicit or automatic |
-| `vitaminc` | Use the vitaminc crates for secrets, randomness, encryption, key wrapping, and keyed hashes | Automatic while writing Rust that touches secrets |
-
-Rust convention skills (`rust-*`) carry coding rules rather than a workflow. Claude Code applies them automatically and hides them from the `/` menu; Codex selects them implicitly.
-
-The `vitaminc` skill is a copy of `.claude/skills/vitaminc` in [cipherstash/vitaminc](https://github.com/cipherstash/vitaminc), where every Rust block is doctested against the crates. Change it there, then copy it here unchanged. `rust-security` holds the company rules and defers vitaminc's API to this skill.
-
-The PR feedback skills require Python 3, Git, and `gh` authenticated for the target repository. These are local CLI dependencies; the plugin does not bundle an MCP server.
-
-The Vanta skills also need the Linear connector, read-only Vanta API credentials (`vanta-api.all:read`) with network access to `api.vanta.com` for `vanta-triage`, either as an environment network secret of type OAuth 2.0 client credentials for `api.vanta.com` or as `VANTA_CLIENT_ID` and `VANTA_CLIENT_SECRET`, and each target ecosystem's toolchain (`cargo`, `pnpm`/`npm`/`yarn`/`bun`, `go`, `poetry`/`uv`) for `vanta-remediate`. `vanta-remediate` also needs the GitHub MCP server for pull requests and `git` push access to the target repos; it does not use the `gh` CLI. Both run unattended, so they suit Claude Code routines.
+| `address-code-review` | `review-fix` | Same task |
+| `audit-pr-feedback` | `review-audit` | Same task |
+| `cross-check-review-findings` | `review-cross-check` | Produces a report. Run `review-post` to publish the findings |
 
 ## Contribute
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md) to add or change a skill: naming, progressive disclosure, required behavior cases, releases, and the validation commands to run. Pull requests run `python3 scripts/validate.py`, `python3 -m unittest discover -s scripts/tests`, and each skill's `tests/` suite in GitHub Actions; the `claude plugin validate --strict` checks run locally only.
-
-See the official [Codex skills documentation](https://developers.openai.com/codex/skills/) and [Claude Code plugin marketplace documentation](https://code.claude.com/docs/en/plugin-marketplaces) for current publishing and installation options.
+See the [contributor guide](CONTRIBUTING.md) to add a skill, test a change, or publish a release.
 
 ## License
 
-MIT
+The repository is licensed under the MIT License. See [LICENSE](LICENSE).
+
+`plugins/code-improver` is a copy of Trail of Bits' `code-improver` plugin, licensed under CC BY-SA 4.0. See its [LICENSE](plugins/code-improver/LICENSE) and [UPSTREAM.md](plugins/code-improver/UPSTREAM.md).
+
+`plugins/company-skills/skills/plain-language` is licensed under the Apache License 2.0, and some of its content is public sector information under the Open Government Licence v3.0. See its [LICENSE](plugins/company-skills/skills/plain-language/LICENSE) and [NOTICE](plugins/company-skills/skills/plain-language/NOTICE).
+
+`plugins/company-skills/skills/golang-practices` adapts MIT-licensed material from [Jeffallan/claude-skills](https://github.com/Jeffallan/claude-skills). See its [LICENSE](plugins/company-skills/skills/golang-practices/LICENSE) and [NOTICE](plugins/company-skills/skills/golang-practices/NOTICE). `plugins/company-skills/skills/typescript-practices` does the same. See its [LICENSE](plugins/company-skills/skills/typescript-practices/LICENSE) and [NOTICE](plugins/company-skills/skills/typescript-practices/NOTICE).
+
+The plugin manifests declare the combined SPDX expression `MIT AND Apache-2.0 AND OGL-UK-3.0`.

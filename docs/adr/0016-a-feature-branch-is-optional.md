@@ -1,6 +1,6 @@
 # A feature branch is optional
 
-Status: accepted, 2026-12-03. Amends [ADR 0015](0015-implement-tickets-builds-a-stack-on-a-feature-branch.md).
+Status: accepted, 2026-12-03. Amends [ADR 0015](0015-implement-tickets-builds-a-stack-on-a-feature-branch.md). Amended 2026-12-09 by [ADR 0022](0022-releases-are-made-by-release-please.md): release-please makes releases, so neither the feature PR nor the bottom ticket PR carries a version bump.
 
 ADR 0015 made every spec with more than one ticket use a feature branch, with its feature PR at the bottom of the stack. Issue #260 asked for more ways to stack a spec's work.
 
@@ -11,14 +11,14 @@ main ← PR 1 ← PR 2
 main ← feature PR ← PR 1 ← PR 2
 ```
 
-- **No feature branch.** The bottom ticket PR targets `main`. The bottom ticket PR has the version bump and the `Closes` lines for the spec and every ticket. Here it replaces two of ADR 0015's rules: only the feature PR bumps the version, and the feature PR opens first.
-- **With a feature branch.** ADR 0015's stack, unchanged. The feature PR has the version bump and the `Closes` lines.
+- **No feature branch.** The bottom ticket PR targets `main`. The bottom ticket PR has the `Closes` lines for the spec and every ticket. Here it replaces ADR 0015's rule that the feature PR opens first.
+- **With a feature branch.** ADR 0015's stack, unchanged. The feature PR has the `Closes` lines.
 
-Either way, the person presses Merge on the top pull request, and the stack merges only from the top. The bottom pull request has the bump and every `Closes` line, so merging it alone would release a version, or close issues, without the rest.
+Either way, the person presses Merge on the top pull request, and the stack merges only from the top. The bottom pull request has every `Closes` line, so merging it alone would close issues without the rest.
 
 implement-tickets keeps a feature branch by default. A `feature-branch off` argument builds the stack on `main`. Use it when the person does not want a separate pull request for the spec, such as for a small spec. Neither is built yet: #251 and #252 build ADR 0015's stack, and now also the argument.
 
-ADR 0015 rejected supporting two shapes because the workflow, its tests, and its run report would have to handle both. The difference here is small: only whether a feature PR sits at the bottom, and which pull request has the bump and the `Closes` lines.
+ADR 0015 rejected supporting two shapes because the workflow, its tests, and its run report would have to handle both. The difference here is small: only whether a feature PR sits at the bottom, and which pull request has the `Closes` lines.
 
 ## Considered options
 

@@ -102,20 +102,19 @@ class SharedFilesTest(unittest.TestCase):
         self.assertIn("only its own skill directories, its own CI job, and its own drift test", body)
         self.assertIn("](../../../CONTRIBUTING.md#shared-rules-for-every-language)", body)
 
-    def test_the_feature_pr_opens_first_and_carries_the_only_bump(self):
-        # ADR 0015: the feature branch's first commit is the version bump, and its feature PR opens as a draft into
-        # main before any ticket is built.
+    def test_the_feature_pr_opens_first_with_no_version_bump(self):
+        # ADR 0015: the feature PR opens as a draft into main before any ticket is built. ADR 0022: release-please
+        # makes releases, so the feature branch starts with an empty commit and no PR changes the version.
         number, _, body = build_step("Open the feature branch and feature PR")
         build_each, _, _ = build_step("Build each ticket")
         self.assertLess(number, build_each)
-        for phrase in ("`feat/<lang>-skills`", "first commit", "all three manifests", "next version after the one `main` has",
-                       "draft", "closes the spec and every ticket", "Only the feature PR bumps the version",
-                       "](../../../CONTRIBUTING.md#releases)"):
+        for phrase in ("`feat/<lang>-skills`", "empty first commit", "draft", "closes the spec and every ticket"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, body)
+        self.assertNotIn("bump", body.lower())
+        self.assertNotIn("manifests", body)
         done = body.split("Done when", 1)[1]
         self.assertIn("feature PR is open as a draft", done)
-        self.assertIn("bumps the version in all three manifests past the one `main` has", done)
 
     def test_ticket_prs_build_in_one_line_and_never_merge_a_branch_in(self):
         _, _, body = build_step("Build each ticket")
@@ -129,10 +128,10 @@ class SharedFilesTest(unittest.TestCase):
         number, _, body = build_step("Stack the pull requests")
         tests_on_hosts, _, _ = build_step("Test on both hosts")
         self.assertGreater(number, tests_on_hosts)
-        for phrase in ("stacking-pull-requests", "feature PR at the bottom", "set every base", "press Merge on the top PR",
-                       "bump the feature branch again"):
+        for phrase in ("stacking-pull-requests", "feature PR at the bottom", "set every base", "press Merge on the top PR"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, body)
+        self.assertNotIn("bump", body.lower())
         self.assertNotIn("merge `origin/main`", body)
 
     def test_the_release_ticket_pr_does_the_readme_and_catalogs(self):
@@ -159,11 +158,12 @@ class SharedFilesTest(unittest.TestCase):
         agents = read(REPO / "AGENTS.md")
         self.assertIn("release ticket PR", agents)
 
-    def test_no_ticket_bumps_the_version(self):
-        tickets = read(SKILL_DIR / "references" / "tickets.md")
-        self.assertNotIn("Bump the version", tickets)
-        self.assertIn("feature PR bumps the version", tickets)
-        self.assertNotIn("main PR", tickets)
+    def test_no_pr_bumps_the_version(self):
+        # ADR 0022: only release-please changes the version, so neither the skill nor its tickets mention a bump.
+        for path in (SKILL_DIR / "SKILL.md", SKILL_DIR / "references" / "tickets.md"):
+            with self.subTest(path=path.name):
+                self.assertNotIn("bump", read(path).lower())
+        self.assertNotIn("main PR", read(SKILL_DIR / "references" / "tickets.md"))
 
 
 class FeedBackTest(unittest.TestCase):

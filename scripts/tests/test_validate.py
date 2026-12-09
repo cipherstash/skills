@@ -181,7 +181,7 @@ class PackagingTests(RepositoryTreeTestCase):
                 self.check_result(1, "skills must be ./skills/")
 
     def test_version_must_follow_the_semver_grammar(self):
-        # The version bump check rejects these, so a main that holds one would stop every later plugin pull request.
+        # release-please raises the version from main's, so main must never hold one that is not semantic versioning.
         for version in ("01.0.0", "1.0.0-rc.01", "0.2\u0662.0", "1.0.0-\u0662"):
             with self.subTest(version=version):
                 self.change_json("plugins/company-skills/plugin.json", lambda data: data.update(version=version))

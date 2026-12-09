@@ -64,7 +64,7 @@ function canned(label, prompt) {
   }
   if (label === 'feature pr') {
     const branch = (SCENARIO.args.base) || SCENARIO.plan.existingStack.bottomBranch || 'feat/1-spec';
-    return { branch, number: 50, url: 'https://example.test/pr/feature', headSha: 'fb', bumped: !SCENARIO.args.base, worktree: '/scratch/feature', worktreeLeft: false,
+    return { branch, number: 50, url: 'https://example.test/pr/feature', headSha: 'fb', worktree: '/scratch/feature', worktreeLeft: false,
              decisions: [], deviations: [] };
   }
   if (label === 'sync stack') {
@@ -271,7 +271,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
             self.assertEqual([c["label"] for c in r["calls"]], ["plan"])
             self.assertTrue(r["error"])
 
-    def test_ticket_bottom_outside_this_run_anchors_new_prs_and_keeps_the_bump(self):
+    def test_ticket_bottom_outside_this_run_anchors_new_prs(self):
         members = [
             {"number": 104, "branch": "feat/4", "base": "main"},
             {"number": 106, "branch": "feat/6", "base": "feat/4"},
@@ -285,7 +285,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "feature"), [])
         self.assertEqual(by_ticket(r)[8]["base"], "feat/6")
-        self.assertIn("Never change the plugin manifests", prompt(r, "build #8"))
+        self.assertIn("Never change the version in the plugin manifests", prompt(r, "build #8"))
         self.assertEqual([e["pr"] for e in self.stack_entries(r)], [104, 106, 108])
         self.assertIn("Closes #8", prompt(r, "sync stack"))
         self.assertIn("bottom ticket PR #104", prompt(r, "sync stack"))
@@ -492,7 +492,9 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertLess(order.index("feature pr"), min(order.index(l) for l in labels(r, "build")))
         f = " ".join(prompt(r, "feature pr").split())
         self.assertIn("from `origin/main`", f)
-        self.assertIn("version bump", f)
+        # ADR 0022: release-please makes releases, so the feature PR carries no version bump, only an empty first commit.
+        self.assertNotIn("bump", f.lower())
+        self.assertIn("`git commit --allow-empty`", f)
         self.assertIn("as the branch's first commit", f)
         self.assertIn("as a draft", f)
         self.assertIn("into `main`", f)
@@ -512,7 +514,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         r = run([ticket(2), ticket(3, [2])])
         for label in ("build #2", "build #3"):
             text = " ".join(prompt(r, label).split())
-            self.assertIn("Never change the plugin manifests or the version", text, label)
+            self.assertIn("Never change the version in the plugin manifests", text, label)
             self.assertNotIn("as your branch's first commit", text, label)
 
     def test_ticket_prs_keep_closes_give_their_place_and_name_the_feature_pr(self):
@@ -526,15 +528,17 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
             self.assertIn("Make no other linking call", text)
             self.assertIn("never say this PR is linked", text)
 
-    def test_a_one_ticket_spec_gets_one_pr_into_main_that_carries_the_bump(self):
+    def test_a_one_ticket_spec_gets_one_pr_into_main_that_carries_every_closes_line(self):
         r = run([ticket(2)])
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "feature"), [])
         self.assertEqual(by_ticket(r)[2]["base"], "main")
         build = " ".join(prompt(r, "build #2").split())
-        self.assertIn("version bump", build)
-        self.assertIn("as your branch's first commit", build)
+        self.assertNotIn("bump", build.lower())
+        self.assertNotIn("as your branch's first commit", build)
+        self.assertIn("Never change the version in the plugin manifests", build)
         pr = " ".join(prompt(r, "pr #2").split())
+        self.assertNotIn("bump", pr.lower())
         self.assertIn("Closes #1", pr)
         self.assertIn("Closes #2", pr)
         self.assertNotIn("place 1", pr)
@@ -545,16 +549,17 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r, "feature"), [])
         self.assertEqual(by_ticket(r)[2]["base"], "main")
 
-    def test_feature_branch_off_puts_the_bump_and_every_closes_line_on_the_bottom_ticket_pr(self):
+    def test_feature_branch_off_puts_every_closes_line_on_the_bottom_ticket_pr(self):
         r = run([ticket(3, [2]), ticket(2)], featureBranch=False)
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "feature"), [])
         bases = {n: t["base"] for n, t in by_ticket(r).items()}
         self.assertEqual(bases, {2: "main", 3: "feat/2"})
-        bottom_build = " ".join(prompt(r, "build #2").split())
-        self.assertIn("as your branch's first commit", bottom_build)
-        upper_build = " ".join(prompt(r, "build #3").split())
-        self.assertIn("Never change the plugin manifests or the version", upper_build)
+        for label in ("build #2", "build #3"):
+            text = " ".join(prompt(r, label).split())
+            self.assertNotIn("bump", text.lower(), label)
+            self.assertNotIn("as your branch's first commit", text, label)
+            self.assertIn("Never change the version in the plugin manifests", text, label)
         bottom = " ".join(prompt(r, "pr #2").split())
         for line in ("Closes #1", "Closes #2", "Closes #3"):
             self.assertIn(line, bottom)
@@ -577,7 +582,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         f = " ".join(prompt(r, "feature pr").split())
         self.assertIn("`feat/1-old`", f)
         self.assertIn("reuse", f)
-        self.assertIn("Bump the version again only if", f)
+        self.assertNotIn("bump", f.lower())
         self.assertEqual(by_ticket(r)[2]["base"], "feat/1-old")
 
     def test_base_with_one_ticket_still_reuses_the_feature_branch(self):
@@ -773,6 +778,17 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
             done = {"headSha": "b2", "ci": ci, "failingChecks": [], "deviations": []}
             r = run([ticket(2)], overrides={"wait #2.1": done})
             self.assertEqual(labels(r, "wait"), ["wait #2.1"], ci)
+
+    def test_no_prompt_or_result_mentions_a_version_bump(self):
+        # ADR 0022: release-please makes releases, so no step of a run raises the version or reports a bump.
+        source = SCRIPT.read_text()
+        self.assertNotIn("bump", source.lower())
+        self.assertNotIn("Release PR", source)
+        r = run([ticket(2), ticket(3, [2])])
+        self.assertNotIn("bumped", r["out"]["featurePr"])
+        report = " ".join(prompt(r, "run report").split())
+        self.assertIn("press Merge on the top pull request", report)
+        self.assertNotIn("version", report.split("Summary:", 1)[0])
 
     def test_the_routine_argument_is_gone(self):
         self.assertNotIn("routine", SCRIPT.read_text())
@@ -1362,6 +1378,8 @@ class ImplementTicketsReadmeTest(unittest.TestCase):
         self.assertNotIn("routine", section)
         self.assertNotIn(".github/workflows/claude-review.yml", section)
         self.assertNotIn("45 minutes", section)
+        # ADR 0022: release-please makes releases, so no PR the run opens carries a version bump.
+        self.assertNotIn("bump", section.lower())
 
 
 if __name__ == "__main__":

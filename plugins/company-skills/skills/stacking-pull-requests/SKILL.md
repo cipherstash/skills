@@ -35,7 +35,7 @@ A spec's ticket PRs form one stack, in one of two ways:
 - **With a feature branch:** `<default branch> ← feature PR ← PR 1 ← PR 2`. The feature PR is the bottom pull request, from the feature branch into the default branch.
 
 Either way, the person presses Merge on the top pull request, and everything lands in the default branch.
-Merge a spec's stack only from the top. Its bottom pull request has the spec's version bump and `Closes` lines, so it must not merge without the rest.
+Merge a spec's stack only from the top. Its bottom pull request has the spec's `Closes` lines, so it must not merge without the rest.
 The workflow that builds the spec, such as implement-tickets, puts them there.
 
 When pull requests are in a stack, GitHub:

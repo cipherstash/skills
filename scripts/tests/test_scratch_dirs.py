@@ -84,9 +84,14 @@ class RunReportScratchTest(unittest.TestCase):
     def test_a_new_run_never_opens_an_existing_log(self):
         self.assertIn("A new run never opens an existing log", self.text)
 
+    def test_the_report_file_shares_the_logs_suffixed_name(self):
+        self.assertNotIn("`<slug>-<start>.report.md`", self.text)
+        self.assertIn("The report file takes the log's file name, suffix included, with `.report.md` in place of `.log.md`", self.text)
+
     def test_has_a_behaviour_case_for_the_location(self):
         self.assertIn("not in `.scratch/`", self.prompts)
         self.assertIn("already exists", self.prompts)
+        self.assertIn("-2.report.md", self.prompts)
 
 
 if __name__ == "__main__":

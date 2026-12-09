@@ -8,7 +8,7 @@ Run `gh pr view <url> --json headRefOid` — under SKILL.md's REST fallback, `gh
 
 ## 2. Build the payload
 
-Write every file this skill makes in its run folder, `.scratch/review-post/pr-<number>/`, at the root of the working tree the skill runs in. Whenever the skill creates `.scratch/review-post/`, it writes `*` to `.scratch/review-post/.gitignore`, so no payload is committed or shows as untracked. It writes nothing else in `.scratch/`, where a person may keep their own files. A file an earlier run left in the run folder is written over. Never write a payload anywhere else in the repository. The commands below run from the root of that working tree. Build the JSON with a serializer — `jq -n --arg` or `python3 -c 'import json, …'` — never by pasting text into a JSON string by hand; comment bodies hold backticks, quotes, newlines, and fences.
+Write every file this skill makes in its run folder, `.scratch/review-post/pr-<number>/`, at the root of the working tree the skill runs in. Outside a git repository, the run folder is under the current directory. The skill reads the pull request by its URL, so it needs no checkout. Whenever the skill creates `.scratch/review-post/`, it writes `*` to `.scratch/review-post/.gitignore`, so no payload is committed or shows as untracked. It writes nothing else in `.scratch/`, where a person may keep their own files. A file an earlier run left in the run folder is written over. Never write a payload anywhere else in the repository. The commands below run from the directory that contains `.scratch/`. Build the JSON with a serializer — `jq -n --arg` or `python3 -c 'import json, …'` — never by pasting text into a JSON string by hand; comment bodies hold backticks, quotes, newlines, and fences.
 
 ```json
 {

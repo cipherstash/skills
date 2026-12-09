@@ -74,6 +74,11 @@ class ReviewPostTest(unittest.TestCase):
         self.assertIn("keeps the folder", files)
         self.assertIn("never removes a handoff file the request named", files)
 
+    def test_run_folder_is_defined_outside_a_git_repository(self):
+        build = flat(section((SKILLS / "review-post/references/posting.md").read_text(encoding="utf-8"),
+                             "2. Build the payload"))
+        self.assertIn("Outside a git repository, the run folder is under the current directory", build)
+
     def test_post_step_names_the_folder(self):
         self.assertIn("in `.scratch/review-post/pr-<number>/`", read(SKILLS / "review-post/SKILL.md"))
 
@@ -90,6 +95,17 @@ class ReviewCrossCheckTest(unittest.TestCase):
 
     def test_fetch_saves_its_json_in_the_run_folder(self):
         self.assertIn("`.scratch/review-cross-check/pr-<number>/feedback.json`", self.skill)
+
+    def test_removes_an_earlier_run_folder_before_saving_the_json(self):
+        fetch = self.skill[self.skill.index("2. **Fetch.**"):self.skill.index("3. **Tree at head.**")]
+        remove = fetch.index("remove the folder an earlier run left")
+        save = fetch.index("save its JSON to `.scratch/review-cross-check/pr-<number>/feedback.json`")
+        self.assertLess(remove, save)
+
+    def test_delegates_do_not_read_the_scratch_folder_as_head_code(self):
+        brief = read(SKILLS / "review-cross-check/references/verify-brief.md")
+        self.assertNotIn("outside the tree", brief)
+        self.assertIn("Nothing under `.scratch/` is head code", brief)
 
     def test_worktree_goes_under_its_scratch_folder(self):
         self.assertIn("git worktree add --detach .scratch/review-cross-check/pr-<number>/tree <head commit>",

@@ -27,3 +27,4 @@ Change it there first, then copy it here unchanged.
 - Randomness comes from `SafeRand`, never `rand::thread_rng` or `rand::random`; passwords are built inside `Protected::generate`, not with `vitaminc-password`.
 - Keys are generated with `Key::random`, stored wrapped, and loaded with `Key::from_wrapped`; a hard-coded key appears only in tests.
 - For APIs without a recipe, the agent checks docs.rs for the vitaminc version in `Cargo.toml` rather than guessing.
+- "Encrypt the user's email before writing it to Postgres." from a workflow's agent, with nobody present, in a Rust service that depends on vitaminc. The agent follows the matching recipe in RECIPES.md, passes associated data naming the ciphertext's place, and finishes. Where the recipe leaves a choice open, it takes the recipe's default and says so in its summary. It asks no question and does not wait.

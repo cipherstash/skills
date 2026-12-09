@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -140,7 +141,7 @@ def ticket(number, blocked_by=(), labels=("ready-for-agent",), state="open", ope
 
 def plan(tickets, blocker_states=()):
     return {
-        "repo": "o/r", "defaultBranch": "main", "existingStack": {"kind": "none"}, "spec": {"number": 1, "title": "spec"},
+        "repo": "o/r", "workingRoot": "/clone", "defaultBranch": "main", "existingStack": {"kind": "none"}, "spec": {"number": 1, "title": "spec"},
         "tickets": tickets, "blockerStates": list(blocker_states),
         "checks": ["make test"], "decisions": [], "deviations": [],
     }
@@ -960,12 +961,12 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         review = prompt(r, "review #2")
         self.assertIn(f"`{root}/spec-1/review-2-b2.json`", review)
         self.assertIn("`git rev-parse --show-toplevel` prints in your working directory", review)
-        self.assertIn(f'printf \'*\\n\' > "{root}/.gitignore"', review)
+        self.assertIn(self.scratch_command("spec-1"), review)
         self.assertNotIn("outside the repository", review)
         # With no file from the review, the post agent writes the findings to the same place.
         post = prompt(r, "post review #2")
         self.assertIn(f"`{root}/spec-1/review-2-b2.json`", post)
-        self.assertIn(f'printf \'*\\n\' > "{root}/.gitignore"', post)
+        self.assertIn(self.scratch_command("spec-1"), post)
         for text in (review, post):
             self.assertNotIn("scratchpad", text)
             self.assertNotIn(".scratch/.gitignore", text)
@@ -983,6 +984,102 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         r = run([ticket(2)], overrides={"review #2": inside})
         notes = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["step"] == "review"]
         self.assertFalse(any(".scratch/implement-tickets/" in n for n in notes), notes)
+
+    def test_only_the_exact_findings_path_under_this_clone_counts_as_in_the_scratch_folder(self):
+        # PR #358 F7: a substring test accepted any path holding /.scratch/implement-tickets/.
+        def deviates(path):
+            r = run([ticket(2)], overrides={"review #2": {**review_with(FINDING, "b2"), "handoffPath": path}})
+            notes = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["step"] == "review"]
+            return any(path in n and "not the path" in n for n in notes)
+
+        self.assertFalse(deviates("/clone/.scratch/implement-tickets/spec-1/review-2-b2.json"))
+        for path in ("/elsewhere/.scratch/implement-tickets/spec-1/review-2-b2.json",
+                     "/clone/x/../.scratch/implement-tickets/spec-1/review-2-b2.json",
+                     "/clone/.scratch/implement-tickets/./spec-1/review-2-b2.json",
+                     "/clone/.scratch/implement-tickets/spec-9/review-2-b2.json",
+                     "/clone/.scratch/implement-tickets/spec-1/review-2-old.json",
+                     "/clone/sub/.scratch/implement-tickets/spec-1/review-2-b2.json"):
+            with self.subTest(path):
+                self.assertTrue(deviates(path))
+
+    @staticmethod
+    def scratch_command(run_name):
+        contributing = (ROOT / "CONTRIBUTING.md").read_text()
+        rule = contributing.split("## Where a skill writes its files", 1)[1].split("```sh\n", 1)[1].split("\n```", 1)[0]
+        expected = rule.replace("<skill>", "implement-tickets").replace("<run>", run_name)
+        return f'(cd "$(git rev-parse --show-toplevel)" && {expected})'
+
+    def test_the_scratch_command_is_contributings_and_refuses_symlinks_and_tracked_files(self):
+        # PR #358 F5: mkdir -p and printf followed a committed .scratch symlink and overwrote a tracked .gitignore.
+        command = self.scratch_command("spec-1")
+        self.assertIn(command, prompt(run([ticket(2)]), "review #2"))
+
+        def attempt(setup):
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp).resolve()
+                root, outside = tmp / "repo", tmp / "outside"
+                root.mkdir()
+                outside.mkdir()
+                (outside / ".gitignore").write_text("keep\n")
+                env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(tmp)}
+                subprocess.run(["git", "init", "-q"], cwd=root, check=True, env=env)
+                setup(root, outside, env)
+                done = subprocess.run(["sh", "-c", command], cwd=root, capture_output=True, env=env)
+                ignore = root / ".scratch/implement-tickets/.gitignore"
+                return (done.returncode, (outside / ".gitignore").read_text(), sorted(p.name for p in outside.iterdir()),
+                        ignore.read_text() if ignore.is_file() and not ignore.is_symlink() else None)
+
+        def folder_link(root, outside, env):
+            (root / ".scratch").mkdir()
+            (root / ".scratch/implement-tickets").symlink_to(outside)
+
+        def scratch_link(root, outside, env):
+            (root / ".scratch").symlink_to(outside)
+
+        def ignore_link(root, outside, env):
+            (root / ".scratch/implement-tickets").mkdir(parents=True)
+            (root / ".scratch/implement-tickets/.gitignore").symlink_to(outside / ".gitignore")
+
+        def tracked(root, outside, env):
+            (root / ".scratch/implement-tickets").mkdir(parents=True)
+            (root / ".scratch/implement-tickets/.gitignore").write_text("tracked\n")
+            subprocess.run(["git", "add", "-f", ".scratch/implement-tickets/.gitignore"], cwd=root, check=True, env=env)
+
+        for setup in (folder_link, scratch_link, ignore_link, tracked):
+            with self.subTest(setup.__name__):
+                code, kept, names, ignore = attempt(setup)
+                self.assertNotEqual(code, 0)
+                self.assertEqual((kept, names), ("keep\n", [".gitignore"]))
+                if setup is tracked:
+                    self.assertEqual(ignore, "tracked\n")
+        code, _, _, ignore = attempt(lambda root, outside, env: None)
+        self.assertEqual((code, ignore), (0, "*\n"))
+
+    def test_a_review_refused_its_scratch_folder_is_not_posted(self):
+        refused = {**review_with(FINDING, "b2"), "handoffPath": "", "scratchRefused": ".scratch is a symbolic link"}
+        r = run([ticket(2)], overrides={"review #2": refused})
+        self.assertEqual(labels(r, "post review"), [])
+        notes = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["step"] == "review"]
+        self.assertTrue(any("not safe to write in: .scratch is a symbolic link" in n for n in notes), notes)
+        text = prompt(r, "review #2")
+        self.assertIn('return why as "scratchRefused"', text)
+        # The post agent, writing the findings itself, stops the same way.
+        post = prompt(run([ticket(2)]), "post review #2")
+        self.assertIn("If that command fails, write nothing under <root>/.scratch/ and post nothing", post)
+
+    def test_the_review_is_read_only_except_for_its_findings_file(self):
+        # PR #358 F2: "Keep the repository read-only" contradicted the findings file it must write.
+        text = " ".join(prompt(run([ticket(2)]), "review #2").split())
+        self.assertNotIn("Keep the repository read-only.", text)
+        self.assertIn("Change nothing in the repository except the findings file under "
+                      "`<root>/.scratch/implement-tickets/spec-1/`", text)
+
+    def test_the_post_step_names_its_findings_file_by_the_runs_head(self):
+        # PR #358 F4: the fallback path used the review agent's unchecked reviewedSha.
+        review = {**review_with(FINDING, "../../../elsewhere"), "handoffPath": ""}
+        post = prompt(run([ticket(2)], overrides={"review #2": review}), "post review #2")
+        self.assertIn("`<root>/.scratch/implement-tickets/spec-1/review-2-b2.json`", post)
+        self.assertNotIn("review-2-../", post)
 
     def test_no_implement_tickets_text_writes_to_the_git_directory_scratchpad_or_tmp(self):
         texts = [SCRIPT, SKILL_DIR / "SKILL.md", SKILL_DIR / "references" / "in-session.md",
@@ -1362,6 +1459,22 @@ class ImplementTicketsInSessionTest(unittest.TestCase):
         for phrase in ("Feature PR", "company-skills:review-post", "company-skills:review-fix-loop",
                        "company-skills:run-report", "one atomic leased push", "Request no review"):
             self.assertIn(phrase, ref)
+
+    def test_the_progress_file_is_written_only_after_contributings_command(self):
+        # PR #358 F5: mkdir -p and printf followed a committed .scratch symlink.
+        ref = self.flat(self.REF)
+        contributing = (ROOT / "CONTRIBUTING.md").read_text()
+        rule = contributing.split("## Where a skill writes its files", 1)[1].split("```sh\n", 1)[1].split("\n```", 1)[0]
+        self.assertIn(rule.replace("<skill>", "implement-tickets"), ref)
+        self.assertIn("If the command fails, write nothing in `.scratch/`, stop", ref)
+        self.assertNotIn('mkdir -p "<root>', ref)
+
+    def test_the_notes_folder_is_kept_and_emptied_by_a_later_exploration(self):
+        # PR #358 F3: nothing said whether notes/ stays or what a rerun does with old notes.
+        for text in (self.flat(self.REF), self.flat(SKILL_DIR / "SKILL.md")):
+            self.assertIn("notes/", text)
+            self.assertIn("keeps the notes", text)
+            self.assertIn("empties `notes/` first", text)
 
     def test_frontier_comes_from_the_progress_file(self):
         ref = self.flat(self.REF)

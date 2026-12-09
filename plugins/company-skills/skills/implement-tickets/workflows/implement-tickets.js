@@ -188,6 +188,7 @@ const PLAN_SCHEMA = {
   properties: {
     repo: STR,
     workingRepo: STR,
+    workingRoot: STR,
     defaultBranch: STR,
     existingStack: {
       type: 'object',
@@ -222,7 +223,7 @@ const PLAN_SCHEMA = {
     decisions: STRS,
     deviations: STRS,
   },
-  required: ['repo', 'defaultBranch', 'existingStack', 'tickets', 'blockerStates', 'checks', 'decisions', 'deviations'],
+  required: ['repo', 'workingRoot', 'defaultBranch', 'existingStack', 'tickets', 'blockerStates', 'checks', 'decisions', 'deviations'],
 }
 
 const FEATURE_SCHEMA = {
@@ -271,15 +272,31 @@ const PR_SCHEMA = {
 const RUN_NAME = A.spec ? `spec-${A.spec}` : `tickets-${[...new Set(A.tickets || [])].sort((a, b) => a - b).join('-')}`
 const SCRATCH = '<root>/.scratch/implement-tickets'
 const findingsFile = (ticket, head) => `${SCRATCH}/${RUN_NAME}/review-${ticket}-${head}.json`
-const scratchSetup = file => `<root> is the absolute path \`git rev-parse --show-toplevel\` prints in your working directory.
-Before writing, run \`mkdir -p "${SCRATCH}/${RUN_NAME}"\` and \`printf '*\\n' > "${SCRATCH}/.gitignore"\`, so
-the file stays out of every commit. Write nothing else under <root>/.scratch/, and never write the file anywhere else.
-Write the file to \`${file}\`.`
+// CONTRIBUTING.md's command for writing in .scratch/<skill>/, run from the working tree's root. It fails, writing
+// nothing, when .scratch, the run's folder or its .gitignore is a symbolic link, or git tracks a file in the folder:
+// a commit controls those paths, and a committed symlink would turn the write into one outside the working tree.
+const MAKE_SCRATCH = '(cd "$(git rev-parse --show-toplevel)" && test ! -L .scratch'
+  + ' && test ! -L .scratch/implement-tickets && test ! -L .scratch/implement-tickets/.gitignore'
+  + ' && test -z "$(git ls-files -- .scratch/implement-tickets)"'
+  + ` && mkdir -p .scratch/implement-tickets/${RUN_NAME} && printf '*\\n' > .scratch/implement-tickets/.gitignore)`
+const scratchSetup = (file, refused) => `<root> is the absolute path \`git rev-parse --show-toplevel\` prints in your working directory.
+Before writing, run \`${MAKE_SCRATCH}\`. The \`.gitignore\` it writes keeps the file out of every commit.
+If that command fails, write nothing under <root>/.scratch/ and ${refused}. Write nothing else under
+<root>/.scratch/, and never write the file anywhere else. Write the file to \`${file}\`.`
 const handoff = (ticket, head) => `Write the full JSON array of findings to a handoff file that the other agents on this machine
-can read by absolute path. ${scratchSetup(findingsFile(ticket, head))} Keep it for the whole run. Each object
+can read by absolute path. ${scratchSetup(findingsFile(ticket, head), 'return why as "scratchRefused", with an empty handoffPath: a path in that command is a symbolic link or git tracks a file in that folder')} Keep it for the whole run. Each object
 has id, severity, location, claim, evidence and source, plus trigger and fix where known. Return its
 absolute path as handoffPath and a summary for each entry. For an empty array return an empty path.`
-const inScratch = path => String(path).replace(/\\/g, '/').includes('/.scratch/implement-tickets/')
+// The one path the review was asked to write: this run's file for this ticket and head, under the clone's root.
+// Any "." or ".." segment fails, so a path cannot name the folder and point somewhere else.
+const slashes = path => String(path).replace(/\\/g, '/')
+const expectedFindingsFile = (root, ticket, head) =>
+  findingsFile(ticket, head).replace('<root>', slashes(root).replace(/\/+$/, ''))
+const inScratch = (path, root, ticket, head) => {
+  const p = slashes(path)
+  return Boolean(String(root || '').trim()) && !p.split('/').some(s => s === '.' || s === '..')
+    && p === expectedFindingsFile(root, ticket, head)
+}
 // Worktree agents can resolve an absolute path even on a different drive.
 function absolutePath(path) {
   return typeof path === 'string' && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
@@ -304,6 +321,7 @@ const REVIEW_SCHEMA = {
     skillsUsed: STRS,
     findings: FINDINGS,
     handoffPath: STR,
+    scratchRefused: STR,
     limits: STRS,
     decisions: STRS,
     deviations: STRS,
@@ -398,7 +416,8 @@ ${ticketScope}
 4. List the checks a change in this repository must pass, as exact commands, from AGENTS.md,
    CONTRIBUTING.md, CI workflows and the spec.
 5. Record the default branch, and as workingRepo the owner/name of the working directory's \`origin\` remote
-   (\`git remote get-url origin\`), which is where the build agents fetch and push.
+   (\`git remote get-url origin\`), which is where the build agents fetch and push. Record as workingRoot
+   the absolute path \`git rev-parse --show-toplevel\` prints in the working directory.
 6. Before sizing this run, discover the spec's existing stack or feature PR, even if only one ticket is ready.
    Paginate the spec's sub-issues and open PRs, including tickets outside this run. Check candidate PRs for the
    spec and its tickets, not just the requested head branch. Read their stack membership and the stack's full
@@ -741,7 +760,8 @@ function finishTicket(t) {
 ${RULES}
 
 You did not write this code. Review only this ticket's own commits: the diff \`origin/${pr.base}...origin/${o.branch}\` at
-head ${head}. Keep the repository read-only. Do not commit, push, post to GitHub, or resolve threads.
+head ${head}. Change nothing in the repository except the findings file under \`${SCRATCH}/${RUN_NAME}/\`
+that the end of this prompt describes. Do not commit, push, post to GitHub, or resolve threads.
 Use \`mattpocock-skills:code-review\` with the fixed point \`origin/${pr.base}\` and ticket #${t.number} as the
 spec. If \`mattpocock-skills:code-review\` cannot be loaded (the mattpocock-skills plugin is not installed),
 review the diff against ticket #${t.number} yourself: does it meet each acceptance criterion, and does it
@@ -757,8 +777,12 @@ not review as limits. ${handoff(t.number, head)}`, {
     })
     let reviewFindings = []
     const reviewPath = review && absolutePath(review.handoffPath) ? review.handoffPath : ''
-    if (reviewPath && !inScratch(reviewPath)) {
-      note(t.number, 'review', 'deviation', [`The independent review wrote its findings file to ${reviewPath}, not under .scratch/implement-tickets/ in the working tree. The run passed it to review-post as written. Remove it once nothing needs it.`])
+    if (reviewPath && !inScratch(reviewPath, plan.workingRoot, t.number, head)) {
+      note(t.number, 'review', 'deviation', [`The independent review wrote its findings file to ${reviewPath}, not the path the run asked for, ${expectedFindingsFile(plan.workingRoot || '<root>', t.number, head)}. The run passed it to review-post as written. Remove it once nothing needs it.`])
+    }
+    const scratchRefused = review ? String(review.scratchRefused || '').trim() : ''
+    if (scratchRefused) {
+      note(t.number, 'review', 'deviation', [`The independent review wrote no findings file and was not posted, as .scratch/implement-tickets/ is not safe to write in: ${scratchRefused}`])
     }
     if (review) {
       note(t.number, 'review', 'decision', review.decisions)
@@ -771,7 +795,7 @@ not review as limits. ${handoff(t.number, head)}`, {
 
     // The fix loop audits only the feedback on the PR, so the independent review is posted there first.
     let postedAs = ''
-    if (review) {
+    if (review && !scratchRefused) {
       const post = await tryRun(t.number, 'post review', `Post the independent review of pull request #${pr.number} of ${REPO} (ticket #${t.number}).
 ${RULES}
 
@@ -786,7 +810,7 @@ request a review, or change the PR's draft state.
 Return in login the GitHub login, without the @, of the account the review was posted as (the review's author,
 or \`gh api user --jq .login\`), or an empty string if nothing was posted.
 ${reviewPath ? `The review's findings are in \`${reviewPath}\`: pass review-post that file's path, never the findings themselves.`
-  : `Write the findings below to a handoff file. ${scratchSetup(findingsFile(t.number, review.reviewedSha))}
+  : `Write the findings below to a handoff file. ${scratchSetup(findingsFile(t.number, head), 'post nothing: return posted false, with a deviation saying the folder is not safe to write in')}
 Pass review-post that file's path, never the findings themselves:
 ${JSON.stringify(reviewFindings, null, 2)}`}`, {
         label: `post review #${t.number}`, phase: 'Review', model: SONNET, schema: POST_SCHEMA,

@@ -58,7 +58,8 @@ class InSessionResumeTests(unittest.TestCase):
 
     def test_progress_file_folder_is_ignored_and_kept(self):
         text = " ".join(REFERENCE.read_text().split())
-        self.assertIn("printf '*\\n' > \"<root>/.scratch/implement-tickets/.gitignore\"", text)
+        self.assertIn("printf '*\\n' > .scratch/implement-tickets/.gitignore", text)
+        self.assertIn("run this command from `<root>`", text)
         self.assertIn("Leave the progress file and the findings files in place", text)
 
     def test_ticket_selector_scopes_the_ledger(self):

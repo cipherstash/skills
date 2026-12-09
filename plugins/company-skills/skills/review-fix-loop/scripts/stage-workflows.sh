@@ -14,9 +14,15 @@
 # Dependencies: POSIX sh, mktemp, mkdir, cp, rm, rmdir, git to find the working tree's
 # root, and the installed plugin layout, with this script in review-fix-loop/scripts/
 # beside the other skills' directories.
+# Before writing, it runs the checks in CONTRIBUTING.md's "Where a skill writes its files"
+# with workflows as the skill: it exits 1, writing nothing, when .scratch,
+# .scratch/workflows or .scratch/workflows/.gitignore is a symbolic link, or when git
+# tracks a file in .scratch/workflows/. A commit controls those paths, and a symbolic
+# link it adds would turn the write into one outside the working tree.
 # Failure: any other argument prints an error to stderr and exits 1 before creating
 # anything. A failed copy, or HUP, INT or TERM, removes the partial directory and exits
-# non-zero with nothing on stdout. It keeps .scratch/workflows/.gitignore, as the
+# non-zero with nothing on stdout. A signal that arrives while mktemp makes the
+# directory waits until mktemp has printed its path, so the directory is removed too. It keeps .scratch/workflows/.gitignore, as the
 # caller does, because a run staged at the same time may already rely on it.
 set -eu
 case "${1-}" in
@@ -25,10 +31,15 @@ case "${1-}" in
 esac
 
 skills=$(dirname "$(dirname "$(dirname "$0")")")
-root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$PWD
-scratch="$root/.scratch"
-workflows="$scratch/workflows"
+if root=$(git rev-parse --show-toplevel 2>/dev/null); then
+    cd "$root"
+    tracked=$(git ls-files -- .scratch/workflows)
+else
+    root=$PWD
+    tracked=''
+fi
 stage=''
+interrupted=''
 cleanup() {
     if [ -n "$stage" ]; then
         rm -f "$stage/review-fix-loop.js" "$stage/implement-tickets.js"
@@ -39,10 +50,21 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-mkdir -p "$workflows"
+# CONTRIBUTING.md's command with workflows as <skill>. Its run folder is the mktemp directory below.
+if ! { test ! -L .scratch && test ! -L .scratch/workflows && test ! -L .scratch/workflows/.gitignore \
+        && test -z "$tracked"; }; then
+    echo "$root/.scratch/workflows is not safe to write in: a path in it is a symbolic link, or git tracks a file in it" >&2
+    exit 1
+fi
+mkdir -p .scratch/workflows
 # Keeps the staged scripts out of git status and git add in the person's checkout.
-printf '*\n' > "$workflows/.gitignore"
-stage=$(mktemp -d "$workflows/XXXXXXXX")
+printf '*\n' > .scratch/workflows/.gitignore
+# mktemp runs with the signals ignored, so it always prints the directory it made. A signal that
+# arrives meanwhile only sets a flag, and the exit below then removes the recorded directory.
+trap 'interrupted=1' HUP INT TERM
+stage=$(trap '' HUP INT TERM; mktemp -d "$root/.scratch/workflows/XXXXXXXX")
+trap 'exit 1' HUP INT TERM
+[ -z "$interrupted" ] || exit 1
 cp "$skills/review-fix-loop/workflows/review-fix-loop.js" "$stage/"
 if [ "$1" = implement-tickets ]; then
     cp "$skills/implement-tickets/workflows/implement-tickets.js" "$stage/"

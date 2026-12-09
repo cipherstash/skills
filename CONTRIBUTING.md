@@ -126,7 +126,7 @@ The command fails, and writes nothing, when `.scratch`, `.scratch/<skill>` or `.
 - An agent in its own git worktree writes under that worktree's `.scratch/`, and never outside that worktree. A worktree-isolated agent may be refused a write anywhere else.
 - A skill that must keep a file outside `.scratch/` says in its own text where the file goes and why. The exception covers only files outside `.scratch/`. An agent in its own git worktree still never writes outside that worktree.
 
-`review-fix-loop`'s handoff files follow this rule. Its script `stage-workflows.sh` still stages the workflow script in a temporary folder outside `.scratch/`. The ticket for issue #350 moves that folder to `.scratch/workflows/`.
+`review-fix-loop` and `implement-tickets` follow this rule. Each skill's handoff files go in its own folder, and `stage-workflows.sh` stages the workflow scripts in a new folder under `.scratch/workflows/`. That folder, made with `mktemp -d`, is its run folder.
 
 ## Convention skills
 

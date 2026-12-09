@@ -20,7 +20,15 @@ Take the settings from the request or typed command, as SKILL.md's step 2 parses
 
 The progress file lives in the run's folder under `.scratch/implement-tickets/` in this session's working tree. `<root>` is the absolute path `git rev-parse --show-toplevel` prints in this session's working directory. It is the same from any directory in that working tree. Store a spec run at `<root>/.scratch/implement-tickets/spec-<number>/progress.json`. For a tickets-only run, sort the unique ticket numbers numerically and join them with hyphens. For example, `tickets 13,12` uses `tickets-12-13/progress.json` and `tickets 12,14` uses `tickets-12-14/progress.json` in the same folder. Pass the absolute path to every agent.
 
-Before the first write, run `mkdir -p "<root>/.scratch/implement-tickets/<run>"` and `printf '*\n' > "<root>/.scratch/implement-tickets/.gitignore"`, so the file is never committed. Write nothing else in `<root>/.scratch/`, where a person may keep their own files. Write the file after every step that changes GitHub or a branch. It holds:
+Before every write in `.scratch/implement-tickets/`, run this command from `<root>`, with `<run>` filled in. This is the command in CONTRIBUTING.md's "Where a skill writes its files":
+
+```sh
+test ! -L .scratch && test ! -L .scratch/implement-tickets && test ! -L .scratch/implement-tickets/.gitignore && test -z "$(git ls-files -- .scratch/implement-tickets)" && mkdir -p .scratch/implement-tickets/<run> && printf '*\n' > .scratch/implement-tickets/.gitignore
+```
+
+The `.gitignore` it writes keeps the files out of every commit. The command fails, and writes nothing, when a path in it is a symbolic link or git tracks a file in `.scratch/implement-tickets/`. If the command fails, write nothing in `.scratch/`, stop, and report that the folder is not safe to write in. Write nothing else in `<root>/.scratch/`, where a person may keep their own files.
+
+Write the progress file after every step that changes GitHub or a branch. It holds:
 
 - the repository, spec number, sorted explicit ticket list and effective command settings, including the base and layout options;
 
@@ -47,7 +55,7 @@ The file is a working record for this session and for a resume. It never outrank
 
 ## Agents
 
-Give each agent pointers: the ticket's URL, the spec's URL, the branch and base, the checks list, and the progress file's path. Never paste the spec or ticket text. When the tickets need exploring first, one exploration agent, run in this session's working tree, may write notes to `<root>/.scratch/implement-tickets/<run>/notes/`, and the build agents read them by absolute path.
+Give each agent pointers: the ticket's URL, the spec's URL, the branch and base, the checks list, and the progress file's path. Never paste the spec or ticket text. When the tickets need exploring first, one exploration agent, run in this session's working tree, may write notes to `<root>/.scratch/implement-tickets/<run>/notes/`. The build agents read them by absolute path. The run keeps the notes when it ends. A later run of the same work that explores again empties `notes/` first, so its build agents never read an earlier run's notes.
 
 - **With subagents that run in the background**, start each build in the background in its own git worktree, so builds run at once. Start each agent with the rules block the script calls `RULES`, its `START` and `RELEASE` worktree rules, and the step's own prompt.
 - **With subagents that run one at a time**, run the frontier in line order.

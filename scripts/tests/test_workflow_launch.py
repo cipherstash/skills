@@ -1,5 +1,6 @@
 """Stage the installed workflows from outside the project, as Claude Code must."""
 
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,6 +18,8 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
+        # PR #358 F8: a TMPDIR inside a git repository made the helper and git find that repository.
+        self.env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(Path(temp.name).resolve())}
         self.install = Path(temp.name) / "installed plugin"
         self.project = Path(temp.name) / "user project"
         self.project.mkdir()
@@ -27,7 +30,10 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
 
     def stage(self, name):
         return subprocess.run(["sh", self.install / HELPER, name], cwd=self.project,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, env=self.env)
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.project, check=True, capture_output=True, env=self.env)
 
     def test_stages_installed_scripts_for_direct_and_nested_calls(self):
         for name, expected in [(LOOP, [LOOP]), (TICKETS, [LOOP, TICKETS])]:
@@ -47,9 +53,9 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
     def test_staged_directory_is_ignored_by_git(self):
         def status():
             return subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
-                                  cwd=self.project, capture_output=True, text=True, check=True).stdout
+                                  cwd=self.project, capture_output=True, text=True, check=True, env=self.env).stdout
 
-        subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
+        self.git("init", "-q")
         before = status()
         for name in (LOOP, TICKETS):
             result = self.stage(name)
@@ -75,11 +81,11 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
                          sorted([".scratch", LOOP + ".js", TICKETS + ".js"]))
 
     def test_stages_at_the_root_of_the_working_tree_from_a_subdirectory(self):
-        subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
+        self.git("init", "-q")
         subdirectory = self.project / "src" / "nested"
         subdirectory.mkdir(parents=True)
         result = subprocess.run(["sh", self.install / HELPER, LOOP], cwd=subdirectory,
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, env=self.env)
         self.assertEqual(result.returncode, 0, result.stderr)
         directory = Path(result.stdout.strip())
         self.assertEqual(directory.parent.resolve(), (self.project / ".scratch/workflows").resolve())
@@ -96,7 +102,7 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         self.assertEqual((workflows / ".gitignore").read_text(), "*\n")
 
     def test_cleanup_the_skills_describe_leaves_only_the_ignore_file(self):
-        subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
+        self.git("init", "-q")
         for name in (LOOP, TICKETS):
             result = self.stage(name)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -136,7 +142,7 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         shim.write_text('#!/bin/sh\nfor a; do case "$a" in */workflows/.gitignore) '
                         f'mkdir "{workflows}/concurrent" ;; esac; done\nexec /bin/rm "$@"\n')
         shim.chmod(0o755)
-        env = {"PATH": f"{shims}:/usr/bin:/bin"}
+        env = {**self.env, "PATH": f"{shims}:/usr/bin:/bin"}
         result = subprocess.run(["sh", self.install / HELPER, TICKETS], cwd=self.project,
                                 capture_output=True, text=True, env=env)
         self.assertNotEqual(result.returncode, 0)
@@ -159,7 +165,7 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         before = set(self.project.iterdir())
         for args in (["review"], [""], []):
             result = subprocess.run(["sh", self.install / HELPER, *args], cwd=self.project,
-                                    capture_output=True, text=True)
+                                    capture_output=True, text=True, env=self.env)
             self.assertEqual(result.returncode, 1, args)
             self.assertIn("Expected implement-tickets or review-fix-loop", result.stderr)
             self.assertEqual(result.stdout, "", args)
@@ -178,3 +184,64 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         workflows = self.project / ".scratch/workflows"
         self.assertEqual([p.name for p in workflows.iterdir()], [".gitignore"])
         self.assertEqual((workflows / ".gitignore").read_text(), "*\n")
+
+    def test_refuses_a_symlinked_or_tracked_scratch_folder_and_writes_nothing(self):
+        # PR #358 F5: a committed .scratch symlink turned the ignore-file write into one outside the
+        # working tree, and a tracked .gitignore was overwritten.
+        outside = self.project.parent / "outside"
+
+        def folder_link():
+            (self.project / ".scratch").mkdir()
+            (self.project / ".scratch/workflows").symlink_to(outside)
+
+        def scratch_link():
+            (self.project / ".scratch").symlink_to(outside)
+
+        def ignore_link():
+            (self.project / ".scratch/workflows").mkdir(parents=True)
+            (self.project / ".scratch/workflows/.gitignore").symlink_to(outside / ".gitignore")
+
+        def tracked():
+            (self.project / ".scratch/workflows").mkdir(parents=True)
+            (self.project / ".scratch/workflows/.gitignore").write_text("tracked\n")
+            self.git("add", "-f", ".scratch/workflows/.gitignore")
+
+        for setup in (folder_link, scratch_link, ignore_link, tracked):
+            with self.subTest(setup.__name__):
+                shutil.rmtree(self.project / ".git", ignore_errors=True)
+                for path in (self.project / ".scratch", outside):
+                    if path.is_symlink():
+                        path.unlink()
+                    elif path.exists():
+                        shutil.rmtree(path)
+                outside.mkdir()
+                (outside / ".gitignore").write_text("keep\n")
+                self.git("init", "-q")
+                setup()
+                result = self.stage(LOOP)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(sorted(p.name for p in outside.iterdir()), [".gitignore"])
+                self.assertEqual((outside / ".gitignore").read_text(), "keep\n")
+                if setup is tracked:
+                    workflows = self.project / ".scratch/workflows"
+                    self.assertEqual((workflows / ".gitignore").read_text(), "tracked\n")
+                    self.assertEqual([p.name for p in workflows.iterdir()], [".gitignore"])
+
+    def test_a_signal_while_the_stage_directory_is_made_leaves_no_directory(self):
+        # PR #358 F6: HUP, INT or TERM during mktemp -d left an empty stage directory behind.
+        real = shutil.which("mktemp")
+        shims = self.project.parent / "shims"
+        shims.mkdir()
+        shim = shims / "mktemp"
+        # Make the directory, then interrupt the whole process group before printing it, as a Ctrl-C
+        # while mktemp runs does.
+        shim.write_text(f'#!/bin/sh\nd=$("{real}" "$@") || exit 1\nkill -TERM 0\nprintf \'%s\\n\' "$d"\n')
+        shim.chmod(0o755)
+        env = {**self.env, "PATH": f"{shims}:/usr/bin:/bin"}
+        result = subprocess.run(["sh", self.install / HELPER, LOOP], cwd=self.project,
+                                capture_output=True, text=True, env=env, start_new_session=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        workflows = self.project / ".scratch/workflows"
+        self.assertEqual([p.name for p in workflows.iterdir()], [".gitignore"])

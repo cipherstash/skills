@@ -120,6 +120,20 @@ _Avoid_: Authorised comments, valid feedback
 A finding about code the pull request did not change. By default a fix loop reports it and never fixes it, whatever its severity; a run with `scope all` fixes it like any other finding at or above its severity setting.
 _Avoid_: Legacy issue, out-of-scope finding
 
+## Workflows
+
+**Workflow script**:
+A JavaScript file that the Workflow tool runs in Claude Code. It starts workflow agents with `agent()`, runs them side by side with `parallel()` and `pipeline()`, and runs another workflow script as a nested workflow with `workflow()`. In a workflow, the workflow script starts every agent (ADR 0023).
+_Avoid_: Workflow (alone, when the script is meant), orchestrator, coordinator agent
+
+**Workflow agent**:
+An agent that a workflow script starts with `agent()`. It cannot start agents of its own: it has no `Agent` or `Task` tool (ADR 0023).
+_Avoid_: Subagent, delegate (a session's subagent may be able to start agents; a workflow agent cannot)
+
+**Nested workflow**:
+A workflow script that another workflow script runs as one step with `workflow()`, one level deep, such as `review-fix-loop` inside implement-tickets. It shares only the runtime's concurrency cap with its parent, so a parent with its own `agents` limit holds slots for it (ADR 0023).
+_Avoid_: Child workflow, sub-workflow
+
 ## Run reports
 
 **Deviation**:

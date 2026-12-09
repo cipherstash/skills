@@ -208,7 +208,8 @@ Rules for every step of this run:
 // review-fix's argument get a real path, never shell text. The fix step runs in its own worktree
 // and may write only there, so it keeps its handoff file under that worktree's own .scratch/.
 // The run removes no handoff file: the audit reports stay for the person and review-resolve, a later
-// run on the same PR writes over them, and a fix step's file goes with its worktree.
+// run on the same PR writes over the reports for the rounds it reaches (a shorter run leaves an
+// earlier run's later audit-r<round>.md files), and a fix step's file goes with its worktree.
 const RUN_SCRATCH = workTree => `${workTree.replace(/[\\/]+$/, '')}/.scratch/review-fix-loop`
 const HANDOFF_DIR = (workTree, n) => `${RUN_SCRATCH(workTree)}/pr-${n}`
 // The shell text that makes a handoff directory and the run's ignore file.

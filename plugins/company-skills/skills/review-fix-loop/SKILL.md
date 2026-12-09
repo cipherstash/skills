@@ -62,4 +62,4 @@ The loop never switches the person's checkout. Each round's fix step runs in its
 
 The run removes no handoff file when it ends. The audit reports stay in `.scratch/review-fix-loop/pr-<number>/` in the session's working tree. The person can read them. `review-resolve` can reuse one while the head is unchanged.
 
-A later run on the same pull request writes over them. Each fix step's handoff file goes when the runtime removes that step's worktree. In a fix worktree left changed, the file stays, and the run report names that worktree. The person can delete `.scratch/review-fix-loop/` once nothing in it is needed.
+A later run on the same pull request writes over the reports for the rounds it reaches. Reports from later rounds of an earlier, longer run stay until the person deletes them. Each fix step's handoff file goes when the runtime removes that step's worktree. In a fix worktree left changed, the file stays, and the run report names that worktree. The person can delete `.scratch/review-fix-loop/` once nothing in it is needed.

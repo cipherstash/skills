@@ -39,22 +39,30 @@ class InSessionResumeTests(unittest.TestCase):
         self.assertIn(deviation, text)
         self.assertIn("For a complete line of one PR, skip Stack", text)
 
-    def test_common_directory_command_returns_an_absolute_shared_path(self):
-        command = re.search(r"`(git rev-parse [^`]*--git-common-dir)`", REFERENCE.read_text())[1].split()
+    def test_progress_file_is_found_again_from_the_same_working_tree(self):
+        # #350: the progress file moved from the git directory to the working tree's .scratch/ folder.
+        # A command typed again in the same working tree, from any directory in it, finds the same file.
+        text = REFERENCE.read_text()
+        command = re.search(r"`(git rev-parse [^`]*--show-toplevel)`", text)[1].split()
+        self.assertIn("`<root>/.scratch/implement-tickets/spec-<number>/progress.json`", text)
+        self.assertNotIn("git-common-dir", text)
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory) / "repo"
-            linked = Path(directory) / "linked"
             subprocess.run(["git", "init", "-q", str(repo)], check=True)
-            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
-                            "-c", "commit.gpgSign=false", "commit", "--allow-empty", "-qm", "root"],
-                           cwd=repo, check=True)
-            subprocess.run(["git", "worktree", "add", "-q", "--detach", str(linked)], cwd=repo, check=True)
-            for checkout in (repo, linked):
-                path = subprocess.check_output(command, cwd=checkout, text=True).strip()
-                self.assertEqual(Path(path), (repo / ".git").resolve())
+            (repo / "sub" / "deeper").mkdir(parents=True)
+            first = subprocess.check_output(command, cwd=repo, text=True).strip()
+            again = subprocess.check_output(command, cwd=repo / "sub" / "deeper", text=True).strip()
+            self.assertTrue(Path(first).is_absolute())
+            self.assertEqual(Path(first), repo.resolve())
+            self.assertEqual(again, first)
+
+    def test_progress_file_folder_is_ignored_and_kept(self):
+        text = " ".join(REFERENCE.read_text().split())
+        self.assertIn("printf '*\\n' > \"<root>/.scratch/implement-tickets/.gitignore\"", text)
+        self.assertIn("Leave the progress file and the findings files in place", text)
 
     def test_ticket_selector_scopes_the_ledger(self):
         text = REFERENCE.read_text()
-        self.assertIn("tickets-12-13.json", text)
-        self.assertIn("tickets-12-14.json", text)
+        self.assertIn("`tickets-12-13/progress.json`", text)
+        self.assertIn("`tickets-12-14/progress.json`", text)
         self.assertIn("Reuse the ledger only when the saved settings match", text)

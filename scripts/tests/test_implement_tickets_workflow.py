@@ -953,6 +953,46 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertIn("/tmp/run/review.json", text)
         self.assertNotIn('"F1"', text)
 
+    def test_review_findings_file_goes_under_the_working_trees_scratch_folder(self):
+        # #350: the findings file went to the host scratchpad or "outside the repository".
+        r = run([ticket(2)])
+        root = "<root>/.scratch/implement-tickets"
+        review = prompt(r, "review #2")
+        self.assertIn(f"`{root}/spec-1/review-2-b2.json`", review)
+        self.assertIn("`git rev-parse --show-toplevel` prints in your working directory", review)
+        self.assertIn(f'printf \'*\\n\' > "{root}/.gitignore"', review)
+        self.assertNotIn("outside the repository", review)
+        # With no file from the review, the post agent writes the findings to the same place.
+        post = prompt(r, "post review #2")
+        self.assertIn(f"`{root}/spec-1/review-2-b2.json`", post)
+        self.assertIn(f'printf \'*\\n\' > "{root}/.gitignore"', post)
+        for text in (review, post):
+            self.assertNotIn("scratchpad", text)
+            self.assertNotIn(".scratch/.gitignore", text)
+
+    def test_tickets_only_run_names_its_scratch_folder_by_sorted_tickets(self):
+        r = run([ticket(13), ticket(12)], spec=None, tickets=[13, 12])
+        self.assertIn("/.scratch/implement-tickets/tickets-12-13/review-12-b12.json`", prompt(r, "review #12"))
+
+    def test_review_findings_file_outside_the_scratch_folder_is_a_deviation(self):
+        r = run([ticket(2)], overrides={"review #2": review_with(FINDING, "b2")})
+        self.assertIn("/tmp/run/review.json", prompt(r, "post review #2"))
+        notes = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["step"] == "review"]
+        self.assertTrue(any("/tmp/run/review.json" in n and ".scratch/implement-tickets/" in n for n in notes), notes)
+        inside = {**review_with(FINDING, "b2"), "handoffPath": "/clone/.scratch/implement-tickets/spec-1/review-2-b2.json"}
+        r = run([ticket(2)], overrides={"review #2": inside})
+        notes = [e["text"] for e in r["out"]["ledger"] if e["ticket"] == 2 and e["step"] == "review"]
+        self.assertFalse(any(".scratch/implement-tickets/" in n for n in notes), notes)
+
+    def test_no_implement_tickets_text_writes_to_the_git_directory_scratchpad_or_tmp(self):
+        texts = [SCRIPT, SKILL_DIR / "SKILL.md", SKILL_DIR / "references" / "in-session.md",
+                 SKILL_DIR / "tests" / "prompts.md"]
+        for path in texts:
+            text = " ".join(path.read_text().split())
+            for banned in ("git-common-dir", "git common dir", "scratchpad", "/tmp", "mktemp",
+                           "outside the repository", ".company-workflows"):
+                self.assertNotIn(banned, text, f"{path.name}: {banned}")
+
     def test_implement_tickets_has_no_audit_and_fix_rounds_of_its_own(self):
         finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",
                    "evidence": "e", "source": "review"}
@@ -1326,7 +1366,7 @@ class ImplementTicketsInSessionTest(unittest.TestCase):
     def test_frontier_comes_from_the_progress_file(self):
         ref = self.flat(self.REF)
         self.assertIn("never from GitHub's blocked-by counts", ref)
-        self.assertIn("`<git common dir>/implement-tickets/", ref)
+        self.assertIn("`<root>/.scratch/implement-tickets/spec-<number>/progress.json`", ref)
         self.assertIn("It never outranks GitHub", ref)
 
     def test_resume_selects_the_verified_member_base_before_the_blocker_base(self):

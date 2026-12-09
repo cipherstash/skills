@@ -265,10 +265,21 @@ const PR_SCHEMA = {
 }
 
 // Full evidence travels in the handoff file. The script uses these summaries for CI and the run report.
-const HANDOFF = `Write the full JSON array of findings to a new private temporary file outside the repository
-that the other agents on this machine can read by absolute path. Keep it for the whole run. Each object
+// Handoff files live under .scratch/implement-tickets/<run>/ in the working tree the review and post agents run in
+// (CONTRIBUTING's "Where a skill writes its files"). Neither agent has a worktree of its own, so the file stays for
+// the whole run and after it. The run removes none of them; the person deletes the folder when nothing needs it.
+const RUN_NAME = A.spec ? `spec-${A.spec}` : `tickets-${[...new Set(A.tickets || [])].sort((a, b) => a - b).join('-')}`
+const SCRATCH = '<root>/.scratch/implement-tickets'
+const findingsFile = (ticket, head) => `${SCRATCH}/${RUN_NAME}/review-${ticket}-${head}.json`
+const scratchSetup = file => `<root> is the absolute path \`git rev-parse --show-toplevel\` prints in your working directory.
+Before writing, run \`mkdir -p "${SCRATCH}/${RUN_NAME}"\` and \`printf '*\\n' > "${SCRATCH}/.gitignore"\`, so
+the file stays out of every commit. Write nothing else under <root>/.scratch/, and never write the file anywhere else.
+Write the file to \`${file}\`.`
+const handoff = (ticket, head) => `Write the full JSON array of findings to a handoff file that the other agents on this machine
+can read by absolute path. ${scratchSetup(findingsFile(ticket, head))} Keep it for the whole run. Each object
 has id, severity, location, claim, evidence and source, plus trigger and fix where known. Return its
 absolute path as handoffPath and a summary for each entry. For an empty array return an empty path.`
+const inScratch = path => String(path).replace(/\\/g, '/').includes('/.scratch/implement-tickets/')
 // Worktree agents can resolve an absolute path even on a different drive.
 function absolutePath(path) {
   return typeof path === 'string' && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
@@ -741,11 +752,14 @@ Run each review skill in your own session; if a skill wants subagents and you ca
 sequential route and record that as a deviation.
 Record every finding with a location at the head, the claim, its trigger, its evidence and a fix. A
 departure from preference with no consequence and no cited rule is not a finding. Report what you could
-not review as limits. ${HANDOFF}`, {
+not review as limits. ${handoff(t.number, head)}`, {
       label: `review #${t.number}`, phase: 'Review', model: OPUS, schema: REVIEW_SCHEMA,
     })
     let reviewFindings = []
     const reviewPath = review && absolutePath(review.handoffPath) ? review.handoffPath : ''
+    if (reviewPath && !inScratch(reviewPath)) {
+      note(t.number, 'review', 'deviation', [`The independent review wrote its findings file to ${reviewPath}, not under .scratch/implement-tickets/ in the working tree. The run passed it to review-post as written. Remove it once nothing needs it.`])
+    }
     if (review) {
       note(t.number, 'review', 'decision', review.decisions)
       note(t.number, 'review', 'deviation', review.deviations)
@@ -772,8 +786,8 @@ request a review, or change the PR's draft state.
 Return in login the GitHub login, without the @, of the account the review was posted as (the review's author,
 or \`gh api user --jq .login\`), or an empty string if nothing was posted.
 ${reviewPath ? `The review's findings are in \`${reviewPath}\`: pass review-post that file's path, never the findings themselves.`
-  : `Write the findings below to a file in your scratchpad directory, or another directory outside the repository,
-and pass review-post that file's path, never the findings themselves:
+  : `Write the findings below to a handoff file. ${scratchSetup(findingsFile(t.number, review.reviewedSha))}
+Pass review-post that file's path, never the findings themselves:
 ${JSON.stringify(reviewFindings, null, 2)}`}`, {
         label: `post review #${t.number}`, phase: 'Review', model: SONNET, schema: POST_SCHEMA,
       })

@@ -35,6 +35,7 @@ Write the instructions the agent should follow.
 - Put generated-output templates and other copied resources in `assets/`.
 - Add `agents/openai.yaml` only when the skill needs Codex UI metadata, explicit-only invocation, or declared tool dependencies.
 - Never have a skill wait for a person. The next section says what to write instead.
+- Write a skill's temporary and handoff files under `.scratch/<skill>/` in the working tree it runs in. [Where a skill writes its files](#where-a-skill-writes-its-files) gives the rule.
 
 ## Skills never wait for a person
 
@@ -99,6 +100,17 @@ prefix_rule(
     justification = "A person approves each pull request before it opens.",
 )
 ```
+
+## Where a skill writes its files
+
+A skill or workflow writes its temporary files and its [handoff files](GLOSSARY.md#skill-behaviour) under `.scratch/` at the root of the working tree it runs in. A handoff file is a file one agent or skill writes for the next to read.
+
+Give each skill its own folder, `.scratch/<skill>/`, and each run a folder inside it, such as `.scratch/review-fix-loop/pr-332/`. Then a person can find what a run left. An agent in its own git worktree can still write where its skill says. `review-fix-loop` follows this rule.
+
+- A skill owns only its own folder, `.scratch/<skill>/`. Whenever it creates that folder, it writes `*` to `.scratch/<skill>/.gitignore`. Then nothing it writes is committed or shows as untracked, even in a repository that does not ignore `.scratch/`. The skill writes nothing else in `.scratch/`, because a person may keep their own files there.
+- A skill says which of its files it removes at the end of a run. The skill also says which files it keeps for a later run or a person, such as audit reports `review-resolve` can reuse.
+- An agent in its own git worktree writes under that worktree's `.scratch/`, never outside it. A worktree-isolated agent may be refused a write anywhere else.
+- A skill that must keep a file outside `.scratch/` says in its own text where the file goes and why.
 
 ## Convention skills
 
@@ -306,4 +318,5 @@ A review of a pull request that changes a published skill applies these rules. A
 - The skill never checks whether a person is present, and behaves the same either way.
 - The skill's `tests/prompts.md` includes a run with nobody present, and no case expects a wait.
 - A review skill runs none of the change's code, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. Flag a step that runs the change's tests, builds it, or runs its package scripts, and any rule about who may allow that. Tests and builds are CI's results, quoted for the reviewed head commit.
+- The skill writes its temporary and handoff files under `.scratch/<skill>/` in the working tree it runs in, as [Where a skill writes its files](#where-a-skill-writes-its-files) says. Flag a write to the git directory, `/tmp`, the host's scratchpad, `mktemp -d`, or another skill's folder, unless the skill says why. Check that it writes `*` to `.scratch/<skill>/.gitignore` whenever it creates that folder. Check that it writes nothing else in `.scratch/`. Check that it says which files it removes at the end of a run and which it keeps.
 - A pull request into `main` that changes a published skill bumps the version in all three manifests, as [Releases](#releases) says.

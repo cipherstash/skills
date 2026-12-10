@@ -79,6 +79,28 @@ class ReviewFixTest(unittest.TestCase):
         self.assertIn("review-resolve", self.skill)
         self.assertNotIn("changes nothing until approved", self.skill)
 
+    def test_takes_an_assignment_and_keeps_the_callers_ids(self):
+        # Ticket #385: the fix loop sends one assignment per round and follows each finding by its stable id.
+        self.assertIn("## An assignment", self.skill)
+        ledger = flat((FIX / "references" / "ledger.md").read_text(encoding="utf-8"))
+        self.assertIn("keeps the caller's id", ledger)
+
+    def test_accepts_a_detached_checkout_at_the_assigned_sha(self):
+        # Ticket #385: the loop prepares a detached worktree at the audited head; a standalone PR still checks out.
+        self.assertIn("detached at the assigned commit", self.skill)
+        self.assertIn("gh pr checkout", self.skill)
+
+    def test_every_assignment_gets_an_outcome_and_an_omitted_one_is_recovered(self):
+        report = self.skill[self.skill.index("**Report.**"):]
+        self.assertIn("`blocked`", report)
+        self.assertIn("every assigned id", report)
+        self.assertRegex(self.skill, r"(?i)missing from a delegate's return goes back to it once")
+
+    def test_verifies_the_defect_apart_from_its_suggested_remedy(self):
+        brief = flat((FIX / "references" / "delegate-brief.md").read_text(encoding="utf-8"))
+        self.assertIn("Verify the defect, not the suggested fix", brief)
+        self.assertIn("a different fix", brief)
+
     def test_behaviour_cases_include_a_run_with_nobody_present_and_no_wait(self):
         cases = flat((FIX / "tests" / "prompts.md").read_text(encoding="utf-8"))
         self.assertIn("nobody present", cases)

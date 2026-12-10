@@ -15,7 +15,7 @@ Every source of findings present, merged:
 - **A code review** run earlier in this conversation.
 - **A review-audit report**, in this conversation or in a handoff file whose path is the argument: take its **Unresolved** entries as findings, each sourced by its comment URLs and carrying the audit's evidence into the verify batch. Carry its **Needs decision** entries straight to `needs-decision` with the audit's question, unless the user has since answered it. Skip **Addressed** and **Refuted** entries — the audit has already settled them.
 - **Findings handed over** by the user or by parallel review agents in the conversation.
-- **A handoff file** whose path is the skill's argument. This skill reads a JSON array of finding objects, each with `id`, `severity`, `location` (file:line), `claim`, and `evidence`, and optionally `trigger` (the failure scenario), `fix`, and `source`. That is the shape implement-tickets writes. It also reads a Markdown file that gives the same fields for each finding, such as a saved review or review-audit report. Read the file in full before step 1. A path that does not exist or cannot be read is a stop that names the path.
+- **A handoff file** whose path is the skill's argument. This skill reads a JSON array of finding objects, each with `id`, `severity`, `location` (file:line), `claim`, and `evidence`, and optionally `trigger` (the failure scenario), `fix`, and `source`. That is the shape implement-tickets writes. It also reads an assignment, a JSON object that [An assignment](#an-assignment) describes, and a Markdown file that gives the same fields for each finding, such as a saved review or review-audit report. Read the file in full before step 1. A path that does not exist or cannot be read is a stop that names the path.
 
 Keep the skill's arguments short: a PR number or a handoff file's path. Arguments load into the prompt with this skill, so a findings list pasted there can overflow the prompt and truncate the skill. Findings already in the conversation need no arguments; write a long list to a handoff file and pass its path.
 
@@ -32,6 +32,21 @@ Findings about a pull request — a review-audit report, or a review of a PR —
 - Otherwise run `gh pr checkout <PR>` without asking. It also sets up a fork's remote, and it fast-forwards a local copy of the head branch that is behind `headRefOid`. A local copy that cannot fast-forward, because it holds commits the PR's head lacks, is a stop: report both commits, and never pass `--force`.
 - Record the PR, its head branch, and the remote it pushes to; the report names them, so the push goes only there. Completion: `HEAD` is the PR's head branch and contains `headRefOid`.
 
+An assignment from a caller, below, replaces these checkout steps.
+
+## An assignment
+
+A caller that owns a run, such as `review-fix-loop`, hands over an **assignment**: a handoff file whose path is the argument, run from a worktree the caller prepared. The file is a JSON object with:
+
+- `ids`: the findings to work, each by the caller's stable id;
+- `findings`: one object per id, in the JSON array shape above, with the source comments' links and original text in `source` and `claim`;
+- `pr`, `headBranch` and `remote`: the pull request the fixes are for, and where they will be pushed;
+- `sha`: the commit the findings were audited at.
+
+The checkout is right when `HEAD` is `sha`, on a branch or detached at the assigned commit: never run `gh pr checkout` or switch branches for an assignment. A worktree on any other commit, or with uncommitted changes other than the handoff file, is a stop that names both commits or the changed files. An id in `ids` with no entry in `findings` ends `blocked`, naming the missing entry.
+
+This session is the fix lead for the assignment: it makes the ledger, assigns the groups to delegates, collects their results, checks their refutations, and runs the done bar on the combined tree. One assignment covers a whole round, so the caller starts no other fixer beside it.
+
 ## Steps
 
 1. **Ledger.** Merge every finding into one ledger, as the Ledger section of [references/ledger.md](references/ledger.md#ledger) says. Completion: every input finding appears in the ledger exactly once.
@@ -44,6 +59,8 @@ Findings about a pull request — a review-audit report, or a review of a PR —
 
    A delegate that needs a file outside its group defers the entry. Deferred entries re-partition by step 2's rule, with the wanted files added, and dispatch again in the batch they were deferred from, carrying what they returned. The fix batch starts only once every entry has a verify verdict and none is deferred — a verify deferral still outstanding would otherwise run beside fix edits. A batch that defers every entry it was given is a cycle: pool those entries into one group worked by a single agent whose brief lists its owned files as `unrestricted` — the file set exists to keep concurrent agents apart, and a lone agent has no one to collide with.
 
+   An entry missing from a delegate's return goes back to it once, in the same batch. Still missing, it ends `blocked`, naming the delegate that dropped it.
+
    Once every entry has a verify verdict and none is deferred, and before the fix batch starts, check every refuted finding as [references/refuted-check.md](references/refuted-check.md) says: a delegate's word alone does not settle that a finding is wrong. Without subagents, the session that verified the entries runs this check too, and the report says the check was not independent. Completion: every ledger entry has a verdict, none is deferred, and every `refuted` verdict carries checked evidence.
 
 5. **Verify the tree.** Run the done bar, and sort its failures, as the A later run section of [references/checks.md](references/checks.md#a-later-run) says. A reproducible new failure returns the responsible entry — or entries, where the failure is not attributable to one — to the fix batch with the failing output and the entry's prior fix, so the delegate repairs rather than restarts, and the bar runs again. An entry returned twice without clearing its failure ends `needs-decision`: revert its fix and test, keeping the failing output as evidence. Make the changes the delegates named that the repository's instructions require alongside a fix, such as a changeset, and run the bar again. Once the bar holds, the fixes stay in the working tree: this skill never commits or pushes. List the files the fixes changed — those the delegates reported touching, every regression test file they cite, and the files of those required changes — and name the branch. Flag each listed file that step 3 recorded as already changed: its commit carries those earlier changes too. A file changed before the run that no fix touched is not listed. `authoring-pull-requests` commits the listed files by path, never with a blanket add, which sweeps in unrelated work. Completion: every failure on the final tree also appears in the baseline, each check's result is reported, and nothing is committed or pushed.
@@ -52,9 +69,12 @@ Findings about a pull request — a review-audit report, or a review of a PR —
    - `fixed` — the change, plus the regression test's file:line, or `no test — <reason>` (no behaviour to regress, or untestable and why).
    - `refuted` — a refuted finding: the head file:line evidence step 4 checked.
    - `needs-decision` — the decision the user must make.
+   - `blocked` — what stopped the work, such as an id with no finding or a delegate that dropped the entry twice, and what would let it go on.
+
+   For an assignment, give every assigned id exactly one of these outcomes, under the caller's id. For a `fixed` entry whose fix differs from the one the finding suggested, say how it differs and why it removes the defect.
 
    For entries sourced from a review-audit report, give each `fixed` entry's comment URLs, so review-resolve can re-audit and resolve those threads once the fix is pushed; this skill never resolves or replies to threads itself.
 
    Without subagents, say that the check of refuted findings in step 4 was not independent: the session that refuted them also checked them.
 
-   Then list each done-bar check with its result, marking pre-existing and flaky failures. List the files to commit from step 5, the branch, and for a pull request its head branch and remote. Say that nothing was committed or pushed, and name the next step: `authoring-pull-requests` commits those files by path and pushes them, and after the push `review-resolve` resolves the threads the `fixed` entries address. Completion: every ledger entry carries an outcome, and every input finding is traceable to an entry through its sources.
+   Then list each done-bar check with its result, marking pre-existing and flaky failures. List the files to commit from step 5, the branch, and for a pull request its head branch and remote. Say that nothing was committed or pushed, and name the next step: `authoring-pull-requests` commits those files by path and pushes them, and after the push `review-resolve` resolves the threads the `fixed` entries address. Completion: every ledger entry carries an outcome, every assigned id has one, and every input finding is traceable to an entry through its sources.

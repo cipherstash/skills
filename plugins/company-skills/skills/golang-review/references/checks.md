@@ -45,8 +45,6 @@ The command fails when `.scratch`, `.scratch/golang-review`, or its `.gitignore`
 
 A later review of the same head uses the same run folder. An earlier run that stopped before its cleanup may have left files there, and the review makes all its output again. So once the command succeeds, the review removes the run folder and makes it again, empty, before the first tool writes: `rm -rf .scratch/golang-review/<short head SHA> && mkdir .scratch/golang-review/<short head SHA>`. The review reads no file an earlier run left.
 
-Give no output file a `.go` name. A person's own `gofmt -l .` reads the `.go` files in a git-ignored `.scratch/` folder. `./...` skips a directory whose name starts with `.`, so `gosec ./...` and the other tools that take `./...` do not read the folder. With no `.go` file in the run folder, a person's own runs of these tools find none of the review's files.
-
 ## Scope
 
 Run the context tools over the changed packages: each directory with a changed Go file, as `target.md` lists them, that still exists at the head, as `./<dir>` from the module root. Leave out a directory the change deletes: `go vet` fails on it with `directory not found` and then checks none of the packages. When the change touches `go.mod` or an exported identifier, add `./...` for `go vet`, since a change there can break other packages in the module. Record the package list in the report.

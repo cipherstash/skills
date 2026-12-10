@@ -7,9 +7,8 @@ git-ignored `.scratch/` folder.
 - Biome reads a git-ignored `.scratch/` unless the configuration turns on VCS integration (`vcs.enabled` with
   `vcs.clientKind` git) and `vcs.useIgnoreFile`, and it checks JSON as well as TypeScript. So typescript-review keeps
   its tool output outside the repository and says why.
-- A person's own `gofmt -l .` reads `.scratch/`, but only its `.go` files, and the review's tool output holds none.
-  `./...` skips a directory whose name starts with `.`, so every other Go tool skips the folder. So golang-review
-  writes its tool output under `.scratch/golang-review/`, after the command CONTRIBUTING.md gives.
+- golang-review's tool output is text and JSON, which no Go tool reads, so it writes that output under
+  `.scratch/golang-review/`, after the command CONTRIBUTING.md gives.
 
 Both skills keep the temporary worktree outside the repository: a worktree nested under `.scratch/` takes the user's
 `node_modules` or `go.work` from the directories above. These tests check that each skill says so, with the reason,
@@ -89,8 +88,6 @@ class GolangReviewOutputTest(unittest.TestCase):
         self.assertIn(self.RUN, block)
         self.assertIn("`*` to `.scratch/golang-review/.gitignore`", paragraph_with(text, "It writes `*`"))
         self.assertNotIn("outside the repository and outside the worktree", block)
-        reason = paragraph_with(text, "Give no output file a `.go` name.")
-        self.assertIn("`.go` files", reason, "says why gofmt does not read the review's files")
 
     def test_target_removes_the_run_folder_with_the_worktree(self):
         block = paragraph_with(read("golang-review", "references/target.md"), "Remove it on every exit")
@@ -129,16 +126,6 @@ class GolangReviewOutputTest(unittest.TestCase):
         block = paragraph_with(read("golang-review", "references/checks.md"), "Write every file")
         self.assertNotIn("Change no file in the temporary worktree.", block)
         self.assertIn("`.golang-review-tools/`", block)
-
-    def test_checks_keep_go_names_out_of_the_run_folder(self):
-        # gofmt -l . reads .go files in a git-ignored .scratch/, so a .go output file would show in a person's run.
-        text = read("golang-review", "references/checks.md")
-        self.assertIn("Give no output file a `.go` name.", text)
-        reason = paragraph_with(text, "Give no output file a `.go` name.")
-        self.assertIn("`gofmt -l .`", reason)
-        self.assertIn("skips", reason, "says ./... skips dot-directories, so gosec ./... does not read .scratch/")
-        self.assertNotIn("Of the tools the review runs", reason)
-
 
 class WorktreeLocationTest(unittest.TestCase):
     def test_target_says_the_worktree_stays_outside_scratch_and_why(self):

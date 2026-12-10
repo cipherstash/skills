@@ -21,6 +21,8 @@ The pull request has one current summary comment from the run, which every run u
 
 Its body starts with the marker `<!-- review-fix-loop:summary -->` on its own line. Below the marker, it says when it was last updated and links the run report of the run that updated it, or says that run has no link. Then it gives the run's result, as above, with the open items first, each finding in one list only.
 
+Last, under a **History** heading, it gives what a later run needs to go on: for each finding that a round tried to fix or that waits for a decision, its id, each fix commit that did not hold, how many `review-fix` attempts it had, and each decision request with its question, both sides' evidence and the head it was made at.
+
 To publish it:
 
 1. Read the account this run posts as, with `gh api user --jq .login`, and the pull request's conversation comments, with `gh api repos/<owner>/<name>/issues/<number>/comments --paginate`.
@@ -49,6 +51,18 @@ Every write the run makes to a thread or the conversation carries a marker, so a
 - the summary comment carries `<!-- review-fix-loop:summary -->`.
 
 Before it posts a reply, the run looks for one from this account with the same marker on that thread, and posts nothing when it is there and no one else has commented since. So a rerun sends only the replies and updates still owed, and never a second copy of one that landed.
+
+## Restarting a run
+
+A run can be started again after an earlier one stopped part way, even after it pushed: a session ended, a host restarted, or a caller ran the loop a second time. The new run keeps no state of its own from the earlier one, so it rebuilds what it needs from GitHub and the working tree:
+
+1. Audit the pull request's current head, as step 1 says, never a head an earlier run recorded. A fix an earlier run pushed is on the branch, so the audit finds its findings addressed or still open like any other. The run never pushes a round again from an earlier run's records.
+2. Recover the history the earlier runs left: the newest summary comment's **History**, the run's marked replies on each thread, the handoff files under `.scratch/review-fix-loop/pr-<number>/` in the working tree, when they are still there, and the local branches `review-fix-loop/pr-<number>-r<round>`. A finding's attempts and fix commits, and each decision request, carry forward under its stable id.
+3. Disclose the missing history. When a record is gone or cannot be read, such as a summary comment someone deleted, a summary with no **History**, or an earlier run's handoff files removed with its worktree, the run report and the summary comment say which history is missing and for which findings. A finding with missing history starts its attempts again from none, and the report says so.
+4. Carry each decision request forward: the decision stands, and the finding is not sent to `review-fix`, until a trusted person answers on its thread after the decision was recorded, a trusted comment brings new evidence about its claim, or the code it cites changes since the head the decision was made at. The run then works the finding again from its next audit, and the report says which of the three reopened it.
+5. Name each local branch an earlier run kept, with its commits, as recoverable unpublished work. The run does not push it: a later round's fixes start from the audited head, and the report says the branch can be removed once a person has checked it.
+
+Then the rounds go on as usual, and every write the run makes uses the markers above, so the run sends only the replies and updates still owed, and the summary comment it updates is the one the earlier run posted.
 
 ## The workflow
 

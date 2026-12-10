@@ -3900,6 +3900,18 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         # A summary that could not be updated is a failed required publication: the run is partial.
         self.assertIn("A required publication that failed makes the run `partial`", reference)
 
+    def test_in_session_restarts_from_the_current_head_and_carries_history_forward(self):
+        # Ticket #389: a run restarted after a push audits the current head, recovers what earlier runs
+        # recorded, says what it could not recover, and carries decision requests forward.
+        text = self.in_session()
+        self.assertIn("references/recovery-and-summary.md#restarting-a-run", text)
+        reference = self.recovery()
+        for phrase in ("Audit the pull request's current head", "never pushes a round again",
+                       "missing history", "the decision stands", "a trusted person answers",
+                       "new evidence", "the code it cites changes", "only the replies and updates still owed"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, reference)
+
     def test_in_session_handoff_carries_the_trusted_comments_own_text(self):
         # PR #301 review: the in-session handoff was built from the audit's wording.
         text = self.in_session()

@@ -1,0 +1,84 @@
+# Output format
+
+Read this in step 9. The review's output goes to the user in the conversation. It is not written to the repository or posted anywhere.
+
+## Contents
+
+- [Report shape](#report-shape)
+- [Fields](#fields)
+- [Handing on](#handing-on)
+
+## Report shape
+
+Use this shape. Use CI or tool output only as evidence for a finding. Omit skipped tools. If asked to run tests, answer separately using CI on the reviewed commit. Reviews run none of the change's code. Keep every section, even when it is empty, so a reader can see what the review covered. The example reviews a different change from any in this skill's tests.
+
+````markdown
+# Rust review: <target as given>
+
+Reviewed `<base short SHA>`..`<head short SHA>` (full: `<base SHA>`..`<head SHA>`) in `<repository path or PR URL>`
+Edition: 2024; Rust version: 1.89 (`crates/ledger-sync/Cargo.toml`, from `[workspace.package]` in `Cargo.toml`); toolchain file: none
+Source: rust-review · <model ID, or unknown> · host <Claude Code, Codex, or unknown>
+Skills: `rust-review`, `rust-practices`
+
+## Coverage and limits
+
+- Areas, in the order of SKILL.md's areas table, with the files read for each reviewed one:
+  1. Error handling: read `references/step-error-handling.md`, rust-practices `references/errors.md`
+  2. Correctness and edge cases: not reviewed, no step for this area yet
+  3. Testing and coverage: not reviewed, no step for this area yet
+  4. Security: not reviewed, no step for this area yet
+  5. Unsafe and FFI: read `references/step-unsafe-and-ffi.md`, rust-practices `references/unsafe-and-ffi.md`, rust-practices `references/napi-testing.md`
+  6. Concurrency and async: not reviewed, no step for this area yet
+  7. Naming and style: not reviewed, no step for this area yet
+  8. Performance: not reviewed, no step for this area yet
+  9. Dependency management: not reviewed, no step for this area yet
+  10. Documentation: not reviewed, no step for this area yet
+  11. Breaking changes: not reviewed, no step for this area yet
+- Symlinks that point outside the worktree: none.
+- Limits: none.
+
+## Findings
+
+### R1 · major · `crates/ledger-sync/src/batch.rs:28` · a malformed entry panics the sync
+
+- Area: error handling
+- Cause: `apply_batch` calls `.expect("entry is valid")` on `Entry::decode`, which returns an error for an entry the server sent truncated.
+- Trigger and consequence: a truncated entry in a sync response makes the library panic inside the caller's sync task, which tokio reports as a failed `JoinHandle`, and the batch's other entries are never applied.
+- Rule: rust-practices errors, "Library code never panics".
+- Evidence: read at `crates/ledger-sync/src/batch.rs:28`; `Entry::decode` documents `DecodeError::Truncated`. CI's clippy reports `expect_used` at line 28 on the head commit.
+- Fix: return `Result<(), SyncError>` from `apply_batch`, with a `SyncError::Decode(#[from] DecodeError)` variant, and pass the error up with `?`.
+- Source: rust-review · <model ID>
+
+### R2 · minor · `crates/ledger-sync/src/batch.rs:41` · `unsafe` block with no SAFETY comment
+
+- Area: unsafe and FFI
+- Cause: the change adds `unsafe { buf.set_len(n) }` with no `// SAFETY:` comment above it.
+- Rule: rust-practices unsafe and FFI, "put a `// SAFETY:` comment on every `unsafe` block".
+- Evidence: read at `crates/ledger-sync/src/batch.rs:38` to `:41`: `read_into` filled the first `n` bytes, so the block is sound. CI's clippy reports `undocumented_unsafe_blocks` at line 41.
+- Fix: add a SAFETY comment saying that `read_into` initialised the first `n` bytes and that `n` is at most the capacity.
+- Source: rust-review · <model ID>
+
+Next: `review-cross-check`, `review-post`, `review-fix`, if you ask.
+
+## Verdict
+
+REQUEST_CHANGES: <one to three sentences: what blocks the change, and any limit the reader must know.>
+````
+
+## Fields
+
+- **Reviewed**: full SHAs for base and head. For uncommitted changes, write `HEAD <SHA> plus uncommitted changes`. A snapshot has no commit for `review-post` to post against, so say the user must commit before posting.
+- **Edition** and **Rust version**: one line per crate when the change touches several, with the file each came from. Write `not found` where a crate names no `rust-version`, and say the review used Rust 1.89. Name a `rust-toolchain.toml` channel when there is one.
+- **Coverage and limits**: every one of the eleven areas, once, as reviewed or not reviewed with the reason: `no step for this area yet`, `not in scope at the user's request`, cut for scope, or `step reference not read`. An area whose step reference was not read is not reviewed and has no step 7 findings. Report step 6 findings under testing and coverage even when its step reference was not read. A reviewed area lists the files read for it in step 7: its step reference and each rust-practices reference, by path. A rust-practices reference the table names for a reviewed area but not read is a limit of that area. If the skill could not be loaded, write `rust-practices not loaded:` and the references not read under limits. List each symlink that points outside the worktree, or `none`. Record any change to the user’s tree found in step 9.
+- **Findings**: most severe first, numbered `R1`, `R2`, and so on. A finding with no single line gives the files and says `design-level`. A deleted line gives the base line and says `deleted`. Write `Rule:` when the finding rests on a rule, and `Trigger and consequence:` when it rests on behaviour. Write both when both apply. With no findings, write `No findings.` and keep the coverage section, so the result is read as clean only within that coverage.
+- **Verdict**: the last section. `REQUEST_CHANGES` when any finding is critical or major, otherwise `APPROVE`. An `APPROVE` summary names the limits and areas not reviewed.
+
+## Handing on
+
+The findings are already in the shape the other review skills take: file and line, claim, trigger, severity in `critical`, `major`, or `minor`, and source. Just above the verdict, in one line, name the next steps that apply, so the verdict stays last:
+
+- `review-cross-check` checks the findings against a pull request's existing review comments.
+- `review-post` posts them to the pull request as a comment review, against the reviewed head commit.
+- `review-fix` fixes them.
+
+Do not run any of these unless the user asks.

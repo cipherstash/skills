@@ -44,9 +44,9 @@ class WorkflowTests(unittest.TestCase):
         # Only new comments: an edited or deleted comment is never a comment command.
         self.assertEqual(TRIGGERS["issue_comment"]["types"], ["created"])
 
-    def test_starts_for_peoples_pr_comments_and_review_agent_requests_but_not_an_opening_that_requests_it(self):
-        # The shared workflow decides which comments are a comment command, so the filter names no command. A pull
-        # request opened with the review agent already requested is reviewed once, from its review_requested event.
+    def test_starts_for_peoples_pr_comments_and_only_review_agent_requests(self):
+        # The shared workflow decides which comments are a comment command, so the filter names no command. It also
+        # skips a pull request opened with the review agent already requested, so the filter does not drop the opening.
         condition = re.sub(r"\s+", " ", REVIEW["if"]).strip()
         self.assertEqual(
             condition,
@@ -54,9 +54,7 @@ class WorkflowTests(unittest.TestCase):
             " github.event.issue.pull_request"
             " && github.event.comment.user.type != 'Bot' ))"
             " && (github.event.action != 'review_requested'"
-            " || github.event.requested_reviewer.login == 'cipherstash-agent')"
-            " && !(github.event.action == 'opened'"
-            " && contains(github.event.pull_request.requested_reviewers.*.login, 'cipherstash-agent'))",
+            " || github.event.requested_reviewer.login == 'cipherstash-agent')",
         )
 
     def test_grants_only_the_permissions_the_shared_workflow_needs(self):

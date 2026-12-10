@@ -298,18 +298,18 @@ jobs:
       # Conditional check: the workspace declares rust-version = "1.89".
       - name: Minimum Rust version
         run: cargo +1.89 test --workspace --all-features --locked
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Install semgrep
-        working-directory: .
-        run: python3 -m pip install semgrep==1.186.0
       # From the repository root, where the optional .semgrep/ rules live. The
       # unsafe-usage rule reports every unsafe block, which the lint baseline,
       # SAFETY comments and Miri gate instead.
       - name: semgrep
         working-directory: .
+        env:
+          SEMGREP_PIN: semgrep==1.186.0
+          SEMGREP_DIGEST: sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1
         run: |
+          version=${SEMGREP_PIN#*==}
+          image="semgrep/semgrep:${version}@${SEMGREP_DIGEST}"
+          test "$(docker run --rm "$image" semgrep --version)" = "$version"
           local_rules=()
           if [ -d .semgrep ]; then local_rules=(--config .semgrep); fi
-          semgrep scan --config p/rust --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage "${local_rules[@]}" --error --metrics=off plugins/company-skills/skills/rust-practices/examples
+          docker run --rm --volume "$PWD:/src:ro" --workdir /src "$image" semgrep scan --config p/rust --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage "${local_rules[@]}" --error --metrics=off plugins/company-skills/skills/rust-practices/examples

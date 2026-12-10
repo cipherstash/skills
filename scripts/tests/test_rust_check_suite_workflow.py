@@ -269,11 +269,18 @@ class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
         self.assertRuns(rf"^rustup toolchain install {re.escape(version)} --profile minimal$")
         self.assertRuns(rf"^cargo \+{re.escape(version)} test --workspace --all-features --locked$")
 
+    def test_semgrep_runs_from_the_pinned_image(self):
+        scan = next(step for step in STEPS if step.get("name") == "semgrep")
+        self.assertEqual(scan["env"]["SEMGREP_PIN"], f"semgrep=={PINS['semgrep']}")
+        self.assertRegex(scan["env"]["SEMGREP_DIGEST"], r"^sha256:[0-9a-f]{64}$")
+        self.assertIn('image="semgrep/semgrep:${version}@${SEMGREP_DIGEST}"', scan["run"])
+        self.assertIn('test "$(docker run --rm "$image" semgrep --version)" = "$version"', scan["run"])
+
     def test_semgrep_runs_p_rust_and_the_local_rules_at_the_pinned_version(self):
-        self.assertRuns(rf"pip install semgrep=={re.escape(PINS['semgrep'])}$", directory=".")
         self.assertRuns(r"if \[ -d \.semgrep \]; then .*--config \.semgrep", directory=".")
         self.assertRuns(
-            rf'^semgrep scan --config p/rust --exclude-rule {re.escape(SEMGREP_UNSAFE_RULE)} '
+            r'^docker run --rm --volume "\$PWD:/src:ro" --workdir /src "\$image" '
+            rf'semgrep scan --config p/rust --exclude-rule {re.escape(SEMGREP_UNSAFE_RULE)} '
             rf'"\$\{{local_rules\[@\]\}}" --error --metrics=off {EXAMPLES}$',
             directory=".",
         )

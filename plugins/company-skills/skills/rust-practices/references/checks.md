@@ -17,7 +17,7 @@ Every tool version is pinned. A repository's CI uses these versions.
 | cargo-fuzz | `0.13.2` | `cargo-fuzz` on crates.io |
 | semgrep | `1.186.0` | `semgrep` on PyPI |
 
-Install the cargo tools as prebuilt, checksum-verified binaries, such as with `taiki-e/install-action` and `fallback: none`. cargo-fuzz has no prebuilt binary there, so install it with `cargo install cargo-fuzz --locked --version 0.13.2`. semgrep has one pin, shared by every language's suite.
+Install the cargo tools as prebuilt, checksum-verified binaries, such as with `taiki-e/install-action` and `fallback: none`. cargo-fuzz has no prebuilt binary there, so install it with `cargo install cargo-fuzz --locked --version 0.13.2`. Semgrep has one version pin shared by every language’s suite. Rust CI runs the official Semgrep image at a verified digest that pins its dependencies, and checks the binary’s version before scanning.
 
 ## Toolchains
 

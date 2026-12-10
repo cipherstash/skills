@@ -353,7 +353,7 @@ def waited(head, *reviews, draft=False, ci="passed", minutes=15):
 
 def FIX_STEP(n):
     """The agents round n's fix step starts by default: one group, no refuted verdict, no check broken."""
-    return [f"baseline r{n}", f"verdicts r{n} g1", f"group fix r{n} g1", f"merge checks r{n}", f"fix r{n}"]
+    return [f"baseline r{n}", f"verdicts r{n} g1", f"group fix r{n} g1", f"fix r{n}"]
 
 
 def labels(result, prefix=""):
@@ -822,7 +822,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
         isolated = [c["label"] for c in r["calls"] if c["isolation"] == "worktree"]
         self.assertEqual(isolated, ["feedback verify r1 g1", *FIX_STEP(1), "feedback verify r2 g1", "feedback check r2", "baseline r2",
-                                    "verdicts r2 g1", "verdicts r2 g2", "group fix r2 g2", "merge checks r2", "fix r2"])
+                                    "verdicts r2 g1", "verdicts r2 g2", "group fix r2 g2", "fix r2"])
         self.assertIn("refutation check r2", labels(r))
         for c in r["calls"]:
             if c["label"] not in isolated:
@@ -849,7 +849,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             self.assertIn("switch this worktree back to the branch it started on", text, label)
         # #370: the setup agent puts its worktree on the head commit; every later agent starts from that commit.
         self.assertIn("git switch --detach origin/feat/x", prompt(r, "baseline r1"))
-        for label in ("verdicts r1 g1", "merge checks r1", "fix r1"):
+        for label in ("verdicts r1 g1", "fix r1"):
             self.assertIn("git switch --detach h0", prompt(r, label), label)
         fix = prompt(r, "fix r1")
         self.assertIn("HEAD:refs/heads/feat/x", fix)
@@ -877,7 +877,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_the_merge_checks_confirm_each_red_test_exists_and_passes(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
-        merge = prompt(r, "merge checks r1")
+        merge = prompt(r, "fix r1")
         self.assertIn("a_test.go:1", merge)
         self.assertIn("exists in the merged tree and passes", merge)
 
@@ -948,7 +948,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         prepare_at = setup.index("Prepare this worktree for the checks")
         self.assertLess(setup.index("git switch --detach origin/feat/x"), prepare_at)
         self.assertLess(prepare_at, setup.index(f"{SKILLS}/review-fix/references/ledger.md"))
-        for label in ("baseline r1", "verdicts r1 g1", "group fix r1 g1", "merge checks r1"):
+        for label in ("baseline r1", "verdicts r1 g1", "group fix r1 g1", "fix r1"):
             text = prompt(r, label)
             self.assertIn(f"A new worktree section of `{SKILLS}/review-fix/references/checks.md`", text, label)
             self.assertIn('stop and say why in "error"', text, label)
@@ -1412,13 +1412,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         """The labels of round n's fix step, from its setup agent to the agent that pushes."""
         names = labels(r)
         start = names.index(f"baseline r{round}")
-        return names[start:names.index(f"fix r{round}", start) + 1]
+        last = f"fix r{round} again" if f"fix r{round} again" in names else f"fix r{round}"
+        return names[start:names.index(last, start) + 1]
 
     def test_a_round_with_two_groups_starts_verify_and_fix_agents_for_each_and_pushes_once(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS})
         self.assertIsNone(r["error"])
         self.assertEqual(self.fix_step(r), ["baseline r1", "verdicts r1 g1", "verdicts r1 g2", "group fix r1 g1",
-                                            "group fix r1 g2", "merge checks r1", "fix r1"])
+                                            "group fix r1 g2", "fix r1"])
         self.assertEqual(labels(r, "fix"), ["fix r1"])
         self.assertGreaterEqual(r["peak"], 2)
         self.assertIn('"F1"', prompt(r, "verdicts r1 g1"))
@@ -1427,7 +1428,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         final = prompt(r, "fix r1")
         for branch in ("review-fix-loop/pr-7-r1-g1", "review-fix-loop/pr-7-r1-g2"):
             self.assertIn(branch, final)
-            self.assertIn(branch, prompt(r, "merge checks r1"))
+            self.assertIn("Run the done bar", final)
         self.assertEqual(r["out"]["rounds"][0]["fixed"], ["F1", "F2"])
 
     def refuting(self, *ids, evidence="a.go:3 returns before the call"):
@@ -1440,7 +1441,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "verdicts r1 g1": self.refuting("F1")})
         self.assertIsNone(r["error"])
         self.assertEqual(self.fix_step(r), ["baseline r1", "verdicts r1 g1", "verdicts r1 g2", "refutation check r1",
-                                            "group fix r1 g2", "merge checks r1", "fix r1"])
+                                            "group fix r1 g2", "fix r1"])
         check = prompt(r, "refutation check r1")
         self.assertIn('"F1"', check)
         self.assertNotIn('"F2"', check)
@@ -1500,11 +1501,11 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_group_that_breaks_a_check_goes_back_to_its_fix_agent_once(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
-                 "merge checks r1": self.broke("g2")})
+                 "fix r1": self.broke("g2")})
         self.assertIsNone(r["error"])
         self.assertEqual(self.fix_step(r), ["baseline r1", "verdicts r1 g1", "verdicts r1 g2", "group fix r1 g1",
-                                            "group fix r1 g2", "merge checks r1", "group fix r1 g2 again",
-                                            "merge checks r1 again", "fix r1"])
+                                            "group fix r1 g2", "fix r1", "group fix r1 g2 again",
+                                            "merge checks r1 again", "fix r1 again"])
         again = prompt(r, "group fix r1 g2 again")
         self.assertIn("Repair round", again)
         self.assertIn("TestA failed: want 1, got 2", again)
@@ -1513,10 +1514,10 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_group_that_still_breaks_a_check_is_left_out_and_its_findings_need_a_person(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
-                 "merge checks r1": self.broke("g2"), "merge checks r1 again": self.broke("g2", output="still red")})
+                 "fix r1": self.broke("g2"), "merge checks r1 again": self.broke("g2", output="still red")})
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "group fix r1 g2"), ["group fix r1 g2", "group fix r1 g2 again"])
-        final = prompt(r, "fix r1")
+        final = prompt(r, "fix r1 again")
         self.assertIn("review-fix-loop/pr-7-r1-g1", final.split("Findings each group fixed")[1])
         self.assertNotIn("review-fix-loop/pr-7-r1-g2", final.split("Findings each group fixed")[1])
         self.assertIn("Groups g2 are left out", final)
@@ -1532,12 +1533,12 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_group_whose_repair_fixes_nothing_is_left_out_and_not_pushed(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
-                 "merge checks r1": self.broke("g2"), "group fix r1 g2 again": self.repaired([], ["F2"])})
+                 "fix r1": self.broke("g2"), "group fix r1 g2 again": self.repaired([], ["F2"])})
         self.assertIsNone(r["error"])
         # With no repaired group left to merge, the checks are not run again before the push.
         self.assertNotIn("merge checks r1 again", labels(r))
-        self.assertIn("Groups g2 are left out", prompt(r, "fix r1"))
-        final = prompt(r, "fix r1").split("Findings each group fixed")[1]
+        self.assertIn("Groups g2 are left out", prompt(r, "fix r1 again"))
+        final = prompt(r, "fix r1 again").split("Findings each group fixed")[1]
         self.assertIn("review-fix-loop/pr-7-r1-g1", final)
         self.assertNotIn("review-fix-loop/pr-7-r1-g2", final)
         first = r["out"]["rounds"][0]
@@ -1547,7 +1548,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_finding_is_never_both_fixed_and_left_for_a_person(self):
         groups = {**self.TWO_GROUPS, "groups": [{"ids": ["F1"], "files": ["a.go"]}, {"ids": ["F2", "F3"], "files": ["b.go"]}]}
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2"), finding("F3", "k3")), "baseline r1": groups,
-                 "group fix r1 g2": self.repaired(["F2"], ["F3"]), "merge checks r1": self.broke("g2"),
+                 "group fix r1 g2": self.repaired(["F2"], ["F3"]), "fix r1": self.broke("g2"),
                  "group fix r1 g2 again": self.repaired(["F2", "F3"])})
         self.assertIsNone(r["error"])
         first = r["out"]["rounds"][0]
@@ -1560,14 +1561,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                          "throws": {"throws": ["group fix r1 g2 again"]}}.items():
             with self.subTest(name):
                 r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
-                         "merge checks r1": self.broke("g2"), "audit r2": audit("h1", finding("F2", "k2")),
+                         "fix r1": self.broke("g2"), "audit r2": audit("h1", finding("F2", "k2")),
                          **kw.get("overrides", {})}, throws=kw.get("throws"))
                 self.assertIsNone(r["error"])
                 first = r["out"]["rounds"][0]
                 self.assertTrue(first["pushed"])
                 self.assertEqual(first["fixed"], ["F1"])
                 self.assertEqual(first["needsDecision"], ["F2"])
-                final = prompt(r, "fix r1").split("Findings each group fixed")[1]
+                final = prompt(r, "fix r1 again").split("Findings each group fixed")[1]
                 self.assertNotIn("review-fix-loop/pr-7-r1-g2", final)
                 self.assertIn('"F2"', prompt(r, "baseline r2"))
 
@@ -1575,8 +1576,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         says = {"headSha": "h1", "pushed": True, "fixed": ["F1", "F2"], "refuted": [], "needsDecision": [], "checks": [],
                 "worktree": "/w/f", "worktreeLeft": False, "decisions": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
-                 "merge checks r1": self.broke("g2"), "merge checks r1 again": self.broke("g2", output="still red"),
-                 "fix r1": says})
+                 "fix r1": self.broke("g2"), "merge checks r1 again": self.broke("g2", output="still red"),
+                 "fix r1 again": says})
         self.assertIsNone(r["error"])
         first = r["out"]["rounds"][0]
         self.assertEqual(first["fixed"], ["F1"])
@@ -1634,7 +1635,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("git switch -c review-fix-loop/pr-7-r1-g1", fixer)
         self.assertIn('"branch"', fixer)
         # The branch the fix agent made is the one merged, pushed and deleted.
-        self.assertIn("review-fix-loop/pr-7-r1-g1-2", prompt(r, "merge checks r1"))
+        self.assertIn("review-fix-loop/pr-7-r1-g1-2", prompt(r, "fix r1"))
         self.assertIn("git branch -D review-fix-loop/pr-7-r1-g1-2", prompt(r, "fix r1"))
         for t in [c["prompt"] for c in r["calls"]]:
             self.assertNotIn("undefined", t)
@@ -1648,17 +1649,16 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         first = r["out"]["rounds"][0]
         self.assertEqual(first["fixed"], ["F1"])
         self.assertEqual(first["needsDecision"], ["F2"])
-        for label in ("merge checks r1", "fix r1"):
-            self.assertNotIn("undefined", prompt(r, label))
-            self.assertNotIn("r1-g2", prompt(r, label))
+        self.assertNotIn("undefined", prompt(r, "fix r1"))
+        self.assertNotIn("r1-g2", prompt(r, "fix r1"))
 
     def test_a_group_that_breaks_a_check_once_another_is_repaired_is_left_out_too(self):
         # g1's repair breaks g2's tests, and the checks put the failure down to g2, which never went back.
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
-                 "merge checks r1": self.broke("g1"), "merge checks r1 again": self.broke("g2", output="TestB broke")})
+                 "fix r1": self.broke("g1"), "merge checks r1 again": self.broke("g2", output="TestB broke")})
         self.assertIsNone(r["error"])
         self.assertNotIn("group fix r1 g2 again", labels(r))
-        final = prompt(r, "fix r1")
+        final = prompt(r, "fix r1 again")
         self.assertNotIn("review-fix-loop/pr-7-r1-g2", final.split("Findings each group fixed")[1])
         self.assertIn("Groups g2 are left out", final)
         first = r["out"]["rounds"][0]
@@ -1668,9 +1668,9 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_group_left_out_keeps_its_scratch_branch_and_the_report_names_it(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
-                 "merge checks r1": self.broke("g2"), "merge checks r1 again": self.broke("g2", output="still red")})
+                 "fix r1": self.broke("g2"), "merge checks r1 again": self.broke("g2", output="still red")})
         self.assertIsNone(r["error"])
-        final = prompt(r, "fix r1")
+        final = prompt(r, "fix r1 again")
         delete = re.search(r"git branch -D ([^`]*)`", final).group(1).split()
         self.assertEqual(delete, ["review-fix-loop/pr-7-r1-g1"])
         self.assertEqual(r["out"]["rounds"][0]["scratchBranches"], ["review-fix-loop/pr-7-r1-g2"])
@@ -1683,15 +1683,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "group fix r1 g1": made})
         self.assertIsNone(r["error"])
         self.assertIn('"companions"', prompt(r, "group fix r1 g1"))
-        for label in ("merge checks r1", "fix r1"):
-            self.assertIn("add a changeset for the company-skills plugin in .changeset/", prompt(r, label), label)
+        self.assertIn("add a changeset for the company-skills plugin in .changeset/", prompt(r, "fix r1"))
         final = prompt(r, "fix r1")
-        self.assertIn("run them again on your commits", final)
+        self.assertLess(final.index("add a changeset"), final.index("Run the done bar"))
         self.assertNotIn("do not run them again", final)
         self.assertEqual(r["out"]["rounds"][0]["fixed"], ["F1"])
-        # With no such change, the checks are not run again.
+        # The combine agent checks the commits it will push in either case.
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
-        self.assertIn("do not run them again", prompt(r, "fix r1"))
+        self.assertIn("Otherwise push the commits you just checked.", prompt(r, "fix r1"))
 
     def test_a_confirmed_finding_a_fix_agent_names_nowhere_needs_a_decision_and_stays_open(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")),
@@ -1780,14 +1779,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_merge_conflict_between_groups_fails_the_fix_step(self):
         conflict = {**self.broke(), "conflict": True}
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
-                 "merge checks r1": conflict})
+                 "fix r1": conflict})
         self.assertEqual(r["out"]["stop"], "fix failed")
-        self.assertNotIn("fix r1", labels(r))
+        self.assertNotIn("fix r1 again", labels(r))
         self.assertTrue(any("grouping was wrong" in t for t in texts(r, "deviation")))
 
     def test_no_fix_step_prompt_works_through_groups_alone_or_runs_review_fix_whole(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
-                 "verdicts r1 g1": self.refuting("F1"), "merge checks r1": self.broke("g2")})
+                 "verdicts r1 g1": self.refuting("F1"), "fix r1": self.broke("g2")})
         for label in self.fix_step(r):
             text = prompt(r, label)
             self.assertNotIn("in turn", text, label)
@@ -1903,8 +1902,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         setup = prompt(r, "baseline r1")
         self.assertIn(f"{SKILLS}/review-fix/references/ledger.md", setup)
         self.assertIn(f"Baseline section of `{SKILLS}/review-fix/references/checks.md`", setup)
-        self.assertIn(f"A later run section of `{SKILLS}/review-fix/references/checks.md`", prompt(r, "merge checks r1"))
-        self.assertNotIn("Rerun a new failure once", prompt(r, "merge checks r1"))
+        self.assertIn(f"A later run section of `{SKILLS}/review-fix/references/checks.md`", prompt(r, "fix r1"))
+        self.assertNotIn("Rerun a new failure once", prompt(r, "fix r1"))
         self.assertNotIn("claim wrong or its failure impossible", prompt(r, "refutation check r1"))
         for label in self.fix_step(r):
             with self.subTest(label):
@@ -2025,6 +2024,42 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertTrue(any("against its checked verdict, unresolved" in t for t in texts(r, "deviation")), texts(r))
         self.assertFalse(any("do not reconcile" in t for t in texts(r, "deviation")), texts(r))
 
+    def test_a_checked_verdict_disagreeing_with_needs_decision_keeps_one_question(self):
+        question = {"id": "F1", "key": comment_key("k1"), "question": "Which case?"}
+        r = run({"feedback gather r1": gathered("h0", ["F1"]), "feedback verify r1 g1": verified(("F1", "unresolved")),
+                 "audit r1": audit("h0", needs_decision=[question])})
+        self.assertEqual(r["out"]["needsDecision"], [{**question, "round": 1, "from": "audit"}])
+
+    def test_feedback_agents_record_their_decisions(self):
+        r = run({"feedback gather r1": {**gathered("h0", ["F1"]), "decisions": ["gather choice"]},
+                 "feedback verify r1 g1": {**verified(("F1", "refuted")), "decisions": ["verify choice"]},
+                 "feedback check r1": {"checked": [{"id": "F1", "verdict": "refuted"}], "worktree": "/w",
+                                       "worktreeLeft": False, "decisions": ["check choice"], "deviations": []}})
+        for decision in ("gather choice", "verify choice", "check choice"):
+            self.assertIn(decision, texts(r, "decision"))
+
+    def test_paths_with_spaces_form_one_shell_argument(self):
+        import shlex
+        r = run({"feedback gather r1": gathered("h0", ["F1"]),
+                 "feedback verify r1 g1": verified(("F1", "refuted"), worktree="/w/t wo", left=True)},
+                skillsDir="/plugin/s kills")
+        gather_command = re.search(r"Run `(python3 [^`]+)`", prompt(r, "feedback gather r1")).group(1)
+        self.assertEqual(shlex.split(gather_command)[1], "/plugin/s kills/review-audit/scripts/pr_feedback.py")
+        hint = next(t for t in texts(r) if "git worktree remove" in t and "/w/t wo" in t)
+        self.assertEqual(shlex.split(re.search(r"`(git worktree remove [^`]+)`", hint).group(1))[-1], "/w/t wo")
+
+    def test_unpushed_groups_always_report_their_scratch_branches(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                 "fix r1": {"headSha": "h0", "pushed": False, "fixed": [], "refuted": [], "needsDecision": [],
+                            "checks": [], "worktree": "/w", "worktreeLeft": False, "decisions": [], "deviations": []}})
+        self.assertEqual(r["out"]["rounds"][0].get("scratchBranches"), ["review-fix-loop/pr-7-r1-g1"])
+
+    def test_retry_file_claims_are_visible_to_later_groups(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                 "verdicts r1 g1": self.deferring(("F1", "shared.go")), "verdicts r1 g2": self.deferring(("F2", "shared.go")),
+                 "verdicts r1 g1 again": {**self.NO_BRANCH, "files": ["shared.go"]}})
+        self.assertIn("other groups own a.go, shared.go", prompt(r, "verdicts r1 g2 again"))
+
     def test_a_tally_that_splits_renames_or_drops_a_gathered_entry_fails_the_audit(self):
         cases = {
             "split": (audit("h0", finding("F1a", "k1a"), finding("F1b", "k1b")), "F1a is no gathered entry's id"),
@@ -2069,12 +2104,12 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"feedback gather r1": gathered("h0", ["F1", "F2"]),
                  "feedback verify r1 g1": verified(("F1", "unresolved"))})
         self.assertIsNone(r["error"])
-        self.assertIn('"id": "F2"', prompt(r, "feedback verify r1 g1.2"))
-        self.assertNotIn('"id": "F1"', prompt(r, "feedback verify r1 g1.2"))
+        self.assertIn('"id": "F2"', prompt(r, "feedback verify r1 g1 again"))
+        self.assertNotIn('"id": "F1"', prompt(r, "feedback verify r1 g1 again"))
         r = run({"feedback gather r1": gathered("h0", ["F1", "F2"]),
                  "feedback verify r1 g1": verified(("F1", "unresolved")),
-                 "feedback verify r1 g1.2": verified()})
-        self.assertNotIn("feedback verify r1 g1.2.2", labels(r))
+                 "feedback verify r1 g1 again": verified()})
+        self.assertNotIn("feedback verify r1 g1 again again", labels(r))
         self.assertEqual([d["id"] for d in r["out"]["needsDecision"]], ["F2"])
 
     def test_a_verdict_citing_no_head_line_goes_back_once_then_needs_a_decision(self):
@@ -2082,12 +2117,12 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         no_line = {**verified(), "verdicts": [{"id": "F1", "verdict": "refuted", "evidence": "the guard is there"}]}
         r = run({"feedback gather r1": gathered("h0", ["F1"]), "feedback verify r1 g1": no_line})
         self.assertIsNone(r["error"])
-        self.assertIn('"id": "F1"', prompt(r, "feedback verify r1 g1.2"))
-        self.assertIn("file:line", prompt(r, "feedback verify r1 g1.2"))
+        self.assertIn('"id": "F1"', prompt(r, "feedback verify r1 g1 again"))
+        self.assertIn("references/check-verdicts.md", prompt(r, "feedback verify r1 g1 again"))
         # Back with head file:line evidence, the verdict stands.
         self.assertEqual(r["out"]["needsDecision"], [])
         r = run({"feedback gather r1": gathered("h0", ["F1"]), "feedback verify r1 g1": no_line,
-                 "feedback verify r1 g1.2": no_line})
+                 "feedback verify r1 g1 again": no_line})
         self.assertIsNone(r["error"])
         self.assertNotIn("feedback check r1", labels(r))
         self.assertEqual([d["id"] for d in r["out"]["needsDecision"]], ["F1"])
@@ -3400,7 +3435,7 @@ MUTATIONS = [
      "if (placed === expected) continue",
      "continue"),
     ("fail the audit when a verify agent fails or needs a delegate",
-     "if (stepFailed(b.label, result)) return null",
+     "if (stepFailed(label, result)) return null",
      "if (!result) continue"),
     ("send a verdict that cites no head file:line back once",
      "if (v.verdict !== 'needs-decision' && !citesLine(v.evidence)) noLine.set(v.id, v)",
@@ -3451,8 +3486,8 @@ MUTATIONS = [
      "${companionsText(merged) ? `",
      "${false ? `"),
     ("delete only the pushed groups' scratch branches",
-     "const otherBranches = uniq(scratch).filter(b => !keptBranches.includes(b))",
-     "const otherBranches = []"),
+     "return scratch.filter(b => !kept.some(g => g.branch === b))",
+     "return []"),
     ("leave out a group whose repair fixed nothing",
      "if (!fixedBy.get(g.name).length) leaveOut(",
      "if (false) leaveOut("),

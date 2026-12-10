@@ -34,7 +34,7 @@
 - Asked to fix a PR's feedback with no audit report in the session, the skill runs review-audit first instead of reading PR comments itself.
 - Fixed entries from an audit report list their comment URLs in the report, and the report points to review-resolve for those threads once the fixes are pushed; no thread is resolved or replied to.
 - Findings are never passed in the skill's arguments: they are already in the conversation, or in a file whose path is the argument, so a long list cannot truncate the skill.
-- Every input finding lands in one ledger exactly once; a defect reported by two sources is one entry listing both, at the higher normalised severity.
+- Every input finding lands in one ledger exactly once; a defect reported by two sources is one entry listing both, at the higher normalised severity. A finding with no stated severity is minor.
 - The done bar runs on the untouched tree before any delegate starts, and its failures are recorded as the baseline; with a pull request open, only a completed CI run for the checked-out commit is added — a stale or in-progress run is not used.
 - The current branch is the PR head and a file named in the PR review already has edits. The skill stops, lists the file and branches, and reports that a clean tree lets it continue. A review of the working tree itself can proceed with those edits. Its commit handoff flags previously changed files touched by a fix.
 - Groups own disjoint file sets, including covering tests and every planned new test file; a delegate needing an unplanned file defers. A test file covering several groups belongs to none, so one shared integration suite does not pool every finding into one group.

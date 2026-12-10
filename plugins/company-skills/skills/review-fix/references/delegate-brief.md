@@ -24,7 +24,7 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 
 ## Rules
 
-1. **Investigate and verify.** Read the code and either reproduce the failure scenario or trace exactly why it cannot happen. Verdict: `confirmed`, `refuted`, or `needs-decision` for a finding that turns on a product or design decision. Each verdict carries its evidence, and `needs-decision` states the question. A `refuted` verdict cites the file:line in the current tree that shows the claim wrong or its failure impossible; the orchestrator reads those lines before it reports the finding refuted.
+1. **Investigate and verify.** Read the code and either reproduce the failure scenario or trace exactly why it cannot happen. Verdict: `confirmed`, `refuted`, or `needs-decision` for a finding that turns on a product or design decision. Each verdict carries its evidence, and `needs-decision` states the question. A `refuted` verdict cites the file:line in the current tree that shows the claim wrong or its failure impossible. A second reader checks those lines before the finding is reported refuted.
 2. **Fix, red first.** A confirmed finding that describes behaviour gets its regression test in the verify batch: the test goes red on the current code for that exact failure scenario; the fix batch then makes it pass.
    - Red means the test's own assertion fails; a build or compile error is not red.
    - A build error listed in the baseline failures blocks the test: return the entry as `needs-decision` with the output.

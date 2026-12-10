@@ -118,7 +118,7 @@ These mutations come from GitHub's GraphQL schema, read on 11 October 2026 and c
 
 `addRelatesTo` and `addCloseIssueReferences` have been run and checked. The others only the schema describes: when you use one, read the link back, and report that this skill had not seen it run before. `removeCloseIssueReferences` removes only a link made by the mutation or in the sidebar. A link made by a `Closes #N` line stays until somebody edits the pull request's description.
 
-1. **Write the GraphQL to a file** in a temporary directory, not in the person's repository. Do this for every query, including the introspection queries in [Before you say GitHub cannot make a link](#before-you-say-github-cannot-make-a-link). Pass it with `gh api graphql -F query=@<file>`, and each variable as `-f name=value`. Typed on the command line, the braces can make some agent sandboxes refuse the command.
+1. **Write the GraphQL to a file.** Use a private run directory under `.scratch/linking-github-issues/` at the working tree root. Put `*` in the run directory’s `.gitignore`. Outside a working tree, use `mktemp -d`. Use its absolute path as `<query-dir>` for every query, including introspection. Remove the run directory on exit. Pass it with `gh api graphql -F query=@<file>`, and each variable as `-f name=value`. Typed on the command line, the braces can make some agent sandboxes refuse the command.
 2. **Look up the node ids.** One query can fetch several, with an alias for each:
 
    ```graphql
@@ -142,7 +142,7 @@ These mutations come from GitHub's GraphQL schema, read on 11 October 2026 and c
    ```
 
    ```sh
-   gh api graphql -F query=@link.graphql -f i=<issue node id> -f p=<pull request node id>
+   gh api graphql -F query=@"<query-dir>/link.graphql" -f i=<issue node id> -f p=<pull request node id>
    ```
 4. **Read the link back** in a separate query, from the field in the table's last column. A mutation's answer says only that GitHub accepted the request.
 
@@ -155,14 +155,14 @@ On 27 November 2026, from a session where GraphQL worked, two pull requests in `
 ## Before you say GitHub cannot make a link
 
 1. Check the table above. If the link has a `Closes`, MCP, or REST route, use it.
-2. If only GraphQL fits and GraphQL works here, list every mutation with GitHub's own description of it:
+2. If only GraphQL fits and GraphQL works here, use the run directory from step 1 of [GraphQL, the last resort](#graphql-the-last-resort). Then list every mutation with GitHub's own description of it:
 
    ```graphql
    query { __schema { mutationType { fields { name description } } } }
    ```
 
    ```sh
-   gh api graphql -F query=@mutations.graphql --jq '.data.__schema.mutationType.fields[].name'
+   gh api graphql -F query=@"<query-dir>/mutations.graphql" --jq '.data.__schema.mutationType.fields[].name'
    ```
 
    Read the input types in one query, and pick out the ones you need with `--jq`. GitHub refuses a query that uses one introspection field more than twice, so do not ask `__type(name: …)` once for each type:
@@ -172,7 +172,7 @@ On 27 November 2026, from a session where GraphQL worked, two pull requests in `
    ```
 
    ```sh
-   gh api graphql -F query=@types.graphql --jq '.data.__schema.types[] | select(.name == "AddBlockedByInput")'
+   gh api graphql -F query=@"<query-dir>/types.graphql" --jq '.data.__schema.types[] | select(.name == "AddBlockedByInput")'
    ```
 
 3. Say that GitHub cannot make the link only when no route fits. Name the routes you checked. Then name what GitHub can do instead, such as a comment on the item that waits. Do it only when the request asks for it. A refused GraphQL call is not that: report it as [GraphQL is often refused](#graphql-is-often-refused) says.

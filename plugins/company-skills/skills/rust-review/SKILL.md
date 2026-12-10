@@ -79,7 +79,7 @@ The Rust review checklist has eleven areas. The order is the order of work: high
 
 Unsafe and FFI is the one area beyond golang-review's ten. The shared rules allow a language an extra area when a suite tool gives evidence for it and the review fixture can plant a defect in it, and the spec records why Unsafe and FFI meets both: clippy's `undocumented_unsafe_blocks` and Miri give evidence for it, and the fixture plants an `unsafe` block with no SAFETY comment. Security is high priority, where Go's is medium, because most CipherStash Rust handles keys and ciphertext.
 
-Each step reference names the evidence to gather and the CI check or context tool that can establish it, where one exists. A defect you notice outside the areas in scope is still reported if it meets the finding contract, under the area it belongs to.
+Each step reference names the evidence to gather and the CI check or context tool that can establish it, where one exists. If you notice a defect outside the areas in scope, apply the finding contract. Put it in **Findings** under its own area if it qualifies, even though that area remains listed as not reviewed. Do not put it in a separate observations section or exclude it from the verdict. This does not require a search for defects in areas outside the request.
 
 ## Finding contract
 
@@ -102,7 +102,7 @@ Every finding has:
 
 End the report with `APPROVE` or `REQUEST_CHANGES` and a summary of one to three sentences.
 
-- `REQUEST_CHANGES` when any finding is critical or major.
+- `REQUEST_CHANGES` when any finding is critical or major, including a finding noticed outside the areas in scope.
 - `APPROVE` otherwise. The summary then names any limit or area not reviewed, so an approval is never read as wider than the review was.
 
 The verdict is a recommendation in the report. The skill never submits an approving or blocking review on GitHub. To publish findings, the user runs `review-post`, which posts a comment review only. To fix them, the user runs `review-fix`.

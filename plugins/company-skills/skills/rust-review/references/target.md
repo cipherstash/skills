@@ -44,7 +44,7 @@ If none of these gives a branch, treat the target as unidentifiable.
 
 - `A..B`: base `A`, head `B`.
 - `A...B`: base `git merge-base A B`, head `B`.
-- One commit `C`: base `C^`, head `C`. A merge commit's base is its first parent; say so. A root commit has no parent: its base is the empty tree, `git hash-object -t tree /dev/null`, so every file in it is added. There is then no base commit to read tool configuration from, so no context tool that needs it runs.
+- One commit `C`: base `C^`, head `C`. A merge commit's base is its first parent; say so. An explicitly requested root commit has no parent: its base is the empty tree, `git hash-object -t tree /dev/null`, so every file in it is added. There is then no base commit to read tool configuration from, so no context tool that needs it runs.
 
 Resolve each name with `git rev-parse --verify <name>^{commit}`. A name that does not resolve makes the target unidentifiable.
 
@@ -59,7 +59,7 @@ A request such as "review my Rust changes" or "is this ready to merge?" names no
 
 1. Uncommitted changes that touch Rust files, or the tool configuration and CI files that [What to record](#what-to-record) lists: review them as a snapshot. If the current branch also has commits ahead of `refs/remotes/origin/<default branch>`, review the branch and the uncommitted changes together, and say so: the base is then the branch's base, found against the remote-tracking ref as [Branch](#branch) describes, and the head is the snapshot.
 2. A current branch with commits ahead of the default branch: review that branch. Count the commits against `refs/remotes/origin/<default branch>`, as in [Branch](#branch).
-3. Otherwise there is no identifiable target.
+3. Otherwise there is no identifiable target. A clean checkout with no commits ahead of the default branch is not a change. Stop even when HEAD is the root commit. Do not substitute HEAD, its parent diff, the root commit against an empty tree, or a review of all files for an unnamed target.
 
 ## No identifiable target
 

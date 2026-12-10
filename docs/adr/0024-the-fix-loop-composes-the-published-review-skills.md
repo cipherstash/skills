@@ -66,3 +66,17 @@ This supersedes, for the session's route, ADR 0014's rule that the run stops whe
 - **Retry until the cap.** Rejected: a fix that failed twice is more often a disputed claim or a design question than a slip, and each retry adds code for the next audit to judge.
 - **Count every step, audits included, against the cap.** Rejected: verifying the last push would then need a round the cap had already spent, and a run could end on a head no audit saw.
 - **Merge the new tip and push every fix.** Rejected: a fix someone else already made would land twice, or conflict, and a finding whose code changed would be credited to a fix written for code that is gone.
+
+## Completion from CI and review events
+
+Ticket #388 adds these decisions for the session's route, from the incidents in #303, #304 and #305.
+
+8. **CI is diagnosed, not just read.** At each audit the loop reads the pull request's `mergeable` and `mergeable_state` with the head's check runs and statuses. A conflict with the base stops the run with `merge conflict`, since GitHub runs no `pull_request` workflow on a conflicted pull request (#304). A failure of the runner rather than the code is rerun once. A failure that the pull request did not cause, such as one that fails on the base commit too, is reported apart, does not keep the run going and does not hold a thread back, and stops it with `CI failing, unrelated`. Every other trusted failure goes to `review-fix` as a finding.
+9. **No CI is not passing CI.** When no workflow at the base commit runs on the pull request, the loop runs the repository's local checks, and the run can complete when they pass. When a workflow should have run and nothing did, or the absence has no explanation, the stop is `CI missing` and the run is partial.
+10. **Feedback, CI and the review are separate outcomes.** The run report and the closing comment give each one apart. The run is complete only when no feedback the run must work is open and CI passed or does not apply with the local checks passed.
+
+Considered options:
+
+- **Treat no check runs as a CI result after a wait.** Rejected: on #295 a conflicted pull request had no check runs, the loop stopped with `nothing open`, and a fix that broke two tests went unseen (#304).
+- **Hold the run open for any failing check.** Rejected: an unrelated failure, such as an expired secret on a deploy preview, would keep a finished pull request in the loop until the round cap, and the loop would try to fix code the pull request never touched.
+- **Rerun a failing check until it passes.** Rejected: a real failure would be hidden behind retries. One rerun tells a lost runner from a broken test.

@@ -3856,6 +3856,22 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("`CI failing, not trusted`", text)
         self.assertIn("never call the head clean", text)
 
+    def completion(self):
+        return " ".join((SKILL_DIR / "references" / "completion.md").read_text().split())
+
+    def test_in_session_diagnoses_each_ci_failure_before_it_stops(self):
+        # Ticket #388 (#304): a conflicted pull request with no check runs ended as nothing open.
+        text = self.in_session()
+        self.assertIn("references/completion.md", text)
+        self.assertIn("`merge conflict`", text)
+        self.assertIn("`CI missing`", text)
+        self.assertIn("`CI failing, unrelated`", text)
+        reference = self.completion()
+        for phrase in ("`mergeable_state`", "Caused by the pull request", "Rerun it once", "Unrelated",
+                       "No CI applies", "local checks", "`partial`"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, reference)
+
     def test_in_session_handoff_carries_the_trusted_comments_own_text(self):
         # PR #301 review: the in-session handoff was built from the audit's wording.
         text = self.in_session()

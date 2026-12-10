@@ -1,0 +1,40 @@
+# Verifying fixes and bounding retries in the session
+
+Read this for steps 5 and 7 of [Running the rounds in this session](../SKILL.md#running-the-rounds-in-this-session): what the round cap counts, how the run checks that a fix held, what it does with a fix that did not, and how it publishes when someone else pushed meanwhile (ADR 0024).
+
+## What the round cap counts
+
+The round cap counts `review-fix` runs: each round runs `review-fix` once, and the cap is 3 unless the request names another number. Audits, resolutions, publishing and waits count none. A round whose audit leaves nothing eligible starts no `review-fix` run and uses none of the cap.
+
+The run verifies the last head it pushed even when the cap is spent: after the last push, it waits as step 6 says, then audits that head and resolves its addressed threads, steps 1 and 2, before it stops. No fix counts as fixed without that audit.
+
+## Accounting for every finding
+
+Every finding the run read ends with one outcome in the run report and the closing comment, whether or not a round pushed:
+
+- a run whose audits leave nothing eligible, with no `review-fix` run and no push, still lists each finding: resolved, open below the severity setting, pre-existing, from an untrusted or unverified author, or needing a person;
+- a round whose `review-fix` run lists no files to commit pushes nothing, and its `refuted`, `needs-decision` and `blocked` outcomes still go into the report;
+- a `fixed` outcome that was never pushed, or whose push was kept on a local branch, is reported as not fixed, with the branch that holds it.
+
+## A fix that comes back
+
+A finding comes back when a round reported it `fixed`, the fix reached the branch and CI on its commit passed, and a later audit of a head holding that commit still finds it open. Unlike the workflow, the session does not stop for it.
+
+1. The first time, it gets one more attempt, when the cap leaves a round for it. The next round's assignment carries it under its stable id, with the commit of the fix that did not hold and the audit's evidence that it is still open, so `review-fix` works from what failed rather than from the comment alone.
+2. If it comes back again, or the cap leaves no round for the retry, it ends `needs-decision`. The run sends it to no further `review-fix` run, and the report and the closing comment name the exact decision needed: the finding's id and source links, each fix commit that did not hold, the audit's evidence at the last head, and the question a person must answer, such as whether the claim is right or which guarantee should give way.
+
+Either way, the other findings go on: the round still fixes, publishes and verifies them. A finding left at `needs-decision` makes the run's result `partial`.
+
+## When someone else pushed meanwhile
+
+The integration step publishes through `authoring-pull-requests`, on the path in its [Adding commits to an existing pull request](../../authoring-pull-requests/SKILL.md#adding-commits-to-an-existing-pull-request) section, which never rewrites the branch. Before handing it the round, the integration agent reads the branch with `git ls-remote <remote> refs/heads/<branch>`. When the branch is still at the audited head, it publishes as [references/fix-round.md](fix-round.md#publishing-the-round) says.
+
+When the branch has moved, it checks each `fixed` finding's change against the new tip, in a new worktree detached at that tip, before anything is pushed:
+
+- **Redundant.** The fix is already on the branch, because the new tip holds one: the finding's regression test passes there without the round's change, or, with no test, the lines its evidence cites no longer show the defect. The round's change for it is left out, and the report says the finding was fixed by the new commits, naming them, not by this run.
+- **Materially changed.** The code the finding's evidence cites changed at the new tip in another way, or the round's change no longer applies cleanly there. That change is left out too, and the finding goes back to the audit: the next round's audit judges it again on the new head, and it is not counted as a fix that came back.
+- **Unaffected.** The change still applies and the code it fixes is as the audit saw it. It is kept.
+
+The integration agent applies the kept changes in that worktree and hands it to `authoring-pull-requests`, naming the new tip as the head commit, so its checks run again on the combined tree before the push. If nothing is kept, the round pushes nothing, but the run does not stop there as step 5 would: the next round's audit starts on the new tip, to settle the findings that went back to the audit and verify the ones the new commits fixed.
+
+The loop never force-pushes, rebases or re-signs. If publishing fails, at a refused push, a conflict or a failed check, the round's own commits stay on `review-fix-loop/pr-<number>-r<round>`, as `authoring-pull-requests` keeps them, and the round's original worktree is not removed until they are. The run report and the closing comment name that branch.

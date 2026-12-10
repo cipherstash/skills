@@ -3768,6 +3768,41 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("never its re-sign path", reference)
         self.assertIn("git ls-remote", reference)
 
+    def verification(self):
+        return " ".join((SKILL_DIR / "references" / "verification.md").read_text().split())
+
+    def test_in_session_round_cap_counts_review_fix_runs_and_verifies_the_last_head(self):
+        # Ticket #387: the cap counts review-fix runs only, and the last pushed head is verified even at the cap.
+        text = self.in_session()
+        self.assertIn("references/verification.md", text)
+        self.assertIn("counts `review-fix` runs", text)
+        self.assertIn("At the round cap, still run steps 1 and 2 on the last pushed head", text)
+        reference = self.verification()
+        self.assertIn("Audits, resolutions, publishing and waits count none", reference)
+        self.assertIn("even when the cap is spent", reference)
+        self.assertIn("every finding", reference)
+        self.assertIn("no `review-fix` run", reference)
+
+    def test_in_session_retries_a_fix_that_came_back_once_then_asks_for_a_decision(self):
+        # Ticket #387: a claimed fix that survives verification gets one retry within the cap, then a decision request.
+        text = self.in_session()
+        self.assertNotIn("If a finding a round fixed comes back open there, stop after step 2", text)
+        reference = self.verification()
+        self.assertIn("one more attempt", reference)
+        self.assertIn("`needs-decision`", reference)
+        self.assertIn("the other findings go on", reference)
+        self.assertIn("`partial`", reference)
+
+    def test_in_session_checks_each_patch_against_a_head_that_moved(self):
+        # Ticket #387: on a concurrent push, redundant patches are omitted and materially changed claims re-audited.
+        reference = self.verification()
+        self.assertIn("Adding commits to an existing pull request", reference)
+        self.assertIn("already on the branch", reference)
+        self.assertIn("left out", reference)
+        self.assertIn("back to the audit", reference)
+        self.assertIn("never force-pushes", reference)
+        self.assertIn("review-fix-loop/pr-<number>-r<round>", reference)
+
     def test_in_session_every_stop_ends_with_the_report_and_the_closing_comment(self):
         # PR #301 review: only the round-cap stop wrote a report and posted the closing comment.
         text = self.in_session()

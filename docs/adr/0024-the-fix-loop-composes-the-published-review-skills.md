@@ -31,3 +31,21 @@ This supersedes, for the session's route, ADR 0014's rules that review-resolve r
 ## Consequences
 
 `review-audit`'s fetch script gains `--permissions` and a fetch time, and `review-resolve`'s script gains `--since`, which reads each thread's replies before resolving it. A session run can now end partial. `review-fix` gains assignments and a `blocked` outcome, and `authoring-pull-requests` gains a path that adds commits to an open pull request's branch without rewriting it. A session run fixes more findings by default, so it is more likely to reach its round cap. The workflow still resolves only after its own pushes and still treats an unread author as untrusted; the skill says so where it describes the session's route.
+
+## Verifying fixes and bounding retries (ticket #387)
+
+ADR 0014 capped the loop at three rounds and stopped it when a fixed finding came back open. With audits and resolutions now run on every head, and publishing done by its own agent, a "round" no longer said what the cap bounds, and one stubborn finding ended the run for every other one.
+
+1. **The cap counts `review-fix` runs.** The default is three. Audits, resolutions, publishing and waits count none, and a round with nothing eligible starts no `review-fix` run. The last head the run pushed is always audited and resolved, even when the cap is spent.
+2. **Every finding gets an outcome, pushed or not.** A run that fixes nothing, or a round that pushes nothing, still reports each finding it read, and a fix that was never pushed is not reported as fixed.
+3. **A fix that comes back is retried once, then goes to a person.** A finding reported fixed, whose fix reached the branch with CI passed, that a later audit still finds open goes into the next round's assignment once, with the fix that did not hold, while the cap allows. If it comes back again, or no round is left, it ends `needs-decision` naming the exact decision needed. The run goes on with the other findings, and ends `partial`.
+4. **A branch that moved is checked before publishing.** When someone pushed after the audit, the integration agent checks each fix against the new tip before `authoring-pull-requests` pushes: a fix already on the branch is left out, and a finding whose code changed in another way goes back to the audit. The kept fixes are checked again on the combined tree. The loop never force-pushes, and work it could not publish stays on a local branch it names.
+
+This supersedes, for the session's route, ADR 0014's rule that the run stops when a fixed finding comes back open.
+
+### Considered options
+
+- **Keep stopping when a fixed finding comes back.** Rejected: one finding a fixer misjudged ended the run for every independent finding still open.
+- **Retry until the cap.** Rejected: a fix that failed twice is more often a disputed claim or a design question than a slip, and each retry adds code for the next audit to judge.
+- **Count every step, audits included, against the cap.** Rejected: verifying the last push would then need a round the cap had already spent, and a run could end on a head no audit saw.
+- **Merge the new tip and push every fix.** Rejected: a fix someone else already made would land twice, or conflict, and a finding whose code changed would be credited to a fix written for code that is gone.

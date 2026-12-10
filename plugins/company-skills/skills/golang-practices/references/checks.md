@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/golang-practices/references/checks.md by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Go check suite
 
 The Go check suite is the set of checks that gate every pull request in a Go repository. They run in CI, and CI is the gate. Run any of these tools locally when it helps you get a change right, but do not treat a local run as the gate.

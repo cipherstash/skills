@@ -267,13 +267,14 @@ A name that never shipped in a release needs no alias.
 
 ## Validation
 
-Run the repository validator before opening a pull request. Use the same PyYAML version as CI. If pip returns an `externally-managed-environment` error, install PyYAML in a virtual environment.
+Run the [generated guides](#generated-guides) check and the repository validator before opening a pull request. Use the same PyYAML and Jinja2 versions as CI. If pip returns an `externally-managed-environment` error, install them in a virtual environment.
 
 The link tests run the CI link check against a small Git checkout. The tests need Git, Bash 4.4 or later, and the Node tools that `npm ci` installs. If a prerequisite is missing, the test suite skips the link tests locally but fails in CI.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate  # only where pip refuses the system Python
-python3 -m pip install pyyaml==6.0.2
+python3 -m pip install pyyaml==6.0.2 jinja2==3.1.6
+python3 scripts/build_guides.py --check
 python3 scripts/validate.py
 npm ci
 python3 -m unittest discover -s scripts/tests
@@ -285,11 +286,31 @@ CI runs Claude Code's plugin validator on every pull request, so running it loca
 
 The validator checks this repository's packaging contract, skill metadata, size limits, and the behavior-case structure. It rejects a reference path in `SKILL.md` that leaves the skill directory. Whether a link's target exists is the link and anchor check's decision. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
 
+## Generated guides
+
+Some published guides are rendered from templates, so text that several guides share is written once. The pilot covers the check guides of `golang-practices` and `typescript-practices`, their `references/checks.md`.
+
+- A template's path under `templates/skills/` mirrors its guide's path under `plugins/company-skills/skills/`. Every Markdown file under `templates/skills/` is a template, and renders to that path.
+- Shared text lives in `templates/includes/`. A template pulls it in with `{% include "includes/<name>.md" %}` on a line of its own.
+- Each rendered guide starts with an HTML comment naming its template. Edit the template, never the guide.
+- Commit the rendered guides with their templates. Codex and Claude Code install the guides from Git as plain Markdown, and run no build. A change to shared text carries every guide it changes.
+
+The build needs Jinja2 3.1.6, the version CI installs. To render every guide, from the repository root:
+
+```sh
+python3 scripts/build_guides.py
+```
+
+It renders every template before it writes a guide, so when one fails it writes nothing. A missing include is reported with the template that includes it. To check without writing anything, as CI does before `scripts/validate.py`, run `python3 scripts/build_guides.py --check`. It names each guide that is missing, stale (it differs from what its template renders), or orphaned, and exits 1.
+
+A guide is orphaned when its comment names a template that no longer renders to it, such as after the template is deleted or moved. Both commands report it and leave it in place. Retire it by hand: delete it, or remove its first line, the comment, to keep it as a hand-written guide.
+
 ## Content checks
 
 Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them, and [ADR 0022](docs/adr/0022-releases-are-made-by-release-please.md) adds the title and release version checks. Each check below names the tool that runs it.
 
-- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
+- **Generated guides**: each [generated guide](#generated-guides) matches what its template renders, and no generated guide is left without its template. `scripts/build_guides.py --check` runs it, before `scripts/validate.py`.
+- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves, except the templates under `templates/`, whose rendered guides are checked instead. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys. `scripts/validate.py` runs it.
 - **Pull request title**: a pull request title follows Conventional Commits, because release-please reads it from the squash-merge commit. `scripts/check_pr_title.py` runs it.
 - **Release version**: a pull request into `main` leaves the version in every plugin manifest at `main`'s, unless it is the Release PR, whose branch starts with `release-please--`. `scripts/check_release_version.py` runs it.
@@ -301,7 +322,7 @@ The link and anchor check runs remark-validate-links at the versions in `package
 
 ```sh
 npm ci
-git ls-files -z -- '*.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+git ls-files -z -- '*.md' ':(exclude)templates/' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
 
 Each problem is one line under the file's name, giving the line and column of the link, then the message. `Cannot find file` means the link's file does not exist. `Cannot find heading for` means no heading in that file makes the anchor. Anchors follow GitHub's rules: lowercase, punctuation dropped, spaces turned into hyphens, and `-1`, `-2` added to repeated headings. The tool calls each problem a `warning`, but `--frail` makes any warning fail the check. Fix the link. Do not rename a heading to suit the tool.

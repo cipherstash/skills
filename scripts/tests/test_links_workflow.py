@@ -125,6 +125,15 @@ class LinksWorkflowTests(unittest.TestCase):
                 # Without a condition, a step after a failed one is skipped, and hides its own failures.
                 self.assertIn("!cancelled()", step.get("if") or "")
 
+    def test_contributing_lists_the_files_ci_lists(self):
+        listing = index_of(r"git ls-files\b")
+        self.assertIsNotNone(listing, f"no step lists the tracked Markdown files: {commands()}")
+        pathspec = re.search(r"git ls-files -z -- [^>|]*[^>| ]", commands()[listing])
+        self.assertIsNotNone(pathspec, commands()[listing])
+        # Templates are checked through the guides they render to.
+        self.assertIn("':(exclude)templates/'", pathspec.group(0))
+        self.assertIn(pathspec.group(0), CONTRIBUTING.read_text(encoding="utf-8"))
+
     def test_contributing_gives_the_command_ci_runs(self):
         remark = index_of(REMARK_COMMAND)
         self.assertIsNotNone(remark, f"no step runs the installed remark-cli: {commands()}")
@@ -168,7 +177,9 @@ class LinksBehaviorTests(unittest.TestCase):
         _, step = find_step(REMARK_COMMAND, "npx --no-install remark")
         cls.link_command = step["run"]
 
-    def run_check(self, markdown):
+    def run_check(self, markdown, extra=None):
+        """Run the CI link check over a checkout with markdown tracked at .claude/fixture.md, and extra tracked files."""
+        extra = extra or {}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             env = {
@@ -184,10 +195,13 @@ class LinksBehaviorTests(unittest.TestCase):
             (root / ".claude").mkdir()
             (root / ".claude" / "fixture.md").write_text(markdown, encoding="utf-8")
             (root / "untracked.md").write_text("[Missing](missing.md)\n", encoding="utf-8")
+            for name, text in extra.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
             for args in (
                 ["init", "--quiet"],
                 ["remote", "add", "origin", "https://github.com/cipherstash/skills.git"],
-                ["add", "--force", "--", "docs/guide.md", ".claude/fixture.md"],
+                ["add", "--force", "--", "docs/guide.md", ".claude/fixture.md", *extra],
             ):
                 subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True, timeout=10)
             return subprocess.run(
@@ -223,6 +237,19 @@ class LinksBehaviorTests(unittest.TestCase):
             "```md\n[Ignore](missing.md)\n```\n"
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_templates_are_left_to_their_rendered_guides(self):
+        # A template's relative links resolve from the guide it renders to, under plugins/, so the check reads the
+        # guide and skips the template. A broken link elsewhere still fails beside it.
+        template = "templates/skills/golang-practices/references/checks.md"
+        broken = {template: "[Examples](../examples/go.mod)\n"}
+        result = self.run_check("[Guide](../docs/guide.md#setup)\n", broken)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = self.run_check("[Guide](../docs/missing.md)\n", broken)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn(".claude/fixture.md", output)
+        self.assertNotIn(template, output)
 
 
 if __name__ == "__main__":

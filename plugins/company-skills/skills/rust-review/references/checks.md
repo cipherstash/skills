@@ -96,11 +96,12 @@ cargo-deny and cargo-shear call `cargo metadata`, which reads every `Cargo.toml`
 
 ### Symlinks
 
-A committed symlink, such as `src/notes.rs -> ~/.ssh/id_ed25519`, makes a tool read a file outside the worktree and may quote it in its output, which can then reach the report and a pull request ([#229](https://github.com/cipherstash/skills/issues/229)). Before running any tool, list the symlinks in the worktree that point outside it:
+A committed symlink, such as `src/notes.rs -> ~/.ssh/id_ed25519`, makes a tool read a file outside the worktree and may quote it in its output, which can then reach the report and a pull request ([#229](https://github.com/cipherstash/skills/issues/229)). Before running a context tool, list the symlinks in the worktree that point outside it. From `<tmp>`, resolve `<python>` to the verified absolute Python 3 executable using the tool selection rules above. Set `<system-path>` to trusted absolute system bin directories that provide find and pwd. Exclude the checkout, version-manager shims and empty PATH entries. If either prerequisite cannot be verified, skip context tools that read the worktree.
 
 ```sh
+export PATH=<system-path> &&
 root=$(cd <worktree> && pwd -P) &&
-find "$root" -path "$root/.git" -prune -o -type l -exec python3 -I -c '
+find "$root" -path "$root/.git" -prune -o -type l -exec <python> -I -c '
 import sys
 from pathlib import Path
 

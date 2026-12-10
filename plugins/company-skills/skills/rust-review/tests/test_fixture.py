@@ -985,6 +985,8 @@ class ReviewBoundaryTests(unittest.TestCase):
 
     def test_symlink_scan_works_with_bsd_realpath(self):
         block = re.search(r"```sh\n(.+?)\n```", section("references/checks.md", "Symlinks", level=3), re.S)[1]
+        self.assertIn("export PATH=<system-path>", block)
+        self.assertIn("-exec <python> -I", block)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve() / "repository with spaces"
             root.mkdir()
@@ -997,7 +999,10 @@ class ReviewBoundaryTests(unittest.TestCase):
             realpath.write_text(f'#!/bin/sh\ncase "$1" in -m) exit 1 ;; esac\nexec {shlex.quote(sys.executable)} '
                                 ' -c "import os, sys; print(os.path.realpath(sys.argv[1]))" "$1"\n')
             realpath.chmod(0o755)
-            run = subprocess.run(["sh", "-c", block.replace("<worktree>", shlex.quote(str(root)))],
+            command = (block.replace("<worktree>", shlex.quote(str(root)))
+                       .replace("<system-path>", shlex.quote(os.defpath))
+                       .replace("<python>", shlex.quote(str(Path(sys.executable).resolve()))))
+            run = subprocess.run(["sh", "-c", command],
                                  env={**os.environ, "PATH": tmp + ":" + os.environ["PATH"]},
                                  text=True, capture_output=True)
             self.assertEqual(run.returncode, 0, run.stderr)

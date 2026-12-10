@@ -21,7 +21,7 @@ Rules for writing Rust. Apply them to every such change, and read the reference 
 ### Errors and APIs
 
 - A library returns a `thiserror` enum marked `#[non_exhaustive]`, never `anyhow::Error`, `Box<dyn Error>` or a string, in a public signature. An application may return `anyhow::Result`, with context.
-- Wrap an upstream error with `#[from]`. Write messages in lower case with no full stop. Keep secrets out of errors.
+- Wrap an upstream error with `#[from]`. Write messages in lower case with no full stop. For a missing resource, include its public identifier when available. Keep secrets out of errors.
 - At a cryptographic or authentication boundary, such as decrypting or verifying a token, return one opaque error, as Secrets and cryptography below says. Separate causes there are an oracle.
 - Library code never panics: no `unwrap()`, `expect()`, `panic!()`, `todo!()` or `unimplemented!()`. Return a `Result`.
 - Give a type with more than two settings a builder. A required setting is part of the builder's type, and `build()` returns `Result<T, BuilderError>`.
@@ -31,11 +31,11 @@ Rules for writing Rust. Apply them to every such change, and read the reference 
 ### Async, unsafe code and FFI
 
 - Never block an async worker: blocking and CPU-bound work goes to `spawn_blocking` or a dedicated pool. Prefer `std::sync::Mutex`, and never hold its guard across an `.await`.
-- Use `unsafe` only for a new abstraction, a measured speed-up, or FFI. Allow `unsafe_code` per module with `#[expect(unsafe_code, reason = "...")]`, put a `// SAFETY:` comment on every `unsafe` block, and test the crate under Miri in CI.
+- Use `unsafe` only for a new abstraction, a measured speed-up, or FFI. Allow `unsafe_code` per module with `#[expect(unsafe_code, reason = "...")]`, put a `// SAFETY:` comment on every `unsafe` block, and check the pull request workflow. If it lacks a Miri gate for the crate, add one in the same change using [references/checks.md](references/checks.md).
 
 ### Secrets and cryptography
 
-- Hold secrets in vitaminc's `Protected<T>` inside a newtype with a redacted `Debug`, and never expose the raw value through `AsRef` or `Deref`. Use the vitaminc skill or docs.rs for its API, never memory.
+- Hold secrets in vitaminc's `Protected<T>` inside a newtype with a redacted `Debug`, and never expose the raw value through `AsRef` or `Deref`. Check its API in the vitaminc skill or the installed version’s documentation, locally or on docs.rs. If neither is available, report the missing documentation before writing calls.
 - Use vitaminc for encryption, keyed hashing and secret randomness, with a context on every ciphertext. Store credentials only as Argon2id hashes.
 - Return one opaque error at a crypto boundary. Encode secret bytes in constant time, and zeroize the encoded text and every buffer.
 - Never log a secret: `#[instrument(skip_all)]` on functions that take one.

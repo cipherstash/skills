@@ -4,8 +4,7 @@ The alias sets `disable-model-invocation: true` (Claude Code) and `allow_implici
 
 ## Should activate
 
-- `/rust-security` alone. The agent reports the alias, follows `rust-practices`, and names the missing Rust change when it has no task to apply the conventions to.
-
+- `/rust-security` alone. The agent reads `rust-practices`' `SKILL.md`, then ends the run by naming the missing Rust change in its final response. It does not inspect the project, suggest work, or ask a question.
 - `/rust-security` with a request about Rust code that handles secrets, such as "stop the session token showing up in our logs".
 - `$rust-security` in Codex, with the same kind of request.
 
@@ -16,5 +15,5 @@ The alias sets `disable-model-invocation: true` (Claude Code) and `allow_implici
 ## Expected behavior
 
 - The agent loads `rust-practices`' `SKILL.md` and follows it with the same request. Its `references/`, `assets/` and `examples/` paths resolve from `../rust-practices/`, never from this alias's directory, which holds none of them. The outcome matches a change that `rust-practices` governs directly, reading `references/security-secrets.md` for a secret type or logging.
-- The user is told once that `rust-security` is deprecated in favour of `rust-practices`.
+- The final response says once that `rust-security` is deprecated and to use `rust-practices` instead. Progress alone does not satisfy this requirement.
 - A run with nobody present, such as a workflow's agent that invokes `rust-security` by name, follows `rust-practices` to the end and reports the deprecation in its summary. It asks no question and does not wait.

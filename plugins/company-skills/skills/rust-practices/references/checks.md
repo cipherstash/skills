@@ -32,6 +32,8 @@ Two things float by choice. CI installs the latest stable Rust, and rustfmt, cli
 
 ## The checks
 
+When adding gates that use `--locked`, include an up-to-date workspace lockfile. Run the new commands against the workspace and address failures before reporting the setup complete. If execution is blocked, report which checks are unverified.
+
 - **Format**: `cargo fmt --all --check`.
 - **Lint**: `cargo clippy --workspace --all-targets --all-features --locked`, with warnings as errors. Start the workspace's lint settings from the `[workspace.lints]` baseline in [assets/lints.toml](../assets/lints.toml), and give each crate `[lints] workspace = true`.
 - **Tests and coverage**: `cargo llvm-cov nextest --workspace --all-features --locked`. It prints the coverage report. There is no coverage threshold.

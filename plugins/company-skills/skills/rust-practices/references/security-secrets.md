@@ -8,7 +8,7 @@ Hold secret values in vitaminc's `Protected<T>`, inside a domain newtype such as
 
 A secret held outside vitaminc, such as a `Zeroizing<Vec<u8>>`, has no `Equatable`. Compare its bytes with the `subtle` crate's `ConstantTimeEq`, as `bool::from(a.ct_eq(b))`, never with `==` on the slices, which stops at the first byte that differs. `ct_eq` on two slices of different lengths returns at once, so it keeps the bytes secret but not the length.
 
-This reference holds the rules. It does not teach the vitaminc API. When code names a vitaminc type or function, such as `Protected`, `Equatable`, `OpaqueDebug`, the AEAD derives, `IntoContext`, `HmacSha256Prf`, `ProtectedDigest`, `SafeRand` or `Generatable`, use the vitaminc skill if it is loaded, and otherwise the docs for the version in the crate's `Cargo.toml` at <https://docs.rs/vitaminc>. Never write a vitaminc call from memory: the API changes between releases.
+This reference holds the rules. It does not teach the vitaminc API. When code names a vitaminc type or function, such as `Protected`, `Equatable`, `OpaqueDebug`, the AEAD derives, `IntoContext`, `HmacSha256Prf`, `ProtectedDigest`, `SafeRand` or `Generatable`, use the vitaminc skill if it is loaded, and otherwise the API documentation for the resolved version, in the locally installed crate sources or at <https://docs.rs/vitaminc>. Never write a vitaminc call from memory: the API changes between releases.
 
 ## The lint block
 

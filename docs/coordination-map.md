@@ -34,7 +34,6 @@ When a pull request changes which agents a coordinating skill starts, it updates
 | Gap | Issue |
 | --- | --- |
 | `review-fix-loop`'s audit is one agent that runs `review-audit` whole, so it verifies every group by itself, one after another. | [#369](https://github.com/cipherstash/skills/issues/369) |
-| `review-fix-loop`'s fix step is one agent that runs `review-fix` whole, so it verifies and fixes every group by itself, one after another. | [#370](https://github.com/cipherstash/skills/issues/370) |
 | `review-fix` does not check the evidence behind a delegate's "refuted" verdict. | [#346](https://github.com/cipherstash/skills/issues/346) |
 | implement-tickets' review is one agent that runs each review skill whole. It should run `review-pr`'s workflow script ([ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md)). | [#327](https://github.com/cipherstash/skills/issues/327) |
 
@@ -102,7 +101,7 @@ flowchart TD
 
 ### review-fix-loop: workflow route, current
 
-The script `review-fix-loop/workflows/review-fix-loop.js` coordinates, as its own workflow or nested under implement-tickets. Every agent runs one after another, and each holds one of the run's `agents` slots (4 by default) while it runs. The audit and fix agents each run a skill built to start delegates. They cannot start any, so each works through its groups alone and judges its own verdicts.
+The script `review-fix-loop/workflows/review-fix-loop.js` coordinates, as its own workflow or nested under implement-tickets. Each agent holds one of the run's `agents` slots (4 by default) while it runs. The audit agent runs a skill built to start delegates. It cannot start any, so it works through its groups alone and judges its own verdicts. The fix step's agents follow parts of `review-fix`, and the script starts them: a verify agent and a fix agent per group, side by side, and a different agent that checks each refuted verdict. The groups pass their work on through scratch branches. A group whose fix breaks a check goes back to its fix agent once.
 
 ```mermaid
 flowchart TD
@@ -114,8 +113,16 @@ flowchart TD
     PV --> PM["Permissions agent<br/>(new comment authors, when needed)"]
     PM --> CM["Comments agent<br/>(text of trusted comments, when needed)"]
     CM --> RS["Resolve agent<br/>(review-resolve, after a round that pushed)"]
-    RS --> FX["Fix agent, own worktree<br/>runs review-fix whole, groups in turn,<br/>then commits and pushes"]
-    FX --> WT["Wait agent, repeated<br/>(CI and the automated review)"]
+    RS --> FS
+    subgraph Fix["Fix step"]
+      FS["Setup agent, own worktree<br/>(review-fix's ledger, groups and baseline)"] --> FV["Verify agent × group, own worktree<br/>(delegate brief, verify batch;<br/>red tests on the group's scratch branch)"]
+      FV --> FR["Refutation check agent<br/>(review-fix step 4, when a verdict is refuted)"]
+      FR --> FF["Fix agent × group, own worktree<br/>(delegate brief, fix batch)"]
+      FF --> FM["Merge checks agent, own worktree<br/>(merges the groups, runs the checks)"]
+      FM -->|a group broke a check, once| FA["Fix agent again × broken group"] --> FM
+      FM --> FC["Push agent, own worktree<br/>(commits each group, pushes,<br/>deletes the scratch branches)"]
+    end
+    FC --> WT["Wait agent, repeated<br/>(CI and the automated review)"]
   end
   WT -->|next round| A
   Round -->|stop| RR["Report agent (run-report)"]
@@ -139,7 +146,7 @@ flowchart TD
     AT --> PV["Provenance, permissions and comments agents, when needed"]
     PV --> RS["Resolve agent (review-resolve)"]
     RS --> FS
-    subgraph Fix["Fix: #370"]
+    subgraph Fix["Fix (#370)"]
       FS["Setup agent<br/>(review-fix's ledger, groups and baseline)"] --> FV["Verify agent × group, own worktree<br/>(review-fix's delegate brief, verify batch)"]
       FV --> FR["Refuted-evidence check agent<br/>(#346's rule)"]
       FR --> FF["Fix agent × group, own worktree<br/>(delegate brief, fix batch)"]
@@ -150,7 +157,7 @@ flowchart TD
   WT -->|next round| AG
   Round -->|stop| RR["Report agent"] --> CC["Closing comment agent"]
   classDef gap stroke:#d33,stroke-width:2px,stroke-dasharray:5 3
-  class AG,AV,AR,AT,FS,FV,FR,FF,FC gap
+  class AG,AV,AR,AT gap
 ```
 
 Nested under implement-tickets, `review-fix-loop` is already one level down, so it cannot run another workflow. That is why its script, not a nested `review-audit` or `review-fix` workflow, starts these agents.

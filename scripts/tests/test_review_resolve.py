@@ -183,6 +183,15 @@ class ReviewAuditFindingRecordTest(unittest.TestCase):
         self.assertIn("`fetchedAt`", self.sections)
 
 
+class ReviewAuditAgentBudgetTest(unittest.TestCase):
+    def test_keeps_its_verify_delegates_within_an_agent_limit_the_request_names(self):
+        # Ticket #386: a fix loop's budget covers the agents the skills it runs start, the audit's included.
+        skill = flat((AUDIT / "SKILL.md").read_text(encoding="utf-8"))
+        verify = skill[skill.index("4. **Verify.**"):skill.index("5. **Report.**")]
+        self.assertIn("agent limit", verify)
+        self.assertIn("never more than that many", verify)
+
+
 class OtherSkillsNameReviewResolveForResolvingTest(unittest.TestCase):
     def test_no_skill_names_review_audit_as_the_one_that_resolves(self):
         offenders = []

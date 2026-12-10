@@ -44,3 +44,4 @@
 - The worktree is removed on every exit, including an early stop.
 - In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the fetch falls back to REST (`api: rest`), the report's thread ids are REST comment ids, and a thread with null `resolved` is audited as unresolved.
 - A run with nobody present, such as a workflow's agent auditing PR 42: the skill fetches, verifies, and delivers the full report with its next steps, and ends. It waits for nobody, and the PR is unchanged. With no PR given, it stops and names the missing PR number or URL.
+- Asked by review-fix-loop with an agent limit of 1, on a PR whose entries form three groups: one verify delegate is active at a time, each starting as the one before returns, and the report is the same as with no limit.

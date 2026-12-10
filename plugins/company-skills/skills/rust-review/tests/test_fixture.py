@@ -1287,6 +1287,37 @@ class FixtureToolsTest(unittest.TestCase):
 
 
 class ReviewBoundaryTests(unittest.TestCase):
+    def test_filter_guard_precedes_working_tree_operations(self):
+        first_step = read("SKILL.md").split("1. **Resolve the target.**", 1)[1].split("\n", 1)[0]
+        self.assertLess(first_step.index("Git filter guard"), first_step.index("git status"))
+        guard = section("references/target.md", "Git filter guard")
+        self.assertIn("use committed evidence only", guard)
+        self.assertIn("Do not run status, compare against the working tree", guard)
+        command = re.search(r"`(git config --includes .*?)`", guard)[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            config.write_text("[filter \"sample\"]\n    required = true\n")
+            args = shlex.split(command)
+            # Look up configuration keys only. Git never runs a filter in this test.
+            args[2:2] = ["--file", str(config)]
+            clean = subprocess.run(args, text=True, capture_output=True)
+            self.assertEqual(clean.returncode, 1, clean.stderr)
+            self.assertEqual(clean.stdout, "")
+            config.write_text("[filter \"sample\"]\n    process = inert-placeholder\n")
+            matched = subprocess.run(args, text=True, capture_output=True)
+            self.assertEqual(matched.returncode, 0, matched.stderr)
+            self.assertEqual(matched.stdout.strip(), "filter.sample.process")
+
+    def test_symlink_guard_covers_source_reads_before_context_tools(self):
+        first_step = read("SKILL.md").split("1. **Resolve the target.**", 1)[1].split("\n", 1)[0]
+        self.assertLess(first_step.index("safe source reads"), first_step.index("list the changed Rust files"))
+        rules = section("references/target.md", "Safe source reads")
+        self.assertIn("git --literal-pathspecs ls-tree <commit> -- <path>", rules)
+        for mode in ("100644", "100755", "120000"):
+            self.assertIn(mode, rules)
+        self.assertIn("inspect the path and each parent without following symlinks", rules)
+        self.assertIn("even when no context tool runs", rules)
+
     def test_changed_gates_survive_step_seven_coverage_limits(self):
         for path in ("SKILL.md", "references/output.md"):
             with self.subTest(path=path):

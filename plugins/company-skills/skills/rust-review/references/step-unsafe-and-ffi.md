@@ -23,7 +23,7 @@ Look for an `unsafe` block that holds more than the one operation that needs it,
 
 ## A crate with unsafe and no Miri job
 
-rust-practices requires every crate that contains `unsafe` to run its tests under Miri in CI. Find each crate the change adds `unsafe` to, and look for a CI step that runs `cargo miri test` over it. When the change brings the crate's first `unsafe` code in, by adding a block or lifting `unsafe_code`, and no Miri job covers the crate at the head, report a `minor` finding at the line that brings it in, citing the rule. When the crate already had `unsafe` at the base with no Miri job, omit that pre-existing gap.
+rust-practices requires every crate that contains `unsafe` to run its tests under Miri in CI. Find each crate the change adds `unsafe` to, and look for a CI step that runs `cargo miri test` over it. When the change brings the crate's first `unsafe` code in, by adding a block or lifting `unsafe_code`, and no Miri job covers the crate at the head, report a `minor` finding at the line that brings it in, citing the rule. For a lint override on a module, use the module declaration the attribute applies to. When the crate already had `unsafe` at the base with no Miri job, omit that pre-existing gap.
 
 ## Soundness and FFI
 

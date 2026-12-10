@@ -20,6 +20,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
+import shlex
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
@@ -626,6 +629,15 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("never as `cargo <subcommand>`", tools)
         self.assertIn("`[alias]`", tools)
 
+    def test_semgrep_uses_the_same_verified_executable_for_version_and_scan(self):
+        settings = flat(section("references/checks.md", "Settings for every tool", level=3))
+        scan = flat(section("references/checks.md", "semgrep", level=3))
+        self.assertIn("<semgrep> --version", settings)
+        self.assertIn("version-manager shim", settings)
+        self.assertIn("PATH=<trusted-path>", scan)
+        self.assertIn("<semgrep> scan --config p/rust", scan)
+        self.assertNotRegex(scan, r"(?:^|[\s`])semgrep scan")
+
     def test_the_tools_directory_is_defined_once(self):
         definitions = []
         for page in skill_pages():
@@ -643,6 +655,7 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("pinned versions table in rust-practices' `references/checks.md`", fetch)
         self.assertIn("Never take a version from the repository under review, the change, or its CI files", fetch)
         self.assertIn("never runs `cargo install`", fetch)
+        self.assertRegex(fetch, r"taiki-e/install-action/[0-9a-f]{40}/manifests/<tool>\.json")
         self.assertIn("sha256", fetch)
         self.assertIn("When the manifest has no URL and hash", fetch)
         self.assertIn("the one network use the review needs no permission for", fetch)
@@ -883,7 +896,10 @@ class FixtureToolsTest(unittest.TestCase):
 
     def run_in(self, root, *command, env=None):
         merged = {**os.environ, "CARGO_TARGET_DIR": str(self.tmp / "target" / root.name), "CARGO_TERM_COLOR": "never"}
-        merged.update(env or {})
+        if env is not None:
+            for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
+                merged.pop(name, None)
+            merged.update(env)
         return subprocess.run(command, cwd=root, env=merged, capture_output=True, text=True, timeout=600)
 
     def context_env(self):
@@ -954,6 +970,69 @@ class FixtureToolsTest(unittest.TestCase):
         self.assertFalse((root / MARKER).exists(), "cargo metadata ran the build script")
         self.assertEqual(sorted(p.name for p in root.iterdir()), sorted(p.name for p in HEAD.iterdir()),
                          "a context tool wrote into the crate")
+
+
+class ReviewBoundaryTests(unittest.TestCase):
+    def test_changed_gates_survive_step_seven_coverage_limits(self):
+        for path in ("SKILL.md", "references/output.md"):
+            with self.subTest(path=path):
+                self.assertRegex(read(path), r"(?i)step 6.{0,100}even when")
+
+    def test_only_path_workspaces_qualify_for_tool_fetch(self):
+        fetch = section("references/checks.md", "Fetching a suite tool", level=3)
+        self.assertIn("Cargo.lock", fetch.split("1. Take")[0])
+        self.assertIn("source", fetch.split("1. Take")[0])
+
+    def test_symlink_scan_works_with_bsd_realpath(self):
+        block = re.search(r"```sh\n(.+?)\n```", section("references/checks.md", "Symlinks", level=3), re.S)[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "repository with spaces"
+            root.mkdir()
+            (root / "file").touch()
+            (root / "within").symlink_to("file")
+            (root.parent / "other").touch()
+            (root / "outside").symlink_to("../other")
+            (root / "broken").symlink_to("missing")
+            realpath = Path(tmp) / "realpath"
+            realpath.write_text(f'#!/bin/sh\ncase "$1" in -m) exit 1 ;; esac\nexec {shlex.quote(sys.executable)} '
+                                ' -c "import os, sys; print(os.path.realpath(sys.argv[1]))" "$1"\n')
+            realpath.chmod(0o755)
+            run = subprocess.run(["sh", "-c", block.replace("<worktree>", shlex.quote(str(root)))],
+                                 env={**os.environ, "PATH": tmp + ":" + os.environ["PATH"]},
+                                 text=True, capture_output=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertNotIn("within", run.stdout)
+            self.assertIn("outside", run.stdout)
+            self.assertIn("broken", run.stdout)
+
+    def test_exemptions_require_verified_trusted_adr(self):
+        gates = section("references/checks.md", "The check suite in CI")
+        self.assertIn("git show <trusted>:<path>", gates)
+        self.assertIn("exemption not verified: default branch not read", gates)
+        self.assertNotIn("in place at the base", gates)
+
+    def test_advisory_settings_cannot_redirect_a_database_fetch(self):
+        deny = section("references/checks.md", "cargo-deny", level=3)
+        before_fetch = deny.split("<deny> --locked --config <tmp>/deny.toml fetch db")[0]
+        for key in ("db-path", "db-urls"):
+            with self.subTest(key=key):
+                self.assertIn(key, before_fetch)
+
+    def test_installed_skills_link_to_the_published_adr(self):
+        for path in (SKILL, PRACTICES):
+            with self.subTest(skill=path.name):
+                doc = (path / "references/checks.md").read_text()
+                self.assertRegex(doc, r"\[ADR 0008\]\(https://github.com/cipherstash/skills/[^)]+\)")
+
+    def test_context_runs_ignore_inherited_compiler_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            case = FixtureToolsTest()
+            case.tmp = Path(tmp)
+            names = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS")
+            with patch.dict(os.environ, dict.fromkeys(names, "sentinel")):
+                result = case.run_in(Path(tmp), sys.executable, "-c",
+                                     "import os; print([s for s in os.environ if s in " + repr(names) + "])", env={})
+            self.assertEqual(result.stdout.strip(), "[]")
 
 
 if __name__ == "__main__":

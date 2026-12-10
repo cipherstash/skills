@@ -71,7 +71,7 @@ Omit pre-existing CI gaps.
 - Cause: the change adds an `unsafe` block with no `// SAFETY:` comment above it.
 - Rule: rust-practices unsafe and FFI, "put a `// SAFETY:` comment on every `unsafe` block". The crate's own `[lints]` deny `undocumented_unsafe_blocks`, so CI's clippy would fail on it.
 - Evidence: read at `src/meter_ids.rs:6`. The block is sound: `find` returns a character boundary, so no consequence is shown beyond the broken rule. CI has no clippy result.
-- Fix: slice safely with `&line[..end]`, or `line.split(',').next()`, and drop the `unsafe` block and the `#[expect]`. If it stays, add a `// SAFETY:` comment saying why `end` is a character boundary.
+- Fix: slice safely with `&line[..end]` and drop the `unsafe` block and the `#[expect]`. If it stays, add a `// SAFETY:` comment saying why `end` is a character boundary.
 
 ## R3 · minor · unsafe and FFI
 

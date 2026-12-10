@@ -3883,6 +3883,23 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, reference)
 
+    def recovery(self):
+        return " ".join((SKILL_DIR / "references" / "recovery-and-summary.md").read_text().split())
+
+    def test_in_session_keeps_one_current_summary_comment_and_returns_the_runs_result(self):
+        # Ticket #389 (#308): a rerun posted a new closing comment each time; the session updates its one summary.
+        text = self.in_session()
+        self.assertIn("references/recovery-and-summary.md#the-summary-comment", text)
+        self.assertNotIn("post the one closing comment", text)
+        reference = self.recovery()
+        for phrase in ("<!-- review-fix-loop:summary -->", "PATCH", "#308", "read it back",
+                       "the final head", "publication results", "recoverable unpublished work",
+                       "`complete` or `partial`"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, reference)
+        # A summary that could not be updated is a failed required publication: the run is partial.
+        self.assertIn("A required publication that failed makes the run `partial`", reference)
+
     def test_in_session_handoff_carries_the_trusted_comments_own_text(self):
         # PR #301 review: the in-session handoff was built from the audit's wording.
         text = self.in_session()

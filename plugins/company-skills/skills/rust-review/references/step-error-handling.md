@@ -1,6 +1,6 @@
 # Step: error handling
 
-Area 1, high priority. Read this, and rust-practices' `references/errors.md`, before reviewing the change's error handling. When the change touches a crypto or HTTP boundary, read rust-practices' `references/security-crypto.md` too: its opaque-error rule overrides the context rules below there. The practices reference holds the rules and working examples. This file says what to look for in a change, what evidence shows it, and what is not a finding. The step finds defects by reading the code. The review never runs clippy: it quotes CI's clippy result on the head commit as evidence.
+Area 1, high priority. Read this, and rust-practices' `references/errors.md`, before reviewing the change's error handling. When the change touches a crypto or HTTP boundary, read rust-practices' `references/security-crypto.md` too: its opaque-error rule overrides the context rules below there. The practices reference holds the rules and working examples. This file says what to look for in a change, what evidence shows it, and what is not a finding. The step finds defects by reading the code. The review compiles nothing, so it never runs clippy: it quotes CI's clippy result on the head commit as evidence.
 
 ## Contents
 

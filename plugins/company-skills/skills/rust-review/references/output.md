@@ -6,6 +6,7 @@ Read this in step 9. The review's output goes to the user in the conversation. I
 
 - [Report shape](#report-shape)
 - [Fields](#fields)
+- [Before sending](#before-sending)
 - [Handing on](#handing-on)
 
 ## Report shape
@@ -20,20 +21,26 @@ Edition: 2024; Rust version: 1.89 (`crates/ledger-sync/Cargo.toml`, from `[works
 Source: rust-review · <model ID, or unknown> · host <Claude Code, Codex, or unknown>
 Skills: `rust-review`, `rust-practices`
 
+## API changes
+
+- Changed: `pub fn apply_batch(entries: &[Entry])` is now `pub fn apply_batch(entries: &[Entry], clock: &dyn Clock)` (`crates/ledger-sync/src/batch.rs:22`). Every existing caller stops compiling.
+- Added: `Clock`, `SystemClock`.
+- Version: `ledger-sync` is published at `1.4.0`, and the head leaves it there: version bump needed: `1.4.0` to `2.0.0`. CI's cargo-semver-checks reports `function_parameter_count_changed` on the head commit, `<run URL>`.
+
 ## Coverage and limits
 
 - Areas, in the order of SKILL.md's areas table, with the files read for each reviewed one:
   1. Error handling: read `references/step-error-handling.md`, rust-practices `references/errors.md`
-  2. Correctness and edge cases: not reviewed, no step for this area yet
-  3. Testing and coverage: not reviewed, no step for this area yet
-  4. Security: not reviewed, no step for this area yet
+  2. Correctness and edge cases: read `references/step-correctness.md`, rust-practices `references/errors.md`, rust-practices `references/ownership-and-traits.md`
+  3. Testing and coverage: read `references/step-testing.md`, rust-practices `references/testing.md`, rust-practices `references/testing-mocks.md`, rust-practices `references/fuzzing.md`
+  4. Security: read `references/step-security.md`, rust-practices `references/security-secrets.md`, rust-practices `references/security-crypto.md`, rust-practices `references/serialization.md`
   5. Unsafe and FFI: read `references/step-unsafe-and-ffi.md`, rust-practices `references/unsafe-and-ffi.md`, rust-practices `references/napi-testing.md`
-  6. Concurrency and async: not reviewed, no step for this area yet
-  7. Naming and style: not reviewed, no step for this area yet
-  8. Performance: not reviewed, no step for this area yet
-  9. Dependency management: not reviewed, no step for this area yet
-  10. Documentation: not reviewed, no step for this area yet
-  11. Breaking changes: not reviewed, no step for this area yet
+  6. Concurrency and async: read `references/step-concurrency.md`, rust-practices `references/async.md`
+  7. Naming and style: read `references/step-naming.md`, rust-practices `references/api-design.md`, rust-practices `references/testing.md`
+  8. Performance: read `references/step-performance.md`, rust-practices `references/performance.md`
+  9. Dependency management: read `references/step-dependencies.md`, rust-practices `references/dependencies.md`
+  10. Documentation: read `references/step-documentation.md`, rust-practices `references/documentation.md`
+  11. Breaking changes: read `references/step-breaking-changes.md`, rust-practices `references/api-design.md`, rust-practices `references/dependencies.md`
 - Symlinks that point outside the worktree: none.
 - Limits: none.
 
@@ -49,7 +56,17 @@ Skills: `rust-review`, `rust-practices`
 - Fix: return `Result<(), SyncError>` from `apply_batch`, with a `SyncError::Decode(#[from] DecodeError)` variant, and pass the error up with `?`.
 - Source: rust-review · <model ID>
 
-### R2 · minor · `crates/ledger-sync/src/batch.rs:41` · `unsafe` block with no SAFETY comment
+### R2 · major · `crates/ledger-sync/src/batch.rs:22` · `apply_batch` takes a new parameter with no major version
+
+- Area: breaking changes
+- Cause: the change adds a `clock` parameter to the public `apply_batch`, and leaves the published crate at `1.4.0`.
+- Trigger and consequence: every caller that updates within `^1.4` stops compiling, since Cargo treats `1.5.0` as compatible.
+- Rule: rust-practices dependencies, "A published crate follows semantic versioning."
+- Evidence: read at `crates/ledger-sync/src/batch.rs:22` at the base and the head; `Cargo.toml` has no `publish = false`. CI's cargo-semver-checks reports `function_parameter_count_changed` on the head commit.
+- Fix: keep `apply_batch` as it was and add `apply_batch_with_clock`, or raise the version to `2.0.0`.
+- Source: rust-review · <model ID>
+
+### R3 · minor · `crates/ledger-sync/src/batch.rs:41` · `unsafe` block with no SAFETY comment
 
 - Area: unsafe and FFI
 - Cause: the change adds `unsafe { buf.set_len(n) }` with no `// SAFETY:` comment above it.
@@ -69,9 +86,14 @@ REQUEST_CHANGES: <one to three sentences: what blocks the change, and any limit 
 
 - **Reviewed**: full SHAs for base and head. For uncommitted changes, write `HEAD <SHA> plus uncommitted changes`. A snapshot has no commit for `review-post` to post against, so say the user must commit before posting.
 - **Edition** and **Rust version**: one line per crate when the change touches several, with the file each came from. Write `not found` where a crate names no `rust-version`, and say the review used Rust 1.89. Name a `rust-toolchain.toml` channel when there is one.
-- **Coverage and limits**: every one of the eleven areas, once, as reviewed or not reviewed with the reason: `no step for this area yet`, `not in scope at the user's request`, cut for scope, or `step reference not read`. An area whose step reference was not read is not reviewed and has no step 7 findings. Report step 6 findings under testing and coverage even when its step reference was not read. A reviewed area lists the files read for it in step 7: its step reference and each rust-practices reference, by path. A rust-practices reference the table names for a reviewed area but not read is a limit of that area. If the skill could not be loaded, write `rust-practices not loaded:` and the references not read under limits. List each symlink that points outside the worktree, or `none`. Record any change to the user’s tree found in step 9.
-- **Findings**: most severe first, numbered `R1`, `R2`, and so on. A finding with no single line gives the files and says `design-level`. A deleted line gives the base line and says `deleted`. Write `Rule:` when the finding rests on a rule, and `Trigger and consequence:` when it rests on behaviour. Write both when both apply. With no findings, write `No findings.` and keep the coverage section, so the result is read as clean only within that coverage.
-- **Verdict**: the last section. `REQUEST_CHANGES` when any finding is critical or major, otherwise `APPROVE`. An `APPROVE` summary names the limits and areas not reviewed.
+- **API changes**: every removed, renamed, or changed public item, the additions in one line, and the version note, as `step-breaking-changes.md` describes. Write `None.` when the public API is unchanged, and `not compared: <reason>` when the review could not compare it, which is also a limit. For each changed library with a breaking change, include its actual numeric base and head versions and the minimum numeric version the change needs, even when the crate is unpublished. Put the numbers next to the break and say whether the head meets that requirement. A phrase like "needs a minor bump" is not enough. Only report the comparison as unavailable after trying to read both versions as regular Git blobs. Leave the section out only when breaking changes are not in scope at the user's request.
+- **Coverage and limits**: every one of the eleven areas, once, as reviewed or not reviewed with the reason: `not in scope at the user's request`, cut for scope, or `step reference not read`. An area whose step reference was not read is not reviewed and has no step 7 findings. Report step 6 findings under testing and coverage even when its step reference was not read. Use one numbered row per area, even if just one area was requested. Before sending, count eleven rows and check that none is a grouped summary like "all eleven reviewed" or "the other areas were not reviewed". A reviewed area lists the files read for it in step 7: its step reference and each rust-practices reference, by path. A rust-practices reference the table names for a reviewed area but not read is a limit of that area. If the skill could not be loaded, write `rust-practices not loaded:` and the references not read under limits. List each symlink that points outside the worktree, or `none`. Record any change to the user's tree found in step 9.
+- **Findings**: include qualifying findings noticed outside the requested areas here, not separately. Order findings most severe first, numbered `R1`, `R2`, and so on. A finding with no single line gives the files and says `design-level`. A deleted line gives the base line and says `deleted`. Write `Rule:` when the finding rests on a rule, and `Trigger and consequence:` when it rests on behaviour. Write both when both apply. With no findings, write `No findings.` and keep the coverage section, so the result is read as clean only within that coverage.
+- **Verdict**: the last section. `REQUEST_CHANGES` when any finding is critical or major, even outside the requested areas, otherwise `APPROVE`. An `APPROVE` summary names the limits and areas not reviewed.
+
+## Before sending
+
+Check the report against the review notes. Keep the eleven coverage rows and their reference paths even if you shorten the findings. Count those rows separately from the findings, and retain the specific reason for each area you did not review. In **API changes**, check that every confirmed break has its version decision and names the numeric version required. Drop check results that do not support a finding unless you are answering an explicit request to run that check. Delete the names of skipped tools from the whole report, including **Coverage and limits** and the verdict. State an evidence limit once without naming the skipped tool, such as "Findings rest on committed source alone."
 
 ## Handing on
 

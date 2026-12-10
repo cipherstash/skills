@@ -1,6 +1,6 @@
 # Step: unsafe and FFI
 
-Area 5, high priority. Read this, and rust-practices' `references/unsafe-and-ffi.md` and `references/napi-testing.md`, before reviewing the change's `unsafe` code, raw pointers, and calls across a foreign function interface (FFI). The practices references hold the rules and working examples. This file says what to look for in a change, what evidence shows it, and what is not a finding. The step finds defects by reading the code. The review never runs clippy or Miri: it quotes CI's clippy result on the head commit and CI's Miri result on the head commit as evidence.
+Area 5, high priority. Read this, and rust-practices' `references/unsafe-and-ffi.md` and `references/napi-testing.md`, before reviewing the change's `unsafe` code, raw pointers, and calls across a foreign function interface (FFI). The practices references hold the rules and working examples. This file says what to look for in a change, what evidence shows it, and what is not a finding. The step finds defects by reading the code. The review compiles nothing, so it never runs clippy or Miri: it quotes CI's clippy result on the head commit and CI's Miri result on the head commit as evidence.
 
 ## Contents
 

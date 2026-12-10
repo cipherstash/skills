@@ -4,6 +4,8 @@ Read this in steps 1 and 2: how each kind of target becomes a base and a head, w
 
 ## Contents
 
+- [Git filter guard](#git-filter-guard)
+- [Safe source reads](#safe-source-reads)
 - [What to record](#what-to-record)
 - [Pull request](#pull-request)
 - [Branch](#branch)
@@ -13,6 +15,18 @@ Read this in steps 1 and 2: how each kind of target becomes a base and a head, w
 - [No identifiable target](#no-identifiable-target)
 - [The temporary worktree](#the-temporary-worktree)
 
+## Git filter guard
+
+Before the first status, working-tree diff, or checkout, inspect effective Git configuration in the local clone. Use `git config --includes --name-only --get-regexp '^filter\..*\.(clean|smudge|process)$'`. Exit 1 with no matches and no error permits those operations. If a matching key exists or the query otherwise fails, use committed evidence only. A checkout can invoke an installed filter selected by the change's `.gitattributes`. Reading status or diffing a working tree can run clean filters too. Disabling hooks and skipping Git LFS downloads do not disable these commands. See [Git attributes](https://git-scm.com/docs/gitattributes#_filter).
+
+In committed-only mode, compare commits with `git diff --no-ext-diff --no-textconv <base> <head>` and read objects as below. Do not run status, compare against the working tree, apply a patch, or create a worktree. Record the limit without quoting filter commands or settings. Review a supplied patch as text only. For an unnamed target, check the current branch's committed difference against the default and report that uncommitted changes could not be inspected. If the request needs a local snapshot, stop and report that the snapshot is unavailable.
+
+## Safe source reads
+
+Apply this rule from target resolution to the report, before inspecting a manifest, a toolchain file, source, configuration, or any other repository file. For committed content, check the entry at the relevant commit with `git --literal-pathspecs ls-tree <commit> -- <path>`. Read only regular blob modes `100644` and `100755` with `git show <commit>:<path>`. Do not follow symlink entries (`120000`) or enter submodules. When using GitHub tools, use the diff or verify that the file is a regular blob rather than following a content endpoint that may dereference a link.
+
+For a snapshot, inspect the path and each parent without following symlinks. Read only regular files reached entirely through directories inside the snapshot. If you cannot verify a path, leave it unread. For skipped symlinks, list their paths under limits. Resolve links for classification only, as [the symlink scan](checks.md#symlinks) does, and never read the targets to classify them. This rule covers source reads even when no context tool runs.
+
 ## What to record
 
 - The target as the user gave it.
@@ -21,7 +35,7 @@ Read this in steps 1 and 2: how each kind of target becomes a base and a head, w
 - The changed files from `git diff --name-status <base> <head>`. For uncommitted changes there is no head commit: the list is `git diff --name-status HEAD` plus the untracked files from `git ls-files --others --exclude-standard`.
 - From that list, the changed Rust files and the crates they belong to. Rust files are the `.rs` source files, `build.rs` among them. A crate is the nearest directory above a file with a `Cargo.toml` that has a `[package]` table. Also list a changed `Cargo.toml` and `Cargo.lock`. A change to one of those is a Rust change even when no source file changes.
 - The changed files on the execution surface, as [checks.md](checks.md#the-execution-surface) lists them, counted from the trusted commit that `checks.md` describes: `git diff --name-status <trusted> <head>`, or for uncommitted changes `git diff --name-status <trusted>` plus the untracked files. Also list the changed tool configuration: `rustfmt.toml`, `.rustfmt.toml`, `deny.toml`, the files under `.semgrep/`, and `.semgrepignore`, anywhere in the repository.
-- The changed files that CI's check suite depends on: the files under `.github/workflows/`, `.github/actions/`, and `.semgrep/`, and `deny.toml`, `rustfmt.toml`, `.rustfmt.toml`, `clippy.toml`, `.clippy.toml`, `.config/nextest.toml`, `rust-toolchain.toml`, `rust-toolchain`, `.semgrepignore`, and a `Cargo.toml` whose `[lints]`, `[workspace.lints]`, or `lints.workspace` the change edits. Step 1 reviews a change that touches any of them, even when it changes no Rust file, so step 6 can report a check the change weakens.
+- The changed files that CI's check suite depends on: the files under `.github/workflows/`, `.github/actions/`, and `.semgrep/`, and `deny.toml`, `rustfmt.toml`, `.rustfmt.toml`, `clippy.toml`, `.clippy.toml`, `.config/nextest.toml`, `rust-toolchain.toml`, `rust-toolchain`, `.cargo/config.toml`, `.cargo/config`, `.semgrepignore`, and a `Cargo.toml` whose `[lints]`, `[workspace.lints]`, or `lints.workspace` the change edits. Step 1 reviews a change that touches any of them, even when it changes no Rust file, so step 6 can report a check the change weakens.
 
 ## Pull request
 
@@ -44,7 +58,7 @@ If none of these gives a branch, treat the target as unidentifiable.
 
 - `A..B`: base `A`, head `B`.
 - `A...B`: base `git merge-base A B`, head `B`.
-- One commit `C`: base `C^`, head `C`. A merge commit's base is its first parent; say so. A root commit has no parent: its base is the empty tree, `git hash-object -t tree /dev/null`, so every file in it is added. There is then no base commit to read tool configuration from, so no context tool that needs it runs.
+- One commit `C`: base `C^`, head `C`. A merge commit's base is its first parent; say so. An explicitly requested root commit has no parent: its base is the empty tree, `git hash-object -t tree /dev/null`, so every file in it is added. There is then no base commit to read tool configuration from, so no context tool that needs it runs.
 
 Resolve each name with `git rev-parse --verify <name>^{commit}`. A name that does not resolve makes the target unidentifiable.
 
@@ -59,7 +73,7 @@ A request such as "review my Rust changes" or "is this ready to merge?" names no
 
 1. Uncommitted changes that touch Rust files, or the tool configuration and CI files that [What to record](#what-to-record) lists: review them as a snapshot. If the current branch also has commits ahead of `refs/remotes/origin/<default branch>`, review the branch and the uncommitted changes together, and say so: the base is then the branch's base, found against the remote-tracking ref as [Branch](#branch) describes, and the head is the snapshot.
 2. A current branch with commits ahead of the default branch: review that branch. Count the commits against `refs/remotes/origin/<default branch>`, as in [Branch](#branch).
-3. Otherwise there is no identifiable target.
+3. Otherwise there is no identifiable target. A clean checkout with no commits ahead of the default branch is not a change. Stop even when HEAD is the root commit. Do not substitute HEAD, its parent diff, the root commit against an empty tree, or a review of all files for an unnamed target.
 
 ## No identifiable target
 
@@ -80,7 +94,7 @@ Checking out the change's code must run none of it. Run every git command that c
 
 The new worktree has no `target/` directory, and the review never builds one. A `target/` or vendored directory that the change commits is the change's code, never a build output to run.
 
-1. Record `git status --porcelain` for the user's tree.
+1. Apply the [Git filter guard](#git-filter-guard). Proceed only when it permits a worktree. Use the status recorded at target resolution.
 2. Choose a directory outside the repository: the host's scratch directory, or one from `mktemp -d`.
 3. Create the worktree at the head: `GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null worktree add --detach <dir>/rust-review-<short head SHA> <head commit>`. This writes only under `.git/worktrees/`.
 4. For uncommitted changes, create it at `HEAD` instead. Then copy the changes in with `git -c diff.noprefix=false diff --no-color --no-ext-diff --no-textconv --binary HEAD | GIT_LFS_SKIP_SMUDGE=1 git -C <worktree> -c core.hooksPath=/dev/null apply --binary`, and copy each untracked file from `git ls-files --others --exclude-standard -z` to the same path in the worktree, copying a symlink as a symlink (`cp -P`), never the file it points to. The flags keep the user's git config, such as `diff.noprefix`, `color.diff`, an external diff tool or a `textconv` driver, out of the patch. A patch file is applied the same way. If `apply` fails, remove the worktree, review the snapshot by reading alone and report why the patch did not apply.

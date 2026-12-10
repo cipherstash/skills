@@ -10,6 +10,8 @@ A guide rendered from `templates/` is edited in its template, then rebuilt, as C
 
 To build a language's skills (`<lang>-practices`, `<lang>-review`, and its check suite), read and follow `.claude/skills/building-language-skills/SKILL.md`.
 
+[docs/coordination-map.md](docs/coordination-map.md) shows which agents each coordinating skill (`implement-tickets`, `review-fix-loop`, `review-audit`, `review-fix`) starts, in a workflow and in a session. A change to the agents a coordinating skill starts updates its diagram in the same pull request, as CONTRIBUTING.md says.
+
 ## Agent skills
 
 ### Issue tracker

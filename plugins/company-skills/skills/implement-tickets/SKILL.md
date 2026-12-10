@@ -12,6 +12,8 @@ When Claude Code dispatches the slash command and the Workflow tool is available
 
 When the model selects this skill from a request, including a scheduled prompt containing the command as text, use the in-session path. Without the Workflow tool, as in Codex, use that path for the typed command too. Parse the arguments as step 2 says, then run the same phases from this session, as [references/in-session.md](references/in-session.md) says. Its output, rules and report are the workflow's. The steps below are for the Workflow tool.
 
+The repository's [coordination map](https://github.com/cipherstash/skills/blob/main/docs/coordination-map.md) shows which agents each route starts.
+
 1. Find the scripts. Both ship with the company-skills plugin, in this skill's directory and its sibling `review-fix-loop`:
    - `${CLAUDE_SKILL_DIR}/workflows/implement-tickets.js`, the script to start;
    - `${CLAUDE_SKILL_DIR}/../review-fix-loop/workflows/review-fix-loop.js`, the fix loop its Fix phase runs on each PR.

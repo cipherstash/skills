@@ -262,14 +262,22 @@ Promise.all(REQUESTS.map((upTo, i) => take(async n => {
 """
 
 
-def run_slots(max_slots, requests):
-    """Run the script's slots() helper alone: each request asks for up to n slots and holds them a moment."""
-    source = script_under_test().read_text()
-    helper = re.search(r"^function slots\(max\) \{\n.*?^\}\n", source, re.MULTILINE | re.DOTALL)
+# implement-tickets keeps its own copy of slots(), as each script is staged alone.
+IMPLEMENT_TICKETS = SKILL_DIR.parent / "implement-tickets" / "workflows" / "implement-tickets.js"
+
+
+def slots_helper(path):
+    """The top-level slots(max) function of a workflow script, as text."""
+    helper = re.search(r"^function slots\(max\) \{\n.*?^\}\n", path.read_text(), re.MULTILINE | re.DOTALL)
     if not helper:
-        raise AssertionError("review-fix-loop.js has no top-level function slots(max)")
+        raise AssertionError(f"{path.name} has no top-level function slots(max)")
+    return helper.group(0)
+
+
+def run_slots(max_slots, requests, path=None):
+    """Run a script's slots() helper alone: each request asks for up to n slots and holds them a moment."""
     result = subprocess.run(
-        [NODE, "-"], input=SLOTS_HARNESS.replace("/*SLOTS*/", helper.group(0)), capture_output=True, text=True,
+        [NODE, "-"], input=SLOTS_HARNESS.replace("/*SLOTS*/", slots_helper(path or script_under_test())), capture_output=True, text=True,
         timeout=60, env={**os.environ, "MAX": str(max_slots), "REQUESTS": json.dumps(requests)},
     )
     if result.returncode != 0:
@@ -1771,15 +1779,22 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_the_slots_helper_never_gives_out_more_than_its_slots(self):
         # The helper every agent goes through, run alone: #369 and #370 start agents side by side through it.
-        r = run_slots(3, [1] * 8 + [4, 1, 1])
-        self.assertEqual(r["peak"], 3)
-        self.assertIn(r["held"][8], (1, 2, 3), "a request for more slots than are free takes those that are")
-        self.assertEqual(r["started"], list(range(11)), "requests start in the order they were made")
-        self.assertEqual(run_slots(3, [4])["held"], [3])
-        # The second request waits at the head for one slot, takes the one free, and keeps it to itself.
-        r = run_slots(2, [1, 2, 1])
-        self.assertEqual(r["held"], [1, 1, 1])
-        self.assertEqual(r["peak"], 2)
+        # implement-tickets' copy runs the same checks.
+        for path in (None, IMPLEMENT_TICKETS):
+            with self.subTest(script=(path or SCRIPT).name):
+                r = run_slots(3, [1] * 8 + [4, 1, 1], path)
+                self.assertEqual(r["peak"], 3)
+                self.assertIn(r["held"][8], (1, 2, 3), "a request for more slots than are free takes those that are")
+                self.assertEqual(r["started"], list(range(11)), "requests start in the order they were made")
+                self.assertEqual(run_slots(3, [4], path)["held"], [3])
+                # The second request waits at the head for one slot, takes the one free, and keeps it to itself.
+                r = run_slots(2, [1, 2, 1], path)
+                self.assertEqual(r["held"], [1, 1, 1])
+                self.assertEqual(r["peak"], 2)
+
+    def test_both_scripts_keep_the_same_slots_helper(self):
+        # Each script is staged alone, so each keeps its own copy; the copies must not drift.
+        self.assertEqual(slots_helper(SCRIPT), slots_helper(IMPLEMENT_TICKETS))
 
     # --- The audit's agents (#369) ----------------------------------------------------------------
 
@@ -1924,7 +1939,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                 self.assertNotIn("in turn", text)
                 if c["label"].startswith(("feedback", "audit")):
                     self.assertIn("Start no agent", text)
-                    self.assertIn('return "error"', text)
+                    self.assertIn('stop and say why in "error"', text)
 
     # --- Resolving addressed threads (#200) -------------------------------------------------------
 
@@ -3198,7 +3213,7 @@ MUTATIONS = [
      "if (placed === expected) continue",
      "continue"),
     ("fail the audit when a verify agent fails or needs a delegate",
-     "if (!result || result.error) return auditStepFailed(b.label, result)",
+     "if (stepFailed(b.label, result)) return null",
      "if (!result) continue"),
     ("send a verdict that cites no head file:line back once",
      "if (v.verdict !== 'needs-decision' && !citesLine(v.evidence)) noLine.set(v.id, v)",
@@ -3219,8 +3234,8 @@ MUTATIONS = [
      "fix.needsDecision.filter(id => !notSettled.has(id))",
      "fix.needsDecision"),
     ("fail the fix step when one of its agents reports an error",
-     "if (r && !said(r.error)) return false",
-     "if (r) return false"),
+     "if (result && !said(result.error)) return false",
+     "if (result) return false"),
     ("count a refutation only when a different agent upholds it",
      "if (c && c.refuted === true) {",
      "if (true) {"),
@@ -3246,8 +3261,8 @@ MUTATIONS = [
      "uniq(files.filter((x, i) => files.indexOf(x) !== i))",
      "[]"),
     ("fail the fix step when the groups' branches conflict",
-     "if (trial.conflict) return failed(`merge checks r${round}`,",
-     "if (false) return failed(`merge checks r${round}`,"),
+     "if (trial.conflict) return failed(mergeLabel,",
+     "if (false) return failed(mergeLabel,"),
 ]
 
 

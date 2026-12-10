@@ -192,7 +192,11 @@ const note = (step, kind, items) => {
 // slots(max) keeps a pool of max slots, given out first come, first served. take(fn, upTo) waits until a slot is
 // free, takes as many free slots as there are, up to upTo, calls fn with that number, and holds them until fn
 // settles. A request waiting at the head of the queue takes slots before any request behind it, so nothing
-// overtakes it. implement-tickets keeps the same helper.
+// overtakes it. implement-tickets keeps the same helper, and a test keeps the two copies the same.
+// A resume replays agent() calls in the order they started. Requests start in the order they were queued,
+// whichever agent finishes first, and this script queues agents in a fixed order: one step at a time, and
+// within a step in the order of its groups, as parallel() calls its thunks in order. So the same results give
+// the same start order, and a resume matches every call before the first one that changed.
 function slots(max) {
   let free = max
   const queue = []
@@ -875,12 +879,35 @@ const uniq = xs => [...new Set(xs)]
 const said = x => String(x || '').trim()
 // Whether a verdict's evidence cites a file:line, such as src/a.go:12.
 const citesLine = evidence => /[\w.-]+(?:\/[\w.-]+)*:\d+/.test(said(evidence))
-// Where an agent reads review-fix's step or brief. The script does not know the installed skill's directory,
-// so the agent learns it from the Skill tool, which prints it, without running the skill.
+// Every audit and fix-step agent's label: the step, the round, the group when there is one, and "again" for an
+// agent a group goes back to, as in "group fix r1 g2 again".
+const stepLabel = (step, round, group, again) => [step, `r${round}`, group, again && 'again'].filter(Boolean).join(' ')
+// An agent that ran in its own worktree hands it back (ADR 0020). The runtime removes a worktree left unchanged
+// and keeps any other without saying so, so the agent's own word decides: only a worktree it says it left
+// unchanged goes unnamed. Returns the path of one that may remain, or null.
+const handBack = (round, label, result) => {
+  if (result && result.worktreeLeft === false) return null
+  const path = (result && said(result.worktree)) || null
+  worktreesLeft.push({ round, path })
+  note(label, 'deviation', [path
+    ? `The ${label} agent's worktree may remain at ${path}. Once nothing in it is needed, remove it with \`git worktree remove ${path}\`.`
+    : `The ${label} agent did not say where its worktree is, so it may remain: \`git worktree list\` names it, and \`git worktree remove <path>\` removes it once nothing in it is needed.`])
+  return path
+}
+// Whether an audit or fix-step agent failed: it returned nothing, or stopped with an error. A failure is a
+// deviation, and fails its step.
+const stepFailed = (label, result) => {
+  if (result && !said(result.error)) return false
+  note(label, 'deviation', [result ? `The ${label} agent stopped: ${said(result.error)}` : `The ${label} agent failed.`])
+  return true
+}
+// Every audit and fix-step agent's whole job is its own prompt: no workflow agent can start agents (ADR 0023).
+const ONE_JOB = `This prompt is your whole job. Start no agent of your own, and do no other agent's part of this step. If the
+job cannot be done without another agent, stop and say why in "error": the run records that as a failed step.`
+// The fix step's groups own separate files, so their scratch branches merge cleanly unless the grouping was wrong.
+const GROUPS_MERGE = 'Groups own separate files, so a merge conflict means the grouping was wrong'
+const GROUPING_WRONG = 'the groups\' scratch branches conflict, so the grouping was wrong'
 const REVIEW_FIX_FILE = file => skillFile('review-fix', file)
-const ONE_AGENT = `This prompt is your whole job. Start no agent of your own, and work on no findings but the ones this prompt
-gives you. If the job cannot be done without another agent, stop and say why in "error": the run records that as
-a failed fix step.`
 // review-fix's delegate brief serves its in-session route too, where delegates share one working tree.
 const BRIEF_OVERRIDE = `The brief's constraints say that other agents share your working tree and that you never stage or commit.
 For you, this prompt's worktree and scratch-branch rules replace those two lines. Every other part of the brief applies.`
@@ -917,26 +944,19 @@ async function fixStep(round, keep, entry) {
     const kept = uniq(branches.map(said).filter(Boolean))
     if (!kept.length) return
     entry.scratchBranches = kept
-    note(`fix r${round}`, 'deviation', [`Round ${round}'s scratch branches ${kept.join(', ')} are kept, for a person to look at or delete with \`git branch -D\`.`])
+    note(stepLabel('fix', round), 'deviation', [`Round ${round}'s scratch branches ${kept.join(', ')} are kept, for a person to look at or delete with \`git branch -D\`.`])
   }
   const failed = (label, r) => {
-    if (r && !said(r.error)) return false
-    note(label, 'deviation', [r ? `The ${label} agent stopped: ${said(r.error)}` : `The ${label} agent failed.`])
+    if (!stepFailed(label, r)) return false
     keepScratch(scratch)
     return true
   }
-  // The runtime removes a worktree left unchanged and keeps any other without saying so, so the agent's own
-  // word decides: only a worktree it says it left unchanged goes unnamed.
-  const isolated = async (text, opts, name) => {
+  // Each agent of the step but the refutation check runs in its own worktree and hands it back. pushes marks
+  // the agent that pushes, whose worktree the round's entry names.
+  const isolated = async (text, opts, pushes = false) => {
     const r = await ask(text, { phase: 'Round', model: OPUS, isolation: 'worktree', ...opts })
-    if (!r || r.worktreeLeft !== false) {
-      const path = (r && said(r.worktree)) || null
-      if (opts.label === `fix r${round}`) entry.worktreeLeft = path
-      worktreesLeft.push({ round, path })
-      note(opts.label, 'deviation', [path
-        ? `Round ${round}'s ${name} worktree may remain at ${path}. Once nothing in it is needed, remove it with \`git worktree remove ${path}\`.`
-        : `Round ${round}'s ${name} agent did not say where its worktree is, so it may remain: \`git worktree list\` names it, and \`git worktree remove <path>\` removes it once nothing in it is needed.`])
-    }
+    const path = handBack(round, opts.label, r)
+    if (pushes && (!r || r.worktreeLeft !== false)) entry.worktreeLeft = path
     if (r) {
       note(opts.label, 'decision', r.decisions)
       note(opts.label, 'deviation', r.deviations)
@@ -945,7 +965,7 @@ async function fixStep(round, keep, entry) {
   }
 
   // 1. The ledger, the groups and the baseline, on the head commit.
-  const setupLabel = `baseline r${round}`
+  const setupLabel = stepLabel('baseline', round)
   const setup = await isolated(`Group the findings below and take the checks' baseline, for the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}. Fix nothing.
 ${RULES}
 
@@ -965,10 +985,10 @@ ${ownWorktree()}
 4. Return "headSha", the full sha of the commit you took the baseline on (\`git rev-parse HEAD\`). Every later
    agent of this step starts from it.
 5. ${SWITCH_BACK}
-${ONE_AGENT}
+${ONE_JOB}
 
 Findings:
-${JSON.stringify(given, null, 2)}`, { label: setupLabel, schema: SETUP_SCHEMA }, 'baseline')
+${JSON.stringify(given, null, 2)}`, { label: setupLabel, schema: SETUP_SCHEMA })
   if (failed(setupLabel, setup)) return null
   const base = said(setup.headSha)
   // The grouping is checked here, not taken on trust: every finding in exactly one group, no file in two.
@@ -1022,17 +1042,17 @@ ${ownWorktree()}
 7. ${SWITCH_BACK}
    Then, if the scratch branch holds no commit on ${base}, delete it (\`git branch -D <name>\`) and return no
    "branch"; otherwise return its name as "branch".
-${ONE_AGENT}
+${ONE_JOB}
 
 Findings of group ${g.name}:
-${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: `verdicts r${round} ${g.name}${again ? ' again' : ''}`, schema: VERDICTS_SCHEMA }, `${g.name} verify`)
+${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: stepLabel('verdicts', round, g.name, again), schema: VERDICTS_SCHEMA })
   const keepBranch = (g, r) => {
     const branch = r && said(r.branch)
     if (branch && !g.branch) { g.branch = branch; scratch.push(branch) }
   }
   const firstVerdicts = await parallel(groups.map(g => () => verifyGroup(g, g.ids)))
   groups.forEach((g, i) => keepBranch(g, firstVerdicts[i]))
-  for (const [i, g] of groups.entries()) if (failed(`verdicts r${round} ${g.name}`, firstVerdicts[i])) return null
+  for (const [i, g] of groups.entries()) if (failed(stepLabel('verdicts', round, g.name), firstVerdicts[i])) return null
   // Each finding's verdict, from an agent of its own group only.
   const verdictOf = new Map()
   const keepVerdicts = (ids, r) => { for (const v of r.verdicts || []) if (ids.includes(v.id)) verdictOf.set(v.id, v) }
@@ -1044,7 +1064,7 @@ ${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: `verdicts r${
   const returning = groups.map(g => ({ g, ids: g.ids.filter(goesBack) })).filter(x => x.ids.length)
   const returned = await parallel(returning.map(({ g, ids }) => () => verifyGroup(g, ids, true)))
   returning.forEach(({ g }, i) => keepBranch(g, returned[i]))
-  for (const [i, { g }] of returning.entries()) if (failed(`verdicts r${round} ${g.name} again`, returned[i])) return null
+  for (const [i, { g }] of returning.entries()) if (failed(stepLabel('verdicts', round, g.name, true), returned[i])) return null
   returning.forEach(({ g, ids }, i) => {
     for (const id of ids) verdictOf.delete(id)
     keepVerdicts(ids, returned[i])
@@ -1060,7 +1080,7 @@ ${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: `verdicts r${
   // asked to decide anything.
   const notSettled = []
   for (const g of groups) {
-    const label = `verdicts r${round} ${g.name}`
+    const label = stepLabel('verdicts', round, g.name)
     for (const id of g.ids) {
       const v = verdictOf.get(id)
       const kind = v && v.verdict
@@ -1080,7 +1100,7 @@ ${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: `verdicts r${
   // 3. A refuted verdict counts only once an agent that did not give it has read the head lines behind it.
   const refuted = []
   if (refutedBy.size) {
-    const checkLabel = `refutation check r${round}`
+    const checkLabel = stepLabel('refutation check', round)
     const check = await ask(`Check the evidence behind each "refuted" verdict below, from the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}. Other agents gave these verdicts; you did not.
 ${RULES}
 
@@ -1091,7 +1111,7 @@ and switch no branch or worktree: a person may be working there.
 Apply the Evidence section of ${REVIEW_FIX_FILE('references/refuted-check.md')} to each verdict, with ${base} as the
 head. Return "checked", one entry per finding below, with "refuted" true when its evidence holds by that rule, and
 otherwise false with the gap as "question".
-${ONE_AGENT}
+${ONE_JOB}
 
 Refuted findings:
 ${JSON.stringify([...refutedBy.values()], null, 2)}`, { label: checkLabel, phase: 'Round', model: OPUS, schema: REFUTATION_SCHEMA })
@@ -1135,10 +1155,10 @@ ${broke.split('\n').map(x => `       ${x}`).join('\n')}` : ''}
 5. Return "fixed", the ids of the findings whose red test now passes or that are fixed with no test, and
    "needsDecision", the ids of the others, with each one's question in "decisions".
 6. ${SWITCH_BACK}
-${ONE_AGENT}
+${ONE_JOB}
 
 Confirmed findings of group ${g.name}:
-${JSON.stringify(g.ids.filter(id => confirmed.has(id)).map(id => confirmed.get(id)), null, 2)}`, { label: `group fix r${round} ${g.name}${broke ? ' again' : ''}`, schema: GROUP_FIX_SCHEMA }, `${g.name} fix`)
+${JSON.stringify(g.ids.filter(id => confirmed.has(id)).map(id => confirmed.get(id)), null, 2)}`, { label: stepLabel('group fix', round, g.name, !!broke), schema: GROUP_FIX_SCHEMA })
   // The ids each group's fix agent fixed. A repair's result replaces its first fix's.
   const fixedBy = new Map()
   const record = (g, r) => {
@@ -1157,7 +1177,7 @@ ${JSON.stringify(g.ids.filter(id => confirmed.has(id)).map(id => confirmed.get(i
     note(label, 'decision', [`Group ${g.name} (${ids.join(', ')}) ${why}, so its changes are left out and its findings need a person.`])
   }
   const firstFixes = await parallel(fixing.map(g => () => groupFix(g)))
-  for (const [i, g] of fixing.entries()) if (failed(`group fix r${round} ${g.name}`, firstFixes[i])) return null
+  for (const [i, g] of fixing.entries()) if (failed(stepLabel('group fix', round, g.name), firstFixes[i])) return null
   fixing.forEach((g, i) => record(g, firstFixes[i]))
 
   // 5. The groups merged and the checks run against the baseline, once more after any group went back.
@@ -1174,7 +1194,7 @@ ${ownWorktree()}
 2. ${PREPARE}
 3. Merge each group's scratch branch, in this order, with \`git merge --no-edit <branch>\`:
 ${merged.map(g => `   - ${g.name}: \`${g.branch}\``).join('\n')}
-   Groups own separate files, so a merge conflict means the grouping was wrong: return "conflict" true, abort
+   ${GROUPS_MERGE}: return "conflict" true, abort
    the merge, and stop.
 4. Run the done bar on the merged tree, and sort its failures, as the A later run section of
    ${REVIEW_FIX_FILE('references/checks.md')} says. These failures were there at the baseline:${baselineText}
@@ -1186,13 +1206,14 @@ ${merged.map(g => `   - ${g.name}: \`${g.branch}\``).join('\n')}
    goes in "broken" for its group, with what you found as "output".
 ${redTests(merged)}
 6. ${SWITCH_BACK}
-${ONE_AGENT}`, { label: `merge checks r${round}${againFor ? ' again' : ''}`, schema: MERGE_CHECKS_SCHEMA }, 'merge')
+${ONE_JOB}`, { label: stepLabel('merge checks', round, null, !!againFor), schema: MERGE_CHECKS_SCHEMA })
   let checks = []
   const brokenBy = (list, merged) => new Map((list || []).filter(b => merged.some(g => g.name === b.group)).map(b => [b.group, said(b.output)]))
   if (merging().length) {
     let trial = await mergeChecks(merging())
-    if (failed(`merge checks r${round}`, trial)) return null
-    if (trial.conflict) return failed(`merge checks r${round}`, { error: 'the groups\' scratch branches conflict, so the grouping was wrong' }) && null
+    const mergeLabel = stepLabel('merge checks', round)
+    if (failed(mergeLabel, trial)) return null
+    if (trial.conflict) return failed(mergeLabel, { error: GROUPING_WRONG }) && null
     const broken = brokenBy(trial.broken, merging())
     checks = trial.checks || []
     if (broken.size) {
@@ -1201,7 +1222,7 @@ ${ONE_AGENT}`, { label: `merge checks r${round}${againFor ? ' again' : ''}`, sch
       const back = merging().filter(g => broken.has(g.name))
       const repairs = await parallel(back.map(g => () => groupFix(g, broken.get(g.name) || 'no output given')))
       back.forEach((g, i) => {
-        const label = `group fix r${round} ${g.name} again`
+        const label = stepLabel('group fix', round, g.name, true)
         const r = repairs[i]
         if (!r || said(r.error)) {
           note(label, 'deviation', [r ? `The ${label} agent stopped: ${said(r.error)}` : `The ${label} agent failed.`])
@@ -1214,11 +1235,12 @@ ${ONE_AGENT}`, { label: `merge checks r${round}${againFor ? ' again' : ''}`, sch
       const repaired = back.filter(g => !leftOut.includes(g))
       if (repaired.length) {
         trial = await mergeChecks(merging(), repaired.map(g => g.name))
-        if (failed(`merge checks r${round} again`, trial)) return null
-        if (trial.conflict) return failed(`merge checks r${round} again`, { error: 'the groups\' scratch branches conflict, so the grouping was wrong' }) && null
+        const againLabel = stepLabel('merge checks', round, null, true)
+        if (failed(againLabel, trial)) return null
+        if (trial.conflict) return failed(againLabel, { error: GROUPING_WRONG }) && null
         // A group that still breaks a check after going back once is left out, and its findings need a person.
         const still = brokenBy(trial.broken, repaired)
-        for (const g of repaired.filter(g => still.has(g.name))) leaveOut(g, `merge checks r${round} again`, `still breaks a check after going back to its fix agent once: ${still.get(g.name) || 'no output given'}`, false)
+        for (const g of repaired.filter(g => still.has(g.name))) leaveOut(g, againLabel, `still breaks a check after going back to its fix agent once: ${still.get(g.name) || 'no output given'}`, false)
         checks = trial.checks || []
       }
     }
@@ -1244,7 +1266,7 @@ ${ONE_AGENT}`, { label: `merge checks r${round}${againFor ? ' again' : ''}`, sch
     keepScratch(scratch)
     return outcome({ headSha: head, pushed: false, notPushedReason: 'No group had a fix that held, so there was nothing to push.', fixed: [], refuted: [], needsDecision: [], checks: [], worktree: '', worktreeLeft: false, decisions: [], deviations: [] })
   }
-  const fixLabel = `fix r${round}`
+  const fixLabel = stepLabel('fix', round)
   const fix = await isolated(`Commit and push the fixes for the ${fixedList}, and failing CI, on pull request #${pr.number} of ${pr.repo}. Other agents of this step verified and fixed them, group by group, on scratch branches.
 ${RULES}
 
@@ -1259,7 +1281,7 @@ ${ownWorktree()}
 2. For each group below, in order, run \`git merge --squash <branch>\` and commit what it brings, by path, as
    new signed commits, one per group, with a conventional message that says what the group's fixes change, following
    \`company-skills:authoring-pull-requests\`'s rules for commits and any commit rules in the repository's
-   CONTRIBUTING.md. Groups own separate files, so a merge conflict means the grouping was wrong: push nothing,
+   CONTRIBUTING.md. ${GROUPS_MERGE}: push nothing,
    and say why in "error" and "notPushedReason".
 ${kept.map(g => `   - ${g.name}: \`${g.branch}\`, fixing ${fixedBy.get(g.name).join(', ')}`).join('\n')}
    Another agent already ran the checks on these groups merged, so do not run them again.${leftOut.length ? ` Groups
@@ -1287,10 +1309,10 @@ ${kept.map(g => `   - ${g.name}: \`${g.branch}\`, fixing ${fixedBy.get(g.name).j
    push went through. When there was nothing to commit and no commit of this step is on the remote branch, or the
    push did not go through, return pushed false, and say why in "notPushedReason".
 Return "fixed", the ids of the findings whose fixes you pushed, and in "needsDecision" any you left out.
-${ONE_AGENT}
+${ONE_JOB}
 
 Findings each group fixed:
-${JSON.stringify(kept.map(g => ({ group: g.name, branch: g.branch, fixed: fixedBy.get(g.name).map(id => ({ id })) })), null, 2)}`, { label: fixLabel, schema: FIX_SCHEMA }, 'fix')
+${JSON.stringify(kept.map(g => ({ group: g.name, branch: g.branch, fixed: fixedBy.get(g.name).map(id => ({ id })) })), null, 2)}`, { label: fixLabel, schema: FIX_SCHEMA }, true)
   if (fix && said(fix.error)) {
     failed(fixLabel, fix)
     return null
@@ -1341,11 +1363,8 @@ const SHA = /^[0-9a-f]{7,40}$/i
 // audited head passed.
 // The audit's agents (#369, ADR 0023). No agent runs review-audit whole: the script starts a gather agent,
 // one verify agent per group, an agent that checks the evidence behind each addressed and refuted verdict,
-// and the tally (the `audit rN` agent). Their prompts point to review-audit's files, which the script cannot
-// read, so each agent loads the skill only to learn where it is installed.
+// and the tally (the `audit rN` agent). Their prompts name review-audit's files by path.
 const REVIEW_AUDIT_FILE = file => skillFile('review-audit', file)
-const ALONE = `Start no agent, and do not do another agent's part of the audit. If this step needs a delegate, stop
-and return "error" saying why: the run records it as a failed audit.`
 // A verify or check agent reads the head in its own worktree, detached at the head the gather agent read,
 // and hands the worktree back as it found it (ADR 0020).
 const AT_HEAD = head => `This step runs in its own git worktree, which the workflow runtime made for it. Record the branch or
@@ -1355,21 +1374,6 @@ again. If \`git rev-parse HEAD\` is still not ${head}, stop and return "error" s
 commit and push nothing. On every exit, including a stop, switch the worktree back to the branch or commit it
 started on, and return "worktree", its absolute path, and "worktreeLeft": false only when it is back where it
 started and clean.`
-
-// An audit agent's worktree that the runtime may have kept, recorded as the fix step's is.
-const handBack = (round, label, result) => {
-  if (result && result.worktreeLeft === false) return
-  const path = (result && String(result.worktree || '').trim()) || null
-  worktreesLeft.push({ round, path })
-  note(label, 'deviation', [path
-    ? `The ${label} agent's worktree may remain at ${path}. Once nothing in it is needed, remove it with \`git worktree remove ${path}\`.`
-    : `The ${label} agent did not say where its worktree is, so it may remain: \`git worktree list\` names it, and \`git worktree remove <path>\` removes it once nothing in it is needed.`])
-}
-const auditStepFailed = (label, result) => {
-  note(label, 'deviation', [result && result.error ? `The ${label} agent stopped: ${result.error}` : `The ${label} agent failed.`])
-  return null
-}
-
 // One verify agent per group, side by side under the agents setting, then the evidence check. Returns every
 // gathered entry's checked verdict, or null when an agent failed, which fails the audit.
 async function verifyFeedback(round, gather) {
@@ -1389,7 +1393,7 @@ Read ${REVIEW_AUDIT_FILE('references/verify-brief.md')} and follow it from "## A
 ${JSON.stringify(entries, null, 2)}
 
 Verify only these entries.${back ? ` They are back because an earlier agent returned no verdict for them, or a
-verdict other than needs-decision whose evidence cites no head file:line.` : ''} ${ALONE}
+verdict other than needs-decision whose evidence cites no head file:line.` : ''} ${ONE_JOB}
 Return "verdicts": for each entry its "id", its "verdict" (unresolved, addressed, refuted or needs-decision), and
 its "evidence" citing head file:line, with "fixingCommit" for an addressed entry where found, "question" for a
 needs-decision one, and "claim", restated as it stands at head, for an unresolved one.`, {
@@ -1398,13 +1402,13 @@ needs-decision one, and "claim", restated as it stands at head, for an unresolve
   // review-audit step 4: an entry missing from its group's return, or whose verdict is not needs-decision and
   // cites no head file:line, goes back once.
   const noLine = new Map()
-  let batch = groups.map((g, i) => ({ label: `feedback verify r${round} g${i + 1}`, entries: g.entries }))
+  let batch = groups.map((g, i) => ({ label: stepLabel('feedback verify', round, `g${i + 1}`), entries: g.entries }))
   for (let pass = 1; pass <= 2 && batch.length; pass++) {
     const results = await parallel(batch.map(b => () => verify(b.entries, b.label, pass > 1)))
     for (const [i, b] of batch.entries()) {
       const result = results[i]
       handBack(round, b.label, result)
-      if (!result || result.error) return auditStepFailed(b.label, result)
+      if (stepFailed(b.label, result)) return null
       note(b.label, 'deviation', result.deviations)
       const mine = new Set(b.entries.map(e => e.id))
       for (const v of result.verdicts) {
@@ -1428,7 +1432,7 @@ needs-decision one, and "claim", restated as it stands at head, for an unresolve
   // the agent that gave a verdict never checks it.
   const toCheck = [...verdicts.values()].filter(v => v.verdict === 'addressed' || v.verdict === 'refuted')
   if (toCheck.length) {
-    const label = `feedback check r${round}`
+    const label = stepLabel('feedback check', round)
     const entries = gather.groups.flatMap(g => g.entries || [])
     const check = await ask(`Check the evidence behind the addressed and refuted verdicts other agents gave on the review feedback on
 pull request #${pr.number} of ${pr.repo}, at head ${head}.
@@ -1445,13 +1449,13 @@ ${JSON.stringify(toCheck.map(v => ({ id: v.id, verdict: v.verdict, evidence: v.e
 The entries they are about:
 ${JSON.stringify(entries.filter(e => toCheck.some(v => v.id === e.id)), null, 2)}
 
-${ALONE}
+${ONE_JOB}
 Return "checked": for every verdict above its "id" and "verdict": the same verdict when its evidence holds,
 otherwise needs-decision with a "question".`, {
       label, phase: 'Round', model: OPUS, schema: CHECK_SCHEMA, isolation: 'worktree',
     })
     handBack(round, label, check)
-    if (!check || check.error) return auditStepFailed(label, check)
+    if (stepFailed(label, check)) return null
     note(label, 'deviation', check.deviations)
     const checked = new Map(check.checked.map(c => [c.id, c]))
     for (const v of toCheck) {
@@ -1467,12 +1471,11 @@ otherwise needs-decision with a "question".`, {
 // places anywhere else, so that it would be resolved, fixed or dropped against that verdict, needs a person.
 function holdVerdicts(round, audit, verdicts, gather) {
   const sources = new Map(gather.groups.flatMap(g => g.entries || []).map(e => [e.id, e.sources || []]))
-  const where = { unresolved: 'unresolved', addressed: 'addressed', refuted: 'refuted', 'needs-decision': 'needsDecision' }
+  // Where the tally lists each verdict: the result's list for it, and refuted for an entry in none of them.
+  const where = { unresolved: 'unresolved', addressed: 'addressed', 'needs-decision': 'needsDecision', refuted: 'refuted' }
+  const lists = ['unresolved', 'addressed', 'needsDecision']
   for (const v of verdicts) {
-    const placed = audit.unresolved.some(f => f.id === v.id) ? 'unresolved'
-      : audit.addressed.some(f => f.id === v.id) ? 'addressed'
-      : audit.needsDecision.some(d => d.id === v.id) ? 'needsDecision'
-      : 'refuted'
+    const placed = lists.find(list => audit[list].some(x => x.id === v.id)) || 'refuted'
     const expected = where[v.verdict]
     if (placed === expected) continue
     const listed = [...audit.unresolved, ...audit.addressed].find(f => f.id === v.id)
@@ -1616,21 +1619,21 @@ ${RULES}
 3. Build one ledger from the JSON as the Collate section of ${REVIEW_AUDIT_FILE('references/collate.md')} says,
    from every thread, review body and comment, from people and bots, at the PR's current head (${head} when this
    run last saw it). Then group its entries as the Group section of that file says. Verify nothing: other agents
-   verify each group. ${ALONE}
+   verify each group. ${ONE_JOB}
 
 Return "headSha", the full head commit (pr.headRefOid); "api", the JSON's api; "tallies", the tallies of items
 that carry no finding; and "groups": each group's "entries" in ledger order, each with its "id", its "sources"
 (the URLs of the comments it comes from) and its "text": everything the ledger records for the entry, verbatim.`, {
-    label: `feedback gather r${round}`, phase: 'Round', model: OPUS, schema: GATHER_SCHEMA,
+    label: stepLabel('feedback gather', round), phase: 'Round', model: OPUS, schema: GATHER_SCHEMA,
   })
-  if (gather && !gather.error) note(`feedback gather r${round}`, 'deviation', gather.deviations)
-  const verdicts = !gather || gather.error ? auditStepFailed(`feedback gather r${round}`, gather) : await verifyFeedback(round, gather)
+  if (gather && !said(gather.error)) note(stepLabel('feedback gather', round), 'deviation', gather.deviations)
+  const verdicts = stepFailed(stepLabel('feedback gather', round), gather) ? null : await verifyFeedback(round, gather)
   const audit = verdicts && await ask(`Tally the audit of the review feedback on pull request #${pr.number} of ${pr.repo}.
 ${RULES}
 
 Other agents gathered the feedback at head ${gather.headSha}, verified each entry there, and checked the evidence
 behind each addressed and refuted verdict. Use each entry's checked verdict below as it stands: verify nothing
-again and change no verdict. ${ALONE}
+again and change no verdict. ${ONE_JOB}
 Write the report in the sections, and with the opening, that the Sections part of
 ${REVIEW_AUDIT_FILE('references/sections.md')} gives, and end it with the next steps its Next steps part names,
 from these entries, verdicts and tallies (the JSON's api was ${JSON.stringify(gather.api)}):

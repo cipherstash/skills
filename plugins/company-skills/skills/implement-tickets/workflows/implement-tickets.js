@@ -82,7 +82,11 @@ const MAX_PARALLEL = A.agents ?? 4
 // slots(max) keeps a pool of max slots, given out first come, first served. take(fn, upTo) waits until a slot is
 // free, takes as many free slots as there are, up to upTo, calls fn with that number, and holds them until fn
 // settles. A request waiting at the head of the queue takes slots before any request behind it, so nothing
-// overtakes it. review-fix-loop keeps the same helper.
+// overtakes it. review-fix-loop keeps the same helper, and a test keeps the two copies the same.
+// A resume replays agent() calls in the order they started. Here each ticket's steps queue their agents as
+// that ticket's earlier steps finish, and a nested fix loop's agents start beside the builds, so the start
+// order follows the order agents finish and a resume can stop matching early. That is safe because each step
+// looks for its own earlier work first (ADR 0018), as SKILL.md tells the person.
 function slots(max) {
   let free = max
   const queue = []

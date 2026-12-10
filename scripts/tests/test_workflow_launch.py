@@ -53,17 +53,40 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         for name in (LOOP, TICKETS):
             result = self.stage(name)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("*", (self.project / ".scratch/.gitignore").read_text().splitlines())
+            directory = Path(result.stdout.strip())
+            ignore = directory / ".gitignore"
+            self.assertTrue(ignore.is_file(), "the ignore file must be in the staged run directory")
+            self.assertEqual(ignore.read_text(), "*\n")
+            self.assertFalse((self.project / ".scratch/.gitignore").exists())
             self.assertEqual(status(), before, "staged scripts must not show as untracked files")
 
-    def test_stages_at_the_working_tree_root_when_launched_from_a_subdirectory(self):
+    def test_preserves_an_existing_scratch_ignore_file(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
+        scratch = self.project / ".scratch"
+        scratch.mkdir()
+        ignore = scratch / ".gitignore"
+        original = b"only-this-file"
+        ignore.write_bytes(original)
+        (scratch / "personal.txt").touch()
+        subprocess.run(["git", "add", ".scratch/.gitignore"], cwd=self.project, check=True)
+
+        result = self.stage(LOOP)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with self.subTest("the ignore file is untouched"):
+            self.assertEqual(ignore.read_bytes(), original)
+        with self.subTest("unrelated files remain visible"):
+            ignored = subprocess.run(["git", "check-ignore", ".scratch/personal.txt"],
+                                     cwd=self.project, capture_output=True)
+            self.assertEqual(ignored.returncode, 1, ignored.stdout)
+
+    def test_stages_under_the_launch_directory_inside_an_enclosing_working_tree(self):
         subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
         subdir = self.project / "nested"
         subdir.mkdir()
         result = subprocess.run(["sh", self.install / HELPER, LOOP], cwd=subdir,
                                 capture_output=True, text=True, check=True)
         self.assertEqual(Path(result.stdout.strip()).parent.resolve(),
-                         (self.project / ".scratch/workflows").resolve())
+                         (subdir / ".scratch/workflows").resolve())
 
     def test_skill_commands_use_the_installed_helper_and_its_output(self):
         for name in (LOOP, TICKETS):
@@ -95,3 +118,4 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         self.assertIn(str(missing), result.stderr)
         self.assertEqual(set(self.project.iterdir()), before | {self.project / ".scratch"})
         self.assertEqual(list((self.project / ".scratch/workflows").iterdir()), [])
+        self.assertFalse((self.project / ".scratch/.gitignore").exists())

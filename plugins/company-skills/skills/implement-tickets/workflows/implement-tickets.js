@@ -265,7 +265,7 @@ const PR_SCHEMA = {
 }
 
 // Full evidence travels in the handoff file. The script uses these summaries for CI and the run report.
-const FINDINGS_PATH = 'Find the working tree root with `git rev-parse --show-toplevel`. Create a private run directory under `.scratch/implement-tickets/` there and ensure `.scratch/.gitignore` contains a line with only `*`. Write the findings in that run directory and use the absolute path.'
+const FINDINGS_PATH = 'Find the working tree root with `git rev-parse --show-toplevel`. Create a private run directory under `.scratch/implement-tickets/` there and put `*` in that run directory’s `.gitignore`. Write the findings in that run directory and use the absolute path.'
 const HANDOFF = `Write the full JSON array of findings to a new file. ${FINDINGS_PATH}
 Keep the file for the run so a retry can read it. Each object
 has id, severity, location, claim, evidence and source, plus trigger and fix where known. Return its

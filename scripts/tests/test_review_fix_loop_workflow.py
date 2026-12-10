@@ -51,8 +51,6 @@ const args = SCENARIO.args;
 const log = () => {};
 const phase = () => {};
 const round = label => Number((label.match(/r(\d+)/) || [])[1]);
-// As the runtime's: a thunk that throws gives null, and the call never rejects.
-const parallel = thunks => Promise.all(thunks.map(t => Promise.resolve().then(t).catch(() => null)));
 const idsIn = prompt => [...new Set([...prompt.matchAll(/"id": "([^"]+)"/g)].map(m => m[1]))];
 const groupOf = label => (label.match(/ (g\d+)/) || [])[1];
 const tree = label => ({ worktree: '/repo/.claude/worktrees/' + label.replace(/ /g, '-'), worktreeLeft: false, decisions: [], deviations: [] });
@@ -100,7 +98,37 @@ function canned(label, prompt) {
     return { permissions: asked.filter(l => of(l) !== null).map(l => ({ login: l, permission: of(l) })),
              deviations: [] };
   }
+  // The audit's own agents (#369). The gather agent's default finds no feedback; a verify agent finds every
+  // entry its prompt lists unresolved; the check agent keeps every verdict it is given.
+  if (label.startsWith('feedback gather')) {
+    return { headSha: 'h' + (round(label) - 1), api: 'graphql', groups: [], tallies: 'none', decisions: [], deviations: [] };
+  }
+  if (label.startsWith('feedback verify')) {
+    const ids = [...prompt.matchAll(/"id": "([^"]+)"/g)].map(m => m[1]);
+    return { verdicts: ids.map(id => ({ id, verdict: 'unresolved', evidence: 'a.go:1' })),
+             worktree: '/repo/.claude/worktrees/' + label.replace(/ /g, '-'), worktreeLeft: false, decisions: [], deviations: [] };
+  }
+  if (label.startsWith('feedback check')) {
+    const ids = [...prompt.matchAll(/"id": "([^"]+)",\s*"verdict": "(addressed|refuted)"/g)];
+    return { checked: ids.map(m => ({ id: m[1], verdict: m[2] })),
+             worktree: '/repo/.claude/worktrees/' + label.replace(/ /g, '-'), worktreeLeft: false, deviations: [] };
+  }
   if (label.startsWith('audit')) {
+    // The tally places each gathered entry as its checked verdict says.
+    const listed = name => JSON.parse((prompt.match(new RegExp(name + ':\\n(\\[[\\s\\S]*?\\n\\])')) || [])[1] || '[]');
+    const entries = new Map(listed('Entries').map(e => [e.id, e]));
+    const verdicts = listed('Checked verdicts');
+    const keyOf = v => (entries.get(v.id) || {}).sources[0];
+    const of = verdict => verdicts.filter(v => v.verdict === verdict);
+    if (verdicts.length) {
+      const unresolved = of('unresolved').map(v => ({ id: v.id, key: keyOf(v), severity: 'major', preExisting: false, location: 'a.go:1',
+        claim: 'claim ' + v.id, evidence: v.evidence, source: keyOf(v), authors: [{ login: 'alice', type: 'User' }] }));
+      const addressed = of('addressed').map(v => ({ id: v.id, key: keyOf(v) }));
+      const needsDecision = of('needs-decision').map(v => ({ id: v.id, key: keyOf(v), question: v.question }));
+      return { headSha: 'h' + (round(label) - 1), unresolved, addressed, needsDecision, ci: 'passed', failingChecks: [],
+               counts: { total: verdicts.length, unresolved: unresolved.length, addressed: addressed.length,
+                         refuted: of('refuted').length, needsDecision: needsDecision.length }, deviations: [] };
+    }
     return { headSha: 'h' + (round(label) - 1), unresolved: [], addressed: [], needsDecision: [], ci: 'passed',
              counts: { total: 0, unresolved: 0, addressed: 0, refuted: 0, needsDecision: 0 }, deviations: [] };
   }
@@ -149,6 +177,9 @@ async function agent(prompt, opts) {
   if ((SCENARIO.throws || []).includes(opts.label)) throw new Error('stub: agent ' + opts.label + ' threw');
   return canned(opts.label, prompt);
 }
+
+// The runtime's parallel(): a barrier over thunks, where a thunk that throws gives null and the call never rejects.
+const parallel = thunks => Promise.all(thunks.map(t => Promise.resolve().then(t).catch(() => null)));
 
 (async () => {
   let out = null, error = null;
@@ -266,6 +297,19 @@ def audit(head, *unresolved, ci="passed", failing=None, addressed=(), needs_deci
             "deviations": []}
 
 
+def gathered(head, *groups):
+    """The audit's gather agent's result: each group a list of entry ids, each entry from comment k<id>."""
+    return {"headSha": head, "api": "graphql", "tallies": "none", "decisions": [], "deviations": [],
+            "groups": [{"entries": [{"id": id, "sources": [comment_key("k" + id)], "text": "claim " + id}
+                                    for id in group]} for group in groups]}
+
+
+def verified(*verdicts, worktree="/repo/.claude/worktrees/v", left=False):
+    """A verify agent's result: each verdict an (id, verdict) pair."""
+    return {"verdicts": [{"id": id, "verdict": v, "evidence": "a.go:1"} for id, v in verdicts],
+            "worktree": worktree, "worktreeLeft": left, "decisions": [], "deviations": []}
+
+
 def addressed(id, key, thread=None):
     entry = {"id": id, "key": comment_key(key)}
     if thread:
@@ -319,14 +363,14 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_clean_first_audit_ends_the_run_with_no_fix(self):
         r = run()
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "run report", "closing comment"])
+        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "audit r1", "run report", "closing comment"])
         self.assertEqual(r["out"]["stop"], "nothing open")
         self.assertEqual(r["out"]["rounds"], [])
 
     def test_one_round_that_fixes_everything_then_stops(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "audit r2",
+        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "feedback gather r2", "audit r2",
                                      "run report", "closing comment"])
         self.assertIn('"F1"', prompt(r, "fix r1"))
         self.assertIn("head h1", prompt(r, "wait r1"))
@@ -368,7 +412,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                     "checks": [], "decisions": [], "deviations": []}
         r = run({**self.new_finding_every_audit(3), "fix r1": unpushed})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "run report", "closing comment"])
+        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "run report", "closing comment"])
         self.assertEqual(r["out"]["stop"], "nothing pushed")
         self.assertEqual(r["out"]["head"], "h0")
         self.assertEqual([f["id"] for f in r["out"]["open"]], ["F1"])
@@ -948,7 +992,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
                  "wait r1": waited("h1", attestation("h1"))})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "audit r2", "run report", "closing comment"])
+        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "feedback gather r2", "audit r2", "run report", "closing comment"])
         wait = prompt(r, "wait r1")
         self.assertIn("## Review attestation", wait)
         self.assertIn("head h1", wait)
@@ -986,7 +1030,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "wait r1": waited("h1"), "wait r1.2": waited("h1")})
         self.assertIsNone(r["error"])
         # Two waits of 15 minutes each make the 30-minute limit; then the round audits anyway.
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "wait r1.2", "audit r2", "run report", "closing comment"])
+        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "wait r1.2", "feedback gather r2", "audit r2", "run report", "closing comment"])
         self.assertIn("Wait up to 15 minutes", prompt(r, "wait r1"))
         self.assertIn("Wait up to 15 minutes", prompt(r, "wait r1.2"))
         self.assertIn("No review attestation for h1 arrived within 30 minutes; the next audit uses CI and the "
@@ -1602,6 +1646,130 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(r["held"], [1, 1, 1])
         self.assertEqual(r["peak"], 2)
 
+    # --- The audit's agents (#369) ----------------------------------------------------------------
+
+    def test_the_audit_starts_one_verify_agent_per_group_between_the_gather_and_the_tally(self):
+        r = run({"feedback gather r1": gathered("h0", ["F1", "F2"], ["F3"], ["F4"])})
+        self.assertIsNone(r["error"])
+        audit_labels = [l for l in labels(r) if l.startswith(("feedback", "audit")) and " r1" in l]
+        self.assertEqual(audit_labels[0], "feedback gather r1")
+        self.assertEqual(sorted(audit_labels[1:4]), ["feedback verify r1 g1", "feedback verify r1 g2", "feedback verify r1 g3"])
+        self.assertEqual(audit_labels[-1], "audit r1")
+        self.assertIn('"id": "F1"', prompt(r, "feedback verify r1 g1"))
+        self.assertIn('"id": "F2"', prompt(r, "feedback verify r1 g1"))
+        self.assertNotIn('"id": "F3"', prompt(r, "feedback verify r1 g1"))
+        self.assertIn('"id": "F4"', prompt(r, "feedback verify r1 g3"))
+        # The groups' agents run at the same time when the agents setting allows.
+        self.assertEqual(r["peak"], 3)
+
+    def test_a_fanned_out_audit_never_has_more_agents_active_than_the_agents_setting(self):
+        five = gathered("h0", ["F1"], ["F2"], ["F3"], ["F4"], ["F5"])
+        r = run({"feedback gather r1": five}, agents=2)
+        self.assertIsNone(r["error"])
+        self.assertEqual(len(labels(r, "feedback verify r1")), 5)
+        self.assertEqual(r["peak"], 2)
+
+    def test_a_refuted_verdict_is_checked_by_another_agent_and_weak_evidence_needs_a_decision(self):
+        r = run({"feedback gather r1": gathered("h0", ["F1"], ["F2"]),
+                 "feedback verify r1 g1": verified(("F1", "refuted")),
+                 "feedback verify r1 g2": verified(("F2", "unresolved")),
+                 "feedback check r1": {"checked": [{"id": "F1", "verdict": "needs-decision", "question": "Is a.go:1 the guard?"}],
+                                       "worktree": "/repo/.claude/worktrees/c", "worktreeLeft": False, "deviations": []}})
+        self.assertIsNone(r["error"])
+        check = prompt(r, "feedback check r1")
+        self.assertIn('"id": "F1", "verdict": "refuted"', check)
+        self.assertNotIn('"id": "F2"', check)
+        self.assertNotIn("feedback check r1", labels(r, "feedback verify"))
+        self.assertIn('"verdict": "needs-decision"', prompt(r, "audit r1"))
+        self.assertIn("Is a.go:1 the guard?", prompt(r, "audit r1"))
+        self.assertEqual([d["id"] for d in r["out"]["needsDecision"]], ["F1"])
+        self.assertEqual(r["out"]["needsDecision"][0]["question"], "Is a.go:1 the guard?")
+
+    def test_an_addressed_verdict_is_checked_too_and_one_the_check_drops_needs_a_decision(self):
+        r = run({"feedback gather r1": gathered("h0", ["F1"]),
+                 "feedback verify r1 g1": verified(("F1", "addressed")),
+                 "feedback check r1": {"checked": [], "worktree": "/repo/.claude/worktrees/c", "worktreeLeft": False,
+                                       "deviations": []},
+                 "audit r1": audit("h0", addressed=[addressed("F1", "kF1", "T1")])})
+        self.assertIsNone(r["error"])
+        self.assertIn('"id": "F1", "verdict": "addressed"', prompt(r, "feedback check r1"))
+        self.assertEqual([d["id"] for d in r["out"]["needsDecision"]], ["F1"])
+
+    def test_a_checked_refutation_stays_refuted(self):
+        r = run({"feedback gather r1": gathered("h0", ["F1"]),
+                 "feedback verify r1 g1": verified(("F1", "refuted"))})
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["needsDecision"], [])
+        self.assertEqual(r["out"]["stop"], "nothing open")
+
+    def test_the_tally_cannot_move_an_entry_off_its_checked_verdict(self):
+        # The tally lists F1 addressed, so resolve would act on it, though its verify agent found it unresolved.
+        r = run({"feedback gather r1": gathered("h0", ["F1"]),
+                 "audit r1": audit("h0", addressed=[addressed("F1", "kF1", "T1")])})
+        self.assertIsNone(r["error"])
+        self.assertEqual([d["id"] for d in r["out"]["needsDecision"]], ["F1"])
+        self.assertTrue(any("against its checked verdict, unresolved" in t for t in texts(r, "deviation")), texts(r))
+        self.assertFalse(any("do not reconcile" in t for t in texts(r, "deviation")), texts(r))
+
+    def test_an_audit_agent_that_fails_or_needs_a_delegate_fails_the_audit(self):
+        needs = {**verified(("F1", "unresolved")), "error": "this step needs a delegate"}
+        cases = {
+            "gather fails": {"feedback gather r1": None},
+            "verify fails": {"feedback verify r1 g2": None},
+            "verify needs a delegate": {"feedback verify r1 g2": needs},
+            "check fails": {"feedback verify r1 g1": verified(("F1", "refuted")), "feedback check r1": None},
+        }
+        for name, overrides in cases.items():
+            with self.subTest(name):
+                r = run({"feedback gather r1": gathered("h0", ["F1"], ["F2"]), **overrides})
+                self.assertIsNone(r["error"])
+                self.assertEqual(r["out"]["stop"], "audit failed")
+                self.assertNotIn("audit r1", labels(r))
+                self.assertEqual(labels(r, "fix"), [])
+        r = run({"feedback gather r1": gathered("h0", ["F1"], ["F2"]), "feedback verify r1 g2": needs})
+        self.assertIn("The feedback verify r1 g2 agent stopped: this step needs a delegate", texts(r, "deviation"))
+
+    def test_an_entry_missing_from_a_verify_return_goes_back_once_then_needs_a_decision(self):
+        r = run({"feedback gather r1": gathered("h0", ["F1", "F2"]),
+                 "feedback verify r1 g1": verified(("F1", "unresolved"))})
+        self.assertIsNone(r["error"])
+        self.assertIn('"id": "F2"', prompt(r, "feedback verify r1 g1.2"))
+        self.assertNotIn('"id": "F1"', prompt(r, "feedback verify r1 g1.2"))
+        r = run({"feedback gather r1": gathered("h0", ["F1", "F2"]),
+                 "feedback verify r1 g1": verified(("F1", "unresolved")),
+                 "feedback verify r1 g1.2": verified()})
+        self.assertNotIn("feedback verify r1 g1.2.2", labels(r))
+        self.assertEqual([d["id"] for d in r["out"]["needsDecision"]], ["F2"])
+
+    def test_each_verify_and_check_agent_reads_the_head_in_its_own_worktree_and_hands_it_back(self):
+        r = run({"feedback gather r1": gathered("h0", ["F1"], ["F2"]),
+                 "feedback verify r1 g1": verified(("F1", "refuted")),
+                 "feedback verify r1 g2": verified(("F2", "unresolved"), worktree="/repo/.claude/worktrees/v2", left=True)})
+        isolated = {c["label"] for c in r["calls"] if c["isolation"] == "worktree" and c["label"].startswith("feedback") and " r1" in c["label"]}
+        self.assertEqual(isolated, {"feedback verify r1 g1", "feedback verify r1 g2", "feedback check r1"})
+        for label in isolated:
+            with self.subTest(label):
+                text = prompt(r, label)
+                self.assertIn("git switch --detach h0", text)
+                self.assertIn("is still not h0, stop and return \"error\"", text)
+                self.assertIn("switch the worktree back", text)
+        self.assertEqual(r["out"]["worktreesLeft"], [{"round": 1, "path": "/repo/.claude/worktrees/v2"}])
+
+    def test_audit_prompts_point_to_review_audits_files_and_run_none_of_it_whole(self):
+        r = run({"feedback gather r1": gathered("h0", ["F1"], ["F2"]),
+                 "feedback verify r1 g1": verified(("F1", "refuted"))})
+        self.assertIn("references/verify-brief.md", prompt(r, "feedback verify r1 g1"))
+        self.assertIn("Then check every return", prompt(r, "feedback check r1"))
+        self.assertIn("step 5's format", prompt(r, "audit r1"))
+        for c in r["calls"]:
+            text = " ".join(c["prompt"].split())
+            with self.subTest(c["label"]):
+                self.assertNotIn("with `company-skills:review-audit`", text)
+                self.assertNotIn("in turn", text)
+                if c["label"].startswith(("feedback", "audit")):
+                    self.assertIn("Start no agent", text)
+                    self.assertIn('return "error"', text)
+
     # --- Resolving addressed threads (#200) -------------------------------------------------------
 
     def test_review_resolve_runs_after_each_audit_of_a_pushed_commit_given_its_handoff_file(self):
@@ -1609,8 +1777,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "audit r2": audit("h1", finding("F2", "k2"), addressed=[addressed("A1", "k1", "T1")]),
                  "audit r3": audit("h2", addressed=[addressed("A2", "k2", "T2")])})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "audit r2",
-                                     "provenance r2", "comments r2", "resolve r2", *FIX_STEP(2), "wait r2", "audit r3", "resolve r3", "run report",
+        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "feedback gather r2", "audit r2",
+                                     "provenance r2", "comments r2", "resolve r2", *FIX_STEP(2), "wait r2", "feedback gather r3", "audit r3", "resolve r3", "run report",
                                      "closing comment"])
         dir = "/clone/.scratch/review-fix-loop/pr-7"
         for n in (2, 3):
@@ -2864,6 +3032,21 @@ MUTATIONS = [
     ("stop at the round cap",
      "if (round > MAX_ROUNDS) {",
      "if (false) {"),
+    ("hold every agent to the agents setting",
+     "const take = slots(MAX_AGENTS)",
+     "const take = slots(Infinity)"),
+    ("downgrade a verdict whose evidence the check did not keep",
+     "if (c && c.verdict === v.verdict) continue",
+     "continue"),
+    ("keep each entry where its checked verdict puts it, whatever the tally says",
+     "if (placed === expected) continue",
+     "continue"),
+    ("fail the audit when a verify agent fails or needs a delegate",
+     "if (!result || result.error) return auditStepFailed(b.label, result)",
+     "if (!result) continue"),
+    ("send an entry missing from a verify return back once",
+     "for (let pass = 1; pass <= 2 && batch.length; pass++) {",
+     "for (let pass = 1; pass <= 1 && batch.length; pass++) {"),
     ("stop when a round pushes nothing",
      "  if (!fix.pushed) {\n",
      "  if (false) {\n"),

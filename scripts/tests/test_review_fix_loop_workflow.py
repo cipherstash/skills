@@ -840,6 +840,22 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertLess(push_at, back_at)
         self.assertIn("pushed or not", fix)
 
+    def test_a_fix_step_worktree_with_uncommitted_changes_is_detached_so_it_holds_no_scratch_branch(self):
+        # ADR 0020: a workflow agent puts its worktree back where it started, or detaches it when it has
+        # uncommitted changes. A worktree left on a scratch branch would stop the push agent deleting it.
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        for label in self.fix_step(r):
+            text = prompt(r, label)
+            self.assertIn("If it has uncommitted changes, run `git switch --detach` instead", text, label)
+            self.assertNotIn("Do not switch when the worktree has uncommitted changes", text, label)
+            self.assertEqual(text.count("switch this worktree back to the branch it started on"), 1, label)
+
+    def test_the_merge_checks_confirm_each_red_test_exists_and_passes(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))})
+        merge = prompt(r, "merge checks r1")
+        self.assertIn("a_test.go:1", merge)
+        self.assertIn("exists in the merged tree and passes", merge)
+
     def test_a_fix_worktree_left_changed_does_not_stop_the_next_round(self):
         # PR #278 review F2: round 1's fix worktree is left changed, so the runtime keeps it. It never held
         # the head branch, so round 2's fix agent still works on the head, detached, and pushes.

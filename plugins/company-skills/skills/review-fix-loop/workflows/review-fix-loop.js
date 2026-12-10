@@ -893,10 +893,11 @@ const PREPARE = `Prepare what the repository's checks need. This worktree holds 
    because of the code, is not a pre-existing failure: if you cannot make it run, stop and say why in "error".`
 const SWITCH_BACK = `Last, switch this worktree back to the branch it started on (\`git switch <that branch>\`), or to its
    starting commit when it started on no branch (\`git checkout <that commit>\`), so that it holds no scratch
-   branch. Do not switch when the worktree has uncommitted changes: leave them where they are, and say so in
-   deviations. Return "worktree", this worktree's absolute path (\`git rev-parse --show-toplevel\`), and
-   "worktreeLeft": false only when the worktree is back on the branch and commit it started on and
-   \`git status --porcelain\` prints nothing; otherwise true. The runtime removes a worktree left unchanged.`
+   branch. If it has uncommitted changes, run \`git switch --detach\` instead (ADR 0020): that frees the branch
+   and keeps the changes, and say so in deviations. Return "worktree", this worktree's absolute path
+   (\`git rev-parse --show-toplevel\`), and "worktreeLeft": false only when the worktree is back on the branch
+   and commit it started on and \`git status --porcelain\` prints nothing; otherwise true. The runtime removes a
+   worktree left unchanged and keeps any other, so the run's report names it.`
 const scratchBranch = (round, group) => `review-fix-loop/pr-${pr.number}-r${round}-${group}`
 
 async function fixStep(round, keep, entry) {
@@ -1156,6 +1157,9 @@ ${JSON.stringify(g.ids.filter(id => confirmed.has(id)).map(id => confirmed.get(i
   // 5. The groups merged and the checks run against the baseline, once more after any group went back.
   // Only groups whose fix agent fixed something, and that are not left out, are merged.
   const merging = () => fixing.filter(g => fixedBy.get(g.name).length && !leftOut.includes(g))
+  // The red regression tests the verify agents wrote for the merged groups' findings: each must pass once fixed.
+  const redTests = merged => merged.flatMap(g => fixedBy.get(g.name).filter(id => said(confirmed.get(id).redTest))
+    .map(id => `   - ${g.name}, ${id}: ${said(confirmed.get(id).redTest)}`)).join('\n') || '   (none: each fixed finding gave a reason for having no test)'
   const mergeChecks = (merged, againFor) => isolated(`Merge the groups' fixes and run the checks, for the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}. Push nothing.
 ${RULES}
 
@@ -1173,7 +1177,10 @@ ${merged.map(g => `   - ${g.name}: \`${g.branch}\``).join('\n')}
    have, with the failing output as "output". When a failure cannot be put down to one group, name each group it
    could come from.${againFor ? `
    Groups ${againFor.join(', ')} went back to their fix agents once already for a check they broke.` : ''}
-5. ${SWITCH_BACK}
+5. Confirm that each red regression test below exists in the merged tree and passes. A missing or failing one
+   goes in "broken" for its group, with what you found as "output".
+${redTests(merged)}
+6. ${SWITCH_BACK}
 ${ONE_AGENT}`, { label: `merge checks r${round}${againFor ? ' again' : ''}`, schema: MERGE_CHECKS_SCHEMA }, 'merge')
   let checks = []
   const brokenBy = (list, merged) => new Map((list || []).filter(b => merged.some(g => g.name === b.group)).map(b => [b.group, said(b.output)]))
@@ -1265,19 +1272,13 @@ ${kept.map(g => `   - ${g.name}: \`${g.branch}\`, fixing ${fixedBy.get(g.name).j
    already went through: commit nothing more for them, and return pushed true with that commit's full sha.
 4. Once the push went through, delete every scratch branch of this step: \`git branch -D ${uniq(scratch).join(' ')}\`.
    When nothing was pushed, keep them. Return "scratchLeft", each of them that still exists.
-5. Last, pushed or not, keep any commit of this step that is not on the remote \`${pr.headBranch}\`: after a fetch as
+5. Then, pushed or not, keep any commit of this step that is not on the remote \`${pr.headBranch}\`: after a fetch as
    in step 1, if \`git log ${headRef}..HEAD\` lists any, run \`git branch review-fix-loop/pr-${pr.number}-r${round} HEAD\`
    (adding \`-2\`, \`-3\` and so on when that name is taken) and return the name as "savedBranch". Every worktree
    of the clone shares its branches, so the commits outlive this worktree, which the runtime may remove.
-   Then switch this worktree back to the branch it started on (\`git switch <that branch>\`), or
-   to its starting commit when it started on no branch (\`git checkout <that commit>\`). Do not switch when the worktree has uncommitted
-   changes: leave them where they are, and say so in deviations. This worktree never holds
-   \`${pr.headBranch}\`, so a worktree left this way does not stop the next round.
-   Return "worktree", this worktree's absolute path (\`git rev-parse --show-toplevel\`), and "worktreeLeft":
-   false only when the worktree is back on the branch and commit it started on and \`git status --porcelain\`
-   prints nothing; otherwise true. The runtime removes a worktree left unchanged and keeps any other, so the
-   run's report names a worktree left changed.
-6. Return pushed true and the new head commit's full sha (\`git rev-parse HEAD\` before step 5) only once the
+6. ${SWITCH_BACK}
+   This worktree never holds \`${pr.headBranch}\`, so a worktree left this way does not stop the next round.
+7. Return pushed true and the new head commit's full sha (\`git rev-parse HEAD\` before step 5) only once the
    push went through. When there was nothing to commit and no commit of this step is on the remote branch, or the
    push did not go through, return pushed false, and say why in "notPushedReason".
 Return "fixed", the ids of the findings whose fixes you pushed, and in "needsDecision" any you left out.

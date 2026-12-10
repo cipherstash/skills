@@ -21,7 +21,7 @@ Rules for writing Rust. Apply them to every such change, and read the reference 
 ### Errors and APIs
 
 - A library returns a `thiserror` enum marked `#[non_exhaustive]`, never `anyhow::Error`, `Box<dyn Error>` or a string, in a public signature. An application may return `anyhow::Result`, with context.
-- Wrap an upstream error with `#[from]`. Write messages in lower case with no full stop. For a missing resource, include its public identifier when available. Keep secrets out of errors.
+- When wrapping a library I/O error, put `#[from] std::io::Error` in a variant and propagate with `?`. An application can attach the file path when it handles the error. Write lower-case messages with no full stop. A domain lookup that returns no record includes the public ID in its missing-record variant. Keep secrets out of errors.
 - When adding an error variant, update the affected functions’ `# Errors` sections and add a test that calls the failing path and checks the variant and its public fields.
 - At a cryptographic or authentication boundary, such as decrypting or verifying a token, return one opaque error, as Secrets and cryptography below says. Separate causes there are an oracle.
 - Library code never panics: no `unwrap()`, `expect()`, `panic!()`, `todo!()` or `unimplemented!()`. Return a `Result`.

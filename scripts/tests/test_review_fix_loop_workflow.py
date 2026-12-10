@@ -1426,6 +1426,33 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
         self.assertIn('"F1"', prompt(r, "baseline r2"))
 
+    def test_a_refutation_citing_no_line_or_a_deferral_goes_back_to_its_verify_agent_once(self):
+        # review-fix step 4: a refuted verdict with no head file:line, and a deferred entry, go back once.
+        deferring = {"branch": "", "verdicts": [{"id": "F2", "verdict": "deferred", "evidence": "needs c.go"}],
+                     "worktree": "/w/v", "worktreeLeft": False, "decisions": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                 "verdicts r1 g1": self.refuting("F1", evidence="it is guarded"), "verdicts r1 g2": deferring})
+        self.assertIsNone(r["error"])
+        self.assertIn('"F1"', prompt(r, "verdicts r1 g1 again"))
+        self.assertIn('"F2"', prompt(r, "verdicts r1 g2 again"))
+        self.assertIn("file:line", prompt(r, "verdicts r1 g1 again"))
+        # Back again, each is confirmed, so its group fixes it.
+        self.assertEqual(sorted(r["out"]["rounds"][0]["fixed"]), ["F1", "F2"])
+        self.assertEqual(r["out"]["rounds"][0]["needsDecision"], [])
+
+    def test_a_refutation_still_citing_no_line_needs_a_decision_and_is_not_settled(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                 "verdicts r1 g1": self.refuting("F1", evidence="it is guarded"),
+                 "verdicts r1 g1 again": self.refuting("F1", evidence="still guarded"),
+                 "audit r2": audit("h1", finding("F1", "k1"))})
+        self.assertIsNone(r["error"])
+        self.assertNotIn("verdicts r1 g1 again again", labels(r))
+        self.assertNotIn("refutation check r1", labels(r))
+        first = r["out"]["rounds"][0]
+        self.assertEqual(first["refuted"], [])
+        self.assertEqual(first["needsDecision"], ["F1"])
+        self.assertIn('"F1"', prompt(r, "baseline r2"))
+
     def broke(self, *groups, output="TestA failed: want 1, got 2"):
         return {"conflict": False, "broken": [{"group": g, "output": output} for g in groups], "checks": [],
                 "worktree": "/w/m", "worktreeLeft": False, "decisions": [], "deviations": []}
@@ -1797,6 +1824,21 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "feedback verify r1 g1.2": verified()})
         self.assertNotIn("feedback verify r1 g1.2.2", labels(r))
         self.assertEqual([d["id"] for d in r["out"]["needsDecision"]], ["F2"])
+
+    def test_a_verdict_citing_no_head_line_goes_back_once_then_needs_a_decision(self):
+        # review-audit step 4: a verdict other than needs-decision without head file:line evidence goes back once.
+        no_line = {**verified(), "verdicts": [{"id": "F1", "verdict": "refuted", "evidence": "the guard is there"}]}
+        r = run({"feedback gather r1": gathered("h0", ["F1"]), "feedback verify r1 g1": no_line})
+        self.assertIsNone(r["error"])
+        self.assertIn('"id": "F1"', prompt(r, "feedback verify r1 g1.2"))
+        self.assertIn("file:line", prompt(r, "feedback verify r1 g1.2"))
+        # Back with head file:line evidence, the verdict stands.
+        self.assertEqual(r["out"]["needsDecision"], [])
+        r = run({"feedback gather r1": gathered("h0", ["F1"]), "feedback verify r1 g1": no_line,
+                 "feedback verify r1 g1.2": no_line})
+        self.assertIsNone(r["error"])
+        self.assertNotIn("feedback check r1", labels(r))
+        self.assertEqual([d["id"] for d in r["out"]["needsDecision"]], ["F1"])
 
     def test_each_verify_and_check_agent_reads_the_head_in_its_own_worktree_and_hands_it_back(self):
         r = run({"feedback gather r1": gathered("h0", ["F1"], ["F2"]),
@@ -3101,6 +3143,15 @@ MUTATIONS = [
     ("fail the audit when a verify agent fails or needs a delegate",
      "if (!result || result.error) return auditStepFailed(b.label, result)",
      "if (!result) continue"),
+    ("send a verdict that cites no head file:line back once",
+     "if (v.verdict !== 'needs-decision' && !citesLine(v.evidence)) noLine.set(v.id, v)",
+     "if (false) noLine.set(v.id, v)"),
+    ("send a deferral or a refutation citing no file:line back to its verify agent once",
+     "return !v || v.verdict === 'deferred' || (v.verdict === 'refuted' && !citesLine(v.evidence))",
+     "return false"),
+    ("check only a refutation that cites a file:line",
+     "} else if (kind === 'refuted' && citesLine(v.evidence)) refutedBy",
+     "} else if (kind === 'refuted') refutedBy"),
     ("send an entry missing from a verify return back once",
      "for (let pass = 1; pass <= 2 && batch.length; pass++) {",
      "for (let pass = 1; pass <= 1 && batch.length; pass++) {"),

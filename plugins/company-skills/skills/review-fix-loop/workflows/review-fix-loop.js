@@ -442,7 +442,7 @@ const SETUP_SCHEMA = {
 const VERDICTS_SCHEMA = {
   type: 'object',
   properties: {
-    branch: STR, ...OWN_TREE,
+    branch: STR, files: STRS, ...OWN_TREE,
     verdicts: {
       type: 'array',
       items: {
@@ -862,6 +862,8 @@ const settled = {}
 // ---------------------------------------------------------------------------
 const uniq = xs => [...new Set(xs)]
 const said = x => String(x || '').trim()
+// Whether a verdict's evidence cites a file:line, such as src/a.go:12.
+const citesLine = evidence => /[\w.-]+(?:\/[\w.-]+)*:\d+/.test(said(evidence))
 // Where an agent reads review-fix's step or brief. The script does not know the installed skill's directory,
 // so the agent learns it from the Skill tool, which prints it, without running the skill.
 const REVIEW_FIX_FILE = file => `\`${file}\` in the \`company-skills:review-fix\` skill's directory (load that skill with the Skill tool only to learn its base directory, which the tool prints; do not run the skill)`
@@ -977,8 +979,10 @@ ${JSON.stringify(given, null, 2)}`, { label: setupLabel, schema: SETUP_SCHEMA },
   const baseline = (setup.baseline || []).map(said).filter(Boolean)
   const baselineText = baseline.length ? baseline.map(x => `\n     - ${x}`).join('') : ' none'
 
-  // 2. One verify agent per group, side by side.
-  const verdicts = await parallel(groups.map(g => () => isolated(`Verify group ${g.name} of the findings for the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}: give each a verdict, and write a red regression test for each confirmed one. Fix nothing.
+  // 2. One verify agent per group, side by side. A refuted verdict that cites no file:line, a deferred entry, and
+  // an entry with no verdict go back to their group's verify agent once (review-fix step 4).
+  const othersOwn = g => groups.filter(o => o !== g).flatMap(o => o.files)
+  const verifyGroup = (g, ids, again) => isolated(`Verify group ${g.name} of the findings for the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}: give each a verdict, and write a red regression test for each confirmed one. Fix nothing.
 ${RULES}
 
 ${TRUSTED_ONLY}
@@ -986,15 +990,20 @@ ${TRUSTED_ONLY}
 ${ownWorktree()}
 1. ${RECORD_START} Then run \`git switch --detach ${base}\`, the head commit the step's baseline was taken on.
    If that fails, stop and say why in "error".
-2. Run \`git switch -c ${scratchBranch(round, g.name)}\` to make this group's scratch branch. If that name is
-   taken, an earlier try of this step made it: add \`-2\`, \`-3\` and so on, and use the name you made.
+2. ${again && g.branch ? `Run \`git switch ${g.branch}\`, this group's scratch branch, which holds the red tests an earlier
+   verify agent of this group committed. If that fails, stop and say why in "error".` : `Run \`git switch -c ${scratchBranch(round, g.name)}\` to make this group's scratch branch. If that name is
+   taken, an earlier try of this step made it: add \`-2\`, \`-3\` and so on, and use the name you made.`}
 3. ${PREPARE}
 4. Read ${REVIEW_FIX_FILE('references/delegate-brief.md')}, and follow it from its Assignment heading to
-   the end, as the delegate for the verify batch, with this assignment:
+   the end, as the brief's agent for the verify batch, with this assignment:
    - Batch: verify
    - Ledger entries: the findings at the end of this prompt
    - Owned files, including planned new test files: ${g.files.join(', ') || 'the files the findings cite'}
-   - Baseline failures:${baselineText}
+   - Baseline failures:${baselineText}${again ? `
+   - Re-dispatch: an earlier verify agent of this group deferred these entries, returned no verdict for them, or
+     refuted them citing no file:line. A refuted verdict cites the file:line at ${base} that shows the claim
+     wrong or its failure impossible. For a deferred entry you may now also own any file that no other group
+     owns; other groups own ${othersOwn(g).join(', ') || 'no files'}. Return each file you add as "files".` : ''}
    ${BRIEF_OVERRIDE}
 5. Commit the red regression tests you wrote, by path, to the scratch branch, with a conventional message.
    Commit nothing else, and push nothing.
@@ -1003,41 +1012,62 @@ ${ownWorktree()}
    impossible. A needs-decision verdict gives the question, and a deferred one the file it wanted. A confirmed
    one gives its red test as "redTest" (file:line) and its red output as "redOutput", or "noTest", why it has none.
 7. ${SWITCH_BACK}
-   Then, if you committed nothing to the scratch branch, delete it (\`git branch -D <name>\`) and return no
+   Then, if the scratch branch holds no commit on ${base}, delete it (\`git branch -D <name>\`) and return no
    "branch"; otherwise return its name as "branch".
 ${ONE_AGENT}
 
 Findings of group ${g.name}:
-${JSON.stringify(g.ids.map(id => byId.get(id)), null, 2)}`, { label: `verdicts r${round} ${g.name}`, schema: VERDICTS_SCHEMA }, `${g.name} verify`)))
-  groups.forEach((g, i) => {
-    const branch = verdicts[i] && said(verdicts[i].branch)
-    if (branch) { g.branch = branch; scratch.push(branch) }
+${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: `verdicts r${round} ${g.name}${again ? ' again' : ''}`, schema: VERDICTS_SCHEMA }, `${g.name} verify`)
+  const keepBranch = (g, r) => {
+    const branch = r && said(r.branch)
+    if (branch && !g.branch) { g.branch = branch; scratch.push(branch) }
+  }
+  const firstVerdicts = await parallel(groups.map(g => () => verifyGroup(g, g.ids)))
+  groups.forEach((g, i) => keepBranch(g, firstVerdicts[i]))
+  for (const [i, g] of groups.entries()) if (failed(`verdicts r${round} ${g.name}`, firstVerdicts[i])) return null
+  // Each finding's verdict, from an agent of its own group only.
+  const verdictOf = new Map()
+  const keepVerdicts = (ids, r) => { for (const v of r.verdicts || []) if (ids.includes(v.id)) verdictOf.set(v.id, v) }
+  groups.forEach((g, i) => keepVerdicts(g.ids, firstVerdicts[i]))
+  const goesBack = id => {
+    const v = verdictOf.get(id)
+    return !v || v.verdict === 'deferred' || (v.verdict === 'refuted' && !citesLine(v.evidence))
+  }
+  const returning = groups.map(g => ({ g, ids: g.ids.filter(goesBack) })).filter(x => x.ids.length)
+  const returned = await parallel(returning.map(({ g, ids }) => () => verifyGroup(g, ids, true)))
+  returning.forEach(({ g }, i) => keepBranch(g, returned[i]))
+  for (const [i, { g }] of returning.entries()) if (failed(`verdicts r${round} ${g.name} again`, returned[i])) return null
+  returning.forEach(({ g, ids }, i) => {
+    for (const id of ids) verdictOf.delete(id)
+    keepVerdicts(ids, returned[i])
+    const owned = othersOwn(g)
+    g.files = uniq([...g.files, ...(returned[i].files || []).map(said).filter(f => f && !owned.includes(f))])
   })
-  for (const [i, g] of groups.entries()) if (failed(`verdicts r${round} ${g.name}`, verdicts[i])) return null
 
   const confirmed = new Map()
   const refutedBy = new Map()
   const needsDecision = []
   // A needs-decision finding the loop may send to a fixer again in a later round: a refutation the check
-  // downgraded, a deferred finding, or one with no verdict. A person has not been asked to decide anything.
+  // downgraded or that cites no file:line, a deferred finding, or one with no verdict. A person has not been
+  // asked to decide anything.
   const notSettled = []
-  groups.forEach((g, i) => {
-    const got = new Map((verdicts[i].verdicts || []).map(v => [v.id, v]))
+  for (const g of groups) {
+    const label = `verdicts r${round} ${g.name}`
     for (const id of g.ids) {
-      const v = got.get(id)
+      const v = verdictOf.get(id)
       const kind = v && v.verdict
       if (kind === 'confirmed') {
         confirmed.set(id, { ...byId.get(id), verdict: 'confirmed', verdictEvidence: v.evidence, redTest: v.redTest, redOutput: v.redOutput, noTest: v.noTest })
-        if (!said(v.redTest) && !said(v.noTest)) note(`verdicts r${round} ${g.name}`, 'deviation', [`${id} was confirmed with no red test and no reason for having none.`])
-      } else if (kind === 'refuted') refutedBy.set(id, { ...byId.get(id), verdict: 'refuted', verdictEvidence: v.evidence })
+        if (!said(v.redTest) && !said(v.noTest)) note(label, 'deviation', [`${id} was confirmed with no red test and no reason for having none.`])
+      } else if (kind === 'refuted' && citesLine(v.evidence)) refutedBy.set(id, { ...byId.get(id), verdict: 'refuted', verdictEvidence: v.evidence })
       else if (kind === 'needs-decision') needsDecision.push(id)
       else {
         needsDecision.push(id)
         notSettled.push(id)
-        note(`verdicts r${round} ${g.name}`, 'deviation', [v ? `${id} was deferred: ${said(v.evidence) || 'no reason given'}. It is left open for a later round.` : `${id} got no verdict. It is left open for a later round.`])
+        note(label, 'deviation', [`${id} ${!v ? 'got no verdict' : kind === 'refuted' ? `was refuted citing no file:line (${said(v.evidence) || 'no evidence'})` : `was deferred: ${said(v.evidence) || 'no reason given'}`}, after going back to its verify agent once. It needs a decision, and is left open for a later round.`])
       }
     }
-  })
+  }
 
   // 3. A refuted verdict counts only once an agent that did not give it has read the head lines behind it.
   const refuted = []
@@ -1341,7 +1371,7 @@ async function verifyFeedback(round, gather) {
   const head = gather.headSha
   const groups = gather.groups.filter(g => (g.entries || []).length)
   const verdicts = new Map()
-  const verify = (entries, label) => ask(`Verify one group of the review feedback on pull request #${pr.number} of ${pr.repo}, at head ${head}.
+  const verify = (entries, label, back) => ask(`Verify one group of the review feedback on pull request #${pr.number} of ${pr.repo}, at head ${head}.
 ${RULES}
 
 ${AT_HEAD(head)}
@@ -1353,29 +1383,40 @@ ${REVIEW_AUDIT} Follow its \`references/verify-brief.md\` from "## Assignment" t
 - Entries, verbatim and in ledger order:
 ${JSON.stringify(entries, null, 2)}
 
-Verify only these entries. ${ALONE}
+Verify only these entries.${back ? ` They are back because an earlier agent returned no verdict for them, or a
+verdict other than needs-decision whose evidence cites no head file:line.` : ''} ${ALONE}
 Return "verdicts": for each entry its "id", its "verdict" (unresolved, addressed, refuted or needs-decision), and
 its "evidence" citing head file:line, with "fixingCommit" for an addressed entry where found, "question" for a
 needs-decision one, and "claim", restated as it stands at head, for an unresolved one.`, {
     label, phase: 'Round', model: OPUS, schema: VERIFY_SCHEMA, isolation: 'worktree',
   })
-  // review-audit step 4: an entry missing from its group's return goes back once.
+  // review-audit step 4: an entry missing from its group's return, or whose verdict is not needs-decision and
+  // cites no head file:line, goes back once.
+  const noLine = new Map()
   let batch = groups.map((g, i) => ({ label: `feedback verify r${round} g${i + 1}`, entries: g.entries }))
   for (let pass = 1; pass <= 2 && batch.length; pass++) {
-    const results = await parallel(batch.map(b => () => verify(b.entries, b.label)))
+    const results = await parallel(batch.map(b => () => verify(b.entries, b.label, pass > 1)))
     for (const [i, b] of batch.entries()) {
       const result = results[i]
       handBack(round, b.label, result)
       if (!result || result.error) return auditStepFailed(b.label, result)
       note(b.label, 'deviation', result.deviations)
       const mine = new Set(b.entries.map(e => e.id))
-      for (const v of result.verdicts) if (mine.has(v.id) && !verdicts.has(v.id)) verdicts.set(v.id, v)
+      for (const v of result.verdicts) {
+        if (!mine.has(v.id) || verdicts.has(v.id)) continue
+        if (v.verdict !== 'needs-decision' && !citesLine(v.evidence)) noLine.set(v.id, v)
+        else verdicts.set(v.id, v)
+      }
     }
     batch = batch.map(b => ({ label: `${b.label}.2`, entries: b.entries.filter(e => !verdicts.has(e.id)) })).filter(b => b.entries.length)
   }
   for (const b of batch) {
-    for (const e of b.entries) verdicts.set(e.id, { id: e.id, verdict: 'needs-decision', evidence: '', question: 'No verify agent returned a verdict for this entry.' })
-    note(b.label, 'deviation', [`No verdict came back twice for ${b.entries.map(e => e.id).join(', ')}, so each needs a person's decision.`])
+    for (const e of b.entries) {
+      const v = noLine.get(e.id)
+      verdicts.set(e.id, { id: e.id, verdict: 'needs-decision', evidence: v ? said(v.evidence) : '',
+        question: v ? `Its ${v.verdict} verdict cites no head file:line, after going back once: ${said(v.evidence) || 'no evidence given'}` : 'No verify agent returned a verdict for this entry.' })
+    }
+    note(b.label, 'deviation', [`No verdict with head file:line evidence came back twice for ${b.entries.map(e => e.id).join(', ')}, so each needs a person's decision.`])
   }
 
   // A separate agent re-reads the head lines behind each addressed and refuted verdict (review-audit step 4):

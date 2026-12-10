@@ -26,7 +26,7 @@ In Claude Code, run `/company-skills:typescript-practices` followed by any reque
 
 - "Review this TypeScript pull request for type safety problems." Reviewing TypeScript is typescript-review's job, though it loads this skill's references.
 - "Add a retry with backoff to this Go HTTP client." Go conventions are in `golang-practices`.
-- "Fix the error handling in this Rust crate's client." Rust conventions are in `rust-sdk-dx`.
+- "Fix the error handling in this Rust crate's client." Rust conventions are in `rust-practices`.
 - "Write a Python script that calls our TypeScript service's HTTP API."
 - "Which React state management library should we use?" Choosing a framework or library writes no TypeScript, and framework rules for React, Next.js, and tRPC are out of scope.
 

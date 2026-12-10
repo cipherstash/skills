@@ -3932,6 +3932,23 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("check its author", text)
         self.assertIn("shares this session's context", text)
 
+    def test_readme_describes_both_routes_as_merged_for_spec_383(self):
+        # Ticket #389: the README paragraph had fallen behind tickets #386-#389.
+        text = " ".join((ROOT / "README.md").read_text().split())
+        self.assertNotIn("when the session runs the rounds itself, as in Codex, it has no effect", text)
+        self.assertNotIn("The run stops when nothing that keeps it going is open, when a round pushes nothing, "
+                         "when a finding a round fixed comes back open", text)
+        for phrase in ("summary comment", "`complete` or `partial`", "retries it once", "`merge conflict`",
+                       "`CI missing`", "Refuted, with evidence", "audits the current head",
+                       "The Claude Code workflow does not yet"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+        adr = (ROOT / "docs" / "adr" / "0024-the-fix-loop-composes-the-published-review-skills.md").read_text()
+        status = adr.split("\n\n")[1]
+        for ticket in ("#384", "#385", "#386", "#387", "#388", "#389"):
+            with self.subTest(ticket=ticket):
+                self.assertIn(ticket, status)
+
     def test_readme_lists_the_skill_for_claude_code_only(self):
         text = (ROOT / "README.md").read_text()
         self.assertIn("| `review-fix-loop` |", text)

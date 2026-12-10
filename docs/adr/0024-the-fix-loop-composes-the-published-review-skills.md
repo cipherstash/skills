@@ -1,10 +1,10 @@
 # The fix loop composes the published review skills
 
-Status: accepted, 2026-12-10. Supersedes parts of [ADR 0014](0014-the-fix-loop-acts-only-on-trusted-feedback.md), as listed below. Spec #383, tickets #384 and #385.
+Status: accepted, 2026-12-10. Supersedes parts of [ADR 0014](0014-the-fix-loop-acts-only-on-trusted-feedback.md), as listed below. Spec #383: tickets #384 and #385 made it, and tickets #386, #387, #388 and #389 extended it.
 
 ADR 0014 made the fix loop audit, fix, push and wait in rounds, and resolve threads only after the audit of a commit it pushed. The loop also made its own decisions about each finding: it read comment authors and their permissions itself, gave findings keys of its own, and judged each thread's eligibility before review-resolve judged it again. Running the published skills one by one could then give a different outcome for the same pull request. Spec #383 has the loop compose `review-audit`, `review-fix` and `review-resolve` instead, and carry each finding through them.
 
-This ADR records the decisions for the route where the session runs the rounds, the skill's normal entry. The typed command's workflow keeps ADR 0014's behaviour until a change to it is planned: spec #383 puts the workflow out of scope. Later tickets of spec #383 extend this ADR.
+This ADR records the decisions for the route where the session runs the rounds, the skill's normal entry. The typed command's workflow keeps ADR 0014's behaviour until a change to it is planned: spec #383 puts the workflow out of scope. Later tickets of spec #383 extend this ADR, each in its own section below.
 
 ## Decision
 
@@ -86,3 +86,22 @@ Considered options:
 - **Request a review when none is due.** Rejected: the loop does not commission reviews, as spec #383 says, and a requested review costs the repository a run it did not ask for.
 
 The typed command's workflow is unchanged, so #303, #304 and #305 stay open for it.
+
+## Recovering a run and publishing one summary (ticket #389)
+
+Each run posted a new closing comment, so a pull request worked several times had several, and only the newest was current (#308). A run that stopped part way, after a push, left the next run nothing to go on but the pull request itself: it could not tell a fix it had tried from a fix it had not, or a decision a person was asked for from a new finding. A write with no answer, such as a reply whose response was lost, was either repeated or dropped.
+
+1. **The run returns its result.** The final head, every finding's outcome under its id, the CI and review outcomes, the result of each write to GitHub, any unpublished work it kept, and whether the run is `complete` or `partial`. A required write that failed, a push, a resolution, an owed reply or the summary, makes the run `partial`.
+2. **One summary comment, updated in place.** The run marks its closing comment with `<!-- review-fix-loop:summary -->`, finds its own newest marked comment on a later run, and updates it with `PATCH` instead of posting another. The comment says when it was updated and links that run's report, and its **History** keeps each finding's attempts, fix commits and decisions for the next run.
+3. **A restarted run starts from the current head.** It audits the head the branch has now, never repeats an earlier run's push, recovers the history the summary comment, its marked replies and any local handoff files and branches hold, and says which history it could not recover.
+4. **Decisions carry forward.** A finding waiting for a person stays waiting, and goes to no fixer, until a trusted person answers on its thread, a trusted comment brings new evidence, or the code it cites changes.
+5. **Read back before writing again.** A write with no clear answer is read back first: the branch with `git ls-remote`, a reply by its marker, the summary by its id, a resolution by running `review-resolve` again. It is sent again at most once, and only when the read-back shows it did not land. Each reply carries a marker, so a rerun sends only what is still owed.
+
+The workflow still posts a new closing comment on each run, so #308 stays open for it.
+
+### Considered options
+
+- **Post a new comment and delete the old one.** Rejected: a deleted comment loses its link and any replies people left under it, and a failed delete leaves two.
+- **Keep the run's history in a file in the working tree.** Rejected: a run in a fresh clone, or after its worktree was removed, would find nothing. The pull request is the one record every run can read.
+- **Retry a failed write until it lands.** Rejected: a write that did land but lost its answer would be repeated, giving a thread two replies.
+- **Find the summary by its text, as the workflow does.** Rejected: each run links a new report and words its findings differently, so the text never matches (#308).

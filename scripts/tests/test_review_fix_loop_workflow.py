@@ -3912,6 +3912,18 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, reference)
 
+    def test_description_and_stop_case_say_only_the_workflow_stops_for_a_fix_that_came_back(self):
+        # Ticket #389: since #387 the session retries a returning fix once, then asks a person, and goes on.
+        front = " ".join(self.SKILL.read_text().split("---")[1].split())
+        self.assertNotIn("a round pushes nothing, a fixed finding comes back, or at the round cap", front)
+        self.assertIn("in the workflow, a fixed finding that comes back also stops it", front)
+        self.assertIn("retries it once", front)
+        self.assertIn("summary", front)
+        cases = " ".join((SKILL_DIR / "tests" / "prompts.md").read_text().split())
+        self.assertNotIn("- The run stops when nothing that keeps it going is open, when a round pushes nothing, "
+                         "when a finding a round fixed comes back open", cases)
+        self.assertIn("In the workflow, the run also stops when a finding a round fixed comes back open", cases)
+
     def test_in_session_handoff_carries_the_trusted_comments_own_text(self):
         # PR #301 review: the in-session handoff was built from the audit's wording.
         text = self.in_session()

@@ -117,6 +117,19 @@ class ReviewResolveTest(unittest.TestCase):
         self.assertTrue(replies[0].startswith("`gh api --method POST repos/"), replies[0])
         self.assertIn("-F body=@", replies[0])
 
+    def test_a_refuted_thread_gets_one_reply_until_someone_else_comments(self):
+        # Ticket #386 (#347): an audit words its evidence differently each round, so a text match cannot stop
+        # a repeat reply. A marker with the entry's stable id does, and a newer comment from anyone else lets
+        # the next reply through.
+        skill = flat((RESOLVE / "SKILL.md").read_text(encoding="utf-8"))
+        step4 = skill[skill.index("4. **Reply"):skill.index("5. **Report.**")]
+        self.assertIn("<!-- review-resolve:refuted <entry id> -->", step4)
+        self.assertIn("gh api user --jq .login", step4)
+        self.assertIn("in_reply_to_id", step4)
+        self.assertIn("newer than", step4)
+        report = skill[skill.index("5. **Report.**"):]
+        self.assertIn("already replied", report)
+
     def test_readme_has_ask_rules_for_resolving(self):
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         self.assertIn("Bash(python3 *resolve_threads.py*)", readme)

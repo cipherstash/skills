@@ -90,16 +90,19 @@ function fixLoopResult(n) {
            comment: { posted: true, url: 'https://example.test/comment/' + n, deviations: [] } };
 }
 
+// A child runs its agents in its own steps; the stub has it run as many at once as args.agents lets it
+// (one when the parent passes none), so peak counts every agent of the parent and the child together.
 async function workflow(ref, wargs) {
   const n = Number(String((wargs || {}).pr).match(/(\d+)$/)[1]);
   const label = 'fix loop #' + n;
-  active++;
+  const own = (wargs && wargs.agents) || 1;
+  active += own;
   peak = Math.max(peak, active);
   loopsActive++;
   loopsPeak = Math.max(loopsPeak, loopsActive);
   calls.push({ label, model: null, isolation: null, prompt: '', workflow: ref, args: wargs });
   await new Promise(r => setTimeout(r, 2));
-  active--;
+  active -= own;
   loopsActive--;
   if (label in SCENARIO.overrides) {
     if (SCENARIO.overrides[label] === null) throw new Error('child workflow failed');
@@ -878,6 +881,24 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
             r = run([ticket(2)], waitRounds=bad)
             self.assertIn("args.waitRounds", r["error"], bad)
             self.assertEqual(r["calls"], [])
+
+    def test_the_fix_loop_gets_the_smaller_of_its_default_and_the_agents_setting(self):
+        # ADR 0023 point 5: the parent passes the nested loop an agents number and holds that many slots.
+        for given, passed in ((None, 4), (2, 2), (1, 1), (4, 4), (12, 4)):
+            with self.subTest(agents=given):
+                r = run([ticket(2)], **({} if given is None else {"agents": given}))
+                self.assertIsNone(r["error"])
+                self.assertEqual(self.loops(r)[0]["args"]["agents"], passed)
+
+    def test_a_fix_loop_and_builds_together_stay_within_the_agents_setting(self):
+        # The nested loop's agents count against implement-tickets' cap: a loop that runs agents k at once
+        # starts only once the parent holds k slots, and no build takes one of them while it runs.
+        for agents in (1, 2, 3, 4, 6):
+            with self.subTest(agents=agents):
+                r = run([ticket(n) for n in range(2, 10)], agents=agents)
+                self.assertIsNone(r["error"])
+                self.assertEqual(len(self.loops(r)), 8)
+                self.assertLessEqual(r["peak"], agents)
 
     def test_fix_loops_run_one_at_a_time(self):
         # Each fix loop's steps fetch into the refs that every worktree of the clone shares.

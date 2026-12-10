@@ -73,29 +73,45 @@ if (A.agents != null && !(Number.isInteger(A.agents) && A.agents > 0)) {
   throw new Error(`implement-tickets needs args.agents to be a positive integer, not ${JSON.stringify(A.agents)}`)
 }
 const MAX_PARALLEL = A.agents ?? 4
-let active = 0
-const waiting = []
-function limit(fn) {
-  return new Promise((resolve, reject) => {
-    const start = () => {
-      active++
-      fn().then(resolve, reject).finally(() => {
-        active--
-        if (waiting.length) waiting.shift()()
-      })
+// slots(max) keeps a pool of max slots, given out first come, first served. take(fn, upTo) waits until a slot is
+// free, takes as many free slots as there are, up to upTo, calls fn with that number, and holds them until fn
+// settles. A request waiting at the head of the queue takes slots before any request behind it, so nothing
+// overtakes it. review-fix-loop keeps the same helper.
+function slots(max) {
+  let free = max
+  const queue = []
+  const grant = () => {
+    while (queue.length && free > 0) {
+      const { upTo, start } = queue.shift()
+      const held = Math.min(free, upTo)
+      free -= held
+      start(held)
     }
-    if (active < MAX_PARALLEL) start()
-    else waiting.push(start)
+  }
+  return (fn, upTo = 1) => new Promise((resolve, reject) => {
+    queue.push({ upTo, start: held => {
+      new Promise(r => r(fn(held))).then(resolve, reject).finally(() => {
+        free += held
+        grant()
+      })
+    } })
+    grant()
   })
 }
-const run = (prompt, opts) => limit(() => agent(prompt, opts))
-// The fix loop runs its agents one after another, so a nested run holds one of the MAX_PARALLEL slots while it runs.
+const take = slots(MAX_PARALLEL)
+const run = (prompt, opts) => take(() => agent(prompt, opts))
+// A nested fix loop counts every agent it starts against MAX_PARALLEL (ADR 0023, point 5). A script can pass a
+// child workflow only a number, fixed when it starts, so the fix loop waits until at least one slot is free,
+// takes as many free slots as it can, up to FIX_LOOP_AGENTS, passes the loop that number as args.agents, and
+// holds exactly those slots until the loop ends. FIX_LOOP_AGENTS is the smaller of the loop's own default and
+// MAX_PARALLEL.
 // Fix loops also run one at a time. Each fix step works in its own worktree, but every worktree shares the
 // clone's refs, and each loop's steps fetch from origin into them, so two loops at once could fail on each
 // other's ref locks.
+const FIX_LOOP_AGENTS = Math.min(4, MAX_PARALLEL)
 let fixLoops = Promise.resolve()
 const runFixLoop = loopArgs => {
-  const next = fixLoops.then(() => limit(() => workflow({ scriptPath: A.fixLoop }, loopArgs)))
+  const next = fixLoops.then(() => take(held => workflow({ scriptPath: A.fixLoop }, { ...loopArgs, agents: held }), FIX_LOOP_AGENTS))
   fixLoops = next.catch(() => {})
   return next
 }

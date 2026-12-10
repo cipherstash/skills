@@ -922,13 +922,13 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # fail for want of installed dependencies and call that failure pre-existing.
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
         setup = prompt(r, "baseline r1")
-        prepare_at = setup.index("Prepare what the repository's checks need")
+        prepare_at = setup.index("Prepare this worktree for the checks")
         self.assertLess(setup.index("git switch --detach origin/feat/x"), prepare_at)
-        self.assertLess(prepare_at, setup.index("3 (Baseline)"))
+        self.assertLess(prepare_at, setup.index(f"{SKILLS}/review-fix/references/ledger.md"))
         for label in ("baseline r1", "verdicts r1 g1", "group fix r1 g1", "merge checks r1"):
             text = prompt(r, label)
-            self.assertIn("without changing the lockfile", text, label)
-            self.assertIn("is not a pre-existing failure", text, label)
+            self.assertIn(f"A new worktree section of `{SKILLS}/review-fix/references/checks.md`", text, label)
+            self.assertIn('stop and say why in "error"', text, label)
 
     def test_the_detached_checkout_is_not_recorded_as_a_deviation(self):
         # PR #278 thread 4779739090: the prompt asks for the detached checkout, so it is not a deviation.
@@ -1423,7 +1423,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertNotIn('"F2"', check)
         self.assertIn("a.go:3 returns before the call", check)
         self.assertIn("Other agents gave these verdicts; you did not", check)
-        self.assertIn('Once every entry has a verify verdict', check)
+        self.assertIn(f"{SKILLS}/review-fix/references/refuted-check.md", check)
         self.assertEqual(r["out"]["rounds"][0]["refuted"], ["F1"])
         self.assertEqual([f["id"] for f in r["out"]["settled"]], [])
         self.assertNotIn('"F1"', prompt(r, "fix r1"))
@@ -1725,6 +1725,21 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                 self.assertIn("args.skillsDir", r["error"] or "")
                 self.assertEqual(r["calls"], [])
 
+    def test_fix_step_prompts_name_review_fixs_files_not_its_steps(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                 "verdicts r1 g1": self.refuting("F1")})
+        setup = prompt(r, "baseline r1")
+        self.assertIn(f"{SKILLS}/review-fix/references/ledger.md", setup)
+        self.assertIn(f"Baseline section of `{SKILLS}/review-fix/references/checks.md`", setup)
+        self.assertIn(f"A later run section of `{SKILLS}/review-fix/references/checks.md`", prompt(r, "merge checks r1"))
+        self.assertNotIn("Rerun a new failure once", prompt(r, "merge checks r1"))
+        self.assertNotIn("claim wrong or its failure impossible", prompt(r, "refutation check r1"))
+        for label in self.fix_step(r):
+            with self.subTest(label):
+                text = prompt(r, label)
+                self.assertNotIn("SKILL.md", text)
+                self.assertNotIn("without changing the lockfile", text)
+
     def test_prompts_name_the_skills_files_by_absolute_path_and_load_no_skill(self):
         # The script is given the company-skills skills directory, so no agent loads a skill to find its files:
         # loading a SKILL.md would also bring its in-session text into the agent's context.
@@ -1893,12 +1908,18 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_audit_prompts_point_to_review_audits_files_and_run_none_of_it_whole(self):
         r = run({"feedback gather r1": gathered("h0", ["F1"], ["F2"]),
                  "feedback verify r1 g1": verified(("F1", "refuted"))})
-        self.assertIn("references/verify-brief.md", prompt(r, "feedback verify r1 g1"))
-        self.assertIn("Then check every return", prompt(r, "feedback check r1"))
-        self.assertIn("step 5's format", prompt(r, "audit r1"))
+        self.assertIn(f"{SKILLS}/review-audit/references/verify-brief.md", prompt(r, "feedback verify r1 g1"))
+        gather = prompt(r, "feedback gather r1")
+        self.assertIn(f"{SKILLS}/review-audit/scripts/pr_feedback.py", gather)
+        self.assertIn(f"{SKILLS}/review-audit/references/collate.md", gather)
+        self.assertIn(f"{SKILLS}/review-audit/references/check-verdicts.md", prompt(r, "feedback check r1"))
+        self.assertIn(f"{SKILLS}/review-audit/references/sections.md", prompt(r, "audit r1"))
         for c in r["calls"]:
             text = " ".join(c["prompt"].split())
             with self.subTest(c["label"]):
+                # ADR 0023 point 4: prompts name the reference files, not a SKILL.md step by its number.
+                self.assertNotIn("SKILL.md", text)
+                self.assertNotRegex(text, r"\bsteps? \d+ (\(|of\b)")
                 self.assertNotIn("with `company-skills:review-audit`", text)
                 self.assertNotIn("in turn", text)
                 if c["label"].startswith(("feedback", "audit")):

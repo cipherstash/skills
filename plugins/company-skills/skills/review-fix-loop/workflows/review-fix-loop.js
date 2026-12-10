@@ -896,12 +896,8 @@ head commit of \`${pr.headBranch}\` or a branch made from it, meets review-fix's
 deviation.`
 const RECORD_START = `Record where this worktree starts: its branch (\`git branch --show-current\`) and its commit
    (\`git rev-parse HEAD\`).`
-const PREPARE = `Prepare what the repository's checks need. This worktree holds only tracked files: no installed
-   dependencies, build outputs or local settings. Do what the repository's contributing guide or agent
-   instructions say its checks need, such as installing dependencies without changing the lockfile
-   (\`npm ci\`, \`pnpm install --frozen-lockfile\`), and record what you ran as a decision. Copy no secret or
-   \`.env\` file from another worktree. A check that fails here because something it needs is missing, not
-   because of the code, is not a pre-existing failure: if you cannot make it run, stop and say why in "error".`
+const PREPARE = `Prepare this worktree for the checks as the A new worktree section of ${REVIEW_FIX_FILE('references/checks.md')}
+   says, and record what you ran as a decision. If you cannot make a check run, stop and say why in "error".`
 const SWITCH_BACK = `Last, switch this worktree back to the branch it started on (\`git switch <that branch>\`), or to its
    starting commit when it started on no branch (\`git checkout <that commit>\`), so that it holds no scratch
    branch. If it has uncommitted changes, run \`git switch --detach\` instead (ADR 0020): that frees the branch
@@ -961,10 +957,10 @@ ${ownWorktree()}
    \`git switch --detach ${headRef}\`.${headRemote === 'origin' ? '' : `
    The head branch is in the fork ${pr.headRepo}, not in origin, so fetch it from that URL only.`}
 2. ${PREPARE}
-3. Follow steps 1 (Ledger), 2 (Partition) and 3 (Baseline) of ${REVIEW_FIX_FILE('SKILL.md')}, on the findings
-   below and this worktree, and no other step. Keep each finding's id as its ledger id: the run tracks findings by
-   these ids. Return "groups", each with "ids", its findings' ids, and "files", the files it owns, existing and
-   planned, so that every finding is in exactly one group and no file is in two. Return "baseline", each failure
+3. Build the ledger and its groups from the findings below as ${REVIEW_FIX_FILE('references/ledger.md')} says, and
+   take the baseline in this worktree as the Baseline section of ${REVIEW_FIX_FILE('references/checks.md')} says.
+   Keep each finding's id as its ledger id: the run tracks findings by these ids. Return "groups", each with
+   "ids", its findings' ids, and "files", the files it owns, existing and planned. Return "baseline", each failure
    the checks reported on the untouched head, and "checks", each check with its result. Change no tracked file.
 4. Return "headSha", the full sha of the commit you took the baseline on (\`git rev-parse HEAD\`). Every later
    agent of this step starts from it.
@@ -1092,10 +1088,9 @@ ${TRUSTED_ONLY}
 
 Read the code at commit ${base} only, with \`git show ${base}:<path>\` in the working directory. Change no file,
 and switch no branch or worktree: a person may be working there.
-Apply the rule in step 4 of ${REVIEW_FIX_FILE('SKILL.md')}, the paragraph that starts "Once every entry has a
-verify verdict": read the head lines each verdict's evidence cites. Return "checked", one entry per finding below,
-with "refuted" true only when those lines show the claim wrong or its failure impossible at ${base}. Otherwise,
-and for a verdict that cites no file:line, return false and the gap as "question".
+Apply the Evidence section of ${REVIEW_FIX_FILE('references/refuted-check.md')} to each verdict, with ${base} as the
+head. Return "checked", one entry per finding below, with "refuted" true when its evidence holds by that rule, and
+otherwise false with the gap as "question".
 ${ONE_AGENT}
 
 Refuted findings:
@@ -1181,12 +1176,11 @@ ${ownWorktree()}
 ${merged.map(g => `   - ${g.name}: \`${g.branch}\``).join('\n')}
    Groups own separate files, so a merge conflict means the grouping was wrong: return "conflict" true, abort
    the merge, and stop.
-4. Run the done bar of step 3 of ${REVIEW_FIX_FILE('SKILL.md')} on the merged tree. These failures were there
-   at the baseline:${baselineText}
-   Rerun a new failure once; one that does not come back is flaky: report it in deviations. Return "checks", each
-   check with its result, and "broken", one entry per group whose changes cause a failure the baseline does not
-   have, with the failing output as "output". When a failure cannot be put down to one group, name each group it
-   could come from.${againFor ? `
+4. Run the done bar on the merged tree, and sort its failures, as the A later run section of
+   ${REVIEW_FIX_FILE('references/checks.md')} says. These failures were there at the baseline:${baselineText}
+   Report a flaky failure in deviations. Return "checks", each check with its result, and "broken", one entry
+   per group whose changes cause a failure the baseline does not have, with the failing output as "output".
+   When a failure cannot be put down to one group, name each group it could come from.${againFor ? `
    Groups ${againFor.join(', ')} went back to their fix agents once already for a check they broke.` : ''}
 5. Confirm that each red regression test below exists in the merged tree and passes. A missing or failing one
    goes in "broken" for its group, with what you found as "output".
@@ -1442,10 +1436,8 @@ ${RULES}
 
 ${AT_HEAD(head)}
 
-Of ${REVIEW_AUDIT_FILE('SKILL.md')}, apply step 4's check of every return, in the paragraph that starts "Then check every return", to
-these verdicts: read the head lines each one cites. Evidence that does not show the claim's failure removed, or
-impossible, makes the entry needs-decision, with the gap as its "question". A verdict without head file:line
-evidence is needs-decision too.
+Apply the Evidence section of ${REVIEW_AUDIT_FILE('references/check-verdicts.md')} to each verdict below, with the gap
+as its "question" when it makes the entry needs-decision.
 
 Verdicts to check:
 ${JSON.stringify(toCheck.map(v => ({ id: v.id, verdict: v.verdict, evidence: v.evidence, fixingCommit: v.fixingCommit })), null, 2)}
@@ -1614,16 +1606,21 @@ for (let round = 1; !stop; round++) {
   const gather = await ask(`Gather the review feedback on pull request #${pr.number} of ${pr.repo} and split it into verify groups.
 ${RULES}
 
-Of ${REVIEW_AUDIT_FILE('SKILL.md')}, run step 1 (fetch) and step 3 (collate), and from step 4 only the paragraph's first sentence,
-which groups the entries. Of step 2, only fetch the head commit and each thread's originalCommit into this
-clone, from the PR's own repository as step 2 says, so that other agents can check them out; make no worktree
-and switch nothing. Gather every thread, review body and comment, from people and bots, at the PR's current head
-(${head} when this run last saw it). Verify nothing: other agents verify each group. ${ALONE}
+1. Run \`python3 ${SKILLS_DIR}/review-audit/scripts/pr_feedback.py ${pr.url}\` and save its JSON to a scratch file
+   outside the working tree; the script documents its fields. If it exits non-zero, stop and return "error" with
+   gh's error. Record the head commit, pr.headRefOid.
+2. So that other agents can check them out, fetch the head commit and each thread's originalCommit into this
+   clone from the PR's own repository: \`git fetch https://<host>/<owner>/<name>.git pull/${pr.number}/head\`, and
+   each originalCommit by sha from the same URL, parsed from ${pr.url}. A commit that will not fetch leaves its
+   thread's diffHunk as the record of what the reviewer saw. Make no worktree and switch nothing.
+3. Build one ledger from the JSON as the Collate section of ${REVIEW_AUDIT_FILE('references/collate.md')} says,
+   from every thread, review body and comment, from people and bots, at the PR's current head (${head} when this
+   run last saw it). Then group its entries as the Group section of that file says. Verify nothing: other agents
+   verify each group. ${ALONE}
 
-Return "headSha", the full head commit (pr.headRefOid); "api", the JSON's api; "tallies", step 3's tallies of
-items that carry no finding; and "groups": each group's "entries" in ledger order, each with its "id", its
-"sources" (the URLs of the comments it comes from) and its "text": everything step 3 records for the entry,
-verbatim.`, {
+Return "headSha", the full head commit (pr.headRefOid); "api", the JSON's api; "tallies", the tallies of items
+that carry no finding; and "groups": each group's "entries" in ledger order, each with its "id", its "sources"
+(the URLs of the comments it comes from) and its "text": everything the ledger records for the entry, verbatim.`, {
     label: `feedback gather r${round}`, phase: 'Round', model: OPUS, schema: GATHER_SCHEMA,
   })
   if (gather && !gather.error) note(`feedback gather r${round}`, 'deviation', gather.deviations)
@@ -1634,8 +1631,9 @@ ${RULES}
 Other agents gathered the feedback at head ${gather.headSha}, verified each entry there, and checked the evidence
 behind each addressed and refuted verdict. Use each entry's checked verdict below as it stands: verify nothing
 again and change no verdict. ${ALONE}
-Of ${REVIEW_AUDIT_FILE('SKILL.md')}, write the report in step 5's format, ending with step 6's next steps, from these entries,
-verdicts and tallies (the JSON's api was ${JSON.stringify(gather.api)}):
+Write the report in the sections, and with the opening, that the Sections part of
+${REVIEW_AUDIT_FILE('references/sections.md')} gives, and end it with the next steps its Next steps part names,
+from these entries, verdicts and tallies (the JSON's api was ${JSON.stringify(gather.api)}):
 Tallies: ${gather.tallies}
 Entries:
 ${JSON.stringify(gather.groups.flatMap(g => g.entries || []), null, 2)}

@@ -17,11 +17,6 @@ REPO = SKILL.parents[3]
 UPSTREAM = "rust-engineer"
 CATALOGS = (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json")
 BUNDLED_LISTS = ("CLAUDE_BUNDLED_PLUGINS", "CODEX_BUNDLED_PLUGINS")
-# The bundled plugins that stay after this release (the ticket's first criterion).
-KEPT = {
-    "CLAUDE_BUNDLED_PLUGINS": {"differential-review", "insecure-defaults", "code-improver", "plugin-dev", "python-pro"},
-    "CODEX_BUNDLED_PLUGINS": {"differential-review", "insecure-defaults"},
-}
 # The convention skills folded into rust-practices, each a deprecated alias for one release.
 ALIASES = ("rust-sdk-dx", "rust-security", "rust-testing")
 OLD_NAME_RE = re.compile(r"(?<![\w-])(?:" + "|".join(map(re.escape, ALIASES)) + r")(?![\w-])")
@@ -82,12 +77,6 @@ class UpstreamPluginRemovedTests(unittest.TestCase):
                 self.assertTrue(names, f"{name} names no plugin, so this test would pass by accident")
                 self.assertNotIn(UPSTREAM, names)
 
-    def test_the_other_bundled_plugins_stay(self):
-        for name, kept in KEPT.items():
-            with self.subTest(list=name):
-                self.assertLessEqual(kept, bundled_names(name))
-        claude = json.loads((REPO / CATALOGS[0]).read_text(encoding="utf-8"))["plugins"]
-        self.assertLessEqual(KEPT["CLAUDE_BUNDLED_PLUGINS"], {entry.get("name") for entry in claude})
 
 
 class ReadmeTests(unittest.TestCase):

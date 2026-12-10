@@ -107,7 +107,7 @@ These commands can push commits and update pull requests. Replace the example nu
 
 `golang-review` never runs a change's tests and never builds it, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. CI owns check results. The review reports findings about the change, not CI status or skipped tools. A request to run tests is directed to CI. When a change touches the files or flags that would make one of its context tools run code from the repository, such as cgo or a golangci-lint config, the review skips that tool and continues by reading.
 
-`rust-review` also runs none of the change’s code. It uses CI results from the reviewed commit as evidence for findings. It needs Git for local reviews and the GitHub connector or `gh` for pull requests. Its optional context tools are rustfmt from the stable Rust toolchain, cargo-deny, cargo-shear, and semgrep. It reviews by reading when it cannot use those tools.
+`rust-review` also runs none of the change’s code. It uses CI results from the reviewed commit as evidence for findings. It needs Git for local reviews and the GitHub connector or `gh` for pull requests. Its optional context tools are rustfmt from the stable Rust toolchain, cargo-deny, cargo-shear, and semgrep. It uses cargo-deny’s RustSec advisory database and semgrep’s `p/rust` ruleset only when the request allows network access. It reviews by reading when it cannot use those tools.
 
 `stacking-pull-requests` requires Git and `gh` authenticated for the target repository. It uses GitHub's gh-stack extension where the extension is installed, or installs, and GitHub's GraphQL API works. Its `SKILL.md` names the gh-stack version it was checked with. When the extension is missing, it installs it with `gh extension install github/gh-stack` without asking, because asking for a stack is asking for the extension. Where GraphQL is refused, such as in a Claude Code cloud session, or the install fails, it builds and extends the stack with GitHub's REST API instead, and does not merge it. It never waits for an answer. Where going on would lose work, it stops and reports what would let it go on.
 
@@ -210,7 +210,7 @@ Use one source for the `company` marketplace at a time. After editing a local sk
 
 Release 0.8.0 renamed three review skills. Use their new names from release 0.10.0 onward.
 
-Use `rust-practices` in place of the three retired Rust convention skills. Their old names remain available for one release.
+Use `rust-practices` in place of the three retired Rust convention skills. Their old names remain available for one release. The first Company Skills release after the one that introduces `rust-practices` removes all three aliases.
 
 | Old name | New name | Notes |
 | --- | --- | --- |

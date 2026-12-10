@@ -31,7 +31,7 @@ The one exception is the `go install` that fetches a suite tool, as [Fetching a 
 
 Leave `GOWORK` as the repository has it: a committed `go.work` is part of how the code builds. The go command still writes to its build cache, which lives outside the repository (`go env GOCACHE`). That is not a change to the tree.
 
-Write every file a tool produces to a temporary directory outside the repository and outside the worktree (`mktemp -d`), and remove it with the worktree. Change no file in the worktree.
+Write every file a tool produces to a temporary directory outside the repository and outside the worktree (`mktemp -d`), and remove it with the worktree. Keep it outside the checkout so file discovery cannot pick up review output. Change no file in the worktree.
 
 ## Scope
 

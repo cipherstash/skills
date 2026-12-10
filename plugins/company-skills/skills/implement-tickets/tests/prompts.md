@@ -46,7 +46,7 @@ Claude Code and Codex can select this skill for a request to implement approved 
 - Before the fix loop starts, the independent review is posted to the PR with `review-post`, so the fix loop audits its findings with the rest of the PR's feedback.
 - The run report lists each fix loop's open findings, findings that came back, findings that need a person, and its decisions and deviations, with links to the fix loop's own run report and PR comment.
 - A fix loop that fails is a deviation in the run report, and its PR is reported as not fixed. The other PRs carry on.
-- The independent reviewer writes its findings to a temporary file outside the repository, and `review-post` is given that file's path, never the findings themselves.
+- The independent reviewer writes its findings to a file in a private run directory under the working tree root’s `.scratch/implement-tickets/`, and `review-post` is given that file's path, never the findings themselves.
 - A run with nobody present reaches its run report without any agent waiting for a person.
 - An agent that throws (stalls, schema failures, or a spent budget) counts as one that returned nothing: its ticket is not built, or keeps its open PR in the report, and the tickets stacked on it are not built. Other tickets carry on.
 - A blocker in the plan's ticket list but outside the run (closed, or not labelled `ready-for-agent`) that the plan left out of its blocker states takes its state from its own ticket entry. Closed, its dependants build from the base. Open with an open PR in this repository, that PR's branch is their base. Open with no PR, they are not built, as before.

@@ -7,7 +7,7 @@ A skill can run by two routes:
 - **Workflow route.** In Claude Code, a typed command starts a workflow script. The script is JavaScript that starts each workflow agent with `agent()`. A workflow agent cannot start agents of its own: it has no Agent tool. So in a workflow, only the script can run agents side by side.
 - **In-session route.** Without the Workflow tool, as in Codex, or when the model picks the skill, the session runs the steps. A session with the Agent tool can start delegates itself.
 
-[ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md) records that in a workflow, the script starts every agent. Spec [#367](https://github.com/cipherstash/skills/issues/367) brings `review-fix-loop` in line with it.
+[ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md) records that in a workflow, the script starts every agent. Spec [#367](https://github.com/cipherstash/skills/issues/367) brought `review-fix-loop` in line with it.
 
 When a pull request changes which agents a coordinating skill starts, it updates that skill's diagram here, as [CONTRIBUTING.md](../CONTRIBUTING.md#contributing-skills) says.
 
@@ -33,7 +33,6 @@ When a pull request changes which agents a coordinating skill starts, it updates
 
 | Gap | Issue |
 | --- | --- |
-| `review-fix` does not check the evidence behind a delegate's "refuted" verdict. | [#346](https://github.com/cipherstash/skills/issues/346) |
 | implement-tickets' review is one agent that runs each review skill whole. It should run `review-pr`'s workflow script ([ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md)). | [#327](https://github.com/cipherstash/skills/issues/327) |
 
 ## implement-tickets
@@ -98,20 +97,24 @@ flowchart TD
 
 ## review-fix-loop
 
-### review-fix-loop: workflow route, current
+### review-fix-loop: workflow route
 
-The script `review-fix-loop/workflows/review-fix-loop.js` coordinates, as its own workflow or nested under implement-tickets. Each agent holds one of the run's `agents` slots (4 by default) while it runs. The audit starts its own agents, following review-audit's steps and verify brief: the verify agents run at the same time, and a different agent checks the evidence behind each addressed and refuted verdict. The fix step's agents follow parts of `review-fix`, and the script starts them: a verify agent and a fix agent per group, side by side, and a different agent that checks each refuted verdict. The groups pass their work on through scratch branches. A group whose fix breaks a check goes back to its fix agent once.
+The script `review-fix-loop/workflows/review-fix-loop.js` coordinates, as its own workflow or nested under implement-tickets. It starts every agent, and each agent holds one of the run's `agents` slots (4 by default) while it runs. Its prompts name the reference files of `review-audit` and `review-fix` by path, from the `skillsDir` it is given, and no agent runs either skill whole.
+
+In the audit, the verify agents run at the same time, and a different agent checks the evidence behind each addressed and refuted verdict. A verdict whose evidence cites no head file:line goes back to a verify agent once first. In the fix step, a verify agent and a fix agent per group run side by side, and a different agent checks each refuted verdict. A deferred entry, or a refutation that cites no file:line, goes back to its group's verify agent once first. The groups pass their work on through scratch branches. A group whose fix breaks a check goes back to its fix agent once. A group whose repair fails, fixes nothing, or still breaks a check is left out of the push, and its findings need a person.
 
 ```mermaid
 flowchart TD
   RD["PR agent<br/>(reads the PR)"] --> TR["Trust agent<br/>(automated reviewers at the base)"]
   TR --> RP["Permissions agent<br/>(the reviewer account, when needed)"]
-  RP --> A
+  RP --> AG
   subgraph Round["Each round"]
     subgraph Audit["Audit"]
-      AG["Gather agent<br/>(review-audit's fetch and collate steps, and its groups)"] --> AV["Verify agent × group, own worktree<br/>(review-audit's verify brief, at the head detached)"]
-      AV --> AR["Evidence check agent, own worktree<br/>(re-reads each addressed and refuted verdict's head lines)"]
-      AR --> A["Tally agent<br/>(the audit result and the report review-resolve reads)"]
+      AG["Gather agent<br/>(review-audit's collate.md: ledger and groups)"] --> AV["Verify agent × group, own worktree<br/>(review-audit's verify brief, at the head detached)"]
+      AV -->|no verdict or no head file:line, once| AV2["Verify agent again × group, own worktree"]
+      AV --> AR["Evidence check agent, own worktree<br/>(check-verdicts.md, each addressed and refuted verdict)"]
+      AV2 --> AR
+      AR --> A["Tally agent<br/>(sections.md: the audit result and the file review-resolve reads)"]
     end
     A --> PV["Provenance agent<br/>(comment authors and failing checks, when needed)"]
     PV --> PM["Permissions agent<br/>(new comment authors, when needed)"]
@@ -119,12 +122,14 @@ flowchart TD
     CM --> RS["Resolve agent<br/>(review-resolve, after a round that pushed)"]
     RS --> FS
     subgraph Fix["Fix step"]
-      FS["Setup agent, own worktree<br/>(review-fix's ledger, groups and baseline)"] --> FV["Verify agent × group, own worktree<br/>(delegate brief, verify batch;<br/>red tests on the group's scratch branch)"]
-      FV --> FR["Refutation check agent<br/>(review-fix step 4, when a verdict is refuted)"]
+      FS["Setup agent, own worktree<br/>(review-fix's ledger.md and checks.md:<br/>ledger, groups and baseline)"] --> FV["Verify agent × group, own worktree<br/>(delegate brief, verify batch;<br/>red tests on the group's scratch branch)"]
+      FV -->|deferred or refuted with no file:line, once| FV2["Verify agent again × group, own worktree"]
+      FV --> FR["Refutation check agent<br/>(refuted-check.md, when a verdict is refuted)"]
+      FV2 --> FR
       FR --> FF["Fix agent × group, own worktree<br/>(delegate brief, fix batch)"]
-      FF --> FM["Merge checks agent, own worktree<br/>(merges the groups, runs the checks)"]
+      FF --> FM["Merge checks agent, own worktree<br/>(merges the groups, runs the checks,<br/>confirms each red test passes)"]
       FM -->|a group broke a check, once| FA["Fix agent again × broken group"] --> FM
-      FM --> FC["Push agent, own worktree<br/>(commits each group, pushes,<br/>deletes the scratch branches)"]
+      FM --> FC["Push agent, own worktree<br/>(commits each kept group, pushes,<br/>deletes the scratch branches)"]
     end
     FC --> WT["Wait agent, repeated<br/>(CI and the automated review)"]
   end
@@ -132,37 +137,6 @@ flowchart TD
   Round -->|stop| RR["Report agent (run-report)"]
   RR --> CC["Closing comment agent"]
 ```
-
-### review-fix-loop: workflow route, target
-
-The script starts every agent. The audit and fix steps each fan out, one agent per group, and a different agent checks each "refuted" verdict. Every agent counts against the loop's `agents` cap.
-
-```mermaid
-flowchart TD
-  RD["PR agent"] --> TR["Trust agent"] --> RP["Permissions agent, when needed"]
-  RP --> AG
-  subgraph Round["Each round"]
-    subgraph Audit["Audit"]
-      AG["Gather agent<br/>(review-audit's fetch and collate steps)"] --> AV["Verify agent × group, own worktree<br/>(review-audit's verify brief)"]
-      AV --> AR["Evidence check agent, own worktree<br/>(addressed and refuted verdicts)"]
-      AR --> AT["Tally agent<br/>(the audit result the loop uses)"]
-    end
-    AT --> PV["Provenance, permissions and comments agents, when needed"]
-    PV --> RS["Resolve agent (review-resolve)"]
-    RS --> FS
-    subgraph Fix["Fix (#370)"]
-      FS["Setup agent<br/>(review-fix's ledger, groups and baseline)"] --> FV["Verify agent × group, own worktree<br/>(review-fix's delegate brief, verify batch)"]
-      FV --> FR["Refuted-evidence check agent<br/>(#346's rule)"]
-      FR --> FF["Fix agent × group, own worktree<br/>(delegate brief, fix batch)"]
-      FF --> FC["Combine agent, own worktree<br/>(merges the groups, runs the checks, commits and pushes)"]
-    end
-    FC --> WT["Wait agent, repeated"]
-  end
-  WT -->|next round| AG
-  Round -->|stop| RR["Report agent"] --> CC["Closing comment agent"]
-  classDef gap stroke:#d33,stroke-width:2px,stroke-dasharray:5 3
-```
-
 Nested under implement-tickets, `review-fix-loop` is already one level down, so it cannot run another workflow. That is why its script, not a nested `review-audit` or `review-fix` workflow, starts these agents.
 
 ### review-fix-loop: in-session route
@@ -185,7 +159,7 @@ flowchart TD
 
 ## review-audit and review-fix
 
-These skills have only the in-session route. The session starts one delegate per group with the Agent tool, at most three in one parallel batch. Then it checks their work. A workflow agent has no Agent tool, so the skill would work its groups in turn by itself. `review-fix-loop`'s audit no longer runs `review-audit` whole, so it never takes that fallback; [#370](https://github.com/cipherstash/skills/issues/370) does the same for its fix step.
+These skills have only the in-session route. The session starts one delegate per group with the Agent tool, at most three in one parallel batch. Then it checks their work. A workflow agent has no Agent tool, so the skill would work its groups in turn by itself. `review-fix-loop` runs neither skill whole, in its audit or its fix step, so it never takes that fallback.
 
 ### review-audit
 
@@ -206,11 +180,9 @@ flowchart LR
 ```mermaid
 flowchart LR
   S["Session: ledger, groups, baseline<br/>(steps 1 to 3)"] --> V1["Verify delegate × group, at most 3<br/>(delegate brief)"]
-  V1 --> RC["Session checks each refuted verdict's evidence<br/>#346"]
+  V1 --> RC["Session checks each refuted verdict's evidence<br/>(refuted-check.md)"]
   RC --> F1["Fix delegate × group, at most 3<br/>(delegate brief)"]
   F1 --> T["Session runs the checks on the tree, then reports"]
-  classDef gap stroke:#d33,stroke-width:2px,stroke-dasharray:5 3
-  class RC gap
 ```
 
 ## review-pr

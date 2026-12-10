@@ -1630,6 +1630,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             text = prompt(r, label)
             self.assertNotIn("in turn", text, label)
             self.assertNotIn("with the handoff file", text, label)
+            # GLOSSARY: a workflow agent is not a delegate; it cannot start agents of its own.
+            self.assertNotIn("the delegate for", text, label)
             self.assertIn("Start no agent of your own", text, label)
             self.assertIn('stop and say why in "error"', text, label)
         for label in ("verdicts r1 g1", "group fix r1 g2", "group fix r1 g2 again"):

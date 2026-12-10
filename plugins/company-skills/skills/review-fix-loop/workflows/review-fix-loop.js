@@ -1141,7 +1141,7 @@ ${ownWorktree()}
    on ${base}. If that fails, stop and say why in "error".
 2. ${PREPARE}
 3. Read ${REVIEW_FIX_FILE('references/delegate-brief.md')}, and follow it from its Assignment heading to
-   the end, as the delegate for the fix batch, with this assignment:
+   the end, as the brief's agent for the fix batch, with this assignment:
    - Batch: fix
    - Ledger entries: the findings at the end of this prompt
    - Owned files, including planned new test files: ${g.files.join(', ') || 'the files the findings cite'}

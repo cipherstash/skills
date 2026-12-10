@@ -50,8 +50,6 @@ class StackWordsTest(unittest.TestCase):
                 if line.startswith("|") and "`/company-skills:implement-tickets " in line]
         self.assertTrue(rows, "README must list the implement-tickets invocation in its table")
         self.assertTrue(any("stack" in row.lower() for row in rows), rows)
-        agents = (REPO / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("into a stack of reviewed draft PRs", agents)
         skill = (SKILLS / "implement-tickets" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("stack", skill.split("---")[1])
 

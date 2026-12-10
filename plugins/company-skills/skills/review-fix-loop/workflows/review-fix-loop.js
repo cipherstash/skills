@@ -481,9 +481,11 @@ const REFUTATION_SCHEMA = {
   },
   required: ['checked', 'decisions', 'deviations'],
 }
+// deferred: the ids a fix agent deferred, as the brief's rule 3 says. companions: the changes the repository
+// requires alongside its fix that the brief's rule 6 leaves to the orchestrator.
 const GROUP_FIX_SCHEMA = {
   type: 'object',
-  properties: { branch: STR, fixed: STRS, needsDecision: STRS, ...OWN_TREE },
+  properties: { branch: STR, fixed: STRS, needsDecision: STRS, deferred: STRS, companions: STRS, ...OWN_TREE },
   required: ['fixed', 'needsDecision', ...OWN_TREE_REQUIRED],
 }
 const MERGE_CHECKS_SCHEMA = {
@@ -1026,15 +1028,19 @@ ${ownWorktree()}
    the end, as the brief's agent for the verify batch, with this assignment:
    - Batch: verify
    - Ledger entries: the findings at the end of this prompt
-   - Owned files, including planned new test files: ${g.files.join(', ') || 'the files the findings cite'}
+   - Owned files, including planned new test files: ${owned(g)}
    - Baseline failures:${baselineText}${again ? `
    - Re-dispatch: an earlier verify agent of this group deferred these entries, returned no verdict for them, or
      refuted them citing no file:line. A refuted verdict cites the file:line at ${base} that shows the claim
      wrong or its failure impossible. For a deferred entry you may now also own any file that no other group
      owns; other groups own ${othersOwn(g).join(', ') || 'no files'}. Return each file you add as "files".` : ''}
    ${BRIEF_OVERRIDE}
-5. Commit the red regression tests you wrote, by path, to the scratch branch, with a conventional message.
-   Commit nothing else, and push nothing.
+5. Commit the red regression tests you wrote for confirmed findings, by path, to the scratch branch, with a
+   conventional message. Commit nothing else, and push nothing. Keep no test for an entry you defer: another
+   agent takes it.${g.unrestricted ? `
+   The other groups' agents change their own files on their own scratch branches, which later merge with
+   yours, so write each red regression test in a new test file that no group owns, and return each one you add
+   as "files".` : ''}
 6. Return "verdicts", one per finding: "verdict" confirmed, refuted, needs-decision or deferred, and "evidence".
    A refuted verdict's evidence names the file:line at this commit that shows the claim wrong or its failure
    impossible. A needs-decision verdict gives the question, and a deferred one the file it wanted. A confirmed
@@ -1046,6 +1052,7 @@ ${ONE_JOB}
 
 Findings of group ${g.name}:
 ${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: stepLabel('verdicts', round, g.name, again), schema: VERDICTS_SCHEMA })
+  const owned = g => g.unrestricted ? 'unrestricted' : g.files.join(', ') || 'the files the findings cite'
   const keepBranch = (g, r) => {
     const branch = r && said(r.branch)
     if (branch && !g.branch) { g.branch = branch; scratch.push(branch) }
@@ -1071,6 +1078,27 @@ ${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: stepLabel('ve
     const owned = othersOwn(g)
     g.files = uniq([...g.files, ...(returned[i].files || []).map(said).filter(f => f && !owned.includes(f))])
   })
+  // An entry still deferred after going back once wants a file another group owns: a deferral cycle. Those
+  // entries go to one more group, whose agents own every file (review-fix step 4). Its verify agent runs beside
+  // no other, and its fix agent works on top of the other groups' merged fixes, after their checks.
+  const deferredIds = groups.flatMap(g => g.ids.filter(id => (verdictOf.get(id) || {}).verdict === 'deferred'))
+  let cycle = null
+  const makeCycle = () => {
+    cycle = cycle || { name: `g${groups.length + 1}`, ids: [], files: [], unrestricted: true }
+    return cycle
+  }
+  if (deferredIds.length) {
+    const c = makeCycle()
+    c.ids.push(...deferredIds)
+    for (const g of groups) g.ids = g.ids.filter(id => !deferredIds.includes(id))
+    note(stepLabel('verdicts', round, c.name), 'decision', [`${deferredIds.join(', ')} ${deferredIds.length > 1 ? 'were' : 'was'} still deferred after going back to ${deferredIds.length > 1 ? 'their' : 'its'} verify agent once, so group ${c.name}, whose agents own every file, takes ${deferredIds.length > 1 ? 'them' : 'it'}.`])
+    const r = await verifyGroup(c, c.ids)
+    keepBranch(c, r)
+    if (failed(stepLabel('verdicts', round, c.name), r)) return null
+    for (const id of c.ids) verdictOf.delete(id)
+    keepVerdicts(c.ids, r)
+    c.files = uniq((r.files || []).map(said).filter(Boolean))
+  }
 
   const confirmed = new Map()
   const refutedBy = new Map()
@@ -1079,7 +1107,7 @@ ${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: stepLabel('ve
   // downgraded or that cites no file:line, a deferred finding, or one with no verdict. A person has not been
   // asked to decide anything.
   const notSettled = []
-  for (const g of groups) {
+  for (const g of cycle ? [...groups, cycle] : groups) {
     const label = stepLabel('verdicts', round, g.name)
     for (const id of g.ids) {
       const v = verdictOf.get(id)
@@ -1131,6 +1159,11 @@ ${JSON.stringify([...refutedBy.values()], null, 2)}`, { label: checkLabel, phase
   // 4. One fix agent per group with confirmed findings, side by side. A group sent back for a check it broke
   // goes to a new fix agent once, with the failing output.
   const fixing = groups.filter(g => g.ids.some(id => confirmed.has(id)))
+  const onOthers = g => (g.on || []).length ? `
+   Then merge each of these scratch branches into yours, in this order, with \`git merge --no-edit <branch>\`. They
+   hold the other groups' fixes, which the checks passed on, and your fix builds on them:
+${g.on.map(b => `   - \`${b}\``).join('\n')}
+   If a merge conflicts, abort it, stop, and say why in "error".` : ''
   const groupFix = (g, broke) => isolated(`Fix the confirmed findings of group ${g.name} for the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}.
 ${RULES}
 
@@ -1141,33 +1174,54 @@ ${ownWorktree()}
    on ${base}.` : `run \`git switch --detach ${base}\`, the head commit the step's baseline was taken on, and then
    \`git switch -c ${scratchBranch(round, g.name)}\` to make this group's scratch branch: its verify agent committed
    no red test, so it made none. If that name is taken, an earlier try of this step made it: add \`-2\`, \`-3\` and
-   so on, and use the name you made.`} If that fails, stop and say why in "error".
+   so on, and use the name you made.`} If that fails, stop and say why in "error".${onOthers(g)}
 2. ${PREPARE}
 3. Read ${REVIEW_FIX_FILE('references/delegate-brief.md')}, and follow it from its Assignment heading to
    the end, as the brief's agent for the fix batch, with this assignment:
    - Batch: fix
    - Ledger entries: the findings at the end of this prompt
-   - Owned files, including planned new test files: ${g.files.join(', ') || 'the files the findings cite'}
+   - Owned files, including planned new test files: ${owned(g)}
    - Baseline failures:${baselineText}
-   - Per confirmed entry: its verdict, evidence, red test and red output, in the findings below${broke ? `
+   - Per confirmed entry: its verdict, evidence, red test and red output, in the findings below. An entry whose
+     red test is not in your tree gets one first, red on the tree before your fix, as the brief's rule 2 says${broke ? `
    - Repair round: your group's earlier fix is on the scratch branch. With every group's fixes merged, the
      checks failed where they passed at the baseline:
 ${broke.split('\n').map(x => `       ${x}`).join('\n')}` : ''}
    ${BRIEF_OVERRIDE}
 4. Commit your changes, by path, to the scratch branch, with a conventional message. Push nothing.
 5. Return "fixed", the ids of the findings whose red test now passes or that are fixed with no test, and
-   "needsDecision", the ids of the others, with each one's question in "decisions". Return the scratch branch's
-   name as "branch".
+   "needsDecision", the ids of the others, with each one's question in "decisions". Return "deferred", the ids
+   you defer under the brief's rule 3, and name the file each one wanted in "decisions". For an entry you defer,
+   revert its red regression test as well as your partial fix: the checks run on your branch, and another agent
+   takes the entry. Return "companions", each change that the brief's rule 6 leaves to the orchestrator, one
+   line each naming the change and its file. Return the scratch branch's name as "branch".
 6. ${SWITCH_BACK}
 ${ONE_JOB}
 
 Confirmed findings of group ${g.name}:
 ${JSON.stringify(g.ids.filter(id => confirmed.has(id)).map(id => confirmed.get(id)), null, 2)}`, { label: stepLabel('group fix', round, g.name, !!broke), schema: GROUP_FIX_SCHEMA })
-  // The ids each group's fix agent fixed. A repair's result replaces its first fix's.
+  // The ids each group's fix agent fixed, and the changes it named that the repository requires alongside
+  // its fix. A repair's result replaces its first fix's.
   const fixedBy = new Map()
+  const companionsOf = new Map()
+  // The confirmed ids a fix agent of the first groups deferred, for the group whose agents own every file.
+  const fixDeferred = []
   const record = (g, r) => {
     fixedBy.set(g.name, uniq(r.fixed || []).filter(id => g.ids.includes(id) && confirmed.has(id)))
     needsDecision.push(...(r.needsDecision || []).filter(id => g.ids.includes(id)))
+    companionsOf.set(g.name, uniq((r.companions || []).map(said).filter(Boolean)))
+    const deferred = uniq(r.deferred || []).filter(id => g.ids.includes(id) && confirmed.has(id) && !fixedBy.get(g.name).includes(id))
+    if (!deferred.length) return
+    if (g.unrestricted) {
+      needsDecision.push(...deferred)
+      notSettled.push(...deferred)
+      note(stepLabel('group fix', round, g.name), 'deviation', [`${deferred.join(', ')} ${deferred.length > 1 ? 'were' : 'was'} deferred by an agent that owns every file. ${deferred.length > 1 ? 'They need' : 'It needs'} a decision, and ${deferred.length > 1 ? 'are' : 'is'} left open for a later round.`])
+      return
+    }
+    for (const id of deferred.filter(id => !fixDeferred.includes(id))) {
+      fixDeferred.push(id)
+      confirmed.set(id, { ...confirmed.get(id), redTest: '', redOutput: '', noTest: '' })
+    }
   }
   // A group left out is neither merged nor pushed, and its confirmed findings need a person. One whose agent
   // failed is not settled: no fix was judged, so a later round may send its findings to a fixer again.
@@ -1185,6 +1239,8 @@ ${JSON.stringify(g.ids.filter(id => confirmed.has(id)).map(id => confirmed.get(i
   for (const [i, g] of fixing.entries()) if (failed(stepLabel('group fix', round, g.name), firstFixes[i])) return null
   fixing.forEach((g, i) => {
     record(g, firstFixes[i])
+    // An entry its fix agent deferred leaves the group for the one whose agents own every file.
+    g.ids = g.ids.filter(id => !fixDeferred.includes(id))
     // A verify agent that committed no red test returns no branch, and the fix agent makes it. A group with
     // no branch even then has nothing to merge.
     if (!g.branch && fixedBy.get(g.name).length) leaveOut(g, stepLabel('group fix', round, g.name), 'returned no scratch branch', true)
@@ -1192,11 +1248,11 @@ ${JSON.stringify(g.ids.filter(id => confirmed.has(id)).map(id => confirmed.get(i
 
   // 5. The groups merged and the checks run against the baseline, once more after any group went back.
   // Only groups whose fix agent fixed something, and that are not left out, are merged.
-  const merging = () => fixing.filter(g => fixedBy.get(g.name).length && !leftOut.includes(g))
+  const merging = () => (cycle ? [...fixing, cycle] : fixing).filter(g => (fixedBy.get(g.name) || []).length && !leftOut.includes(g))
   // The red regression tests the verify agents wrote for the merged groups' findings: each must pass once fixed.
   const redTests = merged => merged.flatMap(g => fixedBy.get(g.name).filter(id => said(confirmed.get(id).redTest))
     .map(id => `   - ${g.name}, ${id}: ${said(confirmed.get(id).redTest)}`)).join('\n') || '   (none: each fixed finding gave a reason for having no test)'
-  const mergeChecks = (merged, againFor) => isolated(`Merge the groups' fixes and run the checks, for the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}. Push nothing.
+  const mergeChecks = (merged, againFor, label) => isolated(`Merge the groups' fixes and run the checks, for the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}. Push nothing.
 ${RULES}
 
 ${ownWorktree()}
@@ -1205,7 +1261,9 @@ ${ownWorktree()}
 3. Merge each group's scratch branch, in this order, with \`git merge --no-edit <branch>\`:
 ${merged.map(g => `   - ${g.name}: \`${g.branch}\``).join('\n')}
    ${GROUPS_MERGE}: return "conflict" true, abort
-   the merge, and stop.
+   the merge, and stop.${companionsText(merged) ? `
+   Then make these changes, which the repository requires alongside the fixes, in the merged tree:
+${companionsText(merged)}` : ''}
 4. Run the done bar on the merged tree, and sort its failures, as the A later run section of
    ${REVIEW_FIX_FILE('references/checks.md')} says. These failures were there at the baseline:${baselineText}
    Report a flaky failure in deviations. Return "checks", each check with its result, and "broken", one entry
@@ -1216,7 +1274,8 @@ ${merged.map(g => `   - ${g.name}: \`${g.branch}\``).join('\n')}
    goes in "broken" for its group, with what you found as "output".
 ${redTests(merged)}
 6. ${SWITCH_BACK}
-${ONE_JOB}`, { label: stepLabel('merge checks', round, null, !!againFor), schema: MERGE_CHECKS_SCHEMA })
+${ONE_JOB}`, { label: label || stepLabel('merge checks', round, null, !!againFor), schema: MERGE_CHECKS_SCHEMA })
+  const companionsText = merged => uniq(merged.flatMap(g => companionsOf.get(g.name) || [])).map(c => `   - ${c}`).join('\n')
   let checks = []
   const brokenBy = (list, merged) => new Map((list || []).filter(b => merged.some(g => g.name === b.group)).map(b => [b.group, said(b.output)]))
   if (merging().length) {
@@ -1248,11 +1307,42 @@ ${ONE_JOB}`, { label: stepLabel('merge checks', round, null, !!againFor), schema
         const againLabel = stepLabel('merge checks', round, null, true)
         if (failed(againLabel, trial)) return null
         if (trial.conflict) return failed(againLabel, { error: GROUPING_WRONG }) && null
-        // A group that still breaks a check after going back once is left out, and its findings need a person.
-        const still = brokenBy(trial.broken, repaired)
-        for (const g of repaired.filter(g => still.has(g.name))) leaveOut(g, againLabel, `still breaks a check after going back to its fix agent once: ${still.get(g.name) || 'no output given'}`, false)
+        // A group that breaks a check now is left out, and its findings need a person: a repaired group
+        // that still breaks one, and a group that a repair made break one. The push agent runs the checks
+        // again on the groups left.
+        const still = brokenBy(trial.broken, merging())
+        for (const g of merging().filter(g => still.has(g.name))) {
+          leaveOut(g, againLabel, `${repaired.includes(g) ? 'still breaks a check after going back to its fix agent once' : 'breaks a check once the others were repaired'}: ${still.get(g.name) || 'no output given'}`, false)
+        }
         checks = trial.checks || []
       }
+    }
+  }
+
+  // The group whose agents own every file: the deferral cycle's entries and those a fix agent deferred. Its fix
+  // agent merges the kept groups' branches into its own before it fixes, and the checks run on the lot.
+  if (fixDeferred.length) makeCycle().ids.push(...fixDeferred.filter(id => !cycle.ids.includes(id)))
+  if (cycle && cycle.ids.some(id => confirmed.has(id))) {
+    const label = stepLabel('group fix', round, cycle.name)
+    cycle.on = merging().map(g => g.branch)
+    const r = await groupFix(cycle)
+    keepBranch(cycle, r)
+    if (!r || said(r.error)) {
+      note(label, 'deviation', [r ? `The ${label} agent stopped: ${said(r.error)}` : `The ${label} agent failed.`])
+      leaveOut(cycle, label, 'went to its fix agent, which failed', true)
+    } else {
+      record(cycle, r)
+      if (!cycle.branch && fixedBy.get(cycle.name).length) leaveOut(cycle, label, 'returned no scratch branch', true)
+    }
+    if (merging().includes(cycle)) {
+      const cycleLabel = stepLabel('merge checks', round, cycle.name)
+      const trial = await mergeChecks(merging(), null, cycleLabel)
+      if (failed(cycleLabel, trial)) return null
+      if (trial.conflict) return failed(cycleLabel, { error: GROUPING_WRONG }) && null
+      // The other groups passed the checks without it, so any new failure now is this group's.
+      const broken = (trial.broken || []).map(b => said(b.output)).filter(Boolean)
+      if ((trial.broken || []).length) leaveOut(cycle, cycleLabel, `breaks a check on top of the other groups: ${broken.join('; ') || 'no output given'}`, false)
+      else checks = trial.checks || []
     }
   }
 
@@ -1266,9 +1356,15 @@ ${ONE_JOB}`, { label: stepLabel('merge checks', round, null, !!againFor), schema
     const fixed = uniq(fix.fixed || []).filter(id => keptIds.has(id))
     const refutedIds = uniq([...(fix.refuted || []), ...refuted]).filter(id => !fixed.includes(id))
     const decide = uniq([...(fix.needsDecision || []), ...needsDecision]).filter(id => !fixed.includes(id) && !refutedIds.includes(id))
+    // A finding that no kept group fixed and that is in none of the lists, such as one a fix agent named
+    // nowhere, needs a decision, and no fix was judged, so a later round may send it to a fixer again.
+    const unlisted = keep.map(f => f.id).filter(id => !keptIds.has(id) && !refutedIds.includes(id) && !decide.includes(id))
+    if (unlisted.length) {
+      note(stepLabel('fix', round), 'deviation', [`No agent of the step gave ${unlisted.join(', ')} an outcome, so ${unlisted.length > 1 ? 'they need' : 'it needs'} a decision and ${unlisted.length > 1 ? 'are' : 'is'} left open for a later round.`])
+    }
     return {
-      ...fix, fixed, refuted: refutedIds, needsDecision: decide,
-      notSettled: uniq(notSettled).filter(id => decide.includes(id)),
+      ...fix, fixed, refuted: refutedIds, needsDecision: [...decide, ...unlisted],
+      notSettled: uniq([...notSettled.filter(id => decide.includes(id)), ...unlisted]),
       checks: (fix.checks || []).length ? fix.checks : checks,
     }
   }
@@ -1277,6 +1373,13 @@ ${ONE_JOB}`, { label: stepLabel('merge checks', round, null, !!againFor), schema
     return outcome({ headSha: head, pushed: false, notPushedReason: 'No group had a fix that held, so there was nothing to push.', fixed: [], refuted: [], needsDecision: [], checks: [], worktree: '', worktreeLeft: false, decisions: [], deviations: [] })
   }
   const fixLabel = stepLabel('fix', round)
+  const cycleKept = !!cycle && kept.includes(cycle)
+  const recheck = leftOut.length ? `Groups ${leftOut.map(g => g.name).join(', ')} are left out, though`
+    : companionsText(kept) ? 'You make the changes the repository requires alongside the fixes yourself' : ''
+  // Only the kept groups' scratch branches are deleted once the push goes through. A group left out keeps its
+  // branch, and the report names it.
+  const keptBranches = uniq(kept.map(g => g.branch).filter(Boolean))
+  const otherBranches = uniq(scratch).filter(b => !keptBranches.includes(b))
   const fix = await isolated(`Commit and push the fixes for the ${fixedList}, and failing CI, on pull request #${pr.number} of ${pr.repo}. Other agents of this step verified and fixed them, group by group, on scratch branches.
 ${RULES}
 
@@ -1294,10 +1397,14 @@ ${ownWorktree()}
    CONTRIBUTING.md. ${GROUPS_MERGE}: push nothing,
    and say why in "error" and "notPushedReason".
 ${kept.map(g => `   - ${g.name}: \`${g.branch}\`, fixing ${fixedBy.get(g.name).join(', ')}`).join('\n')}
-   Another agent already ran the checks on these groups merged, so do not run them again.${leftOut.length ? ` Groups
-   ${leftOut.map(g => g.name).join(', ')} are left out, though, so prepare what the checks need and run them again on
-   your commits. These failures were there at the baseline:${baselineText}
-   Any other failure means push nothing, and say why in "notPushedReason".` : ''}
+${cycleKept ? `   Group ${cycle.name}'s branch already holds the groups above it, which its fix agent merged in. For it, run
+   \`git read-tree -u --reset ${cycle.branch}\` in place of \`git merge --squash\`, and commit what that brings.
+` : ''}${companionsText(kept) ? `   Then make these changes, which the repository requires alongside the fixes, and commit them by path as one
+   more signed commit with a conventional message:
+${companionsText(kept)}
+` : ''}   ${recheck ? `${recheck}, so prepare what the checks need and run them again on your commits. These failures were
+   there at the baseline:${baselineText}
+   Any other failure means push nothing, and say why in "notPushedReason".` : 'Another agent already ran the checks on these groups merged, so do not run them again.'}
 3. Push them to \`${pr.headBranch}\` only, from this worktree, with
    \`git push ${headRemote} HEAD:refs/heads/${pr.headBranch}\`. If the push is refused because the remote branch
    has commits you do not have, fetch them as in step 1 and merge \`${headRef}\` into your detached commit when
@@ -1307,8 +1414,9 @@ ${kept.map(g => `   - ${g.name}: \`${g.branch}\`, fixing ${fixedBy.get(g.name).j
    ${pr.headBranch}\` and compare \`git ls-remote ${headRemote} ${pr.headBranch}\` with ${said(head) || base}, the head this round
    audited. If the remote branch has moved past it to a commit this step made for these findings, the push
    already went through: commit nothing more for them, and return pushed true with that commit's full sha.
-4. Once the push went through, delete every scratch branch of this step: \`git branch -D ${uniq(scratch).join(' ')}\`.
-   When nothing was pushed, keep them. Return "scratchLeft", each of them that still exists.
+4. Once the push went through, delete the scratch branches of the groups you pushed: \`git branch -D ${keptBranches.join(' ')}\`.
+   When nothing was pushed, keep them. Return "scratchLeft", each of them that still exists.${otherBranches.length ? ` Keep
+   these scratch branches, which hold work that was not pushed, for a person to look at: ${otherBranches.join(', ')}.` : ''}
 5. Then, pushed or not, keep any commit of this step that is not on the remote \`${pr.headBranch}\`: after a fetch as
    in step 1, if \`git log ${headRef}..HEAD\` lists any, run \`git branch review-fix-loop/pr-${pr.number}-r${round} HEAD\`
    (adding \`-2\`, \`-3\` and so on when that name is taken) and return the name as "savedBranch". Every worktree
@@ -1328,7 +1436,7 @@ ${JSON.stringify(kept.map(g => ({ group: g.name, branch: g.branch, fixed: fixedB
     return null
   }
   // A fix agent that failed may have pushed nothing, so every scratch branch may still be there.
-  keepScratch(fix ? fix.scratchLeft || [] : scratch)
+  keepScratch(fix ? [...otherBranches, ...fix.scratchLeft || []] : scratch)
   return outcome(fix)
 }
 
@@ -1475,6 +1583,20 @@ otherwise needs-decision with a "question".`, {
     }
   }
   return [...verdicts.values()]
+}
+
+// The tally lists each gathered entry under its own ledger id. An id it lists that no gathered entry has,
+// other than a failing check it adds, or an entry it leaves out while its checked verdict is not refuted,
+// means it split, merged, renamed or dropped entries: no entry can then be held to its checked verdict, so
+// the tally fails.
+function tallyIdsWrong(audit, verdicts, gather) {
+  const gathered = new Set(gather.groups.flatMap(g => g.entries || []).map(e => e.id))
+  const listed = [...audit.unresolved, ...audit.addressed, ...audit.needsDecision]
+  const ids = new Set(listed.map(f => f.id))
+  return [
+    ...uniq(listed.filter(f => !gathered.has(f.id) && !isCi(f)).map(f => `${f.id} is no gathered entry's id`)),
+    ...verdicts.filter(v => v.verdict !== 'refuted' && !ids.has(v.id)).map(v => `${v.id}, ${v.verdict}, is in none of its lists`),
+  ]
 }
 
 // The tally writes the result, but each gathered entry stays where its checked verdict puts it: one the tally
@@ -1643,7 +1765,9 @@ ${RULES}
 
 Other agents gathered the feedback at head ${gather.headSha}, verified each entry there, and checked the evidence
 behind each addressed and refuted verdict. Use each entry's checked verdict below as it stands: verify nothing
-again and change no verdict. ${ONE_JOB}
+again and change no verdict. Keep each entry's id: list every entry once, under its own id below, and never
+split, merge or rename entries, whoever wrote their comments. Leave out only an entry whose checked verdict is
+refuted. Any other id means a failed tally, except a failing check you add. ${ONE_JOB}
 Write the report in the sections, and with the opening, that the Sections part of
 ${REVIEW_AUDIT_FILE('references/sections.md')} gives, and end it with the next steps its Next steps part names,
 from these entries, verdicts and tallies (the JSON's api was ${JSON.stringify(gather.api)}):
@@ -1696,6 +1820,12 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
     break
   }
   note(`audit r${round}`, 'deviation', audit.deviations)
+  const idsWrong = tallyIdsWrong(audit, verdicts, gather)
+  if (idsWrong.length) {
+    note(`audit r${round}`, 'deviation', [`The tally did not keep each gathered entry under its own id, so the audit failed: ${idsWrong.join('; ')}.`])
+    stop = 'audit failed'
+    break
+  }
   holdVerdicts(round, audit, verdicts, gather)
   const counts = audit.counts
   if (counts.total !== counts.unresolved + counts.addressed + counts.refuted + counts.needsDecision) {

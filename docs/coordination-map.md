@@ -101,7 +101,7 @@ flowchart TD
 
 The script `review-fix-loop/workflows/review-fix-loop.js` coordinates, as its own workflow or nested under implement-tickets. It starts every agent, and each agent holds one of the run's `agents` slots (4 by default) while it runs. Its prompts name the reference files of `review-audit` and `review-fix` by path, from the `skillsDir` it is given, and no agent runs either skill whole.
 
-In the audit, the verify agents run at the same time, and a different agent checks the evidence behind each addressed and refuted verdict. A verdict whose evidence cites no head file:line goes back to a verify agent once first. In the fix step, a verify agent and a fix agent per group run side by side, and a different agent checks each refuted verdict. A deferred entry, or a refutation that cites no file:line, goes back to its group's verify agent once first. The groups pass their work on through scratch branches. A verify agent that commits no red test leaves its group's scratch branch for the fix agent to make. A group whose fix breaks a check goes back to its fix agent once. A group whose repair fails, fixes nothing, or still breaks a check is left out of the push, and its findings need a person.
+In the audit, the verify agents run at the same time, and a different agent checks the evidence behind each addressed and refuted verdict. A verdict whose evidence cites no head file:line goes back to a verify agent once first. In the fix step, a verify agent and a fix agent per group run side by side, and a different agent checks each refuted verdict. A deferred entry, or a refutation that cites no file:line, goes back to its group's verify agent once first. An entry still deferred then, and an entry a fix agent defers, go to one more group whose agents own every file. Its verify agent runs after the others, and its fix agent works on top of the other groups' merged fixes once their checks pass, followed by one more merge checks agent. The groups pass their work on through scratch branches. A verify agent that commits no red test leaves its group's scratch branch for the fix agent to make. A group whose fix breaks a check goes back to its fix agent once. A group whose repair fails, fixes nothing, or still breaks a check is left out of the push, and its findings need a person, as is a group that breaks a check once another group was repaired. A fix agent names any change the repository requires alongside its fix, such as a changeset, and the merge checks agent and the push agent make it. Once the push goes through, the push agent deletes the scratch branches of the groups it pushed and keeps the others.
 
 ```mermaid
 flowchart TD
@@ -125,11 +125,16 @@ flowchart TD
       FS["Setup agent, own worktree<br/>(review-fix's ledger.md and checks.md:<br/>ledger, groups and baseline)"] --> FV["Verify agent × group, own worktree<br/>(delegate brief, verify batch;<br/>red tests on the group's scratch branch)"]
       FV -->|deferred or refuted with no file:line, once| FV2["Verify agent again × group, own worktree"]
       FV --> FR["Refutation check agent<br/>(refuted-check.md, when a verdict is refuted)"]
+      FV2 -->|still deferred| FU["Verify agent, own worktree<br/>(delegate brief, verify batch;<br/>owns every file)"]
       FV2 --> FR
+      FU --> FR
       FR --> FF["Fix agent × group, own worktree<br/>(delegate brief, fix batch)"]
       FF --> FM["Merge checks agent, own worktree<br/>(merges the groups, runs the checks,<br/>confirms each red test passes)"]
       FM -->|a group broke a check, once| FA["Fix agent again × broken group"] --> FM
-      FM --> FC["Push agent, own worktree<br/>(commits each kept group, pushes,<br/>deletes the scratch branches)"]
+      FM -->|an entry still or newly deferred| FX["Fix agent, own worktree<br/>(delegate brief, fix batch; owns every file,<br/>on top of the other groups' fixes)"]
+      FX --> FM2["Merge checks agent, own worktree<br/>(the other groups and this one)"]
+      FM2 --> FC
+      FM --> FC["Push agent, own worktree<br/>(commits each kept group, pushes,<br/>deletes the pushed groups' scratch branches)"]
     end
     FC --> WT["Wait agent, repeated<br/>(CI and the automated review)"]
   end

@@ -1323,6 +1323,20 @@ class ReviewBoundaryTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertRegex(read(path), r"(?i)step 6.{0,100}even when")
 
+    def test_cargo_containment_precedes_fetch_and_invocation(self):
+        guard = section("references/checks.md", "Cargo workspace containment", level=3)
+        self.assertIn("Before fetching or running cargo-deny or cargo-shear", guard)
+        self.assertIn("A path-only lockfile is not proof of containment", guard)
+        self.assertIn("canonical paths", guard)
+        self.assertIn("Follow each local dependency transitively", guard)
+        self.assertIn("skip both tools for that workspace", guard)
+        for case in ("parent directory", "glob matches", "target-specific", "package.workspace",
+                     "package.build", "license-file", "module attributes"):
+            with self.subTest(case=case):
+                self.assertIn(case, guard)
+        fetch = section("references/checks.md", "Fetching a suite tool", level=3)
+        self.assertIn("(#cargo-workspace-containment)", fetch)
+
     def test_only_path_workspaces_qualify_for_tool_fetch(self):
         fetch = section("references/checks.md", "Fetching a suite tool", level=3)
         self.assertIn("Cargo.lock", fetch.split("1. Take")[0])

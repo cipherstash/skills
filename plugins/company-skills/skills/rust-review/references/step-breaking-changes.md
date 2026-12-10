@@ -35,7 +35,7 @@ Additions are not breaking: a new function, a new method on a type, or a new var
 
 ## Version bump
 
-Read `version` from the crate’s `Cargo.toml` at the base and head. Follow `publish.workspace = true` to `[workspace.package]`. A crate with `publish = false` or `publish = []` is unpublished. An MSRV-only change needs at least a minor release. For a breaking API change, use the first non-zero version component:
+Read `version` from the crate’s `Cargo.toml` at the base and head. Follow `version.workspace = true` and `publish.workspace = true` to `[workspace.package]` at each commit. A crate with `publish = false` or `publish = []` is unpublished. An MSRV-only change needs at least a minor release. For a breaking API change, use the first non-zero version component:
 
 - At `1.0.0` or later, a breaking change needs a new major version.
 - At `0.y.z`, a breaking change needs `y` raised, such as `0.3.0` to `0.4.0`.

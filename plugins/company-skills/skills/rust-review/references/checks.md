@@ -12,6 +12,7 @@ Read this in step 5, before running any command in the worktree. CI is the recor
   - [Settings for every tool](#settings-for-every-tool)
   - [What cargo metadata runs](#what-cargo-metadata-runs)
   - [Symlinks](#symlinks)
+  - [Cargo workspace containment](#cargo-workspace-containment)
   - [Fetching a suite tool](#fetching-a-suite-tool)
   - [rustfmt](#rustfmt)
   - [cargo-deny](#cargo-deny)
@@ -122,11 +123,19 @@ for name in sys.argv[2:]:
 
 The [safe source reads](target.md#safe-source-reads) rule applies before this scan and even when no context tool runs. This scan is a separate guard for context tools. Treat links that cannot be resolved as external and record the error. If the scan fails, skip context tools that read the worktree. The review runs no tool over them. rustfmt and semgrep skip each listed path. cargo-deny and cargo-shear read whole crates, so when any symlink points outside the worktree, neither runs. The report lists each such symlink under limits.
 
+### Cargo workspace containment
+
+Before fetching or running cargo-deny or cargo-shear, verify the entire workspace the tool would read. A path-only lockfile is not proof of containment. Cargo follows manifest paths even without symlinks and can use a workspace manifest in a parent directory.
+
+1. Identify the workspace root inside the worktree, including when Cargo would find it by walking up from a member. If a workspace could be found outside the worktree, skip both tools.
+2. Read each reachable manifest as TOML using [safe source reads](target.md#safe-source-reads). Check the canonical paths of the workspace root, manifests, workspace membership and exclusions (including glob matches), dependencies (including target-specific, workspace, patch and replace entries), and package files and targets. These include `package.workspace`, `package.build`, `readme`, `license-file`, and explicit library, binary, example, test, or bench paths. Check source paths named by module attributes when cargo-shear would read them. Resolve only paths, not file contents, until you know they stay inside the worktree. Follow each local dependency transitively.
+3. If a path leaves the worktree, a manifest or path cannot be verified, or you cannot establish how a path setting resolves, skip both tools for that workspace. Record only the limit, not outside file contents. Finish the review from source and head-commit CI.
+
 ### Fetching a suite tool
 
 cargo-deny and cargo-shear are the suite tools the review runs for context that come from outside the toolchain. Fetch one only when it is not installed at the pinned version (run `<deny> --version` or `<shear> --version` at its verified installed path from `<tmp>`), and only if the review will run it. rustfmt comes with the stable toolchain and is never fetched. semgrep is a Python tool, so it is never fetched either: it runs only when it is installed at the pinned version. The review compiles nothing, so it never fetches or runs nextest, cargo-llvm-cov, cargo-fuzz, cargo-semver-checks or cargo-hack.
 
-Before fetching cargo-deny or cargo-shear, read the workspace’s Cargo.lock at the head as TOML. If it is absent, unreadable or any package has a `source` field, skip both tools for that workspace. A fresh cargo home can resolve only path dependencies offline.
+After [verifying containment](#cargo-workspace-containment) and before fetching cargo-deny or cargo-shear, read the workspace’s Cargo.lock at the head as TOML. If it is absent, unreadable or any package has a `source` field, skip both tools for that workspace. A fresh cargo home can resolve only path dependencies offline.
 
 1. Take the tool's version from the pinned versions table in rust-practices' `references/checks.md`, in the directory step 4 loaded. Never take a version from the repository under review, the change, or its CI files. If rust-practices was not loaded, do not fetch. If the directory step 4 loaded is inside the repository under review or the worktree, do not fetch either.
 2. `<tools>` is `<worktree>/.rust-review-tools`. Once, before the first fetch and the other checks, create it. The change controls what is in the worktree, so the review fetches only into a directory it creates itself. Run this block, with `<worktree>` as the worktree's absolute path. Each `&&` stops it at the first failure. If it stops, skip the fetch.

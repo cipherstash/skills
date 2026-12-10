@@ -1,0 +1,270 @@
+"""Tests for scripts/build_guides.py, which renders the generated guides from templates/.
+
+Each test copies the script into a temporary checkout and runs its command line there, as a contributor and CI do.
+"""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts/build_guides.py"
+GUIDE = "golang-practices/references/checks.md"
+TEMPLATE = f"templates/skills/{GUIDE}"
+OUTPUT = f"plugins/company-skills/skills/{GUIDE}"
+
+
+def comment(template):
+    return (
+        f"<!-- Generated from {template} by scripts/build_guides.py. "
+        "Edit the template, then run python3 scripts/build_guides.py. -->\n\n"
+    )
+
+
+class Checkout:
+    def __init__(self, test):
+        temp = tempfile.TemporaryDirectory()
+        test.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root / "scripts").mkdir()
+        shutil.copy(SCRIPT, self.root / "scripts/build_guides.py")
+
+    def write(self, files):
+        for name, text in files.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode("utf-8"))
+
+    def read(self, name):
+        return (self.root / name).read_bytes().decode("utf-8")
+
+    def run(self, *args):
+        return subprocess.run(
+            [sys.executable, str(self.root / "scripts/build_guides.py"), *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def snapshot(self):
+        return {
+            str(path.relative_to(self.root)): path.read_bytes()
+            for path in sorted(self.root.rglob("*"))
+            if path.is_file() and "__pycache__" not in path.parts
+        }
+
+
+class BuildTests(unittest.TestCase):
+    def test_build_writes_the_mirrored_guide_with_its_source_comment(self):
+        checkout = Checkout(self)
+        checkout.write({TEMPLATE: "# Go check suite\n\nRun the checks.\n"})
+        result = checkout.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(checkout.read(OUTPUT), comment(TEMPLATE) + "# Go check suite\n\nRun the checks.\n")
+
+    def test_an_include_on_its_own_line_renders_its_text_in_place(self):
+        checkout = Checkout(self)
+        checkout.write({
+            TEMPLATE: '# Go check suite\n\nIntro.\n\n{% include "includes/policy.md" %}\n\nAfter.\n',
+            "templates/includes/policy.md": "- rule one\n- rule two\n",
+        })
+        result = checkout.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            checkout.read(OUTPUT), comment(TEMPLATE) + "# Go check suite\n\nIntro.\n\n- rule one\n- rule two\n\nAfter.\n"
+        )
+        # An include is not an entry point: nothing is written for it.
+        self.assertEqual(
+            sorted(name for name in checkout.snapshot() if name.startswith("plugins/")), [OUTPUT]
+        )
+
+    def test_a_second_build_writes_the_same_bytes(self):
+        checkout = Checkout(self)
+        checkout.write({
+            TEMPLATE: '# Go check suite\n\n{% include "includes/policy.md" %}\n',
+            "templates/includes/policy.md": "Policy: café, `code`, and a trailing space \n",
+        })
+        self.assertEqual(checkout.run().returncode, 0)
+        first = checkout.snapshot()
+        self.assertEqual(checkout.run().returncode, 0)
+        self.assertEqual(checkout.snapshot(), first)
+
+
+class CheckTests(unittest.TestCase):
+    def setUp(self):
+        self.checkout = Checkout(self)
+        self.checkout.write({
+            TEMPLATE: "# Go check suite\n\nText.\n",
+            TS_TEMPLATE: "# TypeScript check suite\n\nText.\n",
+            # A hand-written guide beside the generated ones is neither generated nor orphaned.
+            "plugins/company-skills/skills/golang-practices/references/testing.md": "# Testing\n",
+        })
+        result = self.checkout.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def check(self):
+        """Run the check, assert it wrote nothing, and return its result."""
+        before = self.checkout.snapshot()
+        result = self.checkout.run("--check")
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.checkout.snapshot(), before)
+        return result
+
+    def test_fresh_guides_pass(self):
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_missing_guide_fails_and_is_named(self):
+        (self.checkout.root / OUTPUT).unlink()
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"missing: {OUTPUT}", result.stderr)
+        self.assertNotIn(TS_OUTPUT, result.stderr)
+
+    def test_a_stale_guide_fails_and_is_named(self):
+        self.checkout.write({TS_TEMPLATE: "# TypeScript check suite\n\nNew text.\n"})
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"stale: {TS_OUTPUT}", result.stderr)
+        self.assertNotIn(f"stale: {OUTPUT}", result.stderr)
+
+    def test_a_hand_edited_guide_is_stale(self):
+        self.checkout.write({OUTPUT: self.checkout.read(OUTPUT) + "Hand edit.\n"})
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"stale: {OUTPUT}", result.stderr)
+
+    def test_every_problem_is_named_in_one_run(self):
+        (self.checkout.root / OUTPUT).unlink()
+        self.checkout.write({TS_TEMPLATE: "# TypeScript check suite\n\nNew text.\n"})
+        result = self.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"missing: {OUTPUT}", result.stderr)
+        self.assertIn(f"stale: {TS_OUTPUT}", result.stderr)
+
+    def test_the_failure_says_how_to_fix_it(self):
+        (self.checkout.root / OUTPUT).unlink()
+        self.assertIn("python3 scripts/build_guides.py", self.check().stderr)
+
+
+class OrphanTests(unittest.TestCase):
+    def setUp(self):
+        self.checkout = Checkout(self)
+        self.checkout.write({TEMPLATE: "# Go check suite\n\nText.\n", TS_TEMPLATE: "# TypeScript check suite\n"})
+        self.assertEqual(self.checkout.run().returncode, 0)
+        # The author removes a template but leaves its generated guide behind.
+        (self.checkout.root / TS_TEMPLATE).unlink()
+
+    def test_check_names_the_orphaned_guide_and_writes_nothing(self):
+        before = self.checkout.snapshot()
+        result = self.checkout.run("--check")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"orphaned: {TS_OUTPUT}", result.stderr)
+        self.assertIn(TS_TEMPLATE, result.stderr)
+        self.assertEqual(self.checkout.snapshot(), before)
+
+    def test_build_reports_the_orphan_and_leaves_it_for_the_author(self):
+        result = self.checkout.run()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"orphaned: {TS_OUTPUT}", result.stderr)
+        self.assertTrue((self.checkout.root / TS_OUTPUT).exists(), "the build deleted an orphaned guide")
+
+    def test_retiring_the_orphan_by_hand_clears_it(self):
+        # The author either deletes the guide or turns it into a hand-written one by removing the source comment.
+        text = self.checkout.read(TS_OUTPUT)
+        self.checkout.write({TS_OUTPUT: text.removeprefix(comment(TS_TEMPLATE))})
+        result = self.checkout.run("--check")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class UsageTests(unittest.TestCase):
+    def test_an_unknown_argument_is_a_usage_error_and_writes_nothing(self):
+        checkout = Checkout(self)
+        checkout.write({TEMPLATE: "# Go check suite\n"})
+        before = checkout.snapshot()
+        result = checkout.run("--chekc")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(checkout.snapshot(), before)
+
+    def test_without_jinja2_it_says_how_to_install_it(self):
+        # A None entry in sys.modules makes `import jinja2` raise ImportError.
+        code = (
+            "import runpy, sys; sys.modules['jinja2'] = None; "
+            f"runpy.run_path({str(SCRIPT)!r}, run_name='__main__')"
+        )
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("python3 -m pip install jinja2==", result.stderr)
+
+
+TS_TEMPLATE ="templates/skills/typescript-practices/references/checks.md"
+TS_OUTPUT = "plugins/company-skills/skills/typescript-practices/references/checks.md"
+
+
+class RenderFailureTests(unittest.TestCase):
+    def setUp(self):
+        self.checkout = Checkout(self)
+        # Both outputs are stale, so a build that wrote either one would change it.
+        self.checkout.write({
+            TEMPLATE: "# Go check suite\n\nNew text.\n",
+            OUTPUT: comment(TEMPLATE) + "# Go check suite\n\nOld text.\n",
+            TS_OUTPUT: comment(TS_TEMPLATE) + "# TypeScript check suite\n\nOld text.\n",
+        })
+
+    def assert_fails_untouched(self, args, *diagnostics):
+        before = self.checkout.snapshot()
+        result = self.checkout.run(*args)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        for diagnostic in diagnostics:
+            self.assertIn(diagnostic, result.stderr)
+        self.assertEqual(self.checkout.snapshot(), before)
+
+    def test_a_missing_include_names_the_template_and_the_include_and_writes_nothing(self):
+        self.checkout.write({TS_TEMPLATE: '# TypeScript check suite\n\n{% include "includes/gone.md" %}\n'})
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                self.assert_fails_untouched(
+                    args, f"{TS_TEMPLATE}: missing include includes/gone.md"
+                )
+
+    def test_a_missing_include_inside_an_include_names_the_include_that_uses_it(self):
+        self.checkout.write({
+            TS_TEMPLATE: '# TypeScript check suite\n\n{% include "includes/policy.md" %}\n',
+            "templates/includes/policy.md": 'Policy.\n\n{% include "includes/gone.md" %}\n',
+        })
+        self.assert_fails_untouched((), "templates/includes/policy.md: missing include includes/gone.md")
+
+    def test_a_template_error_names_the_template_and_line_and_writes_nothing(self):
+        self.checkout.write({TS_TEMPLATE: "# TypeScript check suite\n\n{% if %}\n"})
+        self.assert_fails_untouched((), f"{TS_TEMPLATE}:3:")
+
+    def test_an_undefined_value_fails_instead_of_rendering_empty(self):
+        self.checkout.write({TS_TEMPLATE: "# TypeScript check suite\n\n{{ policy }}\n"})
+        self.assert_fails_untouched((), f"{TS_TEMPLATE}:3:", "'policy' is undefined")
+
+
+class RepositoryTests(unittest.TestCase):
+    def test_both_check_guides_are_generated_from_their_templates(self):
+        for skill in ("golang-practices", "typescript-practices"):
+            with self.subTest(skill=skill):
+                template = f"templates/skills/{skill}/references/checks.md"
+                self.assertTrue((REPO / template).is_file(), f"{template} is missing")
+                guide = (REPO / f"plugins/company-skills/skills/{skill}/references/checks.md").read_text("utf-8")
+                self.assertTrue(guide.startswith(comment(template)), f"{skill}'s checks.md has no source comment")
+
+    def test_the_committed_guides_are_fresh(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--check"], cwd=REPO, capture_output=True, text=True, timeout=60
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -31,8 +31,8 @@ class ValidatorStepTests(unittest.TestCase):
 
     def test_cannot_pass_when_the_validator_fails(self):
         step = validator_step()
-        # The validator runs first of the content checks, so nothing should skip it.
-        self.assertNotIn("if", step)
+        # A failed freshness check must not skip the validator.
+        self.assertEqual(step.get("if"), language_drift.NOT_CANCELLED)
         # Only this step: the job's other steps are other checks' to test.
         only = {**WORKFLOW, "jobs": {"validate": {**JOB, "steps": [step]}}}
         self.assertEqual(language_drift.exit_problems(only, "validate"), [])

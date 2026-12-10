@@ -1,6 +1,6 @@
 # Content checks gate every pull request
 
-Status: accepted, 2026-11-30. Superseded in part by [ADR 0022](0022-releases-are-made-by-release-please.md), 2026-12-09: the version bump check is replaced by a check that only the Release PR changes the version. The other checks stand.
+Status: accepted, 2026-11-30. Superseded in part by [ADR 0022](0022-releases-are-made-by-release-please.md), 2026-12-09: the version bump check is replaced by a check that only the Release PR changes the version. Amended by [ADR 0023](0023-check-generated-guides-and-their-links.md): CI checks guide freshness, and template links are checked after rendering.
 
 Until now, CI checked this repository's text only through `scripts/validate.py`. That covered manifests, skill names and descriptions, the SKILL.md length, behavior cases, and links inside SKILL.md to files that exist. Outside SKILL.md, only CONTRIBUTING.md's own links and anchors were checked, by a script test. No other link or anchor was checked. Frontmatter was parsed by hand, so a folded `description: >-` passed as a 2-character description. Nothing made a skill change raise the version, though with a pinned `version` users stay on their cached copy until the string changes. Another repository's agent-documentation checks showed what was missing. We decided which **content checks** (see GLOSSARY) this repository runs. ADR 0002 already makes CI the gate, and ADR 0001 already defines when a version is pinned. Both hold here.
 

@@ -1102,18 +1102,31 @@ ${ONE_AGENT}
 
 Confirmed findings of group ${g.name}:
 ${JSON.stringify(g.ids.filter(id => confirmed.has(id)).map(id => confirmed.get(id)), null, 2)}`, { label: `group fix r${round} ${g.name}${broke ? ' again' : ''}`, schema: GROUP_FIX_SCHEMA }, `${g.name} fix`)
+  // The ids each group's fix agent fixed. A repair's result replaces its first fix's.
   const fixedBy = new Map()
   const record = (g, r) => {
-    fixedBy.set(g.name, (r.fixed || []).filter(id => g.ids.includes(id) && confirmed.has(id)))
+    fixedBy.set(g.name, uniq(r.fixed || []).filter(id => g.ids.includes(id) && confirmed.has(id)))
     needsDecision.push(...(r.needsDecision || []).filter(id => g.ids.includes(id)))
+  }
+  // A group left out is neither merged nor pushed, and its confirmed findings need a person. One whose agent
+  // failed is not settled: no fix was judged, so a later round may send its findings to a fixer again.
+  const leftOut = []
+  const leaveOut = (g, label, why, unjudged) => {
+    const ids = g.ids.filter(id => confirmed.has(id))
+    leftOut.push(g)
+    fixedBy.set(g.name, [])
+    needsDecision.push(...ids)
+    if (unjudged) notSettled.push(...ids)
+    note(label, 'decision', [`Group ${g.name} (${ids.join(', ')}) ${why}, so its changes are left out and its findings need a person.`])
   }
   const firstFixes = await parallel(fixing.map(g => () => groupFix(g)))
   for (const [i, g] of fixing.entries()) if (failed(`group fix r${round} ${g.name}`, firstFixes[i])) return null
   fixing.forEach((g, i) => record(g, firstFixes[i]))
 
   // 5. The groups merged and the checks run against the baseline, once more after any group went back.
-  const merged = fixing.filter(g => fixedBy.get(g.name).length)
-  const mergeChecks = (againFor) => isolated(`Merge the groups' fixes and run the checks, for the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}. Push nothing.
+  // Only groups whose fix agent fixed something, and that are not left out, are merged.
+  const merging = () => fixing.filter(g => fixedBy.get(g.name).length && !leftOut.includes(g))
+  const mergeChecks = (merged, againFor) => isolated(`Merge the groups' fixes and run the checks, for the fix step of round ${round} on pull request #${pr.number} of ${pr.repo}. Push nothing.
 ${RULES}
 
 ${ownWorktree()}
@@ -1133,44 +1146,57 @@ ${merged.map(g => `   - ${g.name}: \`${g.branch}\``).join('\n')}
 5. ${SWITCH_BACK}
 ${ONE_AGENT}`, { label: `merge checks r${round}${againFor ? ' again' : ''}`, schema: MERGE_CHECKS_SCHEMA }, 'merge')
   let checks = []
-  const leftOut = []
-  if (merged.length) {
-    let trial = await mergeChecks()
+  const brokenBy = (list, merged) => new Map((list || []).filter(b => merged.some(g => g.name === b.group)).map(b => [b.group, said(b.output)]))
+  if (merging().length) {
+    let trial = await mergeChecks(merging())
     if (failed(`merge checks r${round}`, trial)) return null
     if (trial.conflict) return failed(`merge checks r${round}`, { error: 'the groups\' scratch branches conflict, so the grouping was wrong' }) && null
-    const brokenBy = list => new Map((list || []).filter(b => merged.some(g => g.name === b.group)).map(b => [b.group, said(b.output)]))
-    const broken = brokenBy(trial.broken)
+    const broken = brokenBy(trial.broken, merging())
+    checks = trial.checks || []
     if (broken.size) {
-      const back = merged.filter(g => broken.has(g.name))
+      // Each group that broke a check goes back to its fix agent once. One whose repair fails or fixes
+      // nothing is left out; the others go on.
+      const back = merging().filter(g => broken.has(g.name))
       const repairs = await parallel(back.map(g => () => groupFix(g, broken.get(g.name) || 'no output given')))
-      for (const [i, g] of back.entries()) if (failed(`group fix r${round} ${g.name} again`, repairs[i])) return null
       back.forEach((g, i) => {
-        record(g, repairs[i])
+        const label = `group fix r${round} ${g.name} again`
+        const r = repairs[i]
+        if (!r || said(r.error)) {
+          note(label, 'deviation', [r ? `The ${label} agent stopped: ${said(r.error)}` : `The ${label} agent failed.`])
+          leaveOut(g, label, 'went back to its fix agent, which failed', true)
+          return
+        }
+        record(g, r)
+        if (!fixedBy.get(g.name).length) leaveOut(g, label, 'fixed none of its findings when it went back to its fix agent', false)
       })
-      trial = await mergeChecks(back.map(g => g.name))
-      if (failed(`merge checks r${round} again`, trial)) return null
-      if (trial.conflict) return failed(`merge checks r${round} again`, { error: 'the groups\' scratch branches conflict, so the grouping was wrong' }) && null
-      // A group that still breaks a check after going back once is left out, and its findings need a person.
-      const still = brokenBy(trial.broken)
-      for (const g of back.filter(g => still.has(g.name))) {
-        leftOut.push(g)
-        needsDecision.push(...fixedBy.get(g.name))
-        note(`merge checks r${round} again`, 'decision', [`Group ${g.name} (${fixedBy.get(g.name).join(', ')}) still breaks a check after going back to its fix agent once, so its changes are left out and its findings need a person: ${still.get(g.name) || 'no output given'}`])
-        fixedBy.set(g.name, [])
+      const repaired = back.filter(g => !leftOut.includes(g))
+      if (repaired.length) {
+        trial = await mergeChecks(merging(), repaired.map(g => g.name))
+        if (failed(`merge checks r${round} again`, trial)) return null
+        if (trial.conflict) return failed(`merge checks r${round} again`, { error: 'the groups\' scratch branches conflict, so the grouping was wrong' }) && null
+        // A group that still breaks a check after going back once is left out, and its findings need a person.
+        const still = brokenBy(trial.broken, repaired)
+        for (const g of repaired.filter(g => still.has(g.name))) leaveOut(g, `merge checks r${round} again`, `still breaks a check after going back to its fix agent once: ${still.get(g.name) || 'no output given'}`, false)
+        checks = trial.checks || []
       }
     }
-    checks = trial.checks || []
   }
 
-  // 6. The groups that held merged, committed and pushed. With none, nothing is pushed.
-  const kept = merged.filter(g => !leftOut.includes(g))
-  const outcome = fix => fix && {
-    ...fix,
-    fixed: uniq(fix.fixed || []),
-    refuted: uniq([...(fix.refuted || []), ...refuted]),
-    needsDecision: uniq([...(fix.needsDecision || []), ...needsDecision]),
-    notSettled: uniq(notSettled),
-    checks: (fix.checks || []).length ? fix.checks : checks,
+  // 6. The groups that held merged, committed and pushed. With none, nothing is pushed. Only the kept
+  // groups' findings can count as fixed, and each finding ends with one outcome: fixed, refuted, or needs
+  // a person.
+  const kept = merging()
+  const keptIds = new Set(kept.flatMap(g => fixedBy.get(g.name)))
+  const outcome = fix => {
+    if (!fix) return fix
+    const fixed = uniq(fix.fixed || []).filter(id => keptIds.has(id))
+    const refutedIds = uniq([...(fix.refuted || []), ...refuted]).filter(id => !fixed.includes(id))
+    const decide = uniq([...(fix.needsDecision || []), ...needsDecision]).filter(id => !fixed.includes(id) && !refutedIds.includes(id))
+    return {
+      ...fix, fixed, refuted: refutedIds, needsDecision: decide,
+      notSettled: uniq(notSettled).filter(id => decide.includes(id)),
+      checks: (fix.checks || []).length ? fix.checks : checks,
+    }
   }
   if (!kept.length) {
     keepScratch(scratch)

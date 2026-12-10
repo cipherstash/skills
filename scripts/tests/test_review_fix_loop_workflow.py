@@ -1457,6 +1457,63 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(first["needsDecision"], ["F2"])
         self.assertTrue(any("still red" in t for t in texts(r, "decision")))
 
+    def repaired(self, fixed, needs_decision=(), branch="review-fix-loop/pr-7-r1-g2"):
+        """A fix agent's result for its group: the ids it fixed and the ids it left for a person."""
+        return {"branch": branch, "fixed": list(fixed), "needsDecision": list(needs_decision), "worktree": "/w/f",
+                "worktreeLeft": False, "decisions": [], "deviations": []}
+
+    def test_a_group_whose_repair_fixes_nothing_is_left_out_and_not_pushed(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                 "merge checks r1": self.broke("g2"), "group fix r1 g2 again": self.repaired([], ["F2"])})
+        self.assertIsNone(r["error"])
+        # With no repaired group left to merge, the checks are not run again before the push.
+        self.assertNotIn("merge checks r1 again", labels(r))
+        self.assertIn("Groups g2 are left out", prompt(r, "fix r1"))
+        final = prompt(r, "fix r1").split("Findings each group fixed")[1]
+        self.assertIn("review-fix-loop/pr-7-r1-g1", final)
+        self.assertNotIn("review-fix-loop/pr-7-r1-g2", final)
+        first = r["out"]["rounds"][0]
+        self.assertEqual(first["fixed"], ["F1"])
+        self.assertEqual(first["needsDecision"], ["F2"])
+
+    def test_a_finding_is_never_both_fixed_and_left_for_a_person(self):
+        groups = {**self.TWO_GROUPS, "groups": [{"ids": ["F1"], "files": ["a.go"]}, {"ids": ["F2", "F3"], "files": ["b.go"]}]}
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2"), finding("F3", "k3")), "baseline r1": groups,
+                 "group fix r1 g2": self.repaired(["F2"], ["F3"]), "merge checks r1": self.broke("g2"),
+                 "group fix r1 g2 again": self.repaired(["F2", "F3"])})
+        self.assertIsNone(r["error"])
+        first = r["out"]["rounds"][0]
+        self.assertEqual(sorted(first["fixed"]), ["F1", "F2", "F3"])
+        self.assertEqual(first["needsDecision"], [])
+        self.assertEqual(r["out"]["needsDecision"], [])
+
+    def test_a_failed_repair_leaves_out_only_its_group_and_a_later_round_may_fix_it(self):
+        for name, kw in {"returns nothing": {"overrides": {"group fix r1 g2 again": None}},
+                         "throws": {"throws": ["group fix r1 g2 again"]}}.items():
+            with self.subTest(name):
+                r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                         "merge checks r1": self.broke("g2"), "audit r2": audit("h1", finding("F2", "k2")),
+                         **kw.get("overrides", {})}, throws=kw.get("throws"))
+                self.assertIsNone(r["error"])
+                first = r["out"]["rounds"][0]
+                self.assertTrue(first["pushed"])
+                self.assertEqual(first["fixed"], ["F1"])
+                self.assertEqual(first["needsDecision"], ["F2"])
+                final = prompt(r, "fix r1").split("Findings each group fixed")[1]
+                self.assertNotIn("review-fix-loop/pr-7-r1-g2", final)
+                self.assertIn('"F2"', prompt(r, "baseline r2"))
+
+    def test_the_pushing_agent_counts_only_the_kept_groups_findings_as_fixed(self):
+        says = {"headSha": "h1", "pushed": True, "fixed": ["F1", "F2"], "refuted": [], "needsDecision": [], "checks": [],
+                "worktree": "/w/f", "worktreeLeft": False, "decisions": [], "deviations": []}
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                 "merge checks r1": self.broke("g2"), "merge checks r1 again": self.broke("g2", output="still red"),
+                 "fix r1": says})
+        self.assertIsNone(r["error"])
+        first = r["out"]["rounds"][0]
+        self.assertEqual(first["fixed"], ["F1"])
+        self.assertEqual(first["needsDecision"], ["F2"])
+
     def test_an_agent_that_reports_an_error_fails_the_fix_step_and_keeps_its_scratch_branches(self):
         # An agent that would need a delegate reports an error, as any agent of the step that cannot do its job.
         stuck = {"branch": "review-fix-loop/pr-7-r1-g2", "verdicts": [], "error": "this needs a second agent",
@@ -3060,8 +3117,23 @@ MUTATIONS = [
      "if (c && c.refuted === true) {",
      "if (true) {"),
     ("leave out a group that still breaks a check after going back once",
-     "for (const g of back.filter(g => still.has(g.name))) {",
-     "for (const g of []) {"),
+     "for (const g of repaired.filter(g => still.has(g.name))) leaveOut(",
+     "for (const g of []) leaveOut("),
+    ("leave out a group whose repair fixed nothing",
+     "if (!fixedBy.get(g.name).length) leaveOut(",
+     "if (false) leaveOut("),
+    ("leave out only the group whose repair failed",
+     "        if (!r || said(r.error)) {\n",
+     "        if (false) {\n"),
+    ("leave a failed repair's findings open for a later round",
+     "if (unjudged) notSettled.push(...ids)",
+     "if (false) notSettled.push(...ids)"),
+    ("count only the kept groups' findings as fixed",
+     "const fixed = uniq(fix.fixed || []).filter(id => keptIds.has(id))",
+     "const fixed = uniq(fix.fixed || [])"),
+    ("never leave a finding both fixed and for a person",
+     ".filter(id => !fixed.includes(id) && !refutedIds.includes(id))",
+     ".filter(id => !refutedIds.includes(id))"),
     ("fail the fix step when two groups share a file",
      "uniq(files.filter((x, i) => files.indexOf(x) !== i))",
      "[]"),

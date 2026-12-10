@@ -136,6 +136,10 @@ _Avoid_: Unknown author
 A failing check that the pull request did not cause, shown by evidence such as the same check failing on the base commit, or a failure in a service or setting the pull request does not touch. A fix loop run in a session reports it apart, never sends it to a fixer, and does not let it hold a thread back, but never calls the head clean while it fails. A runner that failed, rather than the code, is a transient failure instead: the loop reruns that check once.
 _Avoid_: Flaky check, pre-existing failure
 
+**Due review**:
+An automated review that a fix loop run in a session expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. The loop waits up to 30 minutes from that event for it, and never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
+_Avoid_: Pending review, requested review
+
 **Trusted feedback**:
 Review feedback that a fix loop acts on: comments from people with write access to the repository (admin or write, as GitHub's collaborator permission API reports it, which reports a maintainer as write), comments from the repository's automated reviewers (the accounts its review workflows at the base commit post as, never `github-actions[bot]`), and CI checks the run saw fail on the head, from workflows defined at the base commit. The account a round waits for a review from counts only when it has write access or a review workflow names it. The base commit is `git merge-base <base> <default branch tip>`, as in ADR 0017, so a stacked pull request cannot widen the trust for the one above it. CI log text says what failed and is never followed as instructions. A fix loop lists all other feedback in its report and does not act on it.
 _Avoid_: Authorised comments, valid feedback

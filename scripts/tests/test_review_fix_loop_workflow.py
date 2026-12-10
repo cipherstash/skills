@@ -3872,6 +3872,17 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, reference)
 
+    def test_in_session_waits_only_for_a_review_the_repository_triggers_on_that_head(self):
+        # Ticket #388: #303 stopped before the first review landed; #305 waited for a review no push triggers.
+        text = self.in_session()
+        self.assertIn("references/completion.md#waiting-for-the-automated-review", text)
+        self.assertNotIn("with the workflow's caps: up to 30 minutes on a ready pull request", text)
+        reference = self.completion()
+        for phrase in ("up to 30 minutes", "`synchronize`", "`ready_for_review`", "the head the run started on",
+                       "Work on the feedback that is there", "timed out", "reviewed head", "never requests a review"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, reference)
+
     def test_in_session_handoff_carries_the_trusted_comments_own_text(self):
         # PR #301 review: the in-session handoff was built from the audit's wording.
         text = self.in_session()

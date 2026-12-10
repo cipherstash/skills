@@ -12,7 +12,7 @@ Turn a pull request's accumulated review feedback into an audited list of what i
 
 A PR number or URL, from the request or the conversation. Without one, stop: say the audit needs a PR number or URL, and do nothing else.
 
-The outcome is the report. This skill only reads: it never resolves a thread, replies, comments, or pushes, whatever the report finds. Resolving the threads it finds addressed is review-resolve's outcome, and fixing the unresolved ones is review-fix's. When the request names a handoff file path, also write the report to that file, for a next step that runs in another agent.
+The outcome is the report. This skill only reads: it never resolves a thread, replies, comments, or pushes, whatever the report finds. Resolving the threads it finds addressed is review-resolve's outcome, and fixing the unresolved ones is review-fix's. When the request names a handoff file path, also write the report to that file, for a next step that runs in another agent. If the caller supplies earlier audit records for the same pull request, reuse their finding ids as the Collate step describes.
 
 ## Steps
 

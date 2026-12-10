@@ -10,11 +10,12 @@ A finding from an unverified author, one that needs a person's decision the audi
 
 ## The assignment
 
-Make one git worktree for the round, outside the person's checkout, detached at the audited head: `git worktree add --detach <path> <audited head>`. That is the sha the audit report names, never a later head of the branch. Write the assignment to `.scratch/review-fix-loop/pr-<number>/fix-r<round>.json` in that worktree, as a JSON object in the shape `review-fix`'s "An assignment" section gives:
+Make one git worktree for the round, outside the person's checkout, detached at the audited head: `git worktree add --detach <path> <audited head>`. That is the sha the audit report names, never a later head of the branch. Write the assignment to `.scratch/review-fix-loop/pr-<number>/<run>/fix-r<round>.json` in that worktree, as a JSON object in the shape `review-fix`'s "An assignment" section gives:
 
 - `ids`: every eligible finding's stable id from the audit, unchanged;
 - `findings`: for each id, its location, severity, the audit's evidence, its source links in `source`, and, as its `claim`, the body of each source comment as `gh api` (REST) reads it from GitHub, never the audit's wording;
-- `pr`, `headBranch`, `remote` and `sha`: the pull request, its head branch, the remote that branch is pushed to (the fork's for a pull request from a fork), and the audited head.
+- `pr`, `headBranch`, `remote` and `sha`: the pull request, its head branch, the remote that branch is pushed to (the fork's for a pull request from a fork), and the audited head;
+- `agents`: the session budget available to the fix lead and its delegates, as described in [Refutations and the agent budget](refutations.md#the-agent-budget).
 
 Run `company-skills:review-fix` once in that worktree with the file's path. It owns the round's fix workers: it groups the findings, verifies each one, writes the regression tests, starts and checks its delegates, and recovers an entry a delegate dropped. The run starts no other fixer beside it.
 

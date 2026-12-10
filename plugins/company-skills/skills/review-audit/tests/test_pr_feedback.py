@@ -242,6 +242,19 @@ class PrFeedbackTest(unittest.TestCase):
                 self.assertLessEqual(before, when)
                 self.assertLessEqual(when, datetime.now(timezone.utc))
 
+    def test_resolver_accepts_the_audit_fetch_time(self) -> None:
+        resolver = SCRIPT.parents[2] / "review-resolve" / "scripts" / "resolve_threads.py"
+        result = self.run_script("7")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        audit = json.loads(result.stdout)
+        check = subprocess.run(
+            [sys.executable, "-I", str(resolver), "7", "--head", audit["pr"]["headRefOid"],
+             "--api", audit["api"], "--since", audit["fetchedAt"]],
+            capture_output=True, text=True, env=self.env,
+        )
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertEqual(json.loads(check.stdout)["results"], [])
+
     def permission_calls(self) -> list[list[str]]:
         return [c for c in self.calls() if any("/collaborators/" in a for a in c)]
 

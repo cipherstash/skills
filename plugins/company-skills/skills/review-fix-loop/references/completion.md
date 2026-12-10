@@ -12,7 +12,7 @@ At each audit, read with `gh api` (REST), for the audited head:
 
 ## Merge conflict
 
-When `mergeable` is `false` or `mergeable_state` is `dirty`, the pull request conflicts with its base. GitHub runs no `pull_request` workflow on it, so no CI can run and no fix can count as fixed. The run resolves what the audit found addressed, fixes nothing, and stops with `merge conflict`. The report and the summary comment say CI could not run because of the conflict, and that a person needs to resolve it. The run never merges or rebases the base itself to clear a conflict. Its result is `partial`.
+When `mergeable` is `false` or `mergeable_state` is `dirty`, the pull request conflicts with its base. GitHub starts no `pull_request` workflow on the conflicted head. Existing checks on that head, including any runs from `push`, can still support resolution. Resolve only the threads step 2 keeps after its trust and CI checks, fix nothing, and stop with `merge conflict`. The report and the summary comment say the conflict prevented pull request CI from starting and that a person needs to resolve it. The run never merges or rebases the base itself to clear a conflict. Its result is `partial`.
 
 ## A failing check
 

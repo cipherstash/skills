@@ -113,11 +113,11 @@ The unit of work a fix loop repeats: audit the feedback on the pull request's he
 _Avoid_: Iteration, pass, cycle
 
 **Finding id**:
-The id a review audit gives one distinct claim, the same on every run: the URL fragment of the claim's oldest source comment and the claim's place in that comment, such as `discussion_r123/2`. A failing check that a fix loop run in a session sends to its fixer has no comment, so the loop gives it the id `check:<check name>`. A fix loop carries it from the audit through the fix, the resolution and the report.
+The id a review audit gives one distinct claim and reuses from earlier audit records. For a new claim it uses the URL fragment of the claim's oldest source comment and a slug naming the claim, such as `discussion_r123/stale-checkout`. A failing check that a fix loop run in a session sends to its fixer has no comment, so the loop gives it the id `check:<check name>`. A fix loop carries it from the audit through the fix, the resolution and the report.
 _Avoid_: F-number, ledger number
 
 **Assignment**:
-The findings a fix loop sends to one `review-fix` run for a round: their finding ids, each source comment's text as GitHub holds it, the pull request and its branch, and the audited head, with a worktree detached at that head. `review-fix` returns one outcome for every id in it: fixed, refuted, needs-decision or blocked.
+The findings a fix loop sends to one `review-fix` run for a round: their finding ids, each source comment's text as GitHub holds it, the pull request, its branch and push remote, the audited head, and the `agents` budget, with a worktree detached at that head. `review-fix` returns one outcome for every id in it: fixed, refuted, needs-decision or blocked.
 _Avoid_: Handoff (alone), batch, work order
 
 **Integration agent**:

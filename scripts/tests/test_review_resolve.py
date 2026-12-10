@@ -167,7 +167,8 @@ class ReviewAuditFindingRecordTest(unittest.TestCase):
 
     def test_ids_are_stable_across_runs(self):
         self.assertNotIn("(F1, F2, …)", self.collate)
-        self.assertIn("the same id on every run", self.collate)
+        self.assertIn("reuse the prior id", self.collate)
+        self.assertIn("Never key by position", self.collate)
         self.assertIn("URL fragment", self.collate)
 
     def test_permissions_are_read_when_the_request_asks_for_provenance(self):

@@ -115,7 +115,7 @@ function canned(label, prompt) {
   // agent keeps every verdict it is given.
   if (label.startsWith('feedback gather')) {
     const entries = tallied(round(label)).map(([f]) => ({ id: f.id, sources: [f.key], text: 'claim ' + f.id }));
-    return { headSha: 'h' + (round(label) - 1), api: 'graphql', groups: entries.length ? [{ entries }] : [], tallies: 'none',
+    return { headSha: 'h' + (round(label) - 1), api: 'graphql', fetchedAt: '2026-12-10T04:05:06Z', groups: entries.length ? [{ entries }] : [], tallies: 'none',
              decisions: [], deviations: [] };
   }
   if (label.startsWith('feedback verify')) {
@@ -323,7 +323,7 @@ def audit(head, *unresolved, ci="passed", failing=None, addressed=(), needs_deci
 
 def gathered(head, *groups):
     """The audit's gather agent's result: each group a list of entry ids, each entry from comment k<id>."""
-    return {"headSha": head, "api": "graphql", "tallies": "none", "decisions": [], "deviations": [],
+    return {"headSha": head, "api": "graphql", "fetchedAt": "2026-12-10T04:05:06Z", "tallies": "none", "decisions": [], "deviations": [],
             "groups": [{"entries": [{"id": id, "sources": [comment_key("k" + id)], "text": "claim " + id}
                                     for id in group]} for group in groups]}
 
@@ -1965,6 +1965,13 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(slots_helper(SCRIPT), slots_helper(IMPLEMENT_TICKETS))
 
     # --- The audit's agents (#369) ----------------------------------------------------------------
+
+    def test_tally_uses_the_actual_feedback_fetch_time(self):
+        feedback = gathered("h0")
+        feedback["fetchedAt"] = "2026-12-10T12:03:47Z"
+        r = run({"feedback gather r1": feedback})
+        self.assertIn("fetched at", prompt(r, "audit r1"))
+        self.assertIn(feedback["fetchedAt"], prompt(r, "audit r1"))
 
     def test_the_audit_starts_one_verify_agent_per_group_between_the_gather_and_the_tally(self):
         r = run({"feedback gather r1": gathered("h0", ["F1", "F2"], ["F3"], ["F4"])})

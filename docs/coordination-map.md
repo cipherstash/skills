@@ -162,12 +162,13 @@ flowchart TD
     PU --> WT["Session waits for CI and the review"]
   end
   WT -->|next round, on the new head| A
+  PU -->|no push, checked refutation still pending| A
   Round -->|stop| RR["Run report, then the summary comment"]
 ```
 
 ## review-audit and review-fix
 
-These skills have only the in-session route. The session starts one delegate per group with the Agent tool, at most three in one parallel batch, and fewer when a caller such as `review-fix-loop` names an agent limit. Then it checks their work. A workflow agent has no Agent tool, so the skill would work its groups in turn by itself. `review-fix-loop` runs neither skill whole, in its audit or its fix step, so it never takes that fallback.
+These skills have only the in-session route. The session starts one delegate per group with the Agent tool, at most three in one parallel batch, and fewer when a caller such as `review-fix-loop` names an agent limit. Then it checks their work. A workflow agent has no Agent tool, so the skill would work its groups in turn by itself. The workflow route of `review-fix-loop` runs neither skill whole, so it never takes that fallback.
 
 ### review-audit
 

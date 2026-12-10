@@ -377,7 +377,7 @@ const VERDICT = { type: 'string', enum: ['unresolved', 'addressed', 'refuted', '
 const GATHER_SCHEMA = {
   type: 'object',
   properties: {
-    headSha: STR, api: STR, tallies: STR,
+    headSha: STR, api: STR, fetchedAt: STR, tallies: STR,
     groups: {
       type: 'array',
       items: {
@@ -390,7 +390,7 @@ const GATHER_SCHEMA = {
     },
     error: STR, decisions: STRS, deviations: STRS,
   },
-  required: ['headSha', 'api', 'tallies', 'groups', 'decisions', 'deviations'],
+  required: ['headSha', 'api', 'fetchedAt', 'tallies', 'groups', 'decisions', 'deviations'],
 }
 const VERIFY_SCHEMA = {
   type: 'object',
@@ -1714,8 +1714,8 @@ ${RULES}
    and say so in deviations: the next round's audit picks these threads up.
 2. Run \`company-skills:review-resolve\` on PR #${pr.number} with the handoff file \`${auditFile}\`: that is the audit's own
    report on ${audit.headSha}. Resolve only the threads listed at the end of this prompt, all of which that report lists as
-   addressed. Resolve no other thread, and reply to no refuted thread. If review-resolve finds the report is not current,
-   do not run review-audit: resolve nothing, and say why in deviations.
+   addressed. Resolve no other thread, and reply to no refuted thread. If the report has no fetched at time or
+   review-resolve finds it is not current, do not run review-audit: resolve nothing, and say why in deviations.
 3. For each thread review-resolve resolved, post one reply under the thread's first comment: the thread's "reply"
    text below, unchanged, which names its fixing commit or says the audit found none. This step may be a rerun of
    one that already posted some replies: read your own login with \`gh api user --jq .login\` and the pull request's
@@ -1777,8 +1777,9 @@ ${RULES}
    run last saw it). Then group its entries as the Group section of that file says. Verify nothing: other agents
    verify each group. ${ONE_JOB}
 
-Return "headSha", the full head commit (pr.headRefOid); "api", the JSON's api; "tallies", the tallies of items
-that carry no finding; and "groups": each group's "entries" in ledger order, each with its "id", its "sources"
+Return "headSha", the full head commit (pr.headRefOid); "api", the JSON's api; "fetchedAt", the JSON's exact
+fetchedAt; "tallies", the tallies of items that carry no finding; and "groups": each group's "entries" in ledger
+order, each with its "id", its "sources"
 (the URLs of the comments it comes from) and its "text": everything the ledger records for the entry, verbatim.`, {
     label: stepLabel('feedback gather', round), phase: 'Round', model: OPUS, schema: GATHER_SCHEMA,
   })
@@ -1797,8 +1798,9 @@ again and change no verdict. Keep each entry's id: list every entry once, under 
 split, merge or rename entries, whoever wrote their comments. Leave out only an entry whose checked verdict is
 refuted. Any other id means a failed tally, except a failing check you add. ${ONE_JOB}
 Write the report in the sections, and with the opening, that the Sections part of
-${REVIEW_AUDIT_FILE('references/sections.md')} gives, and end it with the next steps its Next steps part names,
-from these entries, verdicts and tallies (the JSON's api was ${JSON.stringify(gather.api)}):
+${REVIEW_AUDIT_FILE('references/sections.md')} gives, and end it with the steps its Next steps part names.
+Copy the fetch time exactly into the report's "fetched at" field: ${JSON.stringify(gather.fetchedAt)}.
+Use these entries, verdicts and tallies (the JSON's api was ${JSON.stringify(gather.api)}):
 Tallies: ${gather.tallies}
 Entries:
 ${JSON.stringify(gather.groups.flatMap(g => g.entries || []), null, 2)}

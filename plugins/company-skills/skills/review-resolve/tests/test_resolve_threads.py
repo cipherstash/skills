@@ -59,9 +59,11 @@ FAKE_GH = textwrap.dedent(
             if thread == read_fail:
                 sys.stderr.write("HTTP 502: Bad Gateway\n")
                 sys.exit(1)
-            when = newest.get(thread, "2026-01-01T00:00:00Z")
-            print(json.dumps({"data": {"node": {"comments": {"nodes": [
-                {"createdAt": when, "url": "https://github.com/o/r/pull/7#reply-" + thread}]}}}}))
+            raw = newest.get(thread, "2026-01-01T00:00:00Z")
+            items = raw if isinstance(raw, list) else [{"when": raw}]
+            nodes = [{"createdAt": item["when"], "url": "https://github.com/o/r/pull/7#reply-" + thread,
+                      "body": item.get("body", ""), "viewerDidAuthor": item.get("author") == "runner"} for item in items]
+            print(json.dumps({"data": {"node": {"comments": {"nodes": nodes, "pageInfo": {"hasPreviousPage": False}}}}}))
             sys.exit(0)
         if thread == fail_id:
             sys.stderr.write("GraphQL: Could not resolve to a node with the global id of '%s'\n" % thread)
@@ -69,6 +71,9 @@ FAKE_GH = textwrap.dedent(
         print(json.dumps({"data": {"resolveReviewThread": {"thread": state("isResolved", thread)}}}))
         sys.exit(0)
     path = args[-1]
+    if path == "user":
+        print(json.dumps({"login": "runner"}))
+        sys.exit(0)
     if "/pulls/7/comments?" in path:
         if read_fail:
             sys.stderr.write("HTTP 502: Bad Gateway\n")
@@ -76,8 +81,11 @@ FAKE_GH = textwrap.dedent(
         page = int(path.rsplit("page=", 1)[1])
         roots = [{"id": int(t), "in_reply_to_id": None, "created_at": "2026-01-01T00:00:00Z",
                   "html_url": "https://github.com/o/r/pull/7#discussion_r" + t} for t in ("101", "202", "303")]
-        replies = [{"id": 9000 + i, "in_reply_to_id": int(t), "created_at": when,
-                    "html_url": "https://github.com/o/r/pull/7#reply-" + t} for i, (t, when) in enumerate(newest.items())]
+        replies = [{"id": 9000 + i, "in_reply_to_id": int(t), "created_at": item["when"],
+                    "html_url": "https://github.com/o/r/pull/7#reply-" + t,
+                    "user": {"login": item.get("author", "reviewer")}, "body": item.get("body", "")}
+                   for t, raw in newest.items()
+                   for i, item in enumerate(raw if isinstance(raw, list) else [{"when": raw}])]
         print(json.dumps(roots + replies if page == 1 else []))
         sys.exit(0)
     if path.endswith("/pulls/7"):
@@ -140,7 +148,7 @@ class ResolveThreadsTest(unittest.TestCase):
                                   ("rest", ["101", "202"], {"FAKE_GH_PROXY": "1"})]:
             with self.subTest(api=api):
                 self.log.write_text("")
-                newest = {threads[0]: "2026-03-01T09:59:59Z", threads[1]: "2026-03-01T10:00:01Z"}
+                newest = {threads[0]: "2026-03-01T09:59:50Z", threads[1]: "2026-03-01T10:00:01Z"}
                 result = self.run_script("7", "--head", "abc123", "--api", api, "--since", "2026-03-01T10:00:00Z",
                                          *threads, FAKE_GH_NEWEST=json.dumps(newest), **env)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -149,6 +157,29 @@ class ResolveThreadsTest(unittest.TestCase):
                 self.assertEqual((second["ok"], second["resolved"], second["error"]), (True, False, None))
                 self.assertEqual(second["new_reply"], "https://github.com/o/r/pull/7#reply-" + threads[1])
                 self.assertEqual(len(self.resolve_calls()), 1, "only the thread with no new reply is resolved")
+
+    def test_clock_uncertainty_and_automation_reply_markers(self) -> None:
+        marker = "<!-- review-fix-loop:resolved discussion_r12/thing -->\nFixed."
+        for api, thread, env in [("graphql", "PRRT_a", {}), ("rest", "101", {"FAKE_GH_PROXY": "1"})]:
+            scenarios = [
+                ([{"when": "2026-03-01T10:00:00Z"}], False),
+                ([{"when": "2026-03-01T09:59:59Z"}], False),
+                ([{"when": "2026-03-01T10:00:01Z", "author": "runner", "body": marker}], True),
+                ([{"when": "2026-03-01T10:00:01Z", "author": "reviewer", "body": marker}], False),
+                ([{"when": "2026-03-01T10:00:01Z", "author": "runner", "body": "Wait"}], False),
+                ([{"when": "2026-03-01T10:00:00Z"},
+                  {"when": "2026-03-01T10:00:01Z", "author": "runner", "body": marker}], False),
+            ]
+            for replies, resolves in scenarios:
+                with self.subTest(api=api, replies=replies):
+                    self.log.write_text("")
+                    result = self.run_script("7", "--head", "abc123", "--api", api, "--since",
+                                             "2026-03-01T10:00:00Z", thread,
+                                             FAKE_GH_NEWEST=json.dumps({thread: replies}), **env)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    [only] = json.loads(result.stdout)["results"]
+                    self.assertEqual(only["resolved"], resolves)
+                    self.assertEqual(len(self.resolve_calls()), int(resolves))
 
     def test_since_resolves_nothing_whose_replies_cannot_be_read(self) -> None:
         for api, thread, env in [("graphql", "PRRT_a", {}), ("rest", "101", {"FAKE_GH_PROXY": "1"})]:

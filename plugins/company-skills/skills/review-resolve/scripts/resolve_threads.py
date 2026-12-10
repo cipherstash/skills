@@ -30,10 +30,11 @@ resolved. With no thread ids, it only checks the head and the API.
 
 --since is the audit's fetchedAt from pr_feedback.py, a UTC time such as
 2026-12-10T04:05:06Z. With it, each thread's comments are read before it
-is resolved: over GraphQL the thread's newest comment, over REST the PR's
+is resolved: over GraphQL the thread's recent comments, over REST the PR's
 review comments that reply to the thread's first comment. A thread with a
-comment created after --since is left open, since the audit never read
-that reply, and its result names the reply. A thread whose comments
+comment at or after --since minus five seconds is left open to account for
+clock skew and second-level timestamps. Replies marked as automation replies
+by the authenticated account are ignored. The result names the blocking reply. A thread whose comments
 cannot be read is not resolved, and its call counts as failed.
 
 Writes to stdout:
@@ -47,7 +48,7 @@ Writes to stdout:
            ("graphql" or "ccr"), ok, resolved (true, false, or null when
            the response did not say: the mutation's isResolved, or the
            CCR route's is_resolved), error (the reason for failure, or null),
-           new_reply (the URL of a comment created after --since, when the
+           new_reply (the URL of a potentially unread comment, when the
            thread was left open for it, with ok true and resolved false;
            otherwise null)
 
@@ -63,7 +64,8 @@ import json
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 URL_RE = re.compile(r"^https?://(?P<host>[^/]+)/(?P<owner>[^/]+)/(?P<name>[^/]+)/pull/(?P<number>\d+)")
@@ -71,8 +73,11 @@ GRAPHQL_REFUSED = "GraphQL is not available"
 # The host in an https, ssh://, or scp-style (git@host:owner/name) remote URL.
 REMOTE_HOST_RE = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?(?P<host>[^/:]+)")
 MUTATION = "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
-NEWEST = ("query($id: ID!) { node(id: $id) { ... on PullRequestReviewThread {"
-          " comments(last: 1) { nodes { createdAt url } } } } }")
+RECENT = ("query($id: ID!, $before: String) { node(id: $id) { ... on PullRequestReviewThread {"
+          " comments(last: 100, before: $before) { nodes { createdAt url body viewerDidAuthor }"
+          " pageInfo { hasPreviousPage startCursor } } } } }")
+CLOCK_MARGIN = timedelta(seconds=5)
+OWN_MARKER = re.compile(r"^<!-- (?:review-fix-loop:resolved|review-resolve:refuted) \S+ -->$")
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 PER_PAGE = 100
 
@@ -168,41 +173,80 @@ def rest_replies(pull: PullRef) -> list[dict]:
         page += 1
 
 
-def newer_reply(thread: str, api: str, pull: PullRef, since: datetime, rest_comments: list[dict] | None) -> str | None:
-    """The URL of a comment on the thread created after since, or None. Raises GhError when unreadable."""
-    if api == "graphql":
-        out = gh("api", "graphql", *hostname(pull.host), "-f", f"query={NEWEST}", "-f", f"id={thread}")
+def recent_graphql_pages(thread: str, pull: PullRef) -> Iterator[Iterator[dict]]:
+    """Yield pages in reverse creation order, so the caller can stop at the cutoff."""
+    args = ("api", "graphql", *hostname(pull.host), "-f", f"query={RECENT}", "-f", f"id={thread}")
+    cursor = None
+    while True:
+        out = gh(*args, *(("-f", f"before={cursor}") if cursor else ()))
         comments = dig(out, "data", "node", "comments", "nodes")
         if not isinstance(comments, list):
             raise GhError(f"GitHub returned no comments for thread {thread}")
-        comments = [{"created": c.get("createdAt"), "url": c.get("url")} for c in comments]
+        yield reversed(comments)
+        page = dig(out, "data", "node", "comments", "pageInfo")
+        if not dig(page, "hasPreviousPage"):
+            return
+        previous = dig(page, "startCursor")
+        if not isinstance(previous, str) or not previous or previous == cursor:
+            raise GhError(f"unreadable comment page cursor for thread {thread}")
+        cursor = previous
+
+
+def is_recent(value: object, cutoff: datetime) -> bool:
+    try:
+        return utc(str(value)) >= cutoff
+    except ValueError as exc:
+        raise GhError(f"unreadable comment time {value!r}") from exc
+
+
+def own_marker(body: object) -> bool:
+    return isinstance(body, str) and bool(OWN_MARKER.fullmatch(body.partition("\n")[0]))
+
+
+def reply_url(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise GhError("GitHub returned no URL for a recent comment")
+    return value
+
+
+def newer_reply(thread: str, api: str, pull: PullRef, since: datetime,
+                rest_comments: list[dict] | None, login: str | None) -> str | None:
+    """Return a potentially unread reply's URL, or raise GhError when unreadable."""
+    # Second-granular timestamps and a slightly fast client clock can hide a new reply.
+    cutoff = since - CLOCK_MARGIN
+    if api == "graphql":
+        for page in recent_graphql_pages(thread, pull):
+            for comment in page:
+                if not is_recent(comment.get("createdAt"), cutoff):
+                    return None
+                if not (comment.get("viewerDidAuthor") is True and own_marker(comment.get("body"))):
+                    return reply_url(comment.get("url"))
     else:
-        comments = [{"created": c.get("created_at"), "url": c.get("html_url")} for c in rest_comments or []
-                    if str(c.get("id")) == thread or str(c.get("in_reply_to_id")) == thread]
-    for comment in comments:
-        try:
-            created = utc(str(comment["created"]))
-        except ValueError as exc:
-            raise GhError(f"unreadable comment time {comment['created']!r}") from exc
-        if created > since:
-            return comment["url"]
+        for comment in rest_comments or []:
+            if str(comment.get("id")) != thread and str(comment.get("in_reply_to_id")) != thread:
+                continue
+            if is_recent(comment.get("created_at"), cutoff):
+                if not (login and dig(comment, "user", "login") == login and own_marker(comment.get("body"))):
+                    return reply_url(comment.get("html_url"))
     return None
 
 
+def thread_result(thread: str, route: str, *, resolved: bool | None = None,
+                  error: str | None = None, new_reply: str | None = None) -> dict:
+    return {"thread": thread, "route": route, "ok": error is None, "resolved": resolved,
+            "error": error, "new_reply": new_reply}
+
+
 def resolve(thread: str, api: str, pull: PullRef, since: datetime | None = None,
-            rest_comments: list[dict] | GhError | None = None) -> dict:
+            rest_comments: list[dict] | None = None, login: str | None = None) -> dict:
     route = "graphql" if api == "graphql" else "ccr"
     if since is not None:
         try:
-            if isinstance(rest_comments, GhError):
-                raise rest_comments
-            reply = newer_reply(thread, api, pull, since, rest_comments)
+            reply = newer_reply(thread, api, pull, since, rest_comments, login)
         except GhError as exc:
-            return {"thread": thread, "route": route, "ok": False, "resolved": None,
-                    "error": f"cannot read the thread's replies: {exc}", "new_reply": None}
+            return thread_result(thread, route, error=f"cannot read the thread's replies: {exc}")
         if reply:
-            return {"thread": thread, "route": route, "ok": True, "resolved": False, "error": None,
-                    "new_reply": reply}
+            return thread_result(thread, route, resolved=False, new_reply=reply)
     try:
         if route == "graphql":
             out = gh("api", "graphql", *hostname(pull.host), "-f", f"query={MUTATION}", "-f", f"id={thread}")
@@ -212,13 +256,10 @@ def resolve(thread: str, api: str, pull: PullRef, since: datetime | None = None,
                      f"repos/{pull.owner}/{pull.name}/pulls/{pull.number}/ccr/comments/{thread}/resolve")
             resolved = dig(out, "is_resolved")
     except GhError as exc:
-        return {"thread": thread, "route": route, "ok": False, "resolved": None, "error": str(exc),
-                "new_reply": None}
+        return thread_result(thread, route, error=str(exc))
     if resolved is False:
-        return {"thread": thread, "route": route, "ok": False, "resolved": False,
-                "error": "GitHub reported that the thread is still open", "new_reply": None}
-    return {"thread": thread, "route": route, "ok": True,
-            "resolved": resolved if isinstance(resolved, bool) else None, "error": None, "new_reply": None}
+        return thread_result(thread, route, resolved=False, error="GitHub reported that the thread is still open")
+    return thread_result(thread, route, resolved=resolved if isinstance(resolved, bool) else None)
 
 
 def head_matches(head: str, audited: str) -> bool:
@@ -267,13 +308,23 @@ def main(argv: list[str]) -> int:
     pull = PullRef(match["host"], match["owner"], match["name"], match["number"])
     results = []
     if not (stale or api_mismatch):
-        rest_comments: list[dict] | GhError | None = None
+        rest_comments = None
+        login = None
+        read_error = None
         if since is not None and api == "rest" and args.threads:
             try:
                 rest_comments = rest_replies(pull)
             except GhError as exc:
-                rest_comments = exc
-        results = [resolve(t, api, pull, since, rest_comments) for t in args.threads]
+                read_error = f"cannot read the thread's replies: {exc}"
+            if rest_comments is not None and any(own_marker(c.get("body")) for c in rest_comments):
+                try:
+                    login = dig(gh("api", *hostname(pull.host), "user"), "login")
+                except GhError:
+                    pass  # With no verified identity, even a marked reply holds its thread open.
+        if read_error:
+            results = [thread_result(t, "ccr", error=read_error) for t in args.threads]
+        else:
+            results = [resolve(t, api, pull, since, rest_comments, login) for t in args.threads]
     json.dump({"pr": url, "api": api, "head": head, "stale": stale, "api_mismatch": api_mismatch,
                "results": results}, sys.stdout, indent=2)
     print()

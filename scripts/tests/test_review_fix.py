@@ -96,6 +96,16 @@ class ReviewFixTest(unittest.TestCase):
         self.assertIn("every assigned id", report)
         self.assertRegex(self.skill, r"(?i)missing from a delegate's return goes back to it once")
 
+    def test_keeps_within_the_callers_agent_budget(self):
+        # Ticket #386: the fix lead holds one of the caller's slots, so its delegates take at most the rest.
+        # With one slot it works alone, and its refutations are provisional until someone else checks them.
+        assignment = flat(self.skill[self.skill.index("## An assignment"):self.skill.index("## Steps")])
+        self.assertIn("`agents`", assignment)
+        self.assertIn("`agents` minus one", assignment)
+        self.assertIn("`provisional`", assignment)
+        report = flat(self.skill[self.skill.index("**Report.**"):])
+        self.assertIn("`provisional`", report)
+
     def test_verifies_the_defect_apart_from_its_suggested_remedy(self):
         brief = flat((FIX / "references" / "delegate-brief.md").read_text(encoding="utf-8"))
         self.assertIn("Verify the defect, not the suggested fix", brief)

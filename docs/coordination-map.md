@@ -4,10 +4,10 @@ Some published skills coordinate other agents rather than doing all the work the
 
 A skill can run by two routes:
 
-- **Workflow route.** In Claude Code, a typed command starts a Workflow script. The script is JavaScript that starts each agent with `agent()`. An agent the script starts cannot start agents of its own: it has no Agent tool. So in a workflow, only the script can run agents side by side.
+- **Workflow route.** In Claude Code, a typed command starts a workflow script. The script is JavaScript that starts each workflow agent with `agent()`. A workflow agent cannot start agents of its own: it has no Agent tool. So in a workflow, only the script can run agents side by side.
 - **In-session route.** Without the Workflow tool, as in Codex, or when the model picks the skill, the session runs the steps. A session with the Agent tool can start delegates itself.
 
-The decision that the script starts every agent in a workflow is being recorded as an amendment to [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) in [#366](https://github.com/cipherstash/skills/issues/366). The work to get there is spec [#367](https://github.com/cipherstash/skills/issues/367).
+[ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md) records that in a workflow, the script starts every agent. Spec [#367](https://github.com/cipherstash/skills/issues/367) brings `review-fix-loop` in line with it.
 
 When a pull request changes which agents a coordinating skill starts, it updates that skill's diagram here, as [CONTRIBUTING.md](../CONTRIBUTING.md#contributing-skills) says.
 
@@ -23,7 +23,7 @@ When a pull request changes which agents a coordinating skill starts, it updates
 ## How to read the diagrams
 
 - A box is one agent. Its label names the skill or brief it follows.
-- A box with double side bars is another workflow that the script runs with `workflow()`. A workflow run that way cannot run another workflow: nesting goes one level only.
+- A box with double side bars is a nested workflow: another workflow script that the script runs with `workflow()`. A nested workflow cannot run another one: nesting goes one level only.
 - "own worktree" means the agent works in a git worktree of its own, made for it by the workflow runtime or by the session.
 - "× group" means one agent for each group, started at the same time, up to the agent cap.
 - A box with a dashed red border is not built yet. Its label names the issue that builds it.
@@ -37,7 +37,7 @@ When a pull request changes which agents a coordinating skill starts, it updates
 | `review-fix-loop`'s audit is one agent that runs `review-audit` whole, so it verifies every group by itself, one after another. | [#369](https://github.com/cipherstash/skills/issues/369) |
 | `review-fix-loop`'s fix step is one agent that runs `review-fix` whole, so it verifies and fixes every group by itself, one after another. | [#370](https://github.com/cipherstash/skills/issues/370) |
 | `review-fix` does not check the evidence behind a delegate's "refuted" verdict. | [#346](https://github.com/cipherstash/skills/issues/346) |
-| implement-tickets' review is one agent that runs each review skill whole. It should run `review-pr`'s workflow. | [#327](https://github.com/cipherstash/skills/issues/327), after [#366](https://github.com/cipherstash/skills/issues/366) |
+| implement-tickets' review is one agent that runs each review skill whole. It should run `review-pr`'s workflow script ([ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md)). | [#327](https://github.com/cipherstash/skills/issues/327) |
 
 ## implement-tickets
 
@@ -70,7 +70,7 @@ flowchart TD
   FP --> T
   subgraph T["Each ticket, at the same time as the others"]
     B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent"]
-    PR --> RV[["workflow(): review-pr<br/>#327, after #366"]]
+    PR --> RV[["workflow(): review-pr<br/>#327"]]
     RV --> W["Wait agent, up to waitRounds times"]
     W --> FL[["workflow(): review-fix-loop<br/>given agents k, keeps k slots: #368"]]
   end
@@ -176,7 +176,7 @@ flowchart TD
 
 ## review-audit and review-fix
 
-These skills have only the in-session route. The session starts one delegate per group with the Agent tool, at most three in one parallel batch. Then it checks their work. In a workflow agent there is no Agent tool, so the skill works its groups in turn by itself. That fallback is the gap [#369](https://github.com/cipherstash/skills/issues/369) and [#370](https://github.com/cipherstash/skills/issues/370) close for `review-fix-loop`.
+These skills have only the in-session route. The session starts one delegate per group with the Agent tool, at most three in one parallel batch. Then it checks their work. A workflow agent has no Agent tool, so the skill works its groups in turn by itself. That fallback is the gap [#369](https://github.com/cipherstash/skills/issues/369) and [#370](https://github.com/cipherstash/skills/issues/370) close for `review-fix-loop`.
 
 ### review-audit
 
@@ -206,7 +206,7 @@ flowchart LR
 
 ## review-pr
 
-`review-pr` is planned in [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) and not built yet. Issue [#366](https://github.com/cipherstash/skills/issues/366) amends that ADR so `review-pr` comes with a workflow script. Issue [#327](https://github.com/cipherstash/skills/issues/327) builds the script and runs it from implement-tickets. The diagram below is the planned workflow route. In a session, the session starts the same agents with the Agent tool.
+`review-pr` is planned in [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) and not built yet. [ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md) amends that ADR so `review-pr` comes with a workflow script. Issue [#327](https://github.com/cipherstash/skills/issues/327) builds the script and runs it from implement-tickets. The diagram below is the planned workflow route. In a session, the session starts the same agents with the Agent tool.
 
 ```mermaid
 flowchart TD

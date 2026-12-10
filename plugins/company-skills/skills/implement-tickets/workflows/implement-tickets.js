@@ -1,7 +1,7 @@
 export const meta = {
   name: 'implement-tickets',
   description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a wait for CI, then the review-fix-loop workflow on each PR, then a run report',
-  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
+  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, skillsDir, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
     { title: 'Feature PR', detail: 'with more than one ticket, the feature branch with an empty first commit, and its draft feature PR into the default branch, before any build' },
@@ -27,6 +27,8 @@ export const meta = {
 //                 The installed workflows/review-fix-loop.js is outside Workflow's readable directories.
 //                 The Fix phase runs it as a nested workflow on each PR, so every PR is fixed under the
 //                 fix loop's rules (ADR 0014).
+//   skillsDir     absolute path of the company-skills skills directory (required unless planOnly). Passed to
+//                 each fix loop, whose agents read review-audit's and review-fix's files from it.
 //   repo          owner/name (default: the repository of the working directory)
 //   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 3, as the fix loop's)
 //   waitRounds    times to wait for CI before the fix loop (default 3); also passed to the fix loop, when
@@ -59,6 +61,10 @@ if (!Number.isInteger(MAX_FIX_ROUNDS) || MAX_FIX_ROUNDS < 1) {
 }
 if (!A.fixLoop && !A.planOnly) {
   throw new Error('implement-tickets needs args.fixLoop (the absolute path of the review-fix-loop.js that review-fix-loop\'s scripts/stage-workflows.sh staged)')
+}
+// The fix loop's agents read review-audit's and review-fix's files from the company-skills skills directory.
+if ((A.skillsDir != null || !A.planOnly) && !absolutePath(A.skillsDir)) {
+  throw new Error(`implement-tickets needs args.skillsDir to be the absolute path of the company-skills skills directory, not ${JSON.stringify(A.skillsDir)}`)
 }
 const WAIT_ROUNDS = A.waitRounds ?? 3
 // Checked here, before any build, as the fix loop checks it: a bad value would otherwise fail every PR's
@@ -826,7 +832,7 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
 
     // Fix: the fix loop works the PR's feedback through, round after round, under its own rules.
     // Always a URL: a bare number would be read against the checkout's repository, which may not be REPO.
-    const loopArgs = { pr: pr.url || `https://github.com/${REPO}/pull/${pr.number}`, rounds: MAX_FIX_ROUNDS }
+    const loopArgs = { pr: pr.url || `https://github.com/${REPO}/pull/${pr.number}`, skillsDir: A.skillsDir, rounds: MAX_FIX_ROUNDS }
     if (A.waitRounds !== undefined) loopArgs.waitRounds = A.waitRounds
     let loop = null
     try {

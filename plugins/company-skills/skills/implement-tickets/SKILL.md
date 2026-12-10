@@ -21,6 +21,7 @@ The repository's [coordination map](https://github.com/cipherstash/skills/blob/m
    Claude Code fills in `${CLAUDE_SKILL_DIR}` with this skill's installed directory, which is also the "Base directory for this skill" shown when it loads. The staging command below uses only these installed scripts.
 2. Build `args` from the command's arguments:
    - `fixLoop` is always `<printed directory>/review-fix-loop.js` from step 3;
+   - `skillsDir` is always the absolute path of the company-skills skills directory: `${CLAUDE_SKILL_DIR}` without its last segment, `/implement-tickets`. The run passes it to each fix loop, whose agents read `review-audit`'s and `review-fix`'s files from it;
    - a bare number is `spec`;
    - `plan` sets `planOnly: true`;
    - `tickets 12,13` sets `tickets: [12, 13]`;

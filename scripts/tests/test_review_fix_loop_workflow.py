@@ -29,6 +29,8 @@ NODE = shutil.which("node")
 # It also sets SELF_TEST_ENV to its own process id, so a SOURCE_ENV left set in a shell fails loudly
 # instead of running every scenario against a mutated copy.
 SOURCE_ENV = "REVIEW_FIX_LOOP_MUTATED_SCRIPT"
+# The company-skills skills directory the scenarios pass as args.skillsDir.
+SKILLS = "/plugins/company-skills/skills"
 SELF_TEST_ENV = "REVIEW_FIX_LOOP_SELF_TEST_PID"
 
 # The stub runtime. SCENARIO is a JSON object:
@@ -223,7 +225,7 @@ def wrap(source):
 def run(overrides=None, permissions=None, review_agents=None, comment_authors=None, throws=None, comment_bodies=None,
         **args):
     source = wrap(script_under_test().read_text())
-    scenario = {"args": {"pr": 7, **args}, "overrides": overrides or {}}
+    scenario = {"args": {"pr": 7, "skillsDir": SKILLS, **args}, "overrides": overrides or {}}
     if permissions is not None:
         scenario["permissions"] = permissions
     if review_agents is not None:
@@ -1624,8 +1626,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             self.assertIn('stop and say why in "error"', text, label)
         for label in ("verdicts r1 g1", "group fix r1 g2", "group fix r1 g2 again"):
             text = prompt(r, label)
-            self.assertIn("references/delegate-brief.md", text, label)
-            self.assertIn("only to learn its base directory", text, label)
+            self.assertIn(f"{SKILLS}/review-fix/references/delegate-brief.md", text, label)
             self.assertIn("this prompt's worktree and scratch-branch rules replace those two lines", text, label)
             self.assertIn("Every other part of the brief applies", text, label)
         self.assertIn("Batch: verify", prompt(r, "verdicts r1 g1"))
@@ -1716,6 +1717,25 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             r = run(rounds=bad)
             self.assertIn("args.rounds", r["error"], bad)
             self.assertEqual(r["calls"], [])
+
+    def test_a_missing_or_relative_skills_dir_stops_before_any_agent(self):
+        for bad in (None, "", "skills", 3):
+            with self.subTest(skillsDir=bad):
+                r = run(skillsDir=bad)
+                self.assertIn("args.skillsDir", r["error"] or "")
+                self.assertEqual(r["calls"], [])
+
+    def test_prompts_name_the_skills_files_by_absolute_path_and_load_no_skill(self):
+        # The script is given the company-skills skills directory, so no agent loads a skill to find its files:
+        # loading a SKILL.md would also bring its in-session text into the agent's context.
+        audited = run({"feedback gather r1": gathered("h0", ["F1"]), "feedback verify r1 g1": verified(("F1", "refuted"))})
+        self.assertIn(f"{SKILLS}/review-audit/references/verify-brief.md", prompt(audited, "feedback verify r1 g1"))
+        fixed = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                     "verdicts r1 g1": self.refuting("F1")})
+        self.assertIn(f"{SKILLS}/review-fix/references/delegate-brief.md", prompt(fixed, "verdicts r1 g1"))
+        for c in audited["calls"] + fixed["calls"]:
+            with self.subTest(c["label"]):
+                self.assertNotIn("Skill tool", c["prompt"])
 
     def test_a_bad_agents_value_stops_before_any_agent(self):
         for bad in (0, -1, 1.5, "4", True, [2]):
@@ -3360,6 +3380,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
     def test_skill_passes_short_arguments_and_stops_without_a_pull_request(self):
         text = " ".join(self.SKILL.read_text().split())
         self.assertIn("`rounds <n>` sets `rounds`", text)
+        self.assertIn("`skillsDir` is always the absolute path of the company-skills skills directory", text)
         self.assertIn("With no pull request number or URL, stop", text)
         self.assertIn("or the host has no Workflow tool, as in Codex, never call the Workflow tool", text)
 

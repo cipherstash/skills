@@ -16,6 +16,7 @@ The steps below are for the typed command in Claude Code.
 
 1. Use the workflow shipped at `${CLAUDE_SKILL_DIR}/workflows/review-fix-loop.js`. Claude Code expands `${CLAUDE_SKILL_DIR}` to the installed skill directory.
 2. Build `args` from the command's arguments. They carry short values only:
+   - `skillsDir` is always the absolute path of the company-skills skills directory: `${CLAUDE_SKILL_DIR}` without its last segment, `/review-fix-loop`. The workflow's agents read `review-audit`'s and `review-fix`'s files from it, and the script refuses a path that is not absolute;
    - a bare number or a pull request URL is `pr`;
    - `rounds <n>` sets `rounds`, the round cap. Leave it out for the default of 3.
    - `waits <n>` sets `waitRounds`, how many times a round that waits for CI only waits while CI is still running: a round on a draft, in a repository with no automated reviewer, with an untrusted `reviewer` account, or whose draft state was not read. Leave it out for the default of 3.

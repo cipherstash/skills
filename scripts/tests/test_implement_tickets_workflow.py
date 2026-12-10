@@ -18,6 +18,7 @@ SKILL_DIR = ROOT / "plugins" / "company-skills" / "skills" / "implement-tickets"
 SCRIPT = SKILL_DIR / "workflows" / "implement-tickets.js"
 NODE = shutil.which("node")
 FIX_LOOP = "/skills/review-fix-loop/workflows/review-fix-loop.js"
+SKILLS = "/plugins/company-skills/skills"
 
 # The stub runtime. SCENARIO is a JSON object:
 #   args       the workflow's args
@@ -153,7 +154,7 @@ def run(ticket_list, blocker_states=(), overrides=None, plan_extra=None, **extra
     body = SCRIPT.read_text().replace("export const meta", "const meta", 1)
     source = HARNESS.replace("/*SCRIPT*/", body)
     scenario = {
-        "args": {"spec": 1, "fixLoop": FIX_LOOP, **extra_args},
+        "args": {"spec": 1, "fixLoop": FIX_LOOP, "skillsDir": SKILLS, **extra_args},
         "plan": {**plan(ticket_list, blocker_states), **(plan_extra or {})},
         "overrides": overrides or {},
     }
@@ -846,6 +847,17 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(args["fix loop #2"]["pr"], "https://example.test/pr/2")
         self.assertEqual(args["fix loop #3"]["pr"], "https://example.test/pr/3")
         self.assertEqual(args["fix loop #2"]["rounds"], 3)
+        self.assertEqual(args["fix loop #2"]["skillsDir"], SKILLS)
+
+    def test_a_run_without_an_absolute_skills_dir_stops_before_any_work(self):
+        # The fix loop needs the company-skills skills directory, so a run that would reach it stops first.
+        for bad in (None, "skills"):
+            with self.subTest(skillsDir=bad):
+                r = run([ticket(2)], skillsDir=bad)
+                self.assertIn("args.skillsDir", r["error"] or "")
+                self.assertEqual(r["calls"], [])
+        r = run([ticket(2)], skillsDir=None, planOnly=True)
+        self.assertIsNone(r["error"])
 
     def test_the_fix_loop_runs_after_the_independent_review(self):
         r = run([ticket(2)])
@@ -1307,6 +1319,7 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         # so the skill resolves the sibling skill's script and passes its absolute path as fixLoop.
         text = " ".join(self.SKILL.read_text().split())
         self.assertIn("`fixLoop`", text)
+        self.assertIn("`skillsDir`", text)
         self.assertIn("${CLAUDE_SKILL_DIR}/../review-fix-loop/workflows/review-fix-loop.js", text)
         self.assertTrue((SKILL_DIR.parent / "review-fix-loop" / "workflows" / "review-fix-loop.js").is_file())
         self.assertIn("`rounds <n>` sets `maxFixRounds`", text)

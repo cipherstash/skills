@@ -1,7 +1,7 @@
 export const meta = {
   name: 'review-fix-loop',
   description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on a commit the run pushed, fixes the confirmed findings at or above the severity setting (critical and major by default) within the scope setting (the change by default) and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report and one closing comment on the pull request',
-  whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, rounds?, waitRounds?, reviewer?, severity?, scope?, agents?}',
+  whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, skillsDir, rounds?, waitRounds?, reviewer?, severity?, scope?, agents?}',
   phases: [
     { title: 'Read', detail: 'read the pull request (repository, head branch, base, head commit, draft state, whether the run can push) and the automated reviewers its base commit names' },
     { title: 'Round', detail: 'the audit (a gather agent, one verify agent per group, a check of each addressed and refuted verdict by another agent, and a tally), review-resolve on the threads that audit found addressed on the pushed commit, the fix step\'s agents (setup, a verify and a fix agent per group under review-fix\'s delegate brief, a check of each refuted verdict by another agent, then merge, commit and push) on the confirmed findings the severity and scope settings cover and failing CI, wait for CI and, on a ready pull request, the review attestation of the new commit' },
@@ -12,6 +12,8 @@ export const meta = {
 // ---------------------------------------------------------------------------
 // Arguments (short values only)
 //   pr          pull request number or URL (required)
+//   skillsDir   absolute path of the company-skills skills directory, which holds review-audit and review-fix
+//               (required). Its agents read those skills' files by path.
 //   rounds      the round cap: rounds that fix and push (default 3)
 //   waitRounds  in a round that waits for CI only (a draft, no automated reviewer, an untrusted reviewer
 //               account, or a draft state never read), times to wait for CI on a pushed commit while it is
@@ -68,6 +70,16 @@ export const meta = {
 
 const ARGS = args || {}
 if (!ARGS.pr) throw new Error('review-fix-loop needs args.pr (a pull request number or URL)')
+// An absolute path: /… or, on Windows, C:\… or C:/….
+const absolutePath = p => typeof p === 'string' && /^([A-Za-z]:)?[\\/]/.test(p)
+// The company-skills skills directory, which holds review-audit's and review-fix's files. The script cannot
+// read files, so its agents read them by these paths. No agent loads those skills: their SKILL.md also holds
+// the in-session steps, which no workflow agent follows.
+if (!absolutePath(ARGS.skillsDir)) {
+  throw new Error(`review-fix-loop needs args.skillsDir to be the absolute path of the company-skills skills directory, not ${JSON.stringify(ARGS.skillsDir)}`)
+}
+const SKILLS_DIR = ARGS.skillsDir.replace(/[\\/]+$/, '')
+const skillFile = (skill, file) => `\`${SKILLS_DIR}/${skill}/${file}\``
 const wholeAtLeastOne = (name, fallback) => {
   const value = ARGS[name] ?? fallback
   if (!Number.isInteger(value) || value < 1) {
@@ -601,8 +613,7 @@ if (!pr) {
   const fork = !!pr.headRepo && !same(pr.headRepo, pr.repo)
   if (fork) headRemote = `https://github.com/${pr.headRepo}.git`
   headRef = `${fork ? 'pr-head' : 'origin'}/${pr.headBranch}`
-  // An absolute path: /… or, on Windows, C:\… or C:/….
-  if (pr.canPush && !/^([A-Za-z]:)?[\\/]/.test(pr.workTree || '')) {
+  if (pr.canPush && !absolutePath(pr.workTree)) {
     stop = 'working tree not read'
     note('read', 'deviation', [`Stopped before any round: the working tree's root was not read as an absolute path (${JSON.stringify(pr.workTree || null)}), so there is nowhere to put the handoff files.`])
   } else if (!pr.canPush) {
@@ -866,7 +877,7 @@ const said = x => String(x || '').trim()
 const citesLine = evidence => /[\w.-]+(?:\/[\w.-]+)*:\d+/.test(said(evidence))
 // Where an agent reads review-fix's step or brief. The script does not know the installed skill's directory,
 // so the agent learns it from the Skill tool, which prints it, without running the skill.
-const REVIEW_FIX_FILE = file => `\`${file}\` in the \`company-skills:review-fix\` skill's directory (load that skill with the Skill tool only to learn its base directory, which the tool prints; do not run the skill)`
+const REVIEW_FIX_FILE = file => skillFile('review-fix', file)
 const ONE_AGENT = `This prompt is your whole job. Start no agent of your own, and work on no findings but the ones this prompt
 gives you. If the job cannot be done without another agent, stop and say why in "error": the run records that as
 a failed fix step.`
@@ -1338,8 +1349,7 @@ const SHA = /^[0-9a-f]{7,40}$/i
 // one verify agent per group, an agent that checks the evidence behind each addressed and refuted verdict,
 // and the tally (the `audit rN` agent). Their prompts point to review-audit's files, which the script cannot
 // read, so each agent loads the skill only to learn where it is installed.
-const REVIEW_AUDIT = `Load \`company-skills:review-audit\` with the Skill tool only to learn its base directory, and read
-the parts of it named here. Do not run its other steps.`
+const REVIEW_AUDIT_FILE = file => skillFile('review-audit', file)
 const ALONE = `Start no agent, and do not do another agent's part of the audit. If this step needs a delegate, stop
 and return "error" saying why: the run records it as a failed audit.`
 // A verify or check agent reads the head in its own worktree, detached at the head the gather agent read,
@@ -1377,7 +1387,7 @@ ${RULES}
 
 ${AT_HEAD(head)}
 
-${REVIEW_AUDIT} Follow its \`references/verify-brief.md\` from "## Assignment" to the end, with this assignment:
+Read ${REVIEW_AUDIT_FILE('references/verify-brief.md')} and follow it from "## Assignment" to the end, with this assignment:
 - Pull request: ${pr.url}
 - Head commit: ${head}
 - Tree: this worktree
@@ -1432,7 +1442,7 @@ ${RULES}
 
 ${AT_HEAD(head)}
 
-${REVIEW_AUDIT} Apply step 4's check of every return, in the paragraph that starts "Then check every return", to
+Of ${REVIEW_AUDIT_FILE('SKILL.md')}, apply step 4's check of every return, in the paragraph that starts "Then check every return", to
 these verdicts: read the head lines each one cites. Evidence that does not show the claim's failure removed, or
 impossible, makes the entry needs-decision, with the gap as its "question". A verdict without head file:line
 evidence is needs-decision too.
@@ -1604,7 +1614,7 @@ for (let round = 1; !stop; round++) {
   const gather = await ask(`Gather the review feedback on pull request #${pr.number} of ${pr.repo} and split it into verify groups.
 ${RULES}
 
-${REVIEW_AUDIT} Run its step 1 (fetch) and step 3 (collate), and from step 4 only the paragraph's first sentence,
+Of ${REVIEW_AUDIT_FILE('SKILL.md')}, run step 1 (fetch) and step 3 (collate), and from step 4 only the paragraph's first sentence,
 which groups the entries. Of step 2, only fetch the head commit and each thread's originalCommit into this
 clone, from the PR's own repository as step 2 says, so that other agents can check them out; make no worktree
 and switch nothing. Gather every thread, review body and comment, from people and bots, at the PR's current head
@@ -1624,7 +1634,7 @@ ${RULES}
 Other agents gathered the feedback at head ${gather.headSha}, verified each entry there, and checked the evidence
 behind each addressed and refuted verdict. Use each entry's checked verdict below as it stands: verify nothing
 again and change no verdict. ${ALONE}
-${REVIEW_AUDIT} Write the report in its step 5's format, ending with step 6's next steps, from these entries,
+Of ${REVIEW_AUDIT_FILE('SKILL.md')}, write the report in step 5's format, ending with step 6's next steps, from these entries,
 verdicts and tallies (the JSON's api was ${JSON.stringify(gather.api)}):
 Tallies: ${gather.tallies}
 Entries:

@@ -20,7 +20,7 @@ Check every name the change adds or renames against rust-practices' `references/
 - Iterators (C-ITER, C-ITER-TY): `iter`, `iter_mut`, and `into_iter`, with iterator types named after the method.
 - Features (C-FEATURE): named after what they turn on, never `use-` or `with-`.
 - Error types: named after their operation or crate with an `Error` suffix.
-- A test name that starts with `test_`, or packs the scenario and the expectation into one name, where rust-practices' `references/testing.md` asks for `given_*` modules.
+- In a new test file, a test name that starts with `test_`, or packs the scenario and the expectation into one name, where rust-practices' `references/testing.md` asks for `given_*` modules.
 
 Also report a name that says something the code does not do, such as `is_valid` that also writes, or a name that differs from the same concept elsewhere in the crate.
 

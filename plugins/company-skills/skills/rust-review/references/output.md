@@ -35,7 +35,7 @@ Skills: `rust-review`, `rust-practices`
   4. Security: read `references/step-security.md`, rust-practices `references/security-secrets.md`, rust-practices `references/security-crypto.md`, rust-practices `references/serialization.md`
   5. Unsafe and FFI: read `references/step-unsafe-and-ffi.md`, rust-practices `references/unsafe-and-ffi.md`, rust-practices `references/napi-testing.md`
   6. Concurrency and async: read `references/step-concurrency.md`, rust-practices `references/async.md`
-  7. Naming and style: read `references/step-naming.md`, rust-practices `references/api-design.md`
+  7. Naming and style: read `references/step-naming.md`, rust-practices `references/api-design.md`, rust-practices `references/testing.md`
   8. Performance: read `references/step-performance.md`, rust-practices `references/performance.md`
   9. Dependency management: read `references/step-dependencies.md`, rust-practices `references/dependencies.md`
   10. Documentation: read `references/step-documentation.md`, rust-practices `references/documentation.md`

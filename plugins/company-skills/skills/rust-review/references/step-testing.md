@@ -56,5 +56,5 @@ A change that removes or weakens a check of the Rust check suite in CI, such as 
 
 - A coverage percentage, high or low, by itself.
 - No test for code with no logic to get wrong: a constant, a type, a derive, a one-line getter, or generated code.
-- A test style the practices references prefer, such as `given_*` modules, when the existing tests check the behaviour. Note it only when the change adds a new test file that breaks the naming rule, as `minor`.
+- A test style the practices references prefer, such as `given_*` modules, when the existing tests check the behaviour. Report a new test file that breaks the naming rule once under naming and style.
 - A parser that reads only trusted input, such as a file the program wrote itself.

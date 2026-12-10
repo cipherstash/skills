@@ -267,6 +267,7 @@ When a change first introduces a property, review the applicable rule in its are
 A check is weakened when the change, on `<trusted>..<head>`:
 
 - adds `continue-on-error`, or ignores the tool's exit status: `|| true`, a shell set without `-e`, or a pipe with no `pipefail`;
+- removes the `pull_request` trigger or narrows a gate so it no longer checks every applicable workspace;
 - adds a path filter to the workflow or job, with no changes job that fails closed beside it;
 - drops `-D warnings` or `CARGO_BUILD_WARNINGS=deny`, or `[build] warnings = "deny"`, from clippy or rustdoc;
 - drops `--locked`;

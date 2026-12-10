@@ -35,7 +35,7 @@ Additions are not breaking: a new function, a new method on a type, or a new var
 
 ## Version bump
 
-Read `version` from the crate's `Cargo.toml` at the base and the head, and whether it is published: no `publish = false`. Cargo's semantic versioning reads the first non-zero part as the major version:
+Read `version` from the crate’s `Cargo.toml` at the base and head. Follow `publish.workspace = true` to `[workspace.package]`. A crate with `publish = false` or `publish = []` is unpublished. An MSRV-only change needs at least a minor release. For a breaking API change, use the first non-zero version component:
 
 - At `1.0.0` or later, a breaking change needs a new major version.
 - At `0.y.z`, a breaking change needs `y` raised, such as `0.3.0` to `0.4.0`.
@@ -45,10 +45,10 @@ When the head's version does not make the bump the change needs, note it beside 
 
 ## Report
 
-List every removed, renamed, or changed public item under `API changes` in the report, with the version note. Each breaking one is also a finding, located at the deleted line at the base, or the changed line at the head:
+List every removed, renamed, or changed public item under `API changes` in the report, with the version note. Locate a breaking-change finding at the deleted line at the base or the changed line at the head:
 
-- `major` for a published crate with no version bump, or when a crate in the same workspace stops compiling against it, quoting CI's build or test failure.
-- `minor` for a crate with `publish = false`, or one that already makes the bump.
+- `major` for a published crate without the required bump, or when a crate in the same workspace stops compiling against it, quoting CI's build or test failure.
+- `minor` for an unpublished crate without the required bump.
 
 ## Evidence
 
@@ -58,4 +58,4 @@ Quote the deleted or changed line at the base and the head. For a published crat
 
 - A change to a private item, `pub(crate)` item, test, or binary.
 - An added item, or a new variant on a `#[non_exhaustive]` enum.
-- A breaking change that the head already makes the version bump for.
+- A breaking change that the head already makes the required version bump for, unless CI shows a workspace consumer broke.

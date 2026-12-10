@@ -49,6 +49,8 @@ The one exception is an exemption architecture decision record (ADR) verified at
 7. **Review each area.** Work through the areas in the table below in order, one area at a time. For each area in scope:
    1. Read its step reference now, then each practices reference the table names for it, from rust-practices' directory. Read them every time, in every review, even when you have read them before in another session. A file counts as read only when its contents are in this session; loading rust-practices or knowing a file's name is not reading it.
    2. Examine every changed hunk for that area, following calls into unchanged code where that is needed to show a consequence. Use CI's results and the context tools' output from step 5 as evidence. List candidate findings with their evidence.
+      - For testing and coverage, trace each new parser or decoder of external input to a fuzz target or property test that calls it. Search the head, including any detached fuzz workspace. If neither exists, record a minor finding at the function signature.
+      - For breaking changes, compare the public API for each changed library, including unpublished crates. For each break, derive the required version from the base version and compare it with the head version. State the needed bump under **API changes** and apply the severity from the breaking-changes reference.
    3. Record the files read for the area, for the report's coverage section.
 
    An area whose step reference was not read is not reviewed: report it as not reviewed, with that reason, and report no step 7 findings under it. Report step 6 findings under testing and coverage even when its step reference was not read. A practices reference not read is a limit of its area. Completion: every area in scope has its files read and recorded and every changed Rust hunk examined for it, and every other area is reported as not reviewed with its reason.
@@ -69,7 +71,7 @@ The Rust review checklist has eleven areas. The order is the order of work: high
 | 4 | Security | High | [references/step-security.md](references/step-security.md) | `references/security-secrets.md`, `references/security-crypto.md`, `references/serialization.md` |
 | 5 | Unsafe and FFI | High | [references/step-unsafe-and-ffi.md](references/step-unsafe-and-ffi.md) | `references/unsafe-and-ffi.md`, `references/napi-testing.md` |
 | 6 | Concurrency and async | Medium | [references/step-concurrency.md](references/step-concurrency.md) | `references/async.md` |
-| 7 | Naming and style | Medium | [references/step-naming.md](references/step-naming.md) | `references/api-design.md` |
+| 7 | Naming and style | Medium | [references/step-naming.md](references/step-naming.md) | `references/api-design.md`, `references/testing.md` |
 | 8 | Performance | Medium | [references/step-performance.md](references/step-performance.md) | `references/performance.md` |
 | 9 | Dependency management | Medium | [references/step-dependencies.md](references/step-dependencies.md) | `references/dependencies.md` |
 | 10 | Documentation | Low | [references/step-documentation.md](references/step-documentation.md) | `references/documentation.md` |

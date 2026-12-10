@@ -15,7 +15,7 @@ Area 8, medium priority. Read this, and rust-practices' `references/performance.
 Report an obvious inefficiency the change adds, where the fix is plain and costs nothing in clarity:
 
 - **A needless `.clone()`**, `.to_owned()`, `.to_string()`, or `.to_vec()`, where a borrow would do, such as cloning a whole collection to iterate it, or an owned `String` passed to a function that only reads it.
-- **An allocation in a hot loop**: a `Vec`, `String`, `format!`, or `collect()` built on every pass when it could be built once and cleared, or not built at all, such as splitting a line into a `Vec<String>` to read its first field.
+- **An allocation in a hot loop**: a `Vec`, `String`, `format!`, or `collect()` built on every pass when it could be built once and cleared, or not built at all, such as creating the same diagnostic prefix for every request.
 - **A collection grown one item at a time** when its size is known, where `Vec::with_capacity` or `reserve` was needed.
 - **Repeated work**: a lookup, a regex compile, or a parse done inside a loop when its input does not change.
 - **The wrong structure**: a linear search in a loop over the same `Vec`, where a `HashMap` or `HashSet` was needed, or `Vec<Box<T>>` where `Vec<T>` would do.
@@ -28,7 +28,7 @@ A loop over input of any size, a function called per request or per record, and 
 
 ## Evidence
 
-Quote the line that allocates or clones and the loop around it. CI's clippy result on the head commit is evidence for lints in clippy's `perf` group, such as `unnecessary_to_owned` or `redundant_clone` when the crate turns it on: quote the lint, its file and line, and the run. A benchmark result the change or CI publishes is evidence for a regression it shows. Never claim a slowdown in numbers the review did not see.
+Quote the line that allocates or clones and the loop around it. CI's clippy result on the head commit is evidence for performance problems. For example, clippy can report `redundant_clone` when the crate enables that nursery lint: quote the lint, its file and line, and the run. A benchmark result the change or CI publishes is evidence for a regression it shows. Never claim a slowdown in numbers the review did not see.
 
 ## Severity
 

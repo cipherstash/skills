@@ -462,7 +462,7 @@ SPEC_AREAS = [
                           "references/serialization.md"]),
     ("Unsafe and FFI", "High", ["references/unsafe-and-ffi.md", "references/napi-testing.md"]),
     ("Concurrency and async", "Medium", ["references/async.md"]),
-    ("Naming and style", "Medium", ["references/api-design.md"]),
+    ("Naming and style", "Medium", ["references/api-design.md", "references/testing.md"]),
     ("Performance", "Medium", ["references/performance.md"]),
     ("Dependency management", "Medium", ["references/dependencies.md"]),
     ("Documentation", "Low", ["references/documentation.md"]),
@@ -575,6 +575,19 @@ class SkillTest(unittest.TestCase):
         self.assertIn("Read its step reference now, then each practices reference the table names for it", review)
         self.assertIn("every time", review)
         self.assertIn("An area whose step reference was not read is not reviewed", review)
+
+    def test_area_review_checks_new_parsers_against_targets_and_property_tests(self):
+        review = flat(step(7, "Review each area."))
+        self.assertIn("each new parser or decoder of external input", review)
+        self.assertIn("fuzz target or property test", review)
+        self.assertIn("minor finding at the function signature", review)
+
+    def test_area_review_computes_required_version_even_for_unpublished_crates(self):
+        review = flat(step(7, "Review each area."))
+        self.assertIn("including unpublished crates", review)
+        self.assertIn("base version", review)
+        self.assertIn("required version", review)
+        self.assertIn("head version", review)
 
     def test_findings_use_the_shared_severities_and_contract(self):
         contract = flat(section("SKILL.md", "Finding contract"))
@@ -1339,6 +1352,25 @@ class ReviewBoundaryTests(unittest.TestCase):
                 result = case.run_in(Path(tmp), sys.executable, "-c",
                                      "import os; print([s for s in os.environ if s in " + repr(names) + "])", env={})
             self.assertEqual(result.stdout.strip(), "[]")
+
+
+class ChecklistRulesTests(unittest.TestCase):
+    def test_version_decisions_follow_crate_policy(self):
+        rule = read("references/step-breaking-changes.md")
+        for phrase in ("publish = []", "publish.workspace = true", "MSRV-only change"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, rule)
+        self.assertNotIn("or one that already makes the bump", rule)
+
+    def test_weakening_a_gate_includes_trigger_and_workspace_changes(self):
+        weakened = section("references/checks.md", "Weakened checks", level=3)
+        for phrase in ("pull_request", "every applicable workspace"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, weakened)
+
+    def test_review_examples_do_not_describe_the_fixture_solution(self):
+        self.assertNotIn("splitting a line into a `Vec<String>` to read its first field",
+                         read("references/step-performance.md"))
 
 
 if __name__ == "__main__":

@@ -92,11 +92,11 @@ The change leaves existing CI gates untouched. Omit pre-existing gaps.
 
 - Location: `head/src/uploader.rs:10`
 - Line: `#[derive(Debug, Clone)]`
-- Cause: `UploadConfig` holds the bearer token in a plain `pub bearer_token: String` and derives `Debug`.
+- Cause: `UploadConfig` holds the bearer token in a plain `pub bearer_token: String` and derives `Debug` and `Clone`. The change gives no reason to copy the bearer token.
 - Trigger and consequence: any `{:?}` of the config, in a log line, an error, or a panic message, prints the token. The `String` is not zeroized, so the token also stays in freed memory after the config is dropped.
 - Rule: rust-practices secrets, "A secret type is an opaque wrapper. Code outside its crate never sees the raw value", and "Never log a secret."
 - Evidence: read at `src/uploader.rs:10` to `:16`. The change prints the config nowhere, so the exposure is not traced, which keeps it `major`.
-- Fix: hold the token in a secret type whose `Debug` prints no value and that zeroizes on drop, such as one built on vitaminc's `Protected`, and drop the derive or write `Debug` by hand.
+- Fix: hold the token in a secret type whose `Debug` prints no value and that zeroizes on drop, such as one built on vitaminc's `Protected`, and remove the unnecessary `Clone`. Use a redacted `Debug` implementation.
 
 ## R5 · minor · unsafe and FFI
 
@@ -121,7 +121,7 @@ The change leaves existing CI gates untouched. Omit pre-existing gaps.
 - Location: `head/src/uploader.rs:32`
 - Line: `thread::spawn(move || {`
 - Cause: `start_uploader` spawns a thread whose loop has no exit and drops its `JoinHandle`.
-- Trigger and consequence: nothing can stop the thread on shutdown, so readings taken from `pending` after the last send are lost when the process exits; a panic in `send` kills the thread silently; and each call starts another thread that runs until the process exits.
+- Trigger and consequence: nothing can stop the thread on shutdown, so readings added after the final take can remain unsent when the process exits. If `send` panics, the default panic hook reports it, but the caller cannot learn of the failure by joining the thread. Each call starts another worker.
 - Rule: rust-practices async, "Keep each `JoinHandle` and await it… A task that is spawned and forgotten fails silently."
 - Evidence: read at `src/uploader.rs:32` to `:38`: the `loop` has no `break`, and the handle is not returned or stored.
 - Fix: take a shutdown signal, such as a channel receiver checked with `recv_timeout(interval)` in place of the sleep, send the last batch on shutdown, and return the `JoinHandle` for the caller to join.
@@ -140,7 +140,7 @@ The change leaves existing CI gates untouched. Omit pre-existing gaps.
 - Location: `head/src/totals.rs:18`
 - Line: `let fields: Vec<String> = line.split(',').map(str::to_owned).collect();`
 - Cause: `distinct_meters` allocates a `Vec` and an owned `String` for every field of every line, then clones the first one again, to read one field.
-- Trigger and consequence: a log of `n` lines makes about `3n` allocations where `n` at most are needed, on a loop over the whole log.
+- Trigger and consequence: on each two-field line with nonempty fields the loop allocates a vector, two field strings and a clone of the meter ID, in addition to the set’s own storage. Only the retained meter IDs need owned strings.
 - Rule: rust-practices performance, "Reuse buffers in a hot loop" and "Borrow instead of cloning".
 - Evidence: read at `src/totals.rs:17` to `:21`.
 - Fix: `if let Some(meter) = line.split(',').next() { meters.insert(meter.to_owned()); }`.
@@ -174,6 +174,7 @@ The change leaves existing CI gates untouched. Omit pre-existing gaps.
 
 ## May report
 
+- That the crate first handles bearer tokens in this change, but `src/lib.rs` lacks the crate-root security lint block required by rust-practices.
 - That `unsafe` is not needed here at all, since safe slicing does the same: rust-practices allows `unsafe` only for a new abstraction, a measured speed-up or FFI. A review may report it as its own `minor` finding, or as part of R5.
 - That `build.rs` writes outside `OUT_DIR`, which a build script should not do, under correctness and edge cases.
 - That `total_watt_hours` can overflow `u64`. No realistic log reaches it.

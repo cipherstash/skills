@@ -69,6 +69,20 @@ def failing_template(error, default):
     return found
 
 
+class TemplateLoader(jinja2.FileSystemLoader):
+    """Load templates from TEMPLATES, ending every include's text with a newline.
+
+    trim_blocks drops the newline after an {% include %} tag, so the include's own final newline is what ends its
+    last line. Without one, that line would run into the template's next line.
+    """
+
+    def get_source(self, environment, template):
+        source, filename, uptodate = super().get_source(environment, template)
+        if template.startswith("includes/") and not source.endswith(("\n", "\r")):
+            source += "\n"
+        return source, filename, uptodate
+
+
 def render(environment, name):
     """Render the template at templates/<name>, with its source comment, or raise RenderError."""
     template = f"templates/{name}"
@@ -105,7 +119,7 @@ def generated_guides():
 def render_all():
     """Return ({guide path: text}, [error]) for every entry point under ENTRIES."""
     environment = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(TEMPLATES),
+        loader=TemplateLoader(TEMPLATES),
         keep_trailing_newline=True,
         trim_blocks=True,
         undefined=jinja2.StrictUndefined,

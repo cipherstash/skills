@@ -85,6 +85,32 @@ class BuildTests(unittest.TestCase):
             sorted(name for name in checkout.snapshot() if name.startswith("plugins/")), [OUTPUT]
         )
 
+    def test_an_include_without_a_final_newline_still_ends_its_line(self):
+        checkout = Checkout(self)
+        checkout.write({
+            TEMPLATE: '# Go check suite\n\n{% include "includes/policy.md" %}\n- after\n',
+            "templates/includes/policy.md": "- rule one\n- rule two",
+        })
+        result = checkout.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            checkout.read(OUTPUT), comment(TEMPLATE) + "# Go check suite\n\n- rule one\n- rule two\n- after\n"
+        )
+        result = checkout.run("--check")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_an_include_with_crlf_endings_keeps_its_own_final_newline(self):
+        checkout = Checkout(self)
+        checkout.write({
+            TEMPLATE: '# Go check suite\n\n{% include "includes/policy.md" %}\n- after\n',
+            "templates/includes/policy.md": "- rule one\r\n- rule two\r\n",
+        })
+        result = checkout.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            checkout.read(OUTPUT), comment(TEMPLATE) + "# Go check suite\n\n- rule one\n- rule two\n- after\n"
+        )
+
     def test_a_second_build_writes_the_same_bytes(self):
         checkout = Checkout(self)
         checkout.write({

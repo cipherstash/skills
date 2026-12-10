@@ -1,0 +1,34 @@
+# cargo-deny template for the Rust check suite. Copy it to deny.toml at the workspace root.
+# The suite runs all four checks: `cargo deny --all-features --locked check`.
+# It targets cargo-deny 0.22.3, the version rust-practices' references/checks.md pins.
+
+[graph]
+all-features = true
+
+[advisories]
+# Every RustSec advisory against a crate in Cargo.lock fails the check, and so does a yanked crate.
+# Fix it by upgrading the crate. The rule for an advisory that has no fix waits on
+# https://github.com/cipherstash/skills/issues/110, so this template sets no `ignore` entries.
+yanked = "deny"
+unmaintained = "all"
+
+[licenses]
+# Licences that every dependency may use. Add one only after checking it is compatible with how the crate ships.
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+confidence-threshold = 0.93
+# Crates with `publish = false` ship to nobody, so their own licence is not checked.
+private = { ignore = true }
+
+[bans]
+# A wildcard version requirement lets any version in.
+wildcards = "deny"
+allow-wildcard-paths = true
+# Two versions of one crate are reported, without failing the check.
+multiple-versions = "warn"
+
+[sources]
+# Crates come from crates.io only. A git or other registry source must be listed here first.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

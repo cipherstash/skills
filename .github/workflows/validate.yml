@@ -233,3 +233,83 @@ jobs:
           local_rules=()
           if [ -d .semgrep ]; then local_rules=(--config .semgrep); fi
           semgrep scan --config p/typescript --config p/javascript "${local_rules[@]}" --error --metrics=off plugins/company-skills/skills/typescript-practices/examples
+
+  # The Rust check suite, listed with its pinned versions and toolchains in
+  # rust-practices' references/checks.md, over the rust-practices examples
+  # workspace. scripts/tests/test_rust_check_suite_workflow.py checks this job
+  # against that list.
+  rust-check-suite:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugins/company-skills/skills/rust-practices/examples
+    steps:
+      - uses: actions/checkout@v4
+      # The latest stable toolchain floats. Miri and the fuzz corpus replay use
+      # the dated nightly, and the declared rust-version gets its own build.
+      - name: Install the toolchains
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy,llvm-tools-preview
+          rustup default stable
+          rustup toolchain install nightly-2026-12-01 --profile minimal --component miri,rust-src
+          rustup toolchain install 1.89 --profile minimal
+      # Prebuilt, checksum-verified binaries. With no fallback, a tool the action
+      # cannot verify fails the step instead of being built from source.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152,cargo-llvm-cov@0.9.3,cargo-deny@0.22.3,cargo-shear@1.14.1
+          fallback: none
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked --version 0.13.2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy --workspace --all-targets --all-features --locked
+      - name: Tests and coverage
+        run: cargo llvm-cov nextest --workspace --all-features --locked
+      - name: Doctests
+        run: cargo test --doc --workspace --all-features --locked
+      - name: Docs
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo doc --workspace --no-deps --all-features --locked
+      - name: Advisories, licences, bans and sources
+        run: cargo deny --all-features --locked --config ../assets/deny.toml check
+      - name: Unused dependencies
+        run: cargo shear
+      # Replays each fuzz target's committed corpus once. The fuzz/ workspace
+      # holds the targets; with none, there is nothing to replay.
+      - name: Fuzz corpus replay
+        run: |
+          if [ -f fuzz/Cargo.toml ]; then
+            cargo +nightly-2026-12-01 metadata --locked --manifest-path fuzz/Cargo.toml > /dev/null
+            cargo +nightly-2026-12-01 fuzz list > "$RUNNER_TEMP/fuzz-targets"
+            while read -r target; do
+              cargo +nightly-2026-12-01 fuzz run "$target" "fuzz/corpus/$target" -- -runs=0
+            done < "$RUNNER_TEMP/fuzz-targets"
+          fi
+      # Conditional check: every crate that contains unsafe.
+      - name: Miri
+        env:
+          MIRIFLAGS: -Zmiri-strict-provenance
+        run: cargo +nightly-2026-12-01 miri test --package unsafe-and-ffi --locked
+      # Conditional check: the workspace declares rust-version = "1.89".
+      - name: Minimum Rust version
+        run: cargo +1.89 test --workspace --all-features --locked
+      # From the repository root, where the optional .semgrep/ rules live. The
+      # unsafe-usage rule reports every unsafe block, which the lint baseline,
+      # SAFETY comments and Miri gate instead.
+      - name: semgrep
+        working-directory: .
+        env:
+          SEMGREP_PIN: semgrep==1.186.0
+          SEMGREP_DIGEST: sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1
+        run: |
+          version=${SEMGREP_PIN#*==}
+          image="semgrep/semgrep:${version}@${SEMGREP_DIGEST}"
+          test "$(docker run --rm "$image" semgrep --version)" = "$version"
+          local_rules=()
+          if [ -d .semgrep ]; then local_rules=(--config .semgrep); fi
+          docker run --rm --volume "$PWD:/src:ro" --workdir /src "$image" semgrep scan --config p/rust --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage "${local_rules[@]}" --error --metrics=off plugins/company-skills/skills/rust-practices/examples

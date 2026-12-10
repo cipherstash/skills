@@ -44,20 +44,28 @@ class WorkflowTests(unittest.TestCase):
         # Only new comments: an edited or deleted comment is never a comment command.
         self.assertEqual(TRIGGERS["issue_comment"]["types"], ["created"])
 
-    def test_starts_only_for_comments_and_reviewer_requests_that_name_the_review_agent(self):
+    def test_starts_for_peoples_pr_comments_and_review_agent_requests_but_not_an_opening_that_requests_it(self):
+        # The shared workflow decides which comments are a comment command, so the filter names no command. A pull
+        # request opened with the review agent already requested is reviewed once, from its review_requested event.
         condition = re.sub(r"\s+", " ", REVIEW["if"]).strip()
         self.assertEqual(
             condition,
             "(github.event_name != 'issue_comment' || ("
             " github.event.issue.pull_request"
-            " && contains(github.event.comment.body, '@cipherstash-agent') ))"
+            " && github.event.comment.user.type != 'Bot' ))"
             " && (github.event.action != 'review_requested'"
-            " || github.event.requested_reviewer.login == 'cipherstash-agent')",
+            " || github.event.requested_reviewer.login == 'cipherstash-agent')"
+            " && !(github.event.action == 'opened'"
+            " && contains(github.event.pull_request.requested_reviewers.*.login, 'cipherstash-agent'))",
         )
 
     def test_grants_only_the_permissions_the_shared_workflow_needs(self):
         self.assertEqual(WORKFLOW["permissions"], {})
-        self.assertEqual(REVIEW["permissions"], {"issues": "write", "pull-requests": "write"})
+        # contents: read is for the settle job, which compares commits for Push reviews.
+        self.assertEqual(
+            REVIEW["permissions"],
+            {"contents": "read", "issues": "write", "pull-requests": "write"},
+        )
 
     def test_passes_the_trigger_id_from_a_variable_and_each_secret_by_name(self):
         # No `secrets: inherit`: the shared workflow gets only the two secrets it needs.

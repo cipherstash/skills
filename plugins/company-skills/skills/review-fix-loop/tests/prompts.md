@@ -4,6 +4,7 @@
 
 - `/company-skills:review-fix-loop 118`: starts the workflow with `{pr: 118}` and the default cap of 3 rounds.
 - `/company-skills:review-fix-loop https://github.com/cipherstash/skills/pull/118 rounds 5`: starts it with `{pr: "https://github.com/cipherstash/skills/pull/118", rounds: 5}`.
+- `/company-skills:review-fix-loop 118 agents 2`: starts it with `{pr: 118, agents: 2}`, so the run never has more than two of its agents active at once.
 - `/company-skills:review-fix-loop 118 severity minor`: starts it with `{pr: 118, severity: "minor"}`, so each round fixes the confirmed minor findings about the change too. `severity MINOR` starts it the same way.
 - `/company-skills:review-fix-loop 118 severity minor scope all`: starts it with `{pr: 118, severity: "minor", scope: "all"}`, so each round fixes every confirmed finding, pre-existing ones included.
 - `/company-skills:review-fix-loop` with no arguments: stops, says the run needs a pull request number or URL, and starts nothing.
@@ -29,6 +30,8 @@
 - With `scope all`, each round also fixes the confirmed pre-existing findings at or above the severity setting. Without it, pre-existing findings appear in the report only.
 - The run's result gives the `severity` and `scope` it used, and the report says what each one left unfixed. When either is not its default, the closing comment names both.
 - `/company-skills:review-fix-loop 118 severity` with no value after `severity` stops, says the setting has no value, and starts nothing. The script refuses a `null` setting too, rather than taking the default.
+- An `agents` value that is not a whole number of 1 or more, such as `agents 0` or `agents lots`, stops the run before it reads the pull request, and names the value.
+- In the in-session route, as in Codex, `agents <n>` changes nothing: the session runs the rounds as it would without it.
 - A `severity` other than critical, major or minor, or a `scope` other than change or all, stops the run before it reads the pull request, and names the value.
 - Each round's findings pass to `review-fix` in a handoff file under `.scratch/review-fix-loop/` in the fix step's own worktree, and `review-fix` gets only that file's path. The audit's report goes under `.scratch/review-fix-loop/` in the session's working tree. No handoff file goes in the git directory.
 - Every step that makes `.scratch/review-fix-loop/` writes `*` to its `.gitignore`, whatever the file held, so no handoff file is committed or shows as untracked. The run writes nothing else in `.scratch/`: a person's own files there, and any `.scratch/.gitignore` they keep, are left as they are and stay visible to git.

@@ -10,6 +10,8 @@ When the person typed `/company-skills:review-fix-loop`, start the `review-fix-l
 
 When this skill was chosen for a request without the typed command, or the host has no Workflow tool, as in Codex, never call the Workflow tool. A multi-agent run needs the person's explicit opt-in, and choosing a skill is not one. Run the rounds in this session instead, as [Running the rounds in this session](#running-the-rounds-in-this-session) says.
 
+The repository's [coordination map](https://github.com/cipherstash/skills/blob/main/docs/coordination-map.md) shows which agents each route starts.
+
 The steps below are for the typed command in Claude Code.
 
 1. Use the workflow shipped at `${CLAUDE_SKILL_DIR}/workflows/review-fix-loop.js`. Claude Code expands `${CLAUDE_SKILL_DIR}` to the installed skill directory.

@@ -10,6 +10,8 @@ To build a language's skills (`<lang>-practices`, `<lang>-review`, and its check
 
 Ask Claude Code or Codex to implement the approved tickets for a spec to run the phases in the session. In Claude Code, to build a spec's approved tickets into a stack of reviewed draft PRs, a person types `/company-skills:implement-tickets <spec number>`. The published `implement-tickets` skill starts the workflow script that ships inside it, and its Fix phase runs the `review-fix-loop` script from the same plugin, so company-skills 0.24.0 or later must be installed. The installed copy is cached, so to try an edit to the script, start the session with `claude --plugin-dir <clone>/plugins/company-skills`. Without the Workflow tool, as in Codex, the skill runs the same phases from the session (`references/in-session.md`).
 
+[docs/coordination-map.md](docs/coordination-map.md) shows which agents each coordinating skill (`implement-tickets`, `review-fix-loop`, `review-audit`, `review-fix`) starts, in a workflow and in a session. A change to the agents a coordinating skill starts updates its diagram in the same pull request, as CONTRIBUTING.md says.
+
 ## Agent skills
 
 ### Issue tracker

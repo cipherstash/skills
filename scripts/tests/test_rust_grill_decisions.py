@@ -51,7 +51,7 @@ class AdrTest(unittest.TestCase):
     def test_adr_0008_rust_reviews_compile_nothing(self):
         self.assert_adr(ADR_0008, "Rust reviews compile nothing", (
             "So `rust-review` compiles nothing.",
-            "It quotes CI's result for each of them on the reviewed head commit.",
+            "It cites a reviewed-head CI result only when it supports a finding about the change.",
             "Nothing grants a compile, and the review never asks for one (ADR 0013).",
             "rustfmt `--check`, cargo-deny, cargo-shear, and semgrep",
             "It never uses `cargo install`",
@@ -74,7 +74,7 @@ class AdrTest(unittest.TestCase):
     def test_adr_0009_gives_rusts_suite_conditional_checks(self):
         self.assert_adr(ADR_0009, "Rust's check suite has conditional checks", (
             "Miri for `unsafe`, cargo-semver-checks and a publish dry run for published crates",
-            "the review reports a missing-check line",
+            "the review reports a finding",
             "**Require them for every crate.** Rejected",
             "this ADR covers only Rust",
         ))
@@ -120,16 +120,8 @@ class ContributingTest(unittest.TestCase):
 
     def test_release_ticket_may_update_skills_that_name_replaced_ones(self):
         pull_requests = self.language_skills.split("\nPull requests:\n", 1)[1].split("\n### ", 1)[0]
-        self.assertIn(
-            "Three exceptions: the main PR bumps the version, as [Releases](#releases) says, after merging `main`; the "
-            "release ticket PR updates the catalogs, the company-skills dependencies, and the README, as [Taking in "
-            "upstream material](#taking-in-upstream-material) says; and when a language's skills replace released "
-            "convention skills, the release ticket PR may also update other skills, and the lines of this "
-            "file, that name them.\n",
-            pull_requests,
-        )
-        self.assertNotIn("Two exceptions", pull_requests)
-        self.assertNotIn("\n- When a language's skills replace released convention skills", pull_requests)
+        self.assertIn("It also updates references to any convention skills it replaces.", pull_requests)
+        self.assertNotIn("main PR bumps the version", pull_requests)
 
 
 

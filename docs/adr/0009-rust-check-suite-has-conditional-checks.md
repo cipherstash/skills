@@ -4,7 +4,7 @@ Status: accepted, 2026-11-27
 
 Go's suite applies the same checks to every module. Rust crates differ more: some contain `unsafe`, some are published, some have features or declare a minimum Rust version. Checks such as Miri or cargo-semver-checks matter for those crates and make no sense for the rest.
 
-Rust's suite has conditional checks. Each is triggered by a crate property that `checks.md` names: Miri for `unsafe`, cargo-semver-checks and a publish dry run for published crates, a minimum-version build for a declared `rust-version`, and cargo-hack for features. Where the property holds and the check is not in place, the review reports a missing-check line.
+Rust's suite has conditional checks. Each is triggered by a crate property that `checks.md` names: Miri for `unsafe`, cargo-semver-checks and a publish dry run for published crates, a minimum-version build for a declared `rust-version`, and cargo-hack for features. When a change weakens an applicable gate, the review reports a finding. A repository audit covers existing gaps.
 
 ## Considered options
 

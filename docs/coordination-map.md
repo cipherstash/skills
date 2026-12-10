@@ -155,8 +155,8 @@ flowchart TD
   subgraph Round["Each round, run by the session"]
     A["review-audit on the current head, with author permissions<br/>(starts its own verify delegates)"] --> RS["review-resolve, on every audit, the first included"]
     RS --> H["Session reads each trusted comment from GitHub<br/>and writes the handoff"]
-    H --> FX["review-fix, in a worktree the session makes<br/>(starts its own verify and fix delegates)"]
-    FX --> PU["Session commits and pushes"]
+    H --> FX["review-fix once, with the round's assignment,<br/>in a worktree detached at the audited head<br/>(starts its own verify and fix delegates)"]
+    FX --> PU["Integration agent: authoring-pull-requests<br/>checks, signed commits, push, read back"]
     PU --> WT["Session waits for CI and the review"]
   end
   WT -->|next round, on the new head| A

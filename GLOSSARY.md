@@ -109,12 +109,20 @@ A workflow that takes the review feedback already on a pull request through audi
 _Avoid_: Review loop, autofix
 
 **Round**:
-The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default the critical and major findings about the change) and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number. Run in a session, it resolves addressed threads from its first audit, before any fix (ADR 0024).
+The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default the critical and major findings about the change) and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number. Run in a session, it resolves addressed threads from its first audit, before any fix, fixes minor findings about the change by default, sends the round's findings to one `review-fix` run as an assignment, and publishes the fixes through one integration agent (ADR 0024).
 _Avoid_: Iteration, pass, cycle
 
 **Finding id**:
 The id a review audit gives one distinct claim, the same on every run: the URL fragment of the claim's oldest source comment and the claim's place in that comment, such as `discussion_r123/2`. A fix loop carries it from the audit through the fix, the resolution and the report.
 _Avoid_: F-number, ledger number
+
+**Assignment**:
+The findings a fix loop sends to one `review-fix` run for a round: their finding ids, each source comment's text as GitHub holds it, the pull request and its branch, and the audited head, with a worktree detached at that head. `review-fix` returns one outcome for every id in it: fixed, refuted, needs-decision or blocked.
+_Avoid_: Handoff (alone), batch, work order
+
+**Integration agent**:
+The one agent that publishes a fix loop's round: it runs `authoring-pull-requests` on the round's worktree to check the combined tree, add new signed commits and push them to the pull request's existing branch, never force-pushing, and returns the commit it pushed or the local branch that keeps what it could not push. Without subagents, the session does this itself.
+_Avoid_: Publisher, merge agent
 
 **Unverified author**:
 A comment author whose permission GitHub did not return, even after a retry. Its feedback is neither trusted nor untrusted: a fix loop run in a session leaves it open, never fixes it, and ends partial.

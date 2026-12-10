@@ -3742,6 +3742,32 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("`partial`", reference)
         self.assertIn("unverified", reference)
 
+    def test_in_session_fixes_minor_findings_about_the_change_by_default(self):
+        # Ticket #385 (ADR 0024): every trusted defect the PR introduces is eligible, minor ones included.
+        text = self.in_session()
+        self.assertNotIn("minor and pre-existing findings go to the report only", text)
+        self.assertIn("minor ones included", text)
+        settings = " ".join(self.SKILL.read_text().split())
+        self.assertIn("In the session, the default is `minor`", settings)
+
+    def test_in_session_dispatches_review_fix_once_per_round_with_an_assignment(self):
+        # Ticket #385: one review-fix run per round owns every fix worker, in a worktree detached at the audited head.
+        text = self.in_session()
+        self.assertIn("run `company-skills:review-fix` once", text)
+        reference = " ".join((SKILL_DIR / "references" / "fix-round.md").read_text().split())
+        self.assertIn("assignment", reference)
+        self.assertIn("git worktree add --detach", reference)
+        self.assertIn("every assigned id", reference)
+
+    def test_in_session_publishes_through_authoring_pull_requests_without_rewriting(self):
+        # Ticket #385: one integration step pushes new signed commits with authoring-pull-requests, never a rewrite.
+        text = self.in_session()
+        self.assertIn("`company-skills:authoring-pull-requests`", text)
+        reference = " ".join((SKILL_DIR / "references" / "fix-round.md").read_text().split())
+        self.assertIn("Adding commits to an existing pull request", reference)
+        self.assertIn("never its re-sign path", reference)
+        self.assertIn("git ls-remote", reference)
+
     def test_in_session_every_stop_ends_with_the_report_and_the_closing_comment(self):
         # PR #301 review: only the round-cap stop wrote a report and posted the closing comment.
         text = self.in_session()

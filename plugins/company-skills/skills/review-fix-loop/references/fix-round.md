@@ -4,9 +4,9 @@ Read this for steps 4 and 5 of [Running the rounds in this session](../SKILL.md#
 
 ## What a round fixes
 
-A round's eligible findings are the confirmed trusted findings in the audit at or above the severity setting, within the scope setting, and trusted failing CI. In the session the severity setting is `minor` unless the request names another, so every confirmed defect the pull request's own change introduces is eligible, minor ones included, and severity only sets the order of work. Pre-existing findings, those that fail at the merge base too, are eligible only with `scope all`. Otherwise the run report and the closing comment list them under their own heading, apart from the open findings about the change, each with its stable id and source links.
+A round's eligible findings are the confirmed trusted findings in the audit at or above the severity setting, within the scope setting, and trusted failing CI. In the session the severity setting is `minor` unless the request names another, so every confirmed defect the pull request's own change introduces is eligible, minor ones included, and severity only sets the order of work. Pre-existing findings, those that fail at the merge base too, are eligible only with `scope all`. Otherwise the run report and the summary comment list them under their own heading, apart from the open findings about the change, each with its stable id and source links.
 
-A finding from an unverified author, one that needs a person's decision the audit carried, or one whose source comment cannot be read this round is never eligible.
+A finding from an unverified author, one that needs a person's decision the audit carried, or one whose source comment is still unreadable after its retry, as [audit-and-resolution.md](audit-and-resolution.md#source-comments-the-run-could-not-read) says, is never eligible.
 
 ## The assignment
 
@@ -18,18 +18,14 @@ Make one git worktree for the round, outside the person's checkout, detached at 
 
 Run `company-skills:review-fix` once in that worktree with the file's path. It owns the round's fix workers: it groups the findings, verifies each one, writes the regression tests, starts and checks its delegates, and recovers an entry a delegate dropped. The run starts no other fixer beside it.
 
-When it returns, check that its report gives every assigned id exactly one outcome: `fixed`, `refuted`, `needs-decision` or `blocked`. An id with none is `blocked` in the run report, with "review-fix returned no outcome", and the run's result is `partial`. Carry each outcome, under its id, into the run report and the closing comment. A `needs-decision` entry names the decision and the guarantee or question behind it. A `fixed` entry whose fix differs from the one the comment suggested says how.
+When it returns, check that its report gives every assigned id exactly one outcome: `fixed`, `refuted`, `needs-decision` or `blocked`. An id with none is `blocked` in the run report, with "review-fix returned no outcome", and the run's result is `partial`. Carry each outcome, under its id, into the run report and the summary comment. A `needs-decision` entry names the decision and the guarantee or question behind it. A `fixed` entry whose fix differs from the one the comment suggested says how.
 
 ## Publishing the round
 
 When `review-fix` lists files to commit, one integration agent publishes them: a subagent where the host has them, otherwise this session. It runs `company-skills:authoring-pull-requests` in the round's worktree, on the path in its "Adding commits to an existing pull request" section, and gives it the pull request, its head branch, its remote, the audited head, the files to commit, and `review-fix-loop/pr-<number>-r<round>` as the name of the branch that keeps what it cannot push.
 
-That path checks the combined tree with the repository's checks, adds new signed commits, and pushes them with `git push <remote> HEAD:refs/heads/<branch>`. The loop uses that path only, never its re-sign path, so it never force-pushes, rebases or rewrites a commit on the branch. A push refused because someone pushed meanwhile is merged and pushed once more when the merge has no conflicts, so their commits stay on the branch.
+That path checks the combined tree with the repository's checks, adds new signed commits, and pushes them with `git push <remote> HEAD:refs/heads/<branch>`. The loop uses that path only, never its re-sign path, so it never force-pushes, rebases or rewrites a commit on the branch. When someone pushed after the audit, whether `git ls-remote` shows it before the push or the push is refused, the integration agent never merges the new tip in unchecked: it checks each fix against that tip first, as [verification.md](verification.md#when-someone-else-pushed-meanwhile) says, so their commits stay on the branch and no fix lands twice.
 
-The integration agent returns either the pushed sha that `git ls-remote` read back, or the local branch that keeps the unpushed commits, its commits, and why they were not pushed. The run takes the new head from that sha alone. A round whose work was kept on a local branch pushed nothing: the run report and the closing comment name the branch, and the run's result is `partial`.
+The integration agent returns either the pushed sha that `git ls-remote` read back, or the local branch that keeps the unpushed commits, its commits, and why they were not pushed. The run takes the new head from that sha alone. A round whose work was kept on a local branch pushed nothing: the run report and the summary comment name the branch, and the run's result is `partial`.
 
 A round in which `review-fix` lists no files to commit pushes nothing, and starts no integration agent. Its `refuted`, `needs-decision` and `blocked` outcomes still go into the run report.
-
-## The workflow
-
-The typed command's workflow does not do this yet: it fixes critical and major findings by default, starts its own fix agents instead of one `review-fix` run, and pushes from its own push agent. Changing the workflow is outside spec #383.

@@ -4,30 +4,30 @@ Read this for every round of [Running the rounds in this session](../SKILL.md#ru
 
 ## The agent budget
 
-The run takes `agents <n>` from the request, a whole number of 1 or more, and 4 when the request names none, as in the workflow (ADR 0018). A value that is not a whole number of 1 or more is a stop that names it, before the run reads the pull request. A caller that runs the loop, such as `implement-tickets`, keeps that many of its own slots for the run and passes the number, as #368 says.
+The run takes `agents <n>` from the request, a whole number of 1 or more, and 4 when the request names none, as in the workflow (ADR 0018). A value that is not a whole number of 1 or more is a stop that names it, before the run reads the pull request. A caller that runs the loop, such as `implement-tickets`, keeps that many of its own slots for the run and passes the number.
 
-The run never has more than `agents` agents active at once, counting every agent a skill it runs starts for it:
+The run never has more than `agents` agents active at once, counting every agent a skill it runs starts for it. One rule counts them all: an agent holds a slot while it does a step's work, and this session is one of them. It holds a slot whenever it does a step's work itself, as a skill's lead or as the integration agent, and while it reads GitHub or writes handoff files. It holds none only while it waits for a subagent it started, which holds the slot instead. So:
 
-- the audit's verify delegates: run `company-skills:review-audit` with an agent limit of `agents`;
-- the fix lead and its delegates: write `"agents": <n>` into the round's assignment. The fix lead holds one slot whether it is a subagent or this session, so `review-fix` starts at most `agents` minus one delegates;
-- the one fresh agent that checks provisional refutations, below;
-- the integration agent.
+- the audit: this session leads `company-skills:review-audit` and holds one slot, so run it with an agent limit of `agents` minus one. With `agents 1`, that limit is 0, and the audit verifies its groups in turn itself;
+- the fix: write `"agents": <n>` into the round's assignment. The fix lead holds one slot whether it is a subagent or this session, so `review-fix` starts at most `agents` minus one delegates;
+- the one fresh audit agent that checks provisional refutations, below: it holds the slot while this session waits for it;
+- the integration agent: a subagent holds the slot while this session waits, or this session holds it when it publishes the round itself.
 
-These steps run one after another, so each may use the whole budget while it runs. This session's own work, such as reading GitHub, writing handoff files and waiting, takes no slot.
+These steps run one after another, so each may use the whole budget while it runs.
 
 ## Checking a fixer's refutation
 
 With two or more slots, `review-fix`'s delegates verify the findings, and the fix lead checks the evidence behind each `refuted` verdict, so no worker's refutation stands on its own word.
 
-With one slot, the fix lead works alone and marks each `refuted` outcome `provisional`, since it checked its own verdict. Once `review-fix` has returned, and its slot is free, start one fresh agent, a subagent that did not take part in the fix, to check them. Give it the audited head's worktree, and for each provisional id the claim as GitHub holds it and the head file:line evidence the fixer cited. It reads only, and checks each one as `review-fix`'s `references/refuted-check.md` says, from the installed `review-fix` skill. It returns, for each id, whether the evidence shows the claim wrong or impossible at the head. Start the integration agent only after it returns. A host with no subagents cannot check independently: the refutations stay provisional and the run report says so.
+With one slot, the fix lead works alone and marks each `refuted` outcome `provisional`, since it checked its own verdict. Once `review-fix` has returned, and its slot is free, start one fresh audit agent to check them: a subagent that did not take part in the fix and only reads, as an audit's verify agent does. Give it the audited head's worktree, and for each provisional id the claim as GitHub holds it and the head file:line evidence the fixer cited. It reads only, and checks each one as `review-fix`'s `references/refuted-check.md` says, from the installed `review-fix` skill. It returns, for each id, whether the evidence shows the claim wrong or impossible at the head. Start the integration agent only after it returns. A host with no subagents cannot check independently: the refutations stay provisional and the run report says so.
 
-A fixer's refutation whose evidence does not hold up, at the fix lead's check or the fresh agent's, is a decision for a person: `needs-decision`, with the gap as its question. A checked one is reported as refuted by the fixer, with who checked it. Neither gets a reply yet, and neither goes to `review-fix` again while the next audit has not read it.
+A fixer's refutation whose evidence does not hold up, at the fix lead's check or the fresh audit agent's, is a decision for a person: `needs-decision`, with the gap as its question. A checked one is reported as refuted by the fixer, with who checked it. Neither gets a reply yet, and neither goes to `review-fix` again while the next audit has not read it.
 
 ## When an audit disputes a refutation
 
 The next audit verifies the finding again, since its thread is still open. When it lists the finding as refuted, the refutation is audit-checked, and the reply below applies. When it lists it as unresolved, the audit disputes the fixer's refutation: that is a decision for a person, with the fixer's evidence and the audit's. An entry the audit itself lists under **Needs decision** is one too.
 
-A finding that waits for a person's decision is never sent to `review-fix` again in the run, until one of these changes it: a trusted person answers on its thread, a trusted comment brings new evidence about its claim, or the code it cites changes in a later head. The run report and the closing comment give each decision with both sides' evidence and the head it was made at, so a later run can apply the same rule.
+A finding that waits for a person's decision is never sent to `review-fix` again in the run, until one of these changes it: a trusted person answers on its thread, a trusted comment brings new evidence about its claim, or the code it cites changes in a later head. The run report and the summary comment give each decision with both sides' evidence and the head it was made at, so a later run can apply the same rule.
 
 ## Replying to refuted threads
 
@@ -37,13 +37,9 @@ The thread stays open, for the reviewer to answer or resolve. A mixed thread, wh
 
 ## Reporting refutations
 
-The run report and the closing comment have a **Refuted, with evidence** section. It lists each refuted finding by id, with its source links and evidence, and says which:
+The run report and the summary comment have a **Refuted, with evidence** section. It lists each refuted finding by id, with its source links and evidence, and says which:
 
 - the audit refuted, with the reply posted, already there, failed, or not posted and why;
 - the last fix round's fixer refuted and no audit checked, with who checked it, or that the check was not independent.
 
 Decisions for a person from a weak refutation or a dispute are listed apart, with the question and both sides' evidence.
-
-## The workflow
-
-The typed command's workflow does not do this yet: it replies to no refuted thread, and its own fix step checks refutations. #347 keeps the workflow's reply and report requirements, and #368 its budget for nested fix loops. Changing the workflow is outside spec #383.

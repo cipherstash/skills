@@ -109,11 +109,11 @@ A workflow that takes the review feedback already on a pull request through audi
 _Avoid_: Review loop, autofix
 
 **Round**:
-The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default the critical and major findings about the change) and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number. Run in a session, it resolves addressed threads from its first audit, before any fix, fixes minor findings about the change by default, sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, counts only its `review-fix` runs against the cap, and retries a fixed finding that comes back once before asking a person to decide (ADR 0024).
+The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default the critical and major findings about the change) and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number. Run in a session, it resolves addressed threads from its first audit, before any fix, fixes minor findings about the change by default, sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, counts only its `review-fix` runs against the cap, and retries a fixed finding that comes back once before recording a decision for a person (ADR 0024).
 _Avoid_: Iteration, pass, cycle
 
 **Finding id**:
-The id a review audit gives one distinct claim, the same on every run: the URL fragment of the claim's oldest source comment and the claim's place in that comment, such as `discussion_r123/2`. A fix loop carries it from the audit through the fix, the resolution and the report.
+The id a review audit gives one distinct claim, the same on every run: the URL fragment of the claim's oldest source comment and the claim's place in that comment, such as `discussion_r123/2`. A failing check that a fix loop run in a session sends to its fixer has no comment, so the loop gives it the id `check:<check name>`. A fix loop carries it from the audit through the fix, the resolution and the report.
 _Avoid_: F-number, ledger number
 
 **Assignment**:
@@ -125,7 +125,7 @@ The one agent that publishes a fix loop's round: it runs `authoring-pull-request
 _Avoid_: Publisher, merge agent
 
 **Agent budget**:
-The most agents a fix loop may have active at once, its `agents` setting, 4 by default. It counts every agent the skills the loop runs start for it, and `review-fix`'s fix lead holds one slot whether it is a subagent or the session (ADR 0024).
+The most agents a fix loop may have active at once, its `agents` setting, 4 by default. It counts every agent the skills the loop runs start for it. The session counts as one whenever it does a step's work, as a skill's lead or the integration agent, and holds no slot only while it waits for a subagent it started (ADR 0024).
 _Avoid_: Concurrency, worker pool
 
 **Unverified author**:

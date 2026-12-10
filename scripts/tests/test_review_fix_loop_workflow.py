@@ -3780,8 +3780,11 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn('"agents"', reference)
         # At one slot the fixer returns, freeing its slot, before a fresh agent checks its refutations.
         self.assertIn("`provisional`", reference)
-        self.assertLess(reference.index("has returned"), reference.index("start one fresh agent"))
-        self.assertIn("#368", reference)
+        self.assertLess(reference.index("has returned"), reference.index("start one fresh audit agent"))
+        # Review of #392: the audit's lead and the fix lead are counted the same way, so the run never exceeds `agents`.
+        self.assertIn("an agent limit of `agents` minus one", reference)
+        self.assertNotIn("takes no slot", reference)
+        self.assertIn("waits for a subagent it started", reference)
 
     def test_in_session_replies_once_on_trusted_audit_checked_refutations_and_sends_disputes_to_a_person(self):
         # Ticket #386 (#347): a supported refutation gets one reply and its thread stays open; weak
@@ -3794,7 +3797,6 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("**Refuted, with evidence**", reference)
         self.assertIn("decision for a person", reference)
         self.assertIn("disputes", reference)
-        self.assertIn("#347", reference)
         resolution = " ".join((SKILL_DIR / "references" / "audit-and-resolution.md").read_text().split())
         self.assertNotIn("Replies to refuted threads are not part of this step.", resolution)
 
@@ -3845,7 +3847,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         # PR #301 review: a refused push followed by removing the worktree lost the fix commits.
         text = self.in_session()
         self.assertIn("git branch review-fix-loop/pr-<number>-r<round> HEAD", text)
-        self.assertIn("merge it into the detached commit when that loses nothing", text)
+        self.assertIn("references/verification.md#when-someone-else-pushed-meanwhile", text)
         self.assertLess(text.index("git branch review-fix-loop/pr-<number>-r<round> HEAD"),
                         text.index("remove each fix worktree"))
 
@@ -3892,13 +3894,15 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("references/recovery-and-summary.md#the-summary-comment", text)
         self.assertNotIn("post the one closing comment", text)
         reference = self.recovery()
-        for phrase in ("<!-- review-fix-loop:summary -->", "PATCH", "#308", "read it back",
+        for phrase in ("<!-- review-fix-loop:summary -->", "PATCH", "read it back",
                        "the final head", "publication results", "recoverable unpublished work",
                        "`complete` or `partial`"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, reference)
         # A summary that could not be updated is a failed required publication: the run is partial.
         self.assertIn("A required publication that failed makes the run `partial`", reference)
+        # Review of #392: a POST with no answer has no comment id to read back, so the run looks for its marker.
+        self.assertIn("post with no answer has no comment id", reference)
 
     def test_in_session_restarts_from_the_current_head_and_carries_history_forward(self):
         # Ticket #389: a run restarted after a push audits the current head, recovers what earlier runs
@@ -3924,6 +3928,71 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
                          "when a finding a round fixed comes back open", cases)
         self.assertIn("In the workflow, the run also stops when a finding a round fixed comes back open", cases)
 
+    def test_in_session_a_refused_push_and_a_moved_branch_take_one_procedure(self):
+        # Review of #392: a refused push merged FETCH_HEAD and skipped the checks for redundant and changed fixes.
+        text = self.in_session()
+        self.assertNotIn("it should merge", text)
+        self.assertNotIn("If nothing was pushed, stop.", text)
+        reference = self.verification()
+        self.assertIn("or the push is refused because it moved", reference)
+        publish = " ".join((SKILL_DIR / "references" / "fix-round.md").read_text().split())
+        self.assertNotIn("is merged and pushed once more", publish)
+        authoring = " ".join((SKILL_DIR.parent / "authoring-pull-requests" / "SKILL.md").read_text().split())
+        self.assertNotIn("merge `FETCH_HEAD`", authoring)
+        self.assertIn("push nothing more", authoring)
+
+    def test_in_session_a_round_that_pushes_nothing_stops_only_when_nothing_went_back_to_the_audit(self):
+        # Review of #392 (ticket #387): a round that pushed nothing because the branch moved goes on.
+        front = " ".join(self.SKILL.read_text().split("---")[1].split())
+        self.assertIn("a round pushes nothing and sends nothing back to the audit", front)
+        self.assertIn("sends nothing back to the audit", self.in_session())
+
+    def test_in_session_a_merge_conflict_stops_the_run_whatever_is_open(self):
+        # Review of #392: step 3 stopped at a conflict only when nothing kept the run going.
+        text = self.in_session()
+        self.assertIn("With the pull request in conflict with its base, stop with `merge conflict` after step 2", text)
+
+    def test_in_session_retries_an_unreadable_source_comment_and_ends_partial(self):
+        # Review of #392 (spec #383): missing provenance is retried at source, and unverified trust is partial.
+        text = self.in_session()
+        self.assertNotIn("is not trusted this round", text)
+        self.assertIn("read it once more", text)
+        reference = " ".join((SKILL_DIR / "references" / "audit-and-resolution.md").read_text().split())
+        self.assertIn("## Source comments the run could not read", reference)
+        self.assertIn("unreadable source", reference)
+
+    def test_in_session_takes_every_setting_the_workflow_takes(self):
+        # Review of #392: the README says both routes take the same settings.
+        text = self.in_session()
+        for setting in ("`waits`", "`reviewer`"):
+            with self.subTest(setting=setting):
+                self.assertIn(setting, text)
+        self.assertNotIn("up to 3 waits of 15 minutes", text)
+
+    def test_published_files_cite_no_issue_numbers_and_keep_workflow_gaps_in_one_place(self):
+        # Review of #392: issue numbers point at a user's own issues, and the workflow notes were in six places.
+        files = [self.SKILL, *sorted((SKILL_DIR / "references").glob("*.md"))]
+        for path in files:
+            with self.subTest(path=path.name):
+                self.assertIsNone(re.search(r"#\d{3}", path.read_text()))
+        for path in files[1:]:
+            with self.subTest(path=path.name):
+                self.assertNotIn("## The workflow", path.read_text())
+                self.assertNotIn("closing comment", path.read_text())
+        self.assertEqual(sum(path.read_text().count("## The run's result") for path in files), 1)
+        skill = self.SKILL.read_text()
+        self.assertEqual(skill.count("## What the workflow does not do yet"), 1)
+        settings = " ".join(skill.split())
+        self.assertIn("In the session, the default is `minor`", settings[settings.index("## What the workflow"):])
+
+    def test_a_returning_fix_records_a_decision_rather_than_asking(self):
+        # Review of #392: "asks a person" read as an approval gate; the run records a decision for a person.
+        front = " ".join(self.SKILL.read_text().split("---")[1].split())
+        self.assertIn("records a decision for a person", front)
+        for path in (self.SKILL, ROOT / "README.md", ROOT / "GLOSSARY.md"):
+            with self.subTest(path=path.name):
+                self.assertNotRegex(" ".join(path.read_text().split()), r"(ask|asks|asking) a person")
+
     def test_in_session_handoff_carries_the_trusted_comments_own_text(self):
         # PR #301 review: the in-session handoff was built from the audit's wording.
         text = self.in_session()
@@ -3948,6 +4017,30 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         for ticket in ("#384", "#385", "#386", "#387", "#388", "#389"):
             with self.subTest(ticket=ticket):
                 self.assertIn(ticket, status)
+
+    def test_resolution_case_gives_each_route_its_own_rule_for_an_outside_fix(self):
+        # Review of #392: the case said an outside fix counts once CI on the audited head passed, for both routes;
+        # in the session only the checks that cover its code need to pass.
+        cases = " ".join((SKILL_DIR / "tests" / "prompts.md").read_text().split())
+        self.assertNotIn("- After each audit of a commit the run pushed, `review-resolve`", cases)
+        self.assertIn("In the session, the same holds on every audit, the first included, but any other fix counts once "
+                      "the checks that cover its code passed", cases)
+
+    def test_glossary_finding_id_covers_a_failing_check(self):
+        # Review of #392: completion.md gives a failing check the id `check:<check name>`.
+        glossary = " ".join((ROOT / "GLOSSARY.md").read_text().split())
+        entry = glossary[glossary.index("**Finding id**"):glossary.index("**Assignment**")]
+        self.assertIn("`check:<check name>`", entry)
+
+    def test_adr_0024_numbers_its_decisions_once_and_matches_its_sections(self):
+        # Review of #392: decisions restarted at 1 in three sections, and one section's options were not a heading.
+        adr = (ROOT / "docs" / "adr" / "0024-the-fix-loop-composes-the-published-review-skills.md").read_text()
+        numbers = [int(n) for n in re.findall(r"^(\d+)\. \*\*", adr, re.MULTILINE)]
+        self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
+        self.assertNotIn("\nConsidered options:", adr)
+        for ticket in ("#386", "#387", "#388", "#389"):
+            with self.subTest(ticket=ticket):
+                self.assertRegex(adr, rf"\n## [^\n]*\(ticket {ticket}\)\n")
 
     def test_readme_lists_the_skill_for_claude_code_only(self):
         text = (ROOT / "README.md").read_text()

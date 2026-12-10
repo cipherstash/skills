@@ -6,7 +6,7 @@ Read this for steps 1 and 2 of [Running the rounds in this session](../SKILL.md#
 
 Each round's audit is `company-skills:review-audit`, asked for each author's permission, on the pull request's current head. Keep its report as the run's record of every finding. For each distinct claim it gives:
 
-- a stable id, the same on every run, from the claim's oldest source comment. The run uses that id in the handoff to `review-fix`, the run report and the closing comment, so a finding can be followed from round to round and from run to run;
+- a stable id, the same on every run, from the claim's oldest source comment. The run uses that id in the handoff to `review-fix`, the run report and the summary comment, so a finding can be followed from round to round and from run to run;
 - the source links: the URL of every comment that raised the claim. Several comments can raise one claim, and one comment can raise several claims, each with its own id;
 - every thread the claim belongs to, or that it has none, as for a claim from a review body or a conversation comment;
 - the trust of each source, decided from the author's permission as the audit read it and the rules in [Trusted feedback](../SKILL.md#trusted-feedback);
@@ -20,9 +20,20 @@ The run report gives each finding's record with its outcome.
 The audit's fetch reads each author's permission over REST and retries a failed read once. An author it still could not read is listed under **Unverified authors**, and the run retries each of them once more, directly, with `gh api repos/<owner>/<name>/collaborators/<login>/permission`. An author that read gives is judged as usual. One it does not give stays unverified for the rest of the run:
 
 - its findings are never sent to `review-fix` and their threads are never resolved, since trust is not known;
-- each stays in the run report and the closing comment as an open item, under its own heading, with the source link and gh's error, and never as "unknown author" or as untrusted;
+- each stays in the run report and the summary comment as an open item, under its own heading, with the source link and gh's error, and never as "unknown author" or as untrusted;
 - the run's result is `partial`, never complete, while any source is unverified;
 - the trusted findings go on as usual: one unverified author never stops the run.
+
+## Source comments the run could not read
+
+Step 4 reads each eligible finding's source comment with `gh api` (REST), to carry its text into the assignment. When that read fails, read the comment once more, directly, from the endpoint its URL names: `repos/<owner>/<name>/pulls/comments/<id>` for a review comment, `repos/<owner>/<name>/issues/comments/<id>` for a conversation comment, or `repos/<owner>/<name>/pulls/<number>/reviews/<id>` for a review body. A comment the second read still cannot give is an unreadable source, and its finding is treated like an unverified author's:
+
+- it is never sent to `review-fix` and its threads are never resolved;
+- it stays in the run report and the summary comment as an open item, under the unverified heading, with the source link and gh's error;
+- the run's result is `partial`;
+- the other findings go on as usual.
+
+The next round's audit reads every comment again, so a comment that reads then is worked as usual.
 
 ## Which threads are resolved
 
@@ -36,7 +47,3 @@ Of the threads the audit found addressed, keep a thread only when every claim on
 A thread with a claim that is unresolved, refuted, needs a decision, is held back, or has an unverified source stays open whole. A claim with no thread is listed in the run report on its own, as addressed with nothing to resolve.
 
 Write the audit report with only the kept threads as addressed to the round's audit handoff file, and give `review-resolve` that file. `review-resolve` checks again, before each call, that the head is the audited head and that no one replied on the thread since the audit's fetch time. A thread left open for a new reply, such as a reviewer's objection on the same head, stays open for the next audit to read, and the run report names it with the reply's link. Replies to refuted threads are a separate call, as [refutations.md](refutations.md#replying-to-refuted-threads) says.
-
-## The workflow
-
-The typed command's workflow does not do this yet: it resolves threads only after an audit of a commit it pushed, and reads each author's permission itself. Changing the workflow is outside spec #383.

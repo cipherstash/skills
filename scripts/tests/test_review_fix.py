@@ -78,6 +78,9 @@ class ReviewFixTest(unittest.TestCase):
     def test_points_to_review_resolve_for_the_threads_its_fixes_address(self):
         self.assertIn("review-resolve", self.skill)
         self.assertNotIn("changes nothing until approved", self.skill)
+        # Review of #392: a thread is resolved once an audit of the pushed head finds it addressed, not on the push.
+        self.assertNotIn("after the push `review-resolve` resolves", self.skill)
+        self.assertIn("an audit of the pushed head finds", self.skill)
 
     def test_takes_an_assignment_and_keeps_the_callers_ids(self):
         # Ticket #385: the fix loop sends one assignment per round and follows each finding by its stable id.

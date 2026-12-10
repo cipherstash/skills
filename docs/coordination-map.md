@@ -148,21 +148,21 @@ Nested under implement-tickets, `review-fix-loop` is already one level down, so 
 
 ### review-fix-loop: in-session route
 
-The session runs each step itself, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). The run never has more than `agents` agents active (4 by default), counting those delegates, `review-fix`'s fix lead, the agent that checks provisional refutations, and the integration agent, as the skill's `references/refutations.md` says.
+The session runs each step itself, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). The run never has more than `agents` agents active (4 by default), counting those delegates, the session whenever it does a step's work, such as leading the audit, `review-fix`'s fix lead, the fresh audit agent that checks provisional refutations, and the integration agent, as the skill's `references/refutations.md` says.
 
 ```mermaid
 flowchart TD
   subgraph Round["Each round, run by the session"]
     A["review-audit on the current head, with author permissions<br/>(starts its own verify delegates)"] --> RS["review-resolve, on every audit, the first included"]
     RS --> RP["review-resolve replies once on trusted<br/>refuted threads, which stay open"]
-    RP --> H["Session reads each trusted comment from GitHub<br/>and writes the handoff"]
+    RP --> H["Session reads each trusted comment from GitHub<br/>and writes the assignment"]
     H --> FX["review-fix once, with the round's assignment,<br/>in a worktree detached at the audited head<br/>(starts its own verify and fix delegates)"]
-    FX --> PC["With agents 1 only: one fresh agent checks<br/>the fixer's provisional refutations, after it returns"]
+    FX --> PC["With agents 1 only: one fresh audit agent checks<br/>the fixer's provisional refutations, after it returns"]
     PC --> PU["Integration agent: authoring-pull-requests<br/>checks, signed commits, push, read back"]
     PU --> WT["Session waits for CI and the review"]
   end
   WT -->|next round, on the new head| A
-  Round -->|stop| RR["Run report, then closing comment"]
+  Round -->|stop| RR["Run report, then the summary comment"]
 ```
 
 ## review-audit and review-fix

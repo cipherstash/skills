@@ -87,7 +87,7 @@ def main(argv):
         problems = check(*argv)
     except CheckError as error:
         print(f"Release version: {error}", file=sys.stderr)
-        return 2
+        return 1
     for problem in problems:
         print(problem)
     return 1 if problems else 0

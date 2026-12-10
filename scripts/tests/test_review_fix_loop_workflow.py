@@ -1603,6 +1603,40 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "fix r1": left})
         self.assertEqual(r["out"]["rounds"][0]["scratchBranches"], ["review-fix-loop/pr-7-r1-g1"])
 
+    # A live run (#370): the verify agent confirmed its finding but wrote no new red test, because tests on the
+    # head already failed, so it deleted its empty scratch branch and returned none.
+    NO_BRANCH = {"verdicts": [{"id": "F1", "verdict": "confirmed", "evidence": "e", "noTest": "a_test.go:9 already fails"}],
+                 "worktree": "/w/v", "worktreeLeft": False, "decisions": [], "deviations": []}
+
+    def test_a_verify_agent_that_returns_no_branch_leaves_the_fix_agent_to_make_it(self):
+        made = self.repaired(["F1"], branch="review-fix-loop/pr-7-r1-g1-2")
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "verdicts r1 g1": self.NO_BRANCH, "group fix r1 g1": made})
+        self.assertIsNone(r["error"])
+        self.assertEqual(self.fix_step(r), FIX_STEP(1))
+        self.assertEqual(r["out"]["rounds"][0]["fixed"], ["F1"])
+        fixer = prompt(r, "group fix r1 g1")
+        self.assertIn("git switch --detach h0", fixer)
+        self.assertIn("git switch -c review-fix-loop/pr-7-r1-g1", fixer)
+        self.assertIn('"branch"', fixer)
+        # The branch the fix agent made is the one merged, pushed and deleted.
+        self.assertIn("review-fix-loop/pr-7-r1-g1-2", prompt(r, "merge checks r1"))
+        self.assertIn("git branch -D review-fix-loop/pr-7-r1-g1-2", prompt(r, "fix r1"))
+        for t in [c["prompt"] for c in r["calls"]]:
+            self.assertNotIn("undefined", t)
+
+    def test_a_group_with_no_branch_after_its_fix_agent_is_left_out(self):
+        nothing = {**self.repaired(["F2"]), "branch": ""}
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                 "verdicts r1 g2": {**self.NO_BRANCH, "verdicts": [{**self.NO_BRANCH["verdicts"][0], "id": "F2"}]},
+                 "group fix r1 g2": nothing})
+        self.assertIsNone(r["error"])
+        first = r["out"]["rounds"][0]
+        self.assertEqual(first["fixed"], ["F1"])
+        self.assertEqual(first["needsDecision"], ["F2"])
+        for label in ("merge checks r1", "fix r1"):
+            self.assertNotIn("undefined", prompt(r, label))
+            self.assertNotIn("r1-g2", prompt(r, label))
+
     def test_groups_that_share_a_file_or_miss_a_finding_fail_the_fix_step(self):
         for name, groups in {"a file in two groups": [{"ids": ["F1"], "files": ["a.go"]}, {"ids": ["F2"], "files": ["a.go"]}],
                              "a finding in no group": [{"ids": ["F1"], "files": ["a.go"]}],
@@ -3265,6 +3299,15 @@ MUTATIONS = [
     ("fail the fix step when the groups' branches conflict",
      "if (trial.conflict) return failed(mergeLabel,",
      "if (false) return failed(mergeLabel,"),
+    ("have the fix agent make its group's scratch branch when the verify agent returned none",
+     "Then ${g.branch ? `run",
+     "Then ${true ? `run"),
+    ("keep the scratch branch a group's fix agent made",
+     "fixing.forEach((g, i) => keepBranch(g, firstFixes[i]))",
+     "fixing.forEach((g, i) => null)"),
+    ("leave out a group that has no scratch branch after its fix agent",
+     "if (!g.branch && fixedBy.get(g.name).length) leaveOut(",
+     "if (false) leaveOut("),
 ]
 
 

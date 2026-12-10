@@ -483,7 +483,7 @@ const REFUTATION_SCHEMA = {
 }
 const GROUP_FIX_SCHEMA = {
   type: 'object',
-  properties: { fixed: STRS, needsDecision: STRS, ...OWN_TREE },
+  properties: { branch: STR, fixed: STRS, needsDecision: STRS, ...OWN_TREE },
   required: ['fixed', 'needsDecision', ...OWN_TREE_REQUIRED],
 }
 const MERGE_CHECKS_SCHEMA = {
@@ -1137,8 +1137,11 @@ ${RULES}
 ${TRUSTED_ONLY}
 
 ${ownWorktree()}
-1. ${RECORD_START} Then run \`git switch ${g.branch}\`, this group's scratch branch, which holds its red tests${broke ? ' and its earlier fix' : ''}
-   on ${base}. If that fails, stop and say why in "error".
+1. ${RECORD_START} Then ${g.branch ? `run \`git switch ${g.branch}\`, this group's scratch branch, which holds its red tests${broke ? ' and its earlier fix' : ''}
+   on ${base}.` : `run \`git switch --detach ${base}\`, the head commit the step's baseline was taken on, and then
+   \`git switch -c ${scratchBranch(round, g.name)}\` to make this group's scratch branch: its verify agent committed
+   no red test, so it made none. If that name is taken, an earlier try of this step made it: add \`-2\`, \`-3\` and
+   so on, and use the name you made.`} If that fails, stop and say why in "error".
 2. ${PREPARE}
 3. Read ${REVIEW_FIX_FILE('references/delegate-brief.md')}, and follow it from its Assignment heading to
    the end, as the brief's agent for the fix batch, with this assignment:
@@ -1153,7 +1156,8 @@ ${broke.split('\n').map(x => `       ${x}`).join('\n')}` : ''}
    ${BRIEF_OVERRIDE}
 4. Commit your changes, by path, to the scratch branch, with a conventional message. Push nothing.
 5. Return "fixed", the ids of the findings whose red test now passes or that are fixed with no test, and
-   "needsDecision", the ids of the others, with each one's question in "decisions".
+   "needsDecision", the ids of the others, with each one's question in "decisions". Return the scratch branch's
+   name as "branch".
 6. ${SWITCH_BACK}
 ${ONE_JOB}
 
@@ -1177,8 +1181,14 @@ ${JSON.stringify(g.ids.filter(id => confirmed.has(id)).map(id => confirmed.get(i
     note(label, 'decision', [`Group ${g.name} (${ids.join(', ')}) ${why}, so its changes are left out and its findings need a person.`])
   }
   const firstFixes = await parallel(fixing.map(g => () => groupFix(g)))
+  fixing.forEach((g, i) => keepBranch(g, firstFixes[i]))
   for (const [i, g] of fixing.entries()) if (failed(stepLabel('group fix', round, g.name), firstFixes[i])) return null
-  fixing.forEach((g, i) => record(g, firstFixes[i]))
+  fixing.forEach((g, i) => {
+    record(g, firstFixes[i])
+    // A verify agent that committed no red test returns no branch, and the fix agent makes it. A group with
+    // no branch even then has nothing to merge.
+    if (!g.branch && fixedBy.get(g.name).length) leaveOut(g, stepLabel('group fix', round, g.name), 'returned no scratch branch', true)
+  })
 
   // 5. The groups merged and the checks run against the baseline, once more after any group went back.
   // Only groups whose fix agent fixed something, and that are not left out, are merged.
@@ -1294,7 +1304,7 @@ ${kept.map(g => `   - ${g.name}: \`${g.branch}\`, fixing ${fixedBy.get(g.name).j
    that loses nothing, record it as a decision, and push again; when it would lose work, push nothing and record
    why as a deviation. Do not reply to or resolve threads.
    This step may be a rerun of one whose push already went through. Before committing, run \`git fetch ${headRemote}
-   ${pr.headBranch}\` and compare \`git ls-remote ${headRemote} ${pr.headBranch}\` with ${head}, the head this round
+   ${pr.headBranch}\` and compare \`git ls-remote ${headRemote} ${pr.headBranch}\` with ${said(head) || base}, the head this round
    audited. If the remote branch has moved past it to a commit this step made for these findings, the push
    already went through: commit nothing more for them, and return pushed true with that commit's full sha.
 4. Once the push went through, delete every scratch branch of this step: \`git branch -D ${uniq(scratch).join(' ')}\`.

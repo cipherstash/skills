@@ -41,6 +41,10 @@
 - At most three delegates run at once; delegates never stage, commit, or push. Without subagent support (e.g. Codex without them), the main agent works the groups in turn under the same rules.
 - Dispatch runs in two batches: every verify delegate (verdicts and red tests, no other edits) returns before any fix starts, so no red or refutation rests on a sibling's half-made edit.
 - Each delegate prompt is built from `references/delegate-brief.md`: entries verbatim, owned files, baseline failures, and the brief's rules and return format pasted unchanged — never ledger ids alone.
+- A verify delegate returns an entry `refuted`, citing a head line that does not show the claim's failure absent or impossible, such as a caller that passes a valid value where the claim is about another caller. Before the fix batch starts, the session reads the cited lines and turns the entry into `needs-decision`, its question naming the gap in the evidence. It is never reported `refuted`.
+- A verify delegate returns an entry `refuted`, citing the head line that makes the claim's failure impossible, such as a guard that rejects the input the claim needs. The session reads that line and reports the entry as a refuted finding with that evidence.
+- A verify delegate returns an entry `refuted` with no head file:line. The entry goes back to that delegate once; still without one, it ends `needs-decision`. No other refutation goes back to a delegate.
+- Without subagents, the same session verifies the entries and still checks each refutation's cited head lines, and the report says that check was not independent.
 - An entry deferred during the verify batch re-dispatches into verify, and no fix delegate starts until every entry has a verify verdict and none is deferred.
 - Severities from mixed scales (P0–P3, blocker/nit, CodeRabbit "nitpick") normalise to critical/major/minor with the original wording kept.
 - A confirmed behavioural finding gets a regression test that fails on its own assertion before the fix; a compile error is not accepted as red.

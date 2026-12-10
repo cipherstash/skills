@@ -266,5 +266,53 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+TRIGGERS = "templates/includes/check-suite-triggers.md"
+TRIGGER_RULE = "A path-filtered trigger counts only alongside a changes job that fails closed"
+SKILLS_WITH_TRIGGERS = ("golang-practices", "typescript-practices")
+
+
+class SharedTriggerPolicyTests(unittest.TestCase):
+    """The Go and TypeScript check guides take their trigger rules from one shared include."""
+
+    def test_each_check_template_includes_the_shared_trigger_rules_once(self):
+        line = f'{{% include "{TRIGGERS.removeprefix("templates/")}" %}}'
+        for skill in SKILLS_WITH_TRIGGERS:
+            with self.subTest(skill=skill):
+                template = (REPO / f"templates/skills/{skill}/references/checks.md").read_text("utf-8")
+                self.assertEqual(template.splitlines().count(line), 1, f"{skill}'s template must include {TRIGGERS}")
+                # The rule is written once, in the include, so no template states it itself.
+                self.assertNotIn(TRIGGER_RULE, template)
+
+    def test_each_rendered_guide_states_the_path_filter_rule_once(self):
+        self.assertIn(TRIGGER_RULE, (REPO / TRIGGERS).read_text("utf-8"))
+        for skill in SKILLS_WITH_TRIGGERS:
+            with self.subTest(skill=skill):
+                guide = (REPO / f"plugins/company-skills/skills/{skill}/references/checks.md").read_text("utf-8")
+                self.assertEqual(guide.count(TRIGGER_RULE), 1, f"{skill}'s checks.md must state the rule once")
+
+    def test_one_edit_to_the_shared_rules_changes_both_guides(self):
+        checkout = Checkout(self)
+        shutil.copytree(REPO / "templates", checkout.root / "templates")
+        self.assertEqual(checkout.run().returncode, 0)
+        outputs = [f"plugins/company-skills/skills/{skill}/references/checks.md" for skill in SKILLS_WITH_TRIGGERS]
+        before = {output: checkout.read(output) for output in outputs}
+
+        edited = TRIGGER_RULE + " (edited)"
+        checkout.write({TRIGGERS: checkout.read(TRIGGERS).replace(TRIGGER_RULE, edited)})
+        result = checkout.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for output in outputs:
+            with self.subTest(output=output):
+                self.assertEqual(checkout.read(output), before[output].replace(TRIGGER_RULE, edited))
+
+    def test_contributing_says_where_to_edit_the_rules_and_what_the_pr_carries(self):
+        contributing = (REPO / "CONTRIBUTING.md").read_text("utf-8")
+        self.assertIn(f"`{TRIGGERS}`", contributing)
+        for skill in SKILLS_WITH_TRIGGERS:
+            self.assertIn(f"`plugins/company-skills/skills/{skill}/references/checks.md`", contributing)
+        # Go's guide now states the path-filter rule, so CONTRIBUTING.md no longer says it is silent on it.
+        self.assertNotIn("does not yet state every case, such as path-filtered triggers", contributing)
+
+
 if __name__ == "__main__":
     unittest.main()

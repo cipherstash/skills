@@ -62,7 +62,7 @@ Nothing else is on the surface:
 
 A check is in place when it is a GitHub Actions step that:
 
-- runs on `pull_request`, with no path filter unless a changes job that fails closed sits beside it;
+- runs on `pull_request`. A path-filtered trigger counts only alongside a changes job that fails closed;
 - blocks: it has no `continue-on-error`, even when a later step enforces its result, no `|| true`, and no other way of ignoring the tool's exit status, such as a shell set without `-e` (`shell: bash {0}`), or a pipe such as `osv-scanner scan source -r . | tee out.txt` under the default shell, which sets no `pipefail`;
 - covers every package, except test fixtures that contain planted defects. A `pnpm -r` or Turborepo run that skips a package without the script does not cover it;
 - pins its version. `@latest`, `npx <tool>` with no version, and a range with no frozen install do not count. A step pinned at another exact version is still in place.

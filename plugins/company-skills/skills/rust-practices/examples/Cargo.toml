@@ -1,6 +1,17 @@
 # The rust-practices examples. references/checks.md lists the checks CI runs over this workspace.
 [workspace]
-members = ["errors-app", "errors-library", "unsafe-and-ffi"]
+members = [
+    "api-design",
+    "async-tasks",
+    "errors-app",
+    "errors-library",
+    "ownership-and-traits",
+    "security",
+    "testing",
+    "unsafe-and-ffi",
+]
+# The cargo-fuzz targets are a detached workspace of their own, as references/fuzzing.md says.
+exclude = ["fuzz"]
 resolver = "3"
 
 [workspace.package]
@@ -11,7 +22,20 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1.0.105"
+base16ct = { version = "1.0.0", features = ["alloc"] }
+base64ct = { version = "1.8.3", features = ["alloc"] }
+mocktail = "0.3.2"
+reqwest = { version = "0.13.5", default-features = false }
+serde = "1.0.230"
+serde_json = "1.0.157"
+serdect = { version = "0.4.3", features = ["zeroize"] }
+sha2 = "0.10.9"
 thiserror = "2.0.21"
+tokio = "1.54.1"
+tokio-util = "0.7.20"
+udigest = { version = "0.4.0", features = ["derive"] }
+uuid = "1.29.3"
+zeroize = "1.9.2"
 
 # The baseline from ../assets/lints.toml.
 [workspace.lints.rust]

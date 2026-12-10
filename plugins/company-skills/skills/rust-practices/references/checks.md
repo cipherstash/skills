@@ -32,6 +32,8 @@ Two things float by choice. CI installs the latest stable Rust, and rustfmt, cli
 
 ## The checks
 
+When adding gates that use `--locked`, include an up-to-date workspace lockfile. Run the new commands against the workspace and address failures before reporting the setup complete. If execution is blocked, report which checks are unverified.
+
 - **Format**: `cargo fmt --all --check`.
 - **Lint**: `cargo clippy --workspace --all-targets --all-features --locked`, with warnings as errors. Start the workspace's lint settings from the `[workspace.lints]` baseline in [assets/lints.toml](../assets/lints.toml), and give each crate `[lints] workspace = true`.
 - **Tests and coverage**: `cargo llvm-cov nextest --workspace --all-features --locked`. It prints the coverage report. There is no coverage threshold.
@@ -40,7 +42,7 @@ Two things float by choice. CI installs the latest stable Rust, and rustfmt, cli
 - **Advisories, licences, bans and sources**: `cargo deny --all-features --locked check`, which runs all four checks. Start `deny.toml` from [assets/deny.toml](../assets/deny.toml). The rule for an advisory with no fix waits on [#110](https://github.com/cipherstash/skills/issues/110).
 - **Unused dependencies**: `cargo shear`.
 - **SAST**: `semgrep scan --config p/rust --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage --error --metrics=off`, plus `--config .semgrep` when the repository has its own rules in `.semgrep/` at its root. The excluded rule reports every `unsafe` block. The lint baseline, SAFETY comments and Miri gate those instead, as [unsafe-and-ffi.md](unsafe-and-ffi.md) says.
-- **Untrusted input**: a function that parses or decodes untrusted input has a cargo-fuzz target with a committed corpus in a `fuzz/` workspace of its own. Before replay, resolve the detached manifest with `cargo metadata --manifest-path fuzz/Cargo.toml --locked` on the pinned nightly. Pull request CI replays each target's corpus once, from the workspace root: `cargo +nightly-2026-12-01 fuzz run <target> fuzz/corpus/<target> -- -runs=0`. Fuzzing campaigns run on a schedule, never in pull request CI. CI cannot tell that a fuzz target is missing, so code review enforces this rule.
+- **Untrusted input**: a function that parses or decodes untrusted input has a cargo-fuzz target with a committed corpus in a `fuzz/` workspace of its own. Before replay, resolve the detached manifest with `cargo metadata --manifest-path fuzz/Cargo.toml --locked` on the pinned nightly. Pull request CI replays each target's corpus once, from the workspace root: `cargo +nightly-2026-12-01 fuzz run <target> fuzz/corpus/<target> -- -runs=0`. Fuzzing campaigns run on a schedule, never in pull request CI. CI cannot tell that a fuzz target is missing, so code review enforces this rule. The `fuzz/` workspace has its own `Cargo.lock`, so the format, lint, cargo-deny and cargo-shear checks run there too. Its targets turn off tests, doctests and docs, and the example fuzz crate declares no minimum stable Rust version. [fuzzing.md](fuzzing.md) shows a target.
 
 With Cargo 1.97 or later, set `CARGO_BUILD_WARNINGS=deny` or `[build] warnings = "deny"` in `.cargo/config.toml`. Earlier versions ignore these settings. On older toolchains, pass `-- -D warnings` to clippy (or set `RUSTFLAGS="-D warnings"`) and set `RUSTDOCFLAGS="-D warnings"` for rustdoc. These flags also work on newer toolchains.
 
@@ -52,7 +54,7 @@ A conditional check applies to each crate with the property that triggers it, an
 | --- | --- | --- |
 | Contains `unsafe` | `MIRIFLAGS=-Zmiri-strict-provenance cargo +nightly-2026-12-01 miri test --package <crate> --locked` | the dated nightly |
 | Published to crates.io | `cargo semver-checks` and `cargo publish --dry-run --locked` | cargo-semver-checks `0.52.0` |
-| Declares `rust-version` | `cargo +<rust-version> test --locked`, on the declared version | the declared version |
+| Declares `rust-version` | `cargo +<rust-version> test --workspace --all-features --locked`, on the declared version | the declared version |
 | Has Cargo features | `cargo hack --each-feature check --locked` | cargo-hack `0.6.47` |
 
 ## The execution surface

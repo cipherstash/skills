@@ -2,6 +2,13 @@
 
 How Rust code returns, wraps and reports errors. This reference targets edition 2024 with a minimum of Rust 1.89. Its examples are in the [examples workspace](../examples/Cargo.toml), with thiserror 2 and anyhow 1.
 
+## Contents
+
+- [Libraries return a typed error](#libraries-return-a-typed-error)
+- [Libraries never panic](#libraries-never-panic)
+- [Applications add context with anyhow](#applications-add-context-with-anyhow)
+- [Option and Result](#option-and-result)
+
 ## Libraries return a typed error
 
 A library is any crate that another crate depends on. It returns an error enum that callers can match on. Write it with `thiserror`, never as `anyhow::Error` or `Box<dyn Error>` in a public signature: those are opaque, so a caller cannot tell one failure from another.
@@ -35,10 +42,11 @@ pub enum ClientError {
 
 - Mark every public error enum `#[non_exhaustive]`, so a new variant is not a breaking change.
 - Write messages in lower case, with no full stop at the end, saying what happened. Put the cause in the variant's fields, not just "failed".
+- When a function gains a failure mode, update its `# Errors` section and exercise it in a test. Match the returned variant and check that its public fields identify the resource involved.
 - Wrap an upstream error with `#[from]`, so `?` converts it. Use `#[error(transparent)]` when the upstream message says it all.
 - Keep error types `Send + Sync + 'static`, so callers can box them and send them across threads. They are when every wrapped error is.
-- Never put a secret, key or plaintext in an error message or field.
-- At a cryptographic or authentication boundary, such as decrypting data or verifying a token, return one opaque error and follow rust-security, not the rules above on putting the cause in fields and wrapping with `#[from]`. Variants such as `BadMac`, `BadPadding` or `WrongKey` tell an attacker which check failed, which makes an oracle. Log the cause internally instead.
+- Keep secret bytes, credentials and plaintext out of error messages and fields. When a domain lookup succeeds but finds no record, include the public identifier the caller supplied in the missing-record variant. When an I/O operation fails, keep its original `io::Error` in the `#[from]` field so `?` preserves the source. A CLI adds the path with `with_context` at its call site.
+- At a cryptographic or authentication boundary, such as decrypting data or verifying a token, return one opaque error, as [security-crypto.md](security-crypto.md#one-opaque-error-at-a-crypto-boundary) says, not the rules above on putting the cause in fields and wrapping with `#[from]`. Variants such as `BadMac`, `BadPadding` or `WrongKey` tell an attacker which check failed, which makes an oracle. Log the cause internally instead.
 
 A `?` converts the upstream error, and the doc comment lists the errors under `# Errors`, as every public function's does. From [`errors-library/src/lib.rs`](../examples/errors-library/src/lib.rs):
 

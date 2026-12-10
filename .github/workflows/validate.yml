@@ -279,6 +279,23 @@ jobs:
         run: cargo deny --all-features --locked --config ../assets/deny.toml check
       - name: Unused dependencies
         run: cargo shear
+      # The fuzz/ workspace is detached, with its own Cargo.lock, so the steps
+      # above do not reach it. Its targets are no_main binaries with tests,
+      # doctests and docs turned off, which leaves these checks to run there.
+      - name: Format the fuzz workspace
+        working-directory: plugins/company-skills/skills/rust-practices/examples/fuzz
+        run: cargo fmt --all --check
+      - name: Lint the fuzz workspace
+        working-directory: plugins/company-skills/skills/rust-practices/examples/fuzz
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy --workspace --all-targets --all-features --locked
+      - name: Advisories, licences, bans and sources in the fuzz workspace
+        working-directory: plugins/company-skills/skills/rust-practices/examples/fuzz
+        run: cargo deny --all-features --locked --config ../../assets/deny.toml check
+      - name: Unused dependencies in the fuzz workspace
+        working-directory: plugins/company-skills/skills/rust-practices/examples/fuzz
+        run: cargo shear
       # Replays each fuzz target's committed corpus once. The fuzz/ workspace
       # holds the targets; with none, there is nothing to replay.
       - name: Fuzz corpus replay

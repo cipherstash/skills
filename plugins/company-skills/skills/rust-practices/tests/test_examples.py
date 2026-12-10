@@ -18,8 +18,30 @@ EXAMPLES = SKILL / "examples"
 REFERENCES = SKILL / "references"
 ASSETS = SKILL / "assets"
 
-# The references of the first slice (ticket cipherstash/skills#162). The next ticket, #163, adds the rest.
-EXPECTED_REFERENCES = {"checks.md", "errors.md", "unsafe-and-ffi.md"}
+# The 17 references of the spec's references table (cipherstash/skills#161): the first slice (#162) and the rest (#163).
+EXPECTED_REFERENCES = {
+    "checks.md",
+    "errors.md",
+    "unsafe-and-ffi.md",
+    "api-design.md",
+    "documentation.md",
+    "ownership-and-traits.md",
+    "async.md",
+    "security-secrets.md",
+    "security-crypto.md",
+    "serialization.md",
+    "testing.md",
+    "testing-mocks.md",
+    "stress-testing.md",
+    "napi-testing.md",
+    "fuzzing.md",
+    "dependencies.md",
+    "performance.md",
+}
+# The convention skills folded into rust-practices (ADR 0007), each now a deprecated alias for one release.
+ALIASES = ("rust-sdk-dx", "rust-security", "rust-testing")
+# The detached cargo-fuzz workspace, whose committed corpus pull request CI replays.
+FUZZ = EXAMPLES / "fuzz"
 # The [workspace.lints] baseline (grill R6 on cipherstash/skills#63, and #162).
 BASELINE_LINTS = {
     "rust": {"unsafe_code"},
@@ -151,11 +173,33 @@ def references():
     return sorted(REFERENCES.glob("*.md"))
 
 
+def fuzz_targets():
+    """Return each [[bin]] of the detached fuzz workspace's crate."""
+    return read_toml(FUZZ / "Cargo.toml").get("bin", [])
+
+
 def example_sources():
-    """Return every Rust source file of the workspace's crates, relative to examples/."""
-    return sorted(
-        path.relative_to(EXAMPLES).as_posix() for member in members() for path in (member / "src").rglob("*.rs")
-    )
+    """Return every Rust source file of the workspace's crates and the fuzz targets, relative to examples/."""
+    sources = [path for member in members() for path in (member / "src").rglob("*.rs")]
+    sources += [FUZZ / target["path"] for target in fuzz_targets()]
+    return sorted(path.relative_to(EXAMPLES).as_posix() for path in sources)
+
+
+def reference(name):
+    return (REFERENCES / name).read_text(encoding="utf-8")
+
+
+def frontmatter(path):
+    """Return the top-level keys of a SKILL.md's frontmatter, each value as a string without its quotes."""
+    text = path.read_text(encoding="utf-8")
+    match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+    if match is None:
+        raise AssertionError(f"{path} has no frontmatter")
+    fields = {}
+    for line in match.group(1).splitlines():
+        key, _, value = line.partition(":")
+        fields[key.strip()] = value.strip().strip('"')
+    return fields
 
 
 class QuotedSnippetsTest(unittest.TestCase):
@@ -205,28 +249,168 @@ class QuotedSnippetsTest(unittest.TestCase):
 
 
 class ReferenceIndexTest(unittest.TestCase):
-    def test_the_first_slice_has_its_references(self):
+    def test_has_the_17_references_of_the_spec(self):
         self.assertEqual({path.name for path in references()}, EXPECTED_REFERENCES)
 
-    def test_skill_md_links_every_reference(self):
+    def test_skill_md_lists_every_reference_with_when_to_read_it(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         for name in sorted(EXPECTED_REFERENCES):
             with self.subTest(reference=name):
-                self.assertIn(f"](references/{name})", text)
+                link = re.escape(f"[references/{name}](references/{name})")
+                row = re.search(rf"^\| {link} \| (.+) \|$", text, re.M)
+                self.assertIsNotNone(row, f"SKILL.md's reference table has no row for {name}")
+
+    def test_description_takes_over_the_triggers_of_the_folded_skills(self):
+        description = frontmatter(SKILL / "SKILL.md")["description"].lower()
+        for trigger in ("library", "sdk", "secret", "crypto", "test", "nextest", "mocktail"):
+            with self.subTest(trigger=trigger):
+                self.assertIn(trigger, description)
+        for alias in ALIASES:
+            with self.subTest(alias=alias):
+                self.assertNotIn(alias, description)
+
+
+class FoldedSkillsTest(unittest.TestCase):
+    """rust-sdk-dx, rust-security and rust-testing are deprecated aliases (CONTRIBUTING.md, Renaming a skill)."""
+
+    def test_each_alias_points_to_rust_practices_and_runs_only_by_name(self):
+        for alias in ALIASES:
+            directory = SKILL.parent / alias
+            with self.subTest(alias=alias):
+                fields = frontmatter(directory / "SKILL.md")
+                self.assertEqual(fields["name"], alias)
+                self.assertTrue(fields["description"].startswith("Deprecated alias for rust-practices"))
+                self.assertEqual(fields.get("disable-model-invocation"), "true")
+                self.assertNotIn("user-invocable", fields)
+                body = (directory / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn("../rust-practices/SKILL.md", body)
+                self.assertIn("`references/` paths resolve from `../rust-practices/`", body)
+                policy = (directory / "agents" / "openai.yaml").read_text(encoding="utf-8")
+                self.assertRegex(policy, r"(?m)^\s+allow_implicit_invocation: false$")
+
+    def test_no_rule_is_kept_in_two_places(self):
+        for alias in ALIASES:
+            directory = SKILL.parent / alias
+            with self.subTest(alias=alias):
+                files = sorted(path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file())
+                self.assertEqual(files, ["SKILL.md", "agents/openai.yaml", "tests/prompts.md"])
+                self.assertNotIn("```", (directory / "SKILL.md").read_text(encoding="utf-8"))
+
+    def test_behaviour_cases_cover_each_alias_and_each_old_area(self):
+        for alias in ALIASES:
+            with self.subTest(alias=alias):
+                cases = (SKILL.parent / alias / "tests" / "prompts.md").read_text(encoding="utf-8")
+                self.assertIn(f"`/{alias}`", cases)
+        cases = (SKILL / "tests" / "prompts.md").read_text(encoding="utf-8")
+        for name in ("api-design.md", "security-secrets.md", "security-crypto.md", "testing.md", "testing-mocks.md"):
+            with self.subTest(reference=name):
+                self.assertIn(f"references/{name}", cases)
+
+
+class ReferenceRulesTest(unittest.TestCase):
+    """The audited defects (C1 to C14 and U1 to U13, on cipherstash/skills#63) stay fixed in the references."""
+
+    def test_api_design_never_adds_must_use_to_a_result(self):
+        text = reference("api-design.md")
+        self.assertIn("double_must_use", text)
+        self.assertNotRegex(text, r"(?i)`#\[must_use\]` on (?:every )?functions? (?:that )?return(?:s|ing)? `Result`")
+
+    def test_api_design_gives_the_call_site_reason_for_impl_into_string(self):
+        text = reference("api-design.md")
+        self.assertIn("impl Into<String>", text)
+        self.assertNotRegex(text, r"(?i)forces (?:the )?caller to allocate")
+        self.assertNotIn("interior mutability", text)
+
+    def test_api_design_cites_the_api_guidelines_naming_ids(self):
+        text = reference("api-design.md")
+        for guideline in ("C-CASE", "C-CONV", "C-GETTER", "C-ITER"):
+            with self.subTest(guideline=guideline):
+                self.assertIn(guideline, text)
+
+    def test_async_follows_tokio_on_locks_blocking_work_and_traits(self):
+        text = reference("async.md")
+        self.assertIn("std::sync::Mutex", text)
+        self.assertIn("spawn_blocking", text)
+        self.assertIn("Pin<Box<Sleep>>", text)
+        self.assertNotRegex(text, r"(?i)use `async-trait`|#\[async_trait\]")
+
+    def test_security_crypto_prefers_argon2id_and_names_both_rng_functions(self):
+        text = reference("security-crypto.md")
+        self.assertIn("Argon2id", text)
+        self.assertRegex(text, r"(?i)bcrypt[^.]*legacy")
+        self.assertIn("rand::rng()", text)
+        self.assertIn("thread_rng()", text)
+
+    def test_testing_follows_the_suite(self):
+        text = reference("testing.md") + reference("testing-mocks.md")
+        self.assertIn("cargo-llvm-cov", text)
+        self.assertNotIn("#[allow(clippy::unwrap_used)]\nmod", text)
+        self.assertNotRegex(text, r"\bfn test_")
+        self.assertIn("rand 0.9", text)
+        self.assertRegex(text, r"(?i)serial_test[^.]*finding")
+
+    def test_fuzzing_replays_in_pr_ci_and_runs_campaigns_on_a_schedule(self):
+        text = reference("fuzzing.md")
+        self.assertIn("replays each target’s corpus once", text)
+        self.assertIn("-runs=0", reference("checks.md"))
+        self.assertRegex(text, r"(?i)on a schedule")
+
+    def test_dependencies_names_its_tools_and_leaves_suppression_to_110(self):
+        text = reference("dependencies.md")
+        for phrase in ("cargo-deny", "assets/deny.toml", "cargo-shear", "cargo update --package"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+        for name in ("checks.md", "dependencies.md"):
+            with self.subTest(reference=name):
+                body = reference(name)
+                self.assertIn("https://github.com/cipherstash/skills/issues/110", body)
+                self.assertNotRegex(body, r"(?i)\bask (?:the )?(?:repository'?s? )?owners?")
+
+    def test_performance_adapts_microsoft_guidelines(self):
+        self.assertRegex(reference("performance.md"), r"\bM-[A-Z]+(?:-[A-Z]+)*\b")
+
+
+class FuzzWorkspaceTest(unittest.TestCase):
+    def test_is_a_detached_workspace_left_out_of_the_examples_workspace(self):
+        self.assertIn("workspace", read_toml(FUZZ / "Cargo.toml"))
+        self.assertIn("fuzz", workspace().get("exclude", []))
+        self.assertTrue((FUZZ / "Cargo.lock").is_file(), "commit fuzz/Cargo.lock")
+
+    def test_uses_the_lint_baseline_and_the_targeted_edition(self):
+        fuzz = read_toml(FUZZ / "Cargo.toml")
+        self.assertEqual(fuzz["workspace"]["lints"], read_toml(ASSETS / "lints.toml")["workspace"]["lints"])
+        self.assertEqual(fuzz.get("lints"), {"workspace": True})
+        self.assertEqual(fuzz["package"]["edition"], workspace()["package"]["edition"])
+
+    def test_each_target_has_a_committed_corpus_and_imports_black_box(self):
+        targets = fuzz_targets()
+        self.assertTrue(targets, "the fuzz workspace has no target")
+        for target in targets:
+            with self.subTest(target=target["name"]):
+                corpus = FUZZ / "corpus" / target["name"]
+                self.assertTrue(corpus.is_dir() and any(corpus.iterdir()), "commit a seed corpus")
+                self.assertIn("use std::hint::black_box;", (FUZZ / target["path"]).read_text(encoding="utf-8"))
+                self.assertEqual((target.get("test"), target.get("doc"), target.get("bench")), (False, False, False))
+
+    def test_ignores_fuzz_output(self):
+        ignored = (EXAMPLES / ".gitignore").read_text(encoding="utf-8").split()
+        for entry in ("fuzz/artifacts/", "fuzz/coverage/"):
+            with self.subTest(entry=entry):
+                self.assertIn(entry, ignored)
 
 
 class ErrorRulesTest(unittest.TestCase):
     # Distinct causes in variant fields and #[from] are the default. At a cryptographic or authentication boundary
-    # they would be an oracle, so both the rule list and errors.md must send that case to rust-security's one opaque
-    # error.
+    # they would be an oracle, so both the rule list and errors.md must send that case to the one opaque error in the
+    # Secrets and cryptography rules and security-crypto.md.
     def test_skill_md_errors_rules_name_the_opaque_error_at_a_crypto_boundary(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         errors = text.split("### Errors", 1)[1].split("\n### ", 1)[0]
-        self.assertRegex(errors, r"cryptographic or authentication boundary[^\n]*one opaque error[^\n]*rust-security")
+        self.assertRegex(errors, r"cryptographic or authentication boundary[^\n]*one opaque error[^\n]*Secrets and cryptography")
 
     def test_errors_md_names_the_opaque_error_at_a_crypto_boundary(self):
         text = (REFERENCES / "errors.md").read_text(encoding="utf-8")
-        self.assertRegex(text, r"cryptographic or authentication boundary[^\n]*one opaque error[^\n]*rust-security")
+        self.assertRegex(text, r"cryptographic or authentication boundary[^\n]*one opaque error[^\n]*security-crypto\.md")
         self.assertIn("oracle", text)
 
 
@@ -290,6 +474,16 @@ class AssetsTest(unittest.TestCase):
         ):
             with self.subTest(attribute=attribute):
                 self.assertIn(f"# {attribute}\n", text)
+
+    def test_the_secrets_block_preserves_workspace_denies(self):
+        attrs = (ASSETS / "lints.toml").read_text()
+        crate = (EXAMPLES / "security/src/lib.rs").read_text()
+        for name, level in workspace()["lints"]["clippy"].items():
+            if level != "deny":
+                continue
+            for source in (attrs, crate):
+                with self.subTest(lint=name):
+                    self.assertNotRegex(source, rf"#!\[(?:allow|warn)\(clippy::{name}\)\]")
 
     def test_the_lint_rule_allows_the_attribute_blocks_test_relaxations(self):
         # The attribute block's cfg_attr(test, allow(...)) lines lift four lints for the whole crate in test builds.

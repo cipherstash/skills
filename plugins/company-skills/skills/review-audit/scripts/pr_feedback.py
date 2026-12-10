@@ -12,7 +12,10 @@ back to REST, plus the proxy's CCR route
 pulls/<n>/ccr/review_threads for thread resolution.
 
 Writes to stdout:
-  api       "graphql", or "rest" after the fallback; it decides how a
+  fetchedAt when the fetch started, in UTC on this machine's clock, to the
+            second (2026-12-10T04:05:06Z): a comment created after it may
+            be one this fetch did not read
+  api      "graphql", or "rest" after the fallback; it decides how a
             thread is resolved (see id)
   pr        number, url, title, author, state, isDraft, headRefName,
             headRefOid, baseRefName
@@ -49,6 +52,7 @@ import json
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 URL_RE = re.compile(r"^https?://(?P<host>[^/]+)/(?P<owner>[^/]+)/(?P<name>[^/]+)/pull/(?P<number>\d+)")
 PR_FIELDS = "number,url,title,author,state,isDraft,headRefName,headRefOid,baseRefName"
@@ -373,8 +377,10 @@ def main(argv: list[str]) -> int:
     if len(argv) != 2 or argv[1] in ("-h", "--help"):
         print(__doc__, file=sys.stderr)
         return 2
+    # Taken before the first read, so a comment created later is never counted as read.
+    fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        data = fetch(argv[1])
+        data = {"fetchedAt": fetched_at, **fetch(argv[1])}
     except GhError as exc:
         print(f"pr_feedback: {exc}", file=sys.stderr)
         return 1

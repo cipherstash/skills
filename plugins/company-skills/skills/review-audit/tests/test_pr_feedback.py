@@ -6,6 +6,7 @@ Run: python3 -m unittest discover -s <skill>/tests
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 import os
 import subprocess
 import sys
@@ -209,6 +210,20 @@ class PrFeedbackTest(unittest.TestCase):
         result = self.run_script("feat", FAKE_GH_PROXY="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("PR number or URL", result.stderr)
+
+    def test_records_when_the_fetch_started_in_utc(self) -> None:
+        # review-resolve compares each thread's replies with this time, so a reply posted after the audit
+        # read the feedback keeps its thread open (ticket #384).
+        before = datetime.now(timezone.utc).replace(microsecond=0)
+        for env in ({}, {"FAKE_GH_PROXY": "1"}):
+            with self.subTest(env=env):
+                result = self.run_script("7", **env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                fetched = json.loads(result.stdout)["fetchedAt"]
+                self.assertRegex(fetched, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+                when = datetime.strptime(fetched, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                self.assertLessEqual(before, when)
+                self.assertLessEqual(when, datetime.now(timezone.utc))
 
     def test_bad_usage_exits_2(self) -> None:
         self.assertEqual(self.run_script().returncode, 2)

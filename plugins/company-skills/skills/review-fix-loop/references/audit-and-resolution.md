@@ -35,7 +35,7 @@ Of the threads the audit found addressed, keep a thread only when every claim on
 
 A thread with a claim that is unresolved, refuted, needs a decision, is held back, or has an unverified source stays open whole. A claim with no thread is listed in the run report on its own, as addressed with nothing to resolve.
 
-Write the audit report with only the kept threads as addressed to the round's audit handoff file, and give `review-resolve` that file. `review-resolve` checks again, before each call, that the head is the audited head and that no one replied on the thread since the audit's fetch time. A thread left open for a new reply, such as a reviewer's objection on the same head, stays open for the next audit to read, and the run report names it with the reply's link. Replies to refuted threads are not part of this step.
+Write the audit report with only the kept threads as addressed to the round's audit handoff file, and give `review-resolve` that file. `review-resolve` checks again, before each call, that the head is the audited head and that no one replied on the thread since the audit's fetch time. A thread left open for a new reply, such as a reviewer's objection on the same head, stays open for the next audit to read, and the run report names it with the reply's link. Replies to refuted threads are a separate call, as [refutations.md](refutations.md#replying-to-refuted-threads) says.
 
 ## The workflow
 

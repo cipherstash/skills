@@ -148,15 +148,17 @@ Nested under implement-tickets, `review-fix-loop` is already one level down, so 
 
 ### review-fix-loop: in-session route
 
-The session runs each step itself, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix).
+The session runs each step itself, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). The run never has more than `agents` agents active (4 by default), counting those delegates, `review-fix`'s fix lead, the agent that checks provisional refutations, and the integration agent, as the skill's `references/refutations.md` says.
 
 ```mermaid
 flowchart TD
   subgraph Round["Each round, run by the session"]
     A["review-audit on the current head, with author permissions<br/>(starts its own verify delegates)"] --> RS["review-resolve, on every audit, the first included"]
-    RS --> H["Session reads each trusted comment from GitHub<br/>and writes the handoff"]
+    RS --> RP["review-resolve replies once on trusted<br/>refuted threads, which stay open"]
+    RP --> H["Session reads each trusted comment from GitHub<br/>and writes the handoff"]
     H --> FX["review-fix once, with the round's assignment,<br/>in a worktree detached at the audited head<br/>(starts its own verify and fix delegates)"]
-    FX --> PU["Integration agent: authoring-pull-requests<br/>checks, signed commits, push, read back"]
+    FX --> PC["With agents 1 only: one fresh agent checks<br/>the fixer's provisional refutations, after it returns"]
+    PC --> PU["Integration agent: authoring-pull-requests<br/>checks, signed commits, push, read back"]
     PU --> WT["Session waits for CI and the review"]
   end
   WT -->|next round, on the new head| A
@@ -165,7 +167,7 @@ flowchart TD
 
 ## review-audit and review-fix
 
-These skills have only the in-session route. The session starts one delegate per group with the Agent tool, at most three in one parallel batch. Then it checks their work. A workflow agent has no Agent tool, so the skill would work its groups in turn by itself. `review-fix-loop` runs neither skill whole, in its audit or its fix step, so it never takes that fallback.
+These skills have only the in-session route. The session starts one delegate per group with the Agent tool, at most three in one parallel batch, and fewer when a caller such as `review-fix-loop` names an agent limit. Then it checks their work. A workflow agent has no Agent tool, so the skill would work its groups in turn by itself. `review-fix-loop` runs neither skill whole, in its audit or its fix step, so it never takes that fallback.
 
 ### review-audit
 

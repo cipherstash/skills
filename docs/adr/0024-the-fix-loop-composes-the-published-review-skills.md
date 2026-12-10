@@ -32,6 +32,23 @@ This supersedes, for the session's route, ADR 0014's rules that review-resolve r
 
 `review-audit`'s fetch script gains `--permissions` and a fetch time, and `review-resolve`'s script gains `--since`, which reads each thread's replies before resolving it. A session run can now end partial. `review-fix` gains assignments and a `blocked` outcome, and `authoring-pull-requests` gains a path that adds commits to an open pull request's branch without rewriting it. A session run fixes more findings by default, so it is more likely to reach its round cap. The workflow still resolves only after its own pushes and still treats an unread author as untrusted; the skill says so where it describes the session's route.
 
+## Refutations and the agent budget (ticket #386)
+
+ADR 0018 gave the workflow an `agents` cap, and #368 has implement-tickets keep slots for each nested fix loop. The session's route ignored the setting, and the skills it ran started up to three delegates each, whatever the caller allowed. A fixer's refutation that no one else checked could also end a finding with no reply on its thread, and an audit that later disagreed with the fixer left the finding open with nobody deciding it (#347).
+
+1. **One budget covers the run and the skills it runs.** The session's route takes `agents`, 4 by default. The run never has more than that many agents active, counting `review-audit`'s verify delegates, `review-fix`'s fix lead and delegates, the agent that checks provisional refutations, and the integration agent. Both skills take the limit from their caller. `review-fix`'s fix lead holds one slot, whether it is a subagent or the session.
+2. **At one slot, the fixer returns before a fresh agent checks it.** With no slot for a delegate, `review-fix` verifies and fixes alone, so its refutations are provisional. Once it has returned and freed its slot, one fresh agent, which took no part in the fix, checks their evidence. With more slots, the fix lead checks its delegates' refutations, as before.
+3. **Weak refutations and disputes go to a person.** A refutation whose evidence does not hold up, or that a later audit lists as unresolved, is a decision for a person, with both sides' evidence. It is not sent to a fixer again until a trusted person answers, new evidence arrives, or the code it cites changes.
+4. **A trusted, audit-checked refutation gets one reply, and its thread stays open.** `review-resolve` replies with the audit's evidence, marking the reply with the finding's id, and posts again only after someone else comments. A mixed thread, with fixed claims and a refuted one, stays open too. A refutation with its reply needs nothing more, so its open thread does not make the run partial.
+
+The workflow keeps its own rules for both until it is changed: #347 holds its reply and report requirements and #368 its nested budget.
+
+### Considered options
+
+- **Let the session ignore `agents`, as before.** Rejected: a nested loop could start more agents than the slots its caller kept.
+- **Check a lone fixer's refutations in the same agent.** Rejected: the agent that refuted a claim cannot check its own evidence independently.
+- **Reply only when the text differs from an earlier reply.** Rejected: an audit words its evidence differently each round, so the thread would get a new reply each time.
+
 ## Verifying fixes and bounding retries (ticket #387)
 
 ADR 0014 capped the loop at three rounds and stopped it when a fixed finding came back open. With audits and resolutions now run on every head, and publishing done by its own agent, a "round" no longer said what the cap bounds, and one stubborn finding ended the run for every other one.

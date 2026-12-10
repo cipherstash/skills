@@ -124,6 +124,10 @@ _Avoid_: Handoff (alone), batch, work order
 The one agent that publishes a fix loop's round: it runs `authoring-pull-requests` on the round's worktree to check the combined tree, add new signed commits and push them to the pull request's existing branch, never force-pushing, and returns the commit it pushed or the local branch that keeps what it could not push. Without subagents, the session does this itself.
 _Avoid_: Publisher, merge agent
 
+**Agent budget**:
+The most agents a fix loop may have active at once, its `agents` setting, 4 by default. It counts every agent the skills the loop runs start for it, and `review-fix`'s fix lead holds one slot whether it is a subagent or the session (ADR 0024).
+_Avoid_: Concurrency, worker pool
+
 **Unverified author**:
 A comment author whose permission GitHub did not return, even after a retry. Its feedback is neither trusted nor untrusted: a fix loop run in a session leaves it open, never fixes it, and ends partial.
 _Avoid_: Unknown author
@@ -139,6 +143,10 @@ _Avoid_: Legacy issue, out-of-scope finding
 **Refuted finding**:
 A finding whose claim is wrong at the pull request's head, shown by file:line evidence at that head. A review audit or a fixer can refute a finding, and someone who did not make the verdict checks its evidence first; evidence that does not show the claim wrong or impossible makes it a decision for a person instead. A refuted finding's thread is never resolved for the reviewer: a fix loop replies on it with the evidence and leaves it open, so the reviewer can answer it or resolve it.
 _Avoid_: Rejected finding, invalid finding, false positive
+
+**Provisional refutation**:
+A fixer's refutation that only the agent that made it has checked, as when `review-fix` works alone with one slot. A fresh agent checks its evidence after the fixer returns, and it gets no reply until an audit also finds it refuted.
+_Avoid_: Unchecked refutation, draft refutation
 
 ## Workflows
 

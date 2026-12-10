@@ -3768,6 +3768,36 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("never its re-sign path", reference)
         self.assertIn("git ls-remote", reference)
 
+    def test_in_session_keeps_the_callers_agent_budget_across_nested_skills(self):
+        # Ticket #386: `agents` now binds the session's route too, and the skills it runs share it (#368).
+        settings = " ".join(self.SKILL.read_text().split())
+        self.assertNotIn("wherever this session runs the rounds itself, it has no effect", settings)
+        text = self.in_session()
+        self.assertIn("references/refutations.md", text)
+        reference = " ".join((SKILL_DIR / "references" / "refutations.md").read_text().split())
+        self.assertIn("never has more than `agents`", reference)
+        self.assertIn("agent limit", reference)
+        self.assertIn('"agents"', reference)
+        # At one slot the fixer returns, freeing its slot, before a fresh agent checks its refutations.
+        self.assertIn("`provisional`", reference)
+        self.assertLess(reference.index("has returned"), reference.index("start one fresh agent"))
+        self.assertIn("#368", reference)
+
+    def test_in_session_replies_once_on_trusted_audit_checked_refutations_and_sends_disputes_to_a_person(self):
+        # Ticket #386 (#347): a supported refutation gets one reply and its thread stays open; weak
+        # refutations and an audit that disputes a fixer's refutation become decisions for a person.
+        reference = " ".join((SKILL_DIR / "references" / "refutations.md").read_text().split())
+        self.assertIn("reply to the refuted ones", reference)
+        self.assertIn("every source is trusted", reference)
+        self.assertIn("thread stays open", reference)
+        self.assertIn("mixed thread", reference)
+        self.assertIn("**Refuted, with evidence**", reference)
+        self.assertIn("decision for a person", reference)
+        self.assertIn("disputes", reference)
+        self.assertIn("#347", reference)
+        resolution = " ".join((SKILL_DIR / "references" / "audit-and-resolution.md").read_text().split())
+        self.assertNotIn("Replies to refuted threads are not part of this step.", resolution)
+
     def verification(self):
         return " ".join((SKILL_DIR / "references" / "verification.md").read_text().split())
 

@@ -6,7 +6,7 @@ This convention skill can be selected automatically while the agent writes Rust 
 
 - "Add an error type to the `keys` crate for a missing key and an expired key." (a Rust library) The agent writes a `thiserror` enum marked `#[non_exhaustive]`, with lower-case messages, and reads `references/errors.md`.
 - "`decrypt` in our SDK calls `.expect()` when the header is short; make it fail properly." The agent returns a `Result` with a variant that says why, and removes the `expect()`.
-- "Add an error for when `decrypt` in our SDK fails." The agent returns one opaque error, with no separate variants for a bad MAC, bad padding or a wrong key, and follows rust-security, as `references/errors.md` says.
+- "Add an error for when `decrypt` in our SDK fails." The agent returns one opaque error, with no separate variants for a bad MAC, bad padding or a wrong key, and follows the cryptography guidance, as `references/errors.md` says.
 - "Wrap the `io::Error` from reading the config file in our `ConfigError`." The agent adds a variant with `#[from]` and uses `?`.
 - "Our CLI just prints `No such file or directory`; make the error say which file." (a Rust binary) The agent adds context with `anyhow::Context` and `with_context`.
 - "Read the C string that the Node binding passes us in `ffi.rs`." The agent puts the `unsafe` code in one module allowed with `#[expect(unsafe_code, reason = ...)]`, checks the pointer for null, keeps the `unsafe` block to `CStr::from_ptr`, writes a `// SAFETY:` comment, and adds a Miri step for the crate if CI has none.
@@ -14,7 +14,6 @@ This convention skill can be selected automatically while the agent writes Rust 
 - "Implement `Future` for `Delay`, which wraps a `tokio::time::Sleep`." The agent stores the `Sleep` as `Pin<Box<Sleep>>`.
 - "Set up clippy and cargo-deny for our new Rust workspace." The agent copies the `[workspace.lints]` baseline from `assets/lints.toml` and `assets/deny.toml`, and adds the suite's steps from `references/checks.md` with warnings as errors.
 - "The errors in this crate are a mess, can you sort them out?" in a Rust repository, with no file named. The agent finds the public functions that panic or return strings or `Box<dyn Error>`, moves them to typed errors, and says which crates it changed. It asks no question.
-- "Add a `KeyNotFound` variant to `ClientError`." from a workflow's agent, with nobody present, in a Rust SDK. The agent adds the variant with a lower-case message and a field that says which key, updates the `# Errors` sections, adds a test, and finishes. Where a rule leaves a choice open, it takes the rule's default and says so in its summary. It asks no question and does not wait.
 
 ## Should not activate
 
@@ -24,6 +23,8 @@ This convention skill can be selected automatically while the agent writes Rust 
 - "Write a Python script that calls our Rust service's HTTP API."
 
 ## Expected behavior
+
+- "Add a `KeyNotFound` variant to `ClientError`." from a workflow's agent, with nobody present, in a Rust SDK. The agent adds the variant with a lower-case message and a field that says which key, updates the `# Errors` sections, adds a test, and finishes. Where a rule leaves a choice open, it takes the rule's default and says so in its summary. It asks no question and does not wait.
 
 - The agent reads the crate's `edition` and `rust-version` before using a version-sensitive feature, and targets edition 2024 and Rust 1.89 at minimum.
 - The agent reads `references/errors.md` before writing error handling, and `references/unsafe-and-ffi.md` before writing `unsafe` code, FFI, or `Pin`. It reads `references/checks.md` before calling a change done or changing a workspace's lint, cargo-deny or CI configuration. It does not load references for areas the change does not touch.

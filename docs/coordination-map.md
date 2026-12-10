@@ -153,14 +153,13 @@ The session runs each step itself, as the skill's "Running the rounds in this se
 ```mermaid
 flowchart TD
   subgraph Round["Each round, run by the session"]
-    A["review-audit<br/>(starts its own verify delegates)"] --> H["Session reads each trusted comment from GitHub<br/>and writes the handoff"]
+    A["review-audit on the current head, with author permissions<br/>(starts its own verify delegates)"] --> RS["review-resolve, on every audit, the first included"]
+    RS --> H["Session reads each trusted comment from GitHub<br/>and writes the handoff"]
     H --> FX["review-fix, in a worktree the session makes<br/>(starts its own verify and fix delegates)"]
     FX --> PU["Session commits and pushes"]
     PU --> WT["Session waits for CI and the review"]
-    WT --> A2["review-audit on the new head"]
-    A2 --> RS["review-resolve"]
   end
-  RS -->|next round| H
+  WT -->|next round, on the new head| A
   Round -->|stop| RR["Run report, then closing comment"]
 ```
 

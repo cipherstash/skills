@@ -3727,7 +3727,20 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("counts as fixed", text)
         self.assertIn("keeps the whole thread open", text)
         self.assertIn("naming its fixing commit", text)
-        self.assertIn("No thread is resolved on the first audit", text)
+
+    def test_in_session_resolves_addressed_threads_from_the_first_audit(self):
+        # Ticket #384 (ADR 0024): every current audit, the first included, goes to review-resolve before any fix.
+        text = self.in_session()
+        self.assertNotIn("No thread is resolved on the first audit", text)
+        self.assertIn("every audit, the first included", text)
+        self.assertLess(text.index("`company-skills:review-resolve`"), text.index("`company-skills:review-fix`"))
+        self.assertIn("A failed check about other code does not hold a thread back", text)
+        reference = " ".join((SKILL_DIR / "references" / "audit-and-resolution.md").read_text().split())
+        for field in ("stable id", "source links", "trust", "scope", "evidence", "every thread"):
+            with self.subTest(field=field):
+                self.assertIn(field, reference)
+        self.assertIn("`partial`", reference)
+        self.assertIn("unverified", reference)
 
     def test_in_session_every_stop_ends_with_the_report_and_the_closing_comment(self):
         # PR #301 review: only the round-cap stop wrote a report and posted the closing comment.

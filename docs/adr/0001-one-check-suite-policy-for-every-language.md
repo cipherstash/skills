@@ -14,6 +14,8 @@ The TypeScript, Python and Rust research reports each proposed rules for their c
 - A language's review skill may add areas beyond Go's ten when a suite tool gives evidence for the area and the review fixture can plant a defect in it. The spec records why.
 - Every language's drift test uses one shared parser for the pinned-versions table.
 
+The Go and TypeScript practices check guides render their trigger wording from the [shared include](../../templates/includes/check-suite-triggers.md). This decision record defines the policy. The include supplies the wording that both guides publish.
+
 ## Considered options
 
 - **Exact versions only.** Rejected: it fails repositories that pin through lockfiles, such as stashctl, and Go already counts a `go.mod` tool directive.

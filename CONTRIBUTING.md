@@ -148,7 +148,7 @@ A language that already has convention skills needs a grill decision on what hap
 
 ### Shared rules for every language
 
-These rules were settled once for every language, in [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md), [ADR 0003](docs/adr/0003-settle-shared-language-decisions-once.md), [ADR 0006](docs/adr/0006-advisory-checks-report-without-blocking.md), and [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md), which supersedes ADR 0002. The terms are defined under [Language skills](GLOSSARY.md#language-skills) in GLOSSARY.md. Apply them to each language's skills. Do not decide them again in a language's grill or spec. Go's [checks.md](plugins/company-skills/skills/golang-practices/references/checks.md) predates them and does not yet state every case, such as path-filtered triggers. Where it is silent, these rules hold.
+These rules were settled once for every language, in [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md), [ADR 0003](docs/adr/0003-settle-shared-language-decisions-once.md), [ADR 0006](docs/adr/0006-advisory-checks-report-without-blocking.md), and [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md), which supersedes ADR 0002. The terms are defined under [Language skills](GLOSSARY.md#language-skills) in GLOSSARY.md. Apply them to each language's skills. Do not decide them again in a language's grill or spec. Go's [checks.md](plugins/company-skills/skills/golang-practices/references/checks.md) predates them and does not yet state every case. Where it is silent, these rules hold.
 
 The check suite:
 
@@ -170,7 +170,7 @@ Advisory checks:
 When a check is in place:
 
 - A check is in place when it meets the **In place** entry in [GLOSSARY.md](GLOSSARY.md#language-skills): a GitHub Actions step that runs on `pull_request`, blocks when it fails, covers every module except fixtures with planted defects, and pins its version. This one definition holds for every language.
-- A path-filtered trigger counts only alongside a changes job that fails closed.
+- A path-filtered trigger counts only alongside a changes job that fails closed. The Go and TypeScript check guides take this rule from one shared file, as [Shared check-suite trigger rules](#shared-check-suite-trigger-rules) says.
 - A `continue-on-error` step does not count, even when a later step enforces its result.
 
 Reviews:
@@ -302,6 +302,19 @@ python3 scripts/build_guides.py
 It renders every template before it writes a guide, so when one fails it writes nothing. A missing include is reported with the template that includes it. To check without writing anything, as CI does before `scripts/validate.py`, run `python3 scripts/build_guides.py --check`. It names each guide that is missing, stale (it differs from what its template renders), or orphaned, and exits 1.
 
 A guide is orphaned when its comment names a template that no longer renders to it, such as after the template is deleted or moved. Both commands report it and leave it in place. Retire it by hand: delete it, or remove its first line, the comment, to keep it as a hand-written guide.
+
+### Shared check-suite trigger rules
+
+Both guides take their trigger wording from `templates/includes/check-suite-triggers.md`. They include it in their **When a check is in place** list. Their tools, pins, and examples stay in their own templates. [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md) records the decision.
+
+To change the rule, edit the include, not a template or a guide. Then run `python3 scripts/build_guides.py`, and commit the include with every guide the build changes, in one pull request. Today that is both:
+
+- `plugins/company-skills/skills/golang-practices/references/checks.md`
+- `plugins/company-skills/skills/typescript-practices/references/checks.md`
+
+If the policy itself changes, also update the [shared rules](#shared-rules-for-every-language), the [glossary](GLOSSARY.md#language-skills), and any review guidance that states the rule. Record the change in an ADR. A wording change that keeps the same rule only needs the include and its rendered guides.
+
+Check the rendered diff before you open the pull request. It shows what each skill's users receive. `python3 scripts/build_guides.py --check` fails the pull request if a guide is left out.
 
 ## Content checks
 

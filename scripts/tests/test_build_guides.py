@@ -10,6 +10,8 @@ import sys
 import tempfile
 import unittest
 
+import jinja2
+
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/build_guides.py"
@@ -264,6 +266,54 @@ class RepositoryTests(unittest.TestCase):
             [sys.executable, str(SCRIPT), "--check"], cwd=REPO, capture_output=True, text=True, timeout=60
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+TRIGGERS = "templates/includes/check-suite-triggers.md"
+SKILLS_WITH_TRIGGERS = ("golang-practices", "typescript-practices")
+
+
+class SharedTriggerPolicyTests(unittest.TestCase):
+    """The Go and TypeScript check guides take their trigger rules from one shared include."""
+
+    def test_each_check_template_includes_the_shared_trigger_rules_once(self):
+        line = f'{{% include "{TRIGGERS.removeprefix("templates/")}" %}}'
+        for skill in SKILLS_WITH_TRIGGERS:
+            with self.subTest(skill=skill):
+                template = (REPO / f"templates/skills/{skill}/references/checks.md").read_text("utf-8")
+                self.assertEqual(template.splitlines().count(line), 1, f"{skill}'s template must include {TRIGGERS}")
+
+    def test_one_edit_to_the_shared_rules_changes_both_guides(self):
+        checkout = Checkout(self)
+        shutil.copytree(REPO / "templates", checkout.root / "templates")
+        result = checkout.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        outputs = [f"plugins/company-skills/skills/{skill}/references/checks.md" for skill in SKILLS_WITH_TRIGGERS]
+        before = {output: checkout.read(output) for output in outputs}
+
+        # Render the shared Markdown without the include's Jinja comment.
+        environment = jinja2.Environment(trim_blocks=True, keep_trailing_newline=True)
+        original = environment.from_string(checkout.read(TRIGGERS)).render()
+        self.assertTrue(original.strip())
+
+        # Rephrase the rule without changing when a trigger counts.
+        edited = "- runs for pull requests. A trigger with a path filter counts only when a changes job fails closed;\n"
+        if edited == original:
+            edited = edited.replace("runs for pull requests", "runs on `pull_request`")
+        checkout.write({TRIGGERS: edited})
+        result = checkout.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for output in outputs:
+            with self.subTest(output=output):
+                self.assertEqual(before[output].count(original), 1)
+                self.assertEqual(checkout.read(output), before[output].replace(original, edited, 1))
+
+    def test_contributing_says_where_to_edit_the_rules_and_what_the_pr_carries(self):
+        contributing = (REPO / "CONTRIBUTING.md").read_text("utf-8")
+        self.assertIn(f"`{TRIGGERS}`", contributing)
+        for skill in SKILLS_WITH_TRIGGERS:
+            self.assertIn(f"`plugins/company-skills/skills/{skill}/references/checks.md`", contributing)
+        # Go's guide now states the path-filter rule, so CONTRIBUTING.md no longer says it is silent on it.
+        self.assertNotIn("does not yet state every case, such as path-filtered triggers", contributing)
 
 
 if __name__ == "__main__":

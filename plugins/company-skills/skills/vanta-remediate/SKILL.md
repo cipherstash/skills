@@ -12,7 +12,7 @@ The run never asks a question, and behaves the same whether a person is present 
 
 ## Start of run
 
-- Create a fresh, empty scratch directory for this run (`mktemp -d`). Every `<scratch>` path below is inside it, and `<scratch>/todo/` is created empty when the queue is built; never reuse one from an earlier run, because stale pages or results would be read as this run's.
+- In a working tree, create a fresh private run directory under `.scratch/vanta-remediate/` at its root and ensure `.scratch/.gitignore` contains `*`. Outside a working tree, use `mktemp -d`. Use this run directory as `<scratch>`. Keep it for inspection if the run leaves a worktree or reports a cleanup failure. Otherwise remove it after reporting. Every `<scratch>` path below is inside it, and `<scratch>/todo/` is created empty when the queue is built; never reuse one from an earlier run, because stale pages or results would be read as this run's.
 - Make a run id (`python3 -c 'import uuid; print(uuid.uuid4())'`) and pass it as `--run-id` to every `--create` and `--cleanup` call.
 
 ## Inputs

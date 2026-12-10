@@ -8,7 +8,7 @@ Run `gh pr view <url> --json headRefOid` — under SKILL.md's REST fallback, `gh
 
 ## 2. Build the payload
 
-Write files under a scratch directory outside the user's repository, never in it. Build the JSON with a serializer — `jq -n --arg` or `python3 -c 'import json, …'` — never by pasting text into a JSON string by hand; comment bodies hold backticks, quotes, newlines, and fences.
+From a working tree, create a private run directory under `.scratch/review-post/` at its root and ensure `.scratch/.gitignore` contains `*`. Outside a working tree, use `mktemp -d`. Use this directory as `<scratch>`. Remove it after posting and verifying the review and replies. On failure, keep it for diagnosis. Build the JSON with a serializer — `jq -n --arg` or `python3 -c 'import json, …'` — never by pasting text into a JSON string by hand; comment bodies hold backticks, quotes, newlines, and fences.
 
 ```json
 {

@@ -265,8 +265,9 @@ const PR_SCHEMA = {
 }
 
 // Full evidence travels in the handoff file. The script uses these summaries for CI and the run report.
-const HANDOFF = `Write the full JSON array of findings to a new private temporary file outside the repository
-that the other agents on this machine can read by absolute path. Keep it for the whole run. Each object
+const FINDINGS_PATH = 'Find the working tree root with `git rev-parse --show-toplevel`. Create a private run directory under `.scratch/implement-tickets/` there and ensure `.scratch/.gitignore` contains a line with only `*`. Write the findings in that run directory and use the absolute path.'
+const HANDOFF = `Write the full JSON array of findings to a new file. ${FINDINGS_PATH}
+Keep the file for the run so a retry can read it. Each object
 has id, severity, location, claim, evidence and source, plus trigger and fix where known. Return its
 absolute path as handoffPath and a summary for each entry. For an empty array return an empty path.`
 // Worktree agents can resolve an absolute path even on a different drive.
@@ -722,7 +723,7 @@ function finishTicket(t) {
 ${RULES}
 
 You did not write this code. Review only this ticket's own commits: the diff \`origin/${pr.base}...origin/${o.branch}\` at
-head ${head}. Keep the repository read-only. Do not commit, push, post to GitHub, or resolve threads.
+head ${head}. Keep the repository read-only apart from the findings handoff below. Do not commit, push, post to GitHub, or resolve threads.
 Use \`mattpocock-skills:code-review\` with the fixed point \`origin/${pr.base}\` and ticket #${t.number} as the
 spec. If \`mattpocock-skills:code-review\` cannot be loaded (the mattpocock-skills plugin is not installed),
 review the diff against ticket #${t.number} yourself: does it meet each acceptance criterion, and does it
@@ -764,8 +765,8 @@ request a review, or change the PR's draft state.
 Return in login the GitHub login, without the @, of the account the review was posted as (the review's author,
 or \`gh api user --jq .login\`), or an empty string if nothing was posted.
 ${reviewPath ? `The review's findings are in \`${reviewPath}\`: pass review-post that file's path, never the findings themselves.`
-  : `Write the findings below to a file in your scratchpad directory, or another directory outside the repository,
-and pass review-post that file's path, never the findings themselves:
+  : `Write the findings below to a file. ${FINDINGS_PATH}
+Pass review-post that file's path, never the findings themselves:
 ${JSON.stringify(reviewFindings, null, 2)}`}`, {
         label: `post review #${t.number}`, phase: 'Review', model: SONNET, schema: POST_SCHEMA,
       })

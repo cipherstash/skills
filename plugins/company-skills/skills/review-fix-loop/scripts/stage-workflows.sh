@@ -3,11 +3,11 @@
 #
 # Input: one argument, implement-tickets or review-fix-loop. review-fix-loop stages
 # review-fix-loop.js; implement-tickets stages that and implement-tickets.js.
-# Output: a new directory .company-workflows.XXXXXXXX in the current directory, mode
-# 0700, holding the staged scripts and a .gitignore of '*'. Its absolute path is the
-# only line on stdout. The caller removes the scripts, the .gitignore, and the
+# Output: a private run directory under .scratch/workflows/ at the working tree
+# root, or under the current directory when outside a working tree. Its absolute
+# path is the only line on stdout. The caller removes the staged scripts and run
 # directory when the run ends.
-# Dependencies: POSIX sh, mktemp, cp, rm, rmdir, and the installed plugin layout, with
+# Dependencies: POSIX sh, git, grep, mkdir, mktemp, cp, rm, rmdir, and the installed plugin layout, with
 # this script in review-fix-loop/scripts/ beside the other skills' directories.
 # Failure: any other argument prints an error to stderr and exits 1 before creating
 # anything. A failed copy, or HUP, INT or TERM, removes the partial directory and exits
@@ -19,15 +19,21 @@ case "${1-}" in
 esac
 
 skills=$(dirname "$(dirname "$(dirname "$0")")")
-stage=$(mktemp -d "$PWD/.company-workflows.XXXXXXXX")
+root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+scratch="$root/.scratch"
+mkdir -p "$scratch/workflows"
+if [ ! -f "$scratch/.gitignore" ]; then
+    printf '*\n' > "$scratch/.gitignore"
+elif ! grep -qxF '*' "$scratch/.gitignore" 2>/dev/null; then
+    printf '\n*\n' >> "$scratch/.gitignore"
+fi
+stage=$(mktemp -d "$scratch/workflows/run.XXXXXXXX")
 cleanup() {
-    rm -f "$stage/review-fix-loop.js" "$stage/implement-tickets.js" "$stage/.gitignore"
+    rm -f "$stage/review-fix-loop.js" "$stage/implement-tickets.js"
     rmdir "$stage"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-# Keeps the staged scripts out of git status and git add in the person's checkout.
-printf '*\n' > "$stage/.gitignore"
 cp "$skills/review-fix-loop/workflows/review-fix-loop.js" "$stage/"
 if [ "$1" = implement-tickets ]; then
     cp "$skills/implement-tickets/workflows/implement-tickets.js" "$stage/"

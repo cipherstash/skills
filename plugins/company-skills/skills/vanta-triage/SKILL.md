@@ -20,7 +20,7 @@ Credentials: either a Claude Code environment network secret of type OAuth 2.0 c
 
 ## Steps
 
-Work in a scratch directory. Resolve scripts from this skill's directory, not the working directory.
+In a working tree, create a fresh private run directory under `.scratch/vanta-triage/` at its root and ensure `.scratch/.gitignore` contains `*`. Outside a working tree, use `mktemp -d`. Use this run directory as `<scratch>`. Remove it after reporting the results. Resolve scripts from this skill's directory, not the working directory.
 
 1. **Fetch findings.** `python3 <skill dir>/scripts/vanta.py fetch --out <scratch>/findings.json`. A non-zero exit stops the run: report the error verbatim (it names the missing credential, the HTTP status, with a pointer to the network secret on a 401 or 403 when no credentials are set, or the blocked host). Completion: the findings file exists; note the count.
 

@@ -164,7 +164,7 @@ The [command and exit code reference](references/commands.md) lists the commands
 
 ### Record the starting tips once
 
-Before any edit or rewrite, run `git fetch origin`. Run the bundled [push guard](scripts/guard_push.py) from the target repository with Python 3. Its installed path is `<skill dir>/scripts/guard_push.py`. Here and below, substitute the installed skill directory’s literal absolute path for `<skill dir>`. Create a private scratch directory for this run with `mktemp -d`. Use a new file in that directory for `<lease file>` and use its literal absolute path in every shell call:
+Before any edit or rewrite, run `git fetch origin`. Run the bundled [push guard](scripts/guard_push.py) from the target repository with Python 3. Its installed path is `<skill dir>/scripts/guard_push.py`. Here and below, substitute the installed skill directory’s literal absolute path for `<skill dir>`. Create a private run directory under `.scratch/stacking-pull-requests/` at the working tree root and ensure `.scratch/.gitignore` contains `*`. Remove the run directory after the operation ends. Use a new file in that directory for `<lease file>` and use its literal absolute path in every shell call:
 
 ```bash
 python3 "<skill dir>/scripts/guard_push.py" record <bottom branch> <next branch> <top branch> > "<lease file>"

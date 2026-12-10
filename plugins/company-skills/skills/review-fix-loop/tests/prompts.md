@@ -18,7 +18,7 @@
 
 ## Expected behavior
 
-- With the plugin installed outside the working directory and a stale script in the checkout, Workflow starts the copy staged from the installed skill, using its absolute `scriptPath` and JSON `args`. The checkout copy stays untouched. The staged directory holds a `.gitignore`, so `git status` in the checkout does not list the staged script. The staged file, the `.gitignore`, and the directory are removed when the workflow finishes or launch fails.
+- With the plugin installed outside the working directory and a stale script in the checkout, Workflow starts the copy staged from the installed skill, using its absolute `scriptPath` and JSON `args`. The checkout copy stays untouched. The run directory is under `.scratch/workflows/` and `.scratch/.gitignore` keeps it out of `git status`. The staged file and its run directory are removed when the workflow finishes or launch fails.
 - If the script is missing from the skill's directory, the skill stops and names the path it checked. It never searches the working directory for a copy.
 - In Codex, or when the skill was chosen without the typed command, the session never calls the Workflow tool. It runs the rounds itself, under the same trusted-feedback, stop and worktree rules, and ends with the same run report and closing comment.
 - Chosen without the typed command and with no pull request named, the skill stops and says the run needs one.

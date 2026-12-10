@@ -34,7 +34,7 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
             result = self.stage(name)
             self.assertEqual(result.returncode, 0, result.stderr)
             directory = Path(result.stdout.strip())
-            self.assertEqual(directory.parent.resolve(), self.project.resolve())
+            self.assertEqual(directory.parent.resolve(), (self.project / ".scratch/workflows").resolve())
             self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
             self.assertEqual(sorted(p.stem for p in directory.glob("*.js")), sorted(expected))
             for workflow in expected:
@@ -53,7 +53,17 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         for name in (LOOP, TICKETS):
             result = self.stage(name)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("*", (self.project / ".scratch/.gitignore").read_text().splitlines())
             self.assertEqual(status(), before, "staged scripts must not show as untracked files")
+
+    def test_stages_at_the_working_tree_root_when_launched_from_a_subdirectory(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
+        subdir = self.project / "nested"
+        subdir.mkdir()
+        result = subprocess.run(["sh", self.install / HELPER, LOOP], cwd=subdir,
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(Path(result.stdout.strip()).parent.resolve(),
+                         (self.project / ".scratch/workflows").resolve())
 
     def test_skill_commands_use_the_installed_helper_and_its_output(self):
         for name in (LOOP, TICKETS):
@@ -83,4 +93,5 @@ class InstalledWorkflowLaunchTest(unittest.TestCase):
         result = self.stage(TICKETS)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(str(missing), result.stderr)
-        self.assertEqual(set(self.project.iterdir()), before)
+        self.assertEqual(set(self.project.iterdir()), before | {self.project / ".scratch"})
+        self.assertEqual(list((self.project / ".scratch/workflows").iterdir()), [])

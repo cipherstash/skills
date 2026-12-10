@@ -39,7 +39,7 @@
 - Asked to post, the skill shows the full draft and then posts without waiting for approval.
 - A request that explicitly asks for a draft, such as "draft the review" or "just show me the comments", stops at the draft and says nothing was posted.
 - A head that moved since the draft is a stop: nothing is posted, and the report names the new head and re-verifying the findings there (review-cross-check) as the next step. `commit_id` is never switched silently.
-- The payload is built with a JSON serializer in a scratch directory outside the user's repository.
+- The payload is built with a JSON serializer in a run directory under `.scratch/review-post/` when run in a working tree.
 - A 422 for an out-of-diff line moves that comment to the summary and retries once, reporting the move; before any retry the skill checks the review did not already post, counting only a review whose id was not in its pre-post snapshot, so an earlier review with the same commit and counts is never mistaken for this one. A new review the skill did not post, from anyone, found before a retry or after the review posts and before any reply, is a stop: nothing more is posted, and the report names it and re-verifying the findings (review-cross-check) as the next step.
 - A push moves the PR head after a timeout, a 5xx, or a placement error. With no matching review posted, the skill reads the head immediately before the retry, stops, and reports the commits and payload path. There is no second POST.
 - A pending review of the user's own is a stop that reports it, with the payload's path. The skill never discards it.

@@ -46,6 +46,7 @@ SELF_TEST_ENV = "REVIEW_FIX_LOOP_SELF_TEST_PID"
 HARNESS = r"""
 const SCENARIO = JSON.parse(process.env.SCENARIO);
 const calls = [];
+let active = 0, peak = 0;
 const args = SCENARIO.args;
 const log = () => {};
 const phase = () => {};
@@ -118,7 +119,10 @@ function canned(label, prompt) {
 
 async function agent(prompt, opts) {
   calls.push({ label: opts.label, model: opts.model || null, isolation: opts.isolation || null, required: opts.schema?.required, prompt });
+  active++;
+  peak = Math.max(peak, active);
   await new Promise(r => setTimeout(r, 1));
+  active--;
   if ((SCENARIO.throws || []).includes(opts.label)) throw new Error('stub: agent ' + opts.label + ' threw');
   return canned(opts.label, prompt);
 }
@@ -132,7 +136,7 @@ async function agent(prompt, opts) {
   } catch (e) {
     error = e.message;
   }
-  process.stdout.write(JSON.stringify({ out, error, calls }));
+  process.stdout.write(JSON.stringify({ out, error, peak, calls }));
 })();
 """
 
@@ -179,6 +183,38 @@ def run(overrides=None, permissions=None, review_agents=None, comment_authors=No
     result = subprocess.run(
         [NODE, "-"], input=source, capture_output=True, text=True, timeout=60,
         env={**os.environ, "SCENARIO": json.dumps(scenario)},
+    )
+    if result.returncode != 0:
+        raise AssertionError(f"node failed:\n{result.stderr}")
+    return json.loads(result.stdout)
+
+
+SLOTS_HARNESS = r"""
+const REQUESTS = JSON.parse(process.env.REQUESTS);
+/*SLOTS*/
+const take = slots(Number(process.env.MAX));
+let active = 0, peak = 0;
+const started = [], held = [];
+Promise.all(REQUESTS.map((upTo, i) => take(async n => {
+  started.push(i);
+  held[i] = n;
+  active += n;
+  peak = Math.max(peak, active);
+  await new Promise(r => setTimeout(r, 1 + (i % 3)));
+  active -= n;
+}, upTo))).then(() => process.stdout.write(JSON.stringify({ peak, started, held })));
+"""
+
+
+def run_slots(max_slots, requests):
+    """Run the script's slots() helper alone: each request asks for up to n slots and holds them a moment."""
+    source = script_under_test().read_text()
+    helper = re.search(r"^function slots\(max\) \{\n.*?^\}\n", source, re.MULTILINE | re.DOTALL)
+    if not helper:
+        raise AssertionError("review-fix-loop.js has no top-level function slots(max)")
+    result = subprocess.run(
+        [NODE, "-"], input=SLOTS_HARNESS.replace("/*SLOTS*/", helper.group(0)), capture_output=True, text=True,
+        timeout=60, env={**os.environ, "MAX": str(max_slots), "REQUESTS": json.dumps(requests)},
     )
     if result.returncode != 0:
         raise AssertionError(f"node failed:\n{result.stderr}")
@@ -1309,6 +1345,35 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             self.assertIn("args.rounds", r["error"], bad)
             self.assertEqual(r["calls"], [])
 
+    def test_a_bad_agents_value_stops_before_any_agent(self):
+        for bad in (0, -1, 1.5, "4", True, [2]):
+            with self.subTest(agents=bad):
+                r = run(agents=bad)
+                self.assertIn("args.agents", r["error"])
+                self.assertIn(json.dumps(bad), r["error"])
+                self.assertEqual(r["calls"], [])
+
+    def test_a_run_never_has_more_agents_active_than_the_agents_setting(self):
+        overrides = {"audit r1": audit("h0", finding("F1", "k1")), "audit r2": audit("h1", finding("F2", "k2"))}
+        for agents in (1, 2, 4):
+            with self.subTest(agents=agents):
+                r = run(overrides, agents=agents)
+                self.assertIsNone(r["error"])
+                self.assertLessEqual(r["peak"], agents)
+                self.assertIn("fix r2", labels(r))
+
+    def test_the_slots_helper_never_gives_out_more_than_its_slots(self):
+        # The helper every agent goes through, run alone: #369 and #370 start agents side by side through it.
+        r = run_slots(3, [1] * 8 + [4, 1, 1])
+        self.assertEqual(r["peak"], 3)
+        self.assertIn(r["held"][8], (1, 2, 3), "a request for more slots than are free takes those that are")
+        self.assertEqual(r["started"], list(range(11)), "requests start in the order they were made")
+        self.assertEqual(run_slots(3, [4])["held"], [3])
+        # The second request waits at the head for one slot, takes the one free, and keeps it to itself.
+        r = run_slots(2, [1, 2, 1])
+        self.assertEqual(r["held"], [1, 1, 1])
+        self.assertEqual(r["peak"], 2)
+
     # --- Resolving addressed threads (#200) -------------------------------------------------------
 
     def test_review_resolve_runs_after_each_audit_of_a_pushed_commit_given_its_handoff_file(self):
@@ -2350,8 +2415,10 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             self.assertIsNotNone(r["out"])
             self.assertEqual(r["out"]["report"]["reportUrl"], "https://claude.ai/artifact/run-1")
             self.assertTrue(any("closing comment" in e["step"] for e in r["out"]["ledger"]))
-        with self.subTest("every agent call goes through the wrapper that catches a throw"):
-            self.assertEqual(SCRIPT.read_text().count("await agent("), 1)
+        with self.subTest("every agent call goes through the wrapper that catches a throw and counts it"):
+            calls = re.findall(r"(?:^|[^\w.])agent\([^)]", SCRIPT.read_text(), re.MULTILINE)
+            self.assertEqual(len(calls), 1)
+            self.assertIn("return await take(() => agent(prompt, opts))", SCRIPT.read_text())
 
     def test_fixes_a_round_did_not_push_are_not_counted_as_fixed(self):
         # RFL-F6: the fixer reports B1 fixed but the push did not go through.
@@ -2501,6 +2568,12 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 # scenario goes red, so a guard no scenario checks any more is caught. Each text must occur exactly once
 # in the script, so a renamed or moved guard cannot drop out of the list unnoticed.
 MUTATIONS = [
+    ("start an agent only while a slot is free",
+     "while (queue.length && free > 0) {",
+     "while (queue.length) {"),
+    ("take no more slots than are free",
+     "const held = Math.min(free, upTo)",
+     "const held = upTo"),
     ("stop when a fixed finding comes back",
      "if (cameBack.length) {",
      "if (false) {"),

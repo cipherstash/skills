@@ -1,7 +1,7 @@
 export const meta = {
   name: 'review-fix-loop',
   description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on a commit the run pushed, fixes the confirmed findings at or above the severity setting (critical and major by default) within the scope setting (the change by default) and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report and one closing comment on the pull request',
-  whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, rounds?, waitRounds?, reviewer?, severity?, scope?}',
+  whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, rounds?, waitRounds?, reviewer?, severity?, scope?, agents?}',
   phases: [
     { title: 'Read', detail: 'read the pull request (repository, head branch, base, head commit, draft state, whether the run can push) and the automated reviewers its base commit names' },
     { title: 'Round', detail: 'review-audit, review-resolve on the threads that audit found addressed on the pushed commit, review-fix on the confirmed findings the severity and scope settings cover and failing CI, commit and push, wait for CI and, on a ready pull request, the review attestation of the new commit' },
@@ -23,6 +23,8 @@ export const meta = {
 //               critical and major findings and reports minor ones (ADR 0014).
 //   scope       where a round fixes findings. The default, change, fixes only findings about the code the
 //               pull request changes. all fixes pre-existing findings in code it does not change too.
+//   agents      the most agents the run has active at once (default 4, ADR 0018). Every agent it starts
+//               counts. implement-tickets passes the number of its own slots it holds for this run.
 //
 // A round audits the feedback on the head, fixes the confirmed findings the severity and scope settings
 // cover (by default critical and major findings about the change) and failing CI, commits and pushes,
@@ -68,6 +70,7 @@ const wholeAtLeastOne = (name, fallback) => {
 }
 const MAX_ROUNDS = wholeAtLeastOne('rounds', 3)
 const WAIT_ROUNDS = wholeAtLeastOne('waitRounds', 3)
+const MAX_AGENTS = wholeAtLeastOne('agents', 4)
 // Which confirmed findings a round fixes (ADR 0014). A setting outside its values is refused, so a typo never
 // widens or narrows the run silently. Case is ignored. Only a setting left out takes the default: null, as
 // from a keyword typed with no value, is refused.
@@ -164,12 +167,40 @@ const note = (step, kind, items) => {
   for (const text of items || []) ledger.push({ step, kind, text })
 }
 
-// Every agent goes through ask. An agent() call throws after repeated stalls or schema failures, or once the
+// Every agent goes through ask, which counts it against the agents setting. An agent() call throws after repeated stalls or schema failures, or once the
 // budget is spent, and a throw would end the script with no report, no closing comment and no ledger. A throw
 // is treated as the agent failing: the ledger records why, and each caller handles the null it gets.
+// slots(max) keeps a pool of max slots, given out first come, first served. take(fn, upTo) waits until a slot is
+// free, takes as many free slots as there are, up to upTo, calls fn with that number, and holds them until fn
+// settles. A request waiting at the head of the queue takes slots before any request behind it, so nothing
+// overtakes it. implement-tickets keeps the same helper.
+function slots(max) {
+  let free = max
+  const queue = []
+  const grant = () => {
+    while (queue.length && free > 0) {
+      const { upTo, start } = queue.shift()
+      const held = Math.min(free, upTo)
+      free -= held
+      start(held)
+    }
+  }
+  return (fn, upTo = 1) => new Promise((resolve, reject) => {
+    queue.push({ upTo, start: held => {
+      new Promise(r => r(fn(held))).then(resolve, reject).finally(() => {
+        free += held
+        grant()
+      })
+    } })
+    grant()
+  })
+}
+// Each agent holds one of the run's MAX_AGENTS slots while it runs, so a step that starts agents side by side,
+// as in parallel(groups.map(g => () => ask(...))), never has more than MAX_AGENTS active.
+const take = slots(MAX_AGENTS)
 const ask = async (prompt, opts) => {
   try {
-    return await agent(prompt, opts)
+    return await take(() => agent(prompt, opts))
   } catch (e) {
     note(opts.label, 'deviation', [`The ${opts.label} agent stopped with an error: ${(e && e.message) || e}`])
     return null

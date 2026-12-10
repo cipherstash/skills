@@ -13,6 +13,7 @@ Claude Code and Codex can select this skill for a request to implement approved 
 - `/company-skills:implement-tickets 56 feature-branch off`: starts it with `{spec: 56, featureBranch: false}`.
 - `/company-skills:implement-tickets 56 base feat/56-x feature-branch off`: starts it with `{spec: 56, base: "feat/56-x", featureBranch: false}`, and the script stops before any agent starts with an error naming both.
 - `/company-skills:implement-tickets 56 agents 12`: starts it with `{spec: 56, agents: 12}`, so up to 12 agents run at once, within the runtime's own cap.
+- `/company-skills:implement-tickets 56 agents 2`: starts it with `{spec: 56, agents: 2}`. A ticket build and a nested fix loop together never have more than two agents active: each fix loop waits for a free slot, holds as many free slots as it can, up to two, for its whole run, and gets that number as its own `agents`.
 - `/company-skills:implement-tickets 56 agents lots`: starts it with `{spec: 56, agents: "lots"}`, and the script stops before any agent starts with an error naming `"lots"`.
 - `/company-skills:implement-tickets 56 agents rounds 3`: starts it with `{spec: 56, agents: "", maxFixRounds: 3}`, and the script stops before any agent starts with an error naming `""`.
 - `/company-skills:implement-tickets` with no arguments: stops, says the run needs the spec issue number, and starts nothing.

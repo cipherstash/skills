@@ -33,7 +33,6 @@ When a pull request changes which agents a coordinating skill starts, it updates
 
 | Gap | Issue |
 | --- | --- |
-| `review-fix-loop` has no `agents` cap, and implement-tickets counts a nested fix loop as one agent. | [#368](https://github.com/cipherstash/skills/issues/368) |
 | `review-fix-loop`'s audit is one agent that runs `review-audit` whole, so it verifies every group by itself, one after another. | [#369](https://github.com/cipherstash/skills/issues/369) |
 | `review-fix-loop`'s fix step is one agent that runs `review-fix` whole, so it verifies and fixes every group by itself, one after another. | [#370](https://github.com/cipherstash/skills/issues/370) |
 | `review-fix` does not check the evidence behind a delegate's "refuted" verdict. | [#346](https://github.com/cipherstash/skills/issues/346) |
@@ -43,7 +42,7 @@ When a pull request changes which agents a coordinating skill starts, it updates
 
 ### implement-tickets: workflow route, current
 
-The script `implement-tickets/workflows/implement-tickets.js` coordinates. Tickets run at the same time, each after its blockers have a pull request, with at most `agents` agents active (4 by default). Fix loops run one at a time, because they share the clone's refs, and each holds one of the `agents` slots.
+The script `implement-tickets/workflows/implement-tickets.js` coordinates. Tickets run at the same time, each after its blockers have a pull request, with at most `agents` agents active (4 by default). Fix loops run one at a time, because they share the clone's refs. Each fix loop's agents count toward `agents`: the script waits for a free slot, holds as many free slots as it can, up to 4, for the loop's whole run, and passes the loop that number as its own `agents` cap.
 
 ```mermaid
 flowchart TD
@@ -54,7 +53,7 @@ flowchart TD
     PR --> RV["Review agent<br/>runs code-review and the language review skills whole,<br/>one after another, with no delegates"]
     RV --> PO["Post agent<br/>(review-post)"]
     PO --> W["Wait agent, up to waitRounds times<br/>(CI on the head)"]
-    W --> FL[["workflow(): review-fix-loop<br/>one loop at a time, holds one slot"]]
+    W --> FL[["workflow(): review-fix-loop<br/>one loop at a time, given agents j,<br/>keeps j slots (j = free slots, up to 4)"]]
   end
   T --> SY["Stack sync agent, own worktree<br/>(stacking-pull-requests, only with more than one PR)"]
   SY --> RR["Report agent<br/>(run-report)"]
@@ -62,7 +61,7 @@ flowchart TD
 
 ### implement-tickets: workflow route, target
 
-The script still coordinates. The review runs as `review-pr`'s workflow. That workflow starts its own reviewers and verifiers. Each nested workflow is given a share of the `agents` cap and the script keeps that many slots for it.
+The script still coordinates. The review runs as `review-pr`'s workflow. That workflow starts its own reviewers and verifiers. Each nested workflow is given a share of the `agents` cap and the script keeps that many slots for it, as it already does for `review-fix-loop`.
 
 ```mermaid
 flowchart TD
@@ -72,12 +71,12 @@ flowchart TD
     B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent"]
     PR --> RV[["workflow(): review-pr<br/>#327"]]
     RV --> W["Wait agent, up to waitRounds times"]
-    W --> FL[["workflow(): review-fix-loop<br/>given agents k, keeps k slots: #368"]]
+    W --> FL[["workflow(): review-fix-loop<br/>given agents j, keeps j slots"]]
   end
   T --> SY["Stack sync agent, own worktree"]
   SY --> RR["Report agent (run-report)"]
   classDef gap stroke:#d33,stroke-width:2px,stroke-dasharray:5 3
-  class RV,FL gap
+  class RV gap
 ```
 
 `review-pr`'s workflow posts the review itself, so the separate post agent goes. Its diagram is under [review-pr](#review-pr).
@@ -103,7 +102,7 @@ flowchart TD
 
 ### review-fix-loop: workflow route, current
 
-The script `review-fix-loop/workflows/review-fix-loop.js` coordinates, as its own workflow or nested under implement-tickets. Every agent runs one after another. The audit and fix agents each run a skill built to start delegates. They cannot start any, so each works through its groups alone and judges its own verdicts.
+The script `review-fix-loop/workflows/review-fix-loop.js` coordinates, as its own workflow or nested under implement-tickets. Every agent runs one after another, and each holds one of the run's `agents` slots (4 by default) while it runs. The audit and fix agents each run a skill built to start delegates. They cannot start any, so each works through its groups alone and judges its own verdicts.
 
 ```mermaid
 flowchart TD
@@ -125,7 +124,7 @@ flowchart TD
 
 ### review-fix-loop: workflow route, target
 
-The script starts every agent. The audit and fix steps each fan out, one agent per group, and a different agent checks each "refuted" verdict. Every agent counts against the loop's `agents` cap ([#368](https://github.com/cipherstash/skills/issues/368)).
+The script starts every agent. The audit and fix steps each fan out, one agent per group, and a different agent checks each "refuted" verdict. Every agent counts against the loop's `agents` cap.
 
 ```mermaid
 flowchart TD

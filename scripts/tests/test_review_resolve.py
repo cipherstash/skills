@@ -93,8 +93,9 @@ class ReviewResolveTest(unittest.TestCase):
         skill = flat((RESOLVE / "SKILL.md").read_text(encoding="utf-8"))
         step4 = skill[skill.index("4. **Reply"):skill.index("5. **Report.**")]
         self.assertRegex(step4, r"(?i)no thread")
-        audit = flat((AUDIT / "SKILL.md").read_text(encoding="utf-8"))
-        refuted = audit[audit.index("- **Refuted**"):audit.index("6. **Next steps.**")]
+        # The report's sections live in review-audit's references/sections.md, which its step 5 names.
+        audit = flat((AUDIT / "references" / "sections.md").read_text(encoding="utf-8"))
+        refuted = audit[audit.index("- **Refuted**"):audit.index("## Next steps")]
         self.assertRegex(refuted, r"(?i)no thread")
 
     def test_the_reply_posts_a_body_file_with_method_post_first(self):
@@ -126,7 +127,7 @@ class ReviewResolveTest(unittest.TestCase):
 
     def test_review_audit_reports_the_full_head_sha(self):
         # resolve_threads.py compares the report's head with the PR's (F2 on PR #209).
-        audit = flat((AUDIT / "SKILL.md").read_text(encoding="utf-8"))
+        audit = flat((AUDIT / "references" / "sections.md").read_text(encoding="utf-8"))
         self.assertRegex(audit, r"full `(pr\.)?headRefOid`|full sha")
 
 

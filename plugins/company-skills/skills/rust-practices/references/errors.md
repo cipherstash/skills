@@ -35,6 +35,7 @@ pub enum ClientError {
 
 - Mark every public error enum `#[non_exhaustive]`, so a new variant is not a breaking change.
 - Write messages in lower case, with no full stop at the end, saying what happened. Put the cause in the variant's fields, not just "failed".
+- When a function gains a failure mode, update its `# Errors` section and exercise it in a test. Match the returned variant and check that its public fields identify the resource involved.
 - Wrap an upstream error with `#[from]`, so `?` converts it. Use `#[error(transparent)]` when the upstream message says it all.
 - Keep error types `Send + Sync + 'static`, so callers can box them and send them across threads. They are when every wrapped error is.
 - Keep secret bytes, credentials and plaintext out of error messages and fields. For a failed resource lookup, carry the public identifier the caller supplied, such as the key ID used to look up a record.

@@ -4,7 +4,7 @@ How Rust code holds, passes and logs secrets: keys, tokens, passwords, verifiers
 
 ## vitaminc first
 
-Hold secret values in vitaminc's `Protected<T>`, inside a domain newtype such as `struct ApiKey(Protected<String>)`. `Protected` zeroizes on drop and redacts `Debug`. Derive `OpaqueDebug` on the newtype, and compare with `Equatable`, never `==`.
+Hold secret values in vitaminc's `Protected<T>`, inside a domain newtype such as `struct ApiKey(Protected<String>)`. `Protected` zeroizes on drop and redacts `Debug`. Derive `OpaqueDebug` on the newtype. If keys must be comparable, store the protected value inside vitaminc’s `Equatable` wrapper and use its constant-time comparison. Avoid extracting raw references to compare protected secrets.
 
 A secret held outside vitaminc, such as a `Zeroizing<Vec<u8>>`, has no `Equatable`. Compare its bytes with the `subtle` crate's `ConstantTimeEq`, as `bool::from(a.ct_eq(b))`, never with `==` on the slices, which stops at the first byte that differs. `ct_eq` on two slices of different lengths returns at once, so it keeps the bytes secret but not the length.
 

@@ -29,7 +29,7 @@ filter = 'package(db-tests)'
 test-group = 'serial-integration'
 ```
 
-Better still, give each test its own random data, as below, so the tests can run at once. A new use of `serial_test` in a crate that runs under nextest is a review finding. A repository that still runs its tests with `cargo test` keeps the `serial_test` it has until it moves to nextest.
+For tests that collide because they insert the same row, generate IDs and data per test and use those IDs in every query and cleanup. Keep the tests on the schema they exercise in production. Use a group when the resource itself must be shared. A new use of `serial_test` in a crate that runs under nextest is a review finding. A repository that still runs its tests with `cargo test` keeps the `serial_test` it has until it moves to nextest.
 
 ## Names: given a scenario, the test states the expectation
 

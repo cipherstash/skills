@@ -22,6 +22,7 @@ Rules for writing Rust. Apply them to every such change, and read the reference 
 
 - A library returns a `thiserror` enum marked `#[non_exhaustive]`, never `anyhow::Error`, `Box<dyn Error>` or a string, in a public signature. An application may return `anyhow::Result`, with context.
 - Wrap an upstream error with `#[from]`. Write messages in lower case with no full stop. For a missing resource, include its public identifier when available. Keep secrets out of errors.
+- When adding an error variant, update the affected functions’ `# Errors` sections and add a test that calls the failing path and checks the variant and its public fields.
 - At a cryptographic or authentication boundary, such as decrypting or verifying a token, return one opaque error, as Secrets and cryptography below says. Separate causes there are an oracle.
 - Library code never panics: no `unwrap()`, `expect()`, `panic!()`, `todo!()` or `unimplemented!()`. Return a `Result`.
 - Give a type with more than two settings a builder. A required setting is part of the builder's type, and `build()` returns `Result<T, BuilderError>`.
@@ -35,15 +36,15 @@ Rules for writing Rust. Apply them to every such change, and read the reference 
 
 ### Secrets and cryptography
 
-- Hold secrets in vitaminc's `Protected<T>` inside a newtype with a redacted `Debug`, and never expose the raw value through `AsRef` or `Deref`. Check its API in the vitaminc skill or the installed version’s documentation, locally or on docs.rs. If neither is available, report the missing documentation before writing calls.
-- Use vitaminc for encryption, keyed hashing and secret randomness, with a context on every ciphertext. Store credentials only as Argon2id hashes.
+- Hold secrets in vitaminc's `Protected<T>` inside a newtype with a redacted `Debug`, and never expose the raw value through `AsRef` or `Deref`. For comparison, use `Equatable` around the protected value so both keys stay protected. Check its API in the vitaminc skill or the installed version’s documentation, locally or on docs.rs. If neither is available, report the missing documentation before writing calls.
+- Use vitaminc for encryption, keyed hashing and secret randomness, with a context on every ciphertext. For stored ciphertext, read the destination schema and bind the context to the actual field and record ID. Store credentials only as Argon2id hashes.
 - Return one opaque error at a crypto boundary. Encode secret bytes in constant time, and zeroize the encoded text and every buffer.
 - Never log a secret: `#[instrument(skip_all)]` on functions that take one.
 
 ### Tests and dependencies
 
 - Run tests with nextest and doctests with `cargo test --doc`. Name tests `given_<scenario>::<expectation>`, give every assertion a message, and generate test data rather than hard-coding it.
-- Mock HTTP with a mocktail server per test, and pause tokio's clock in tests of timers. Use nextest test groups, never `serial_test`.
+- Mock HTTP with a mocktail server per test, and pause tokio's clock in tests of timers. When database tests collide on a shared row, generate independent IDs and data per test. Use a nextest group when tests must share a resource. Never add `serial_test`.
 - A function that parses untrusted input gets a cargo-fuzz target with a committed corpus.
 - Add a dependency only when it earns its place, and update dependencies one at a time.
 

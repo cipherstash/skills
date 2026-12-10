@@ -6,6 +6,7 @@ Read this in step 9. The review's output goes to the user in the conversation. I
 
 - [Report shape](#report-shape)
 - [Fields](#fields)
+- [Before sending](#before-sending)
 - [Handing on](#handing-on)
 
 ## Report shape
@@ -92,7 +93,7 @@ REQUEST_CHANGES: <one to three sentences: what blocks the change, and any limit 
 
 ## Before sending
 
-Check the report against the review notes. Keep the eleven coverage rows and their reference paths even if you shorten the findings. Count those rows separately from the findings, and retain the specific reason for each area you did not review. In **API changes**, check that every confirmed break has its version decision and names the numeric version required. Drop check results that do not support a finding unless you are answering an explicit request to run that check.
+Check the report against the review notes. Keep the eleven coverage rows and their reference paths even if you shorten the findings. Count those rows separately from the findings, and retain the specific reason for each area you did not review. In **API changes**, check that every confirmed break has its version decision and names the numeric version required. Drop check results that do not support a finding unless you are answering an explicit request to run that check. Delete the names of skipped tools from the whole report, including **Coverage and limits** and the verdict. State an evidence limit once without naming the skipped tool, such as "Findings rest on committed source alone."
 
 ## Handing on
 

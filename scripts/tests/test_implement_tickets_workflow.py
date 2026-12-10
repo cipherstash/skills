@@ -968,6 +968,17 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         text = prompt(r, "post review #2")
         self.assertIn("/tmp/run/review.json", text)
         self.assertNotIn('"F1"', text)
+        self.assertEqual(r["out"]["handoffDirectories"], [{"ticket": 2, "path": "/tmp/run"}])
+        self.assertIn("/tmp/run", prompt(r, "run report"))
+
+    def test_run_report_lists_the_posting_fallback_handoff_even_when_posting_fails(self):
+        post = {"posted": False, "login": "", "decisions": [], "deviations": [],
+                "handoffPath": "/clone/.scratch/implement-tickets/post-run/findings.json"}
+        r = run([ticket(2)], overrides={"post review #2": post})
+        self.assertIn("handoffPath", prompt(r, "post review #2"))
+        directory = "/clone/.scratch/implement-tickets/post-run"
+        self.assertEqual(r["out"]["handoffDirectories"], [{"ticket": 2, "path": directory}])
+        self.assertIn(directory, prompt(r, "run report"))
 
     def test_implement_tickets_has_no_audit_and_fix_rounds_of_its_own(self):
         finding = {"id": "F1", "severity": "major", "location": "a.go:1", "claim": "c",

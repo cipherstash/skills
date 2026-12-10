@@ -108,6 +108,7 @@ const HAIKU = 'haiku'
 
 // Every decision and deviation lands here and goes to run-report at the end.
 const ledger = []
+const handoffDirectories = []
 const note = (ticket, step, kind, items) => {
   for (const text of items || []) ledger.push({ ticket, step, kind, text })
 }
@@ -275,6 +276,13 @@ function absolutePath(path) {
   return typeof path === 'string' && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
 }
 
+function retainHandoff(ticket, path) {
+  if (!absolutePath(path)) return
+  const separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  const rootLength = path[1] === ':' ? 3 : 1
+  handoffDirectories.push({ ticket, path: path.slice(0, Math.max(separator, rootLength)) })
+}
+
 const FINDINGS = {
   type: 'array',
   items: {
@@ -314,7 +322,7 @@ const WAIT_SCHEMA = {
 
 const POST_SCHEMA = {
   type: 'object',
-  properties: { posted: { type: 'boolean' }, url: STR, login: STR, decisions: STRS, deviations: STRS },
+  properties: { posted: { type: 'boolean' }, url: STR, login: STR, handoffPath: STR, decisions: STRS, deviations: STRS },
   required: ['posted', 'login', 'decisions', 'deviations'],
 }
 
@@ -740,6 +748,7 @@ not review as limits. ${HANDOFF}`, {
     let reviewFindings = []
     const reviewPath = review && absolutePath(review.handoffPath) ? review.handoffPath : ''
     if (review) {
+      retainHandoff(t.number, reviewPath)
       note(t.number, 'review', 'decision', review.decisions)
       note(t.number, 'review', 'deviation', review.deviations)
       note(t.number, 'review', 'deviation', review.limits.map(l => `Review limit: ${l}`))
@@ -766,12 +775,14 @@ Return in login the GitHub login, without the @, of the account the review was p
 or \`gh api user --jq .login\`), or an empty string if nothing was posted.
 ${reviewPath ? `The review's findings are in \`${reviewPath}\`: pass review-post that file's path, never the findings themselves.`
   : `Write the findings below to a file. ${FINDINGS_PATH}
+Return its absolute path as handoffPath if you wrote it, even if posting failed.
 Pass review-post that file's path, never the findings themselves:
 ${JSON.stringify(reviewFindings, null, 2)}`}`, {
         label: `post review #${t.number}`, phase: 'Review', model: SONNET, schema: POST_SCHEMA,
       })
       if (!post) note(t.number, 'post review', 'deviation', ['The agent that posts the independent review failed; the fix loop cannot see its findings.'])
       else {
+        if (!reviewPath) retainHandoff(t.number, post.handoffPath)
         note(t.number, 'post review', 'decision', post.decisions)
         note(t.number, 'post review', 'deviation', post.deviations)
         if (post.posted) postedAs = String(post.login || '').trim().replace(/^@/, '').toLowerCase()
@@ -975,6 +986,7 @@ const summary = {
   skipped: plan.tickets.filter(t => !byNum[t.number]).map(t => t.number),
   stack,
   worktreesLeft,
+  handoffDirectories,
   stackSync: sync ? sync.rebases : null,
 }
 // GitHub's full readback must account for every planned PR, including when older stack members
@@ -1002,7 +1014,7 @@ fix loop did (fixLoop: why it stopped, its rounds and cap, the findings that cam
 a person's decision, the minor and pre-existing findings it reported and never fixed, the feedback from outside
 the trusted sources, the fixes no automated review looked at, and links to its own run report and PR comment);
 ${stackReady ? `the order to mark pull requests Ready: bottom up, so no draft sits below a ready one; the merge instruction: press Merge on the top pull request once every pull request is reviewed and green, so the whole stack lands together; and why: never merge ${bottomAlone} alone, because it carries the Closes lines, so merging it alone would close issues without the rest;` : singleReady ? 'that the person marks it Ready and merges it once it is reviewed and green;' : 'tell the person to keep the PRs in draft and hold the merge: the complete intended line was not verified. Identify every missing PR or failed step;'}
-each retained worktree and its path from worktreesLeft, and what waits on the PRs (decisions, reviews, merges).
+each retained handoff directory path and its ticket from handoffDirectories, each retained worktree and its path from worktreesLeft, and what waits on the PRs (decisions, reviews, merges).
 Do not change any code, PR, or issue.
 
 Summary:

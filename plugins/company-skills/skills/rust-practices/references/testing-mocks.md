@@ -1,6 +1,6 @@
 # Mock servers and paused time
 
-How to test an HTTP client with mocktail, and timers with tokio's paused clock. This reference targets edition 2024 with a minimum of Rust 1.89. Its examples are in the [examples workspace](../examples/Cargo.toml), with mocktail 0.3, reqwest 0.13 and tokio 1. The names and assertion rules in [testing.md](testing.md) apply here, as does its note on fake 4 with rand 0.9.
+How to test an HTTP client with mocktail, and timers with tokio's paused clock. This reference targets edition 2024 with a minimum of Rust 1.89. Its examples are in the [examples workspace](../examples/Cargo.toml), with mocktail 0.3, reqwest 0.13 and tokio 1. The client shown here uses HTTP on loopback for the mock server. Enable a TLS backend in reqwest for a production HTTPS endpoint. The names and assertion rules in [testing.md](testing.md) apply here, as does its version guidance when using fake with rand.
 
 ## Contents
 
@@ -77,7 +77,7 @@ From [`testing/src/poll.rs`](../examples/testing/src/poll.rs):
 
 ```rust
 #[cfg(test)]
-mod tests {
+mod given_a_polling_interval {
     use tokio::time::Instant;
 
     use super::*;

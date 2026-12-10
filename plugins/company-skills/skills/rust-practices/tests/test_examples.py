@@ -475,6 +475,16 @@ class AssetsTest(unittest.TestCase):
             with self.subTest(attribute=attribute):
                 self.assertIn(f"# {attribute}\n", text)
 
+    def test_the_secrets_block_preserves_workspace_denies(self):
+        attrs = (ASSETS / "lints.toml").read_text()
+        crate = (EXAMPLES / "security/src/lib.rs").read_text()
+        for name, level in workspace()["lints"]["clippy"].items():
+            if level != "deny":
+                continue
+            for source in (attrs, crate):
+                with self.subTest(lint=name):
+                    self.assertNotRegex(source, rf"#!\[(?:allow|warn)\(clippy::{name}\)\]")
+
     def test_the_lint_rule_allows_the_attribute_blocks_test_relaxations(self):
         # The attribute block's cfg_attr(test, allow(...)) lines lift four lints for the whole crate in test builds.
         # SKILL.md's lint rule must name that exception, or it contradicts the block it points to.

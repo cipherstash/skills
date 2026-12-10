@@ -5,9 +5,9 @@
 #![warn(clippy::expect_used)]
 #![warn(clippy::panic)]
 #![warn(clippy::mem_forget)]
-#![warn(clippy::print_stdout)]
-#![warn(clippy::print_stderr)]
-#![warn(clippy::dbg_macro)]
+#![deny(clippy::print_stdout)]
+#![deny(clippy::print_stderr)]
+#![deny(clippy::dbg_macro)]
 #![warn(clippy::todo)]
 #![warn(clippy::unimplemented)]
 #![warn(unreachable_pub)]
@@ -20,3 +20,4 @@
 pub mod crypto;
 pub mod secrets;
 pub mod serialization;
+pub use zeroize::Zeroizing;

@@ -22,9 +22,9 @@ From [`security/src/lib.rs`](../examples/security/src/lib.rs):
 #![warn(clippy::expect_used)]
 #![warn(clippy::panic)]
 #![warn(clippy::mem_forget)]
-#![warn(clippy::print_stdout)]
-#![warn(clippy::print_stderr)]
-#![warn(clippy::dbg_macro)]
+#![deny(clippy::print_stdout)]
+#![deny(clippy::print_stderr)]
+#![deny(clippy::dbg_macro)]
 #![warn(clippy::todo)]
 #![warn(clippy::unimplemented)]
 #![warn(unreachable_pub)]
@@ -42,6 +42,8 @@ From [`security/src/lib.rs`](../examples/security/src/lib.rs):
 ## Secret types
 
 A secret type is an opaque wrapper. Code outside its crate never sees the raw value:
+
+In a crate with vitaminc, store the secret in `Protected<T>` and derive `OpaqueDebug`. This standalone example uses `Zeroizing` and a redacting `Debug` implementation so it builds without aws-lc.
 
 From [`security/src/secrets.rs`](../examples/security/src/secrets.rs):
 

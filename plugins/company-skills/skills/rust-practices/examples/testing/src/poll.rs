@@ -24,7 +24,7 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+mod given_a_polling_interval {
     use tokio::time::Instant;
 
     use super::*;

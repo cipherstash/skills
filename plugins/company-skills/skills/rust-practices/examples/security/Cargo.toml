@@ -9,10 +9,15 @@ publish.workspace = true
 [dependencies]
 base16ct.workspace = true
 base64ct.workspace = true
+serde.workspace = true
+serdect.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 udigest.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

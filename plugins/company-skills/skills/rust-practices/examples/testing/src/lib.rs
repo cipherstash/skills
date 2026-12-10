@@ -12,7 +12,9 @@ use std::fmt;
 use tokio::sync::OnceCell;
 
 pub use codes::AuthError;
+pub use reqwest::Error as HttpError;
 pub use token::Token;
+pub use zeroize::Zeroizing;
 
 /// Caches a token, fetching it once however many callers ask for it at the same time.
 pub struct TokenCache<F> {

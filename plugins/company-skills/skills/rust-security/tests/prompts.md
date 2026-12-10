@@ -4,6 +4,8 @@ The alias sets `disable-model-invocation: true` (Claude Code) and `allow_implici
 
 ## Should activate
 
+- `/rust-security` alone. The agent reports the alias, follows `rust-practices`, and names the missing Rust change when it has no task to apply the conventions to.
+
 - `/rust-security` with a request about Rust code that handles secrets, such as "stop the session token showing up in our logs".
 - `$rust-security` in Codex, with the same kind of request.
 

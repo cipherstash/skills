@@ -36,7 +36,7 @@ impl fmt::Debug for Token {
 }
 
 #[cfg(test)]
-mod tests {
+mod given_a_bearer_token {
     use super::*;
 
     #[test]

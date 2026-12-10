@@ -4,7 +4,8 @@ mod sessions;
 
 use std::time::Duration;
 
-use tokio_util::sync::CancellationToken;
+pub use tokio::sync::mpsc::{Sender, error::SendError};
+pub use tokio_util::sync::CancellationToken;
 
 pub use sessions::Sessions;
 
@@ -23,7 +24,7 @@ pub async fn run_until_cancelled(token: CancellationToken, period: Duration) -> 
 }
 
 #[cfg(test)]
-mod tests {
+mod given_a_cancelled_worker {
     use super::*;
 
     #[tokio::test(start_paused = true)]

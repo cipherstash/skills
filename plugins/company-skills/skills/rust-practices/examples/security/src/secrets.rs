@@ -33,7 +33,7 @@ impl fmt::Debug for Verifier {
 }
 
 #[cfg(test)]
-mod tests {
+mod given_a_secret_verifier {
     use super::Verifier;
 
     #[test]

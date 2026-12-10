@@ -52,7 +52,7 @@ A conditional check applies to each crate with the property that triggers it, an
 | --- | --- | --- |
 | Contains `unsafe` | `MIRIFLAGS=-Zmiri-strict-provenance cargo +nightly-2026-12-01 miri test --package <crate> --locked` | the dated nightly |
 | Published to crates.io | `cargo semver-checks` and `cargo publish --dry-run --locked` | cargo-semver-checks `0.52.0` |
-| Declares `rust-version` | `cargo +<rust-version> test --locked`, on the declared version | the declared version |
+| Declares `rust-version` | `cargo +<rust-version> test --workspace --all-features --locked`, on the declared version | the declared version |
 | Has Cargo features | `cargo hack --each-feature check --locked` | cargo-hack `0.6.47` |
 
 ## The execution surface

@@ -4,6 +4,8 @@ The alias sets `disable-model-invocation: true` (Claude Code) and `allow_implici
 
 ## Should activate
 
+- `/rust-sdk-dx` alone. The agent reports the alias, follows `rust-practices`, and names the missing Rust change when it has no task to apply the conventions to.
+
 - `/rust-sdk-dx` with a request about a Rust library's public API, such as "add a builder for `Client`".
 - `$rust-sdk-dx` in Codex, with the same kind of request.
 

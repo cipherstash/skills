@@ -29,7 +29,7 @@ impl Sessions {
 }
 
 #[cfg(test)]
-mod tests {
+mod given_two_sessions {
     use super::*;
 
     #[tokio::test]

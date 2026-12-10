@@ -10,7 +10,7 @@ Run tests with cargo-nextest. nextest does not run doctests, so run those with `
 2. Load the test environment the way the repository documents, such as `mise x --env test -- <command>`, a `.env.test` file or a `docker compose` service. Do not guess environment variables.
 3. With no task, run `cargo nextest run -p <package> -E 'test(<pattern>)'` and `cargo test --doc -p <package>`.
 
-Do not run the tests with `cargo test --all-features`: nextest runs the tests, and `cargo test` runs only the doctests.
+Use nextest for the normal test run and `cargo test --doc` for doctests. The minimum-Rust-version gate uses Cargo on the declared toolchain to test all workspace features.
 
 ## Coverage
 
@@ -18,7 +18,7 @@ Measure coverage with cargo-llvm-cov, as `cargo llvm-cov nextest`. Coverage is r
 
 ## Test groups, not serial_test
 
-nextest runs each test in its own process, so `serial_test`'s locks do not reach across tests. To limit how many tests of a kind run at once, put them in a test group in `.config/nextest.toml`:
+nextest runs each test in its own process. The in-process lock from `#[serial]` cannot coordinate these processes. `#[file_serial]` uses a shared file lock. Use a nextest group for either case. To limit how many tests of a kind run at once, put them in a test group in `.config/nextest.toml`:
 
 ```toml
 [test-groups]
@@ -82,7 +82,7 @@ Give every `assert!`, `assert_eq!` and `assert_ne!` a message as its last argume
 
 Generate IDs and other data in each test. Hard-coded IDs make parallel tests fight over the same database rows, which makes them slow or flaky. Use the `fake` crate for realistic values: `let name: String = Faker.fake();`.
 
-- The examples here target fake 4 with rand 0.9. fake 5 moved to rand 0.10, so keep `fake` and `rand` on matching versions.
+- Pin fake 4 with rand 0.9 when using them together. fake 5 moved to rand 0.10, so keep `fake` and `rand` on matching versions.
 - Implement `fake::Dummy<T>` on a domain type so tests can generate it, with a marker type as `T` for each shape you need, such as `Dummy<Role>`.
 - Put `Dummy` impls and other test helpers behind a `test-utils` feature, with `fake` as an optional dependency, so they never ship in production.
 

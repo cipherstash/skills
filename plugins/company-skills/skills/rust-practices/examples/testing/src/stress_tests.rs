@@ -36,39 +36,45 @@ impl CountingState {
 
 const CONCURRENCY: usize = 50;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn fetches_once_for_many_concurrent_callers() {
-    let counting = CountingState::default();
-    let fetch_counting = counting.clone();
-    let cache = Arc::new(TokenCache::new(move || {
-        let counting = fetch_counting.clone();
-        async move {
-            counting.enter();
-            // A slow fetch, so the callers overlap.
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            counting.exit();
-            Ok(Token::new("shared".to_owned()))
+mod given_fifty_concurrent_callers {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn fetches_once_for_many_concurrent_callers() {
+        let counting = CountingState::default();
+        let fetch_counting = counting.clone();
+        let cache = Arc::new(TokenCache::new(move || {
+            let counting = fetch_counting.clone();
+            async move {
+                counting.enter();
+                // A slow fetch, so the callers overlap.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                counting.exit();
+                Ok(Token::new("shared".to_owned()))
+            }
+        }));
+
+        let handles: Vec<_> = (0..CONCURRENCY)
+            .map(|_| {
+                let cache = Arc::clone(&cache);
+                tokio::spawn(
+                    async move { cache.get().await.map(|token| token.expose().to_owned()) },
+                )
+            })
+            .collect();
+        for handle in handles {
+            let token = handle
+                .await
+                .expect("the task should not panic")
+                .expect("the fetch should succeed");
+            assert_eq!(token, "shared", "every caller should get the same token");
         }
-    }));
 
-    let handles: Vec<_> = (0..CONCURRENCY)
-        .map(|_| {
-            let cache = Arc::clone(&cache);
-            tokio::spawn(async move { cache.get().await.map(|token| token.expose().to_owned()) })
-        })
-        .collect();
-    for handle in handles {
-        let token = handle
-            .await
-            .expect("the task should not panic")
-            .expect("the fetch should succeed");
-        assert_eq!(token, "shared", "every caller should get the same token");
+        assert_eq!(counting.total(), 1, "only one fetch should be made");
+        assert_eq!(
+            counting.peak(),
+            1,
+            "at most one fetch should be in flight at a time"
+        );
     }
-
-    assert_eq!(counting.total(), 1, "only one fetch should be made");
-    assert_eq!(
-        counting.peak(),
-        1,
-        "at most one fetch should be in flight at a time"
-    );
 }

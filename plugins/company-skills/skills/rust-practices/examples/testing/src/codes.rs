@@ -34,7 +34,7 @@ pub fn error_code(err: &AuthError) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+mod given_a_domain_error {
     use super::*;
 
     #[test]

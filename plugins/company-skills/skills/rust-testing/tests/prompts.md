@@ -4,6 +4,8 @@ The alias sets `disable-model-invocation: true` (Claude Code) and `allow_implici
 
 ## Should activate
 
+- `/rust-testing` alone. The agent reports the alias, follows `rust-practices`, and names the missing Rust change when it has no task to apply the conventions to.
+
 - `/rust-testing` with a request about Rust tests, such as "add tests for the token refresh path, including the 401".
 - `$rust-testing` in Codex, with the same kind of request.
 

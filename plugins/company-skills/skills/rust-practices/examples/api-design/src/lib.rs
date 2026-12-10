@@ -24,3 +24,4 @@ mod id;
 
 pub use builder::{BuilderError, Client, ClientBuilder, ClientId, NoClientId};
 pub use id::AccountId;
+pub use uuid::Uuid;

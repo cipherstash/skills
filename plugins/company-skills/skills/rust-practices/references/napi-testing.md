@@ -8,7 +8,7 @@ Test the functions behind each `#[napi]` export in `#[cfg(test)]` modules, as pl
 
 ## Map each error to a stable code
 
-JavaScript callers match on an error code, not a message. Map every error variant to a code in one function, return each error as a napi error whose reason is `CODE: message`, and test the mapping. A `match` with no wildcard arm makes a new variant fail to compile until it has a code:
+JavaScript callers match on an error code, not a message. Map every error variant to a code in one function, return each error as a napi error whose reason is `CODE: message`, and test the mapping. Keep the exhaustive `match` in the crate that defines the error. A separate binding crate must include a wildcard for a `#[non_exhaustive]` enum, so have the binding call the defining crate’s mapping:
 
 From [`testing/src/codes.rs`](../examples/testing/src/codes.rs):
 
@@ -32,7 +32,7 @@ From [`testing/src/codes.rs`](../examples/testing/src/codes.rs):
 
 ```rust
 #[cfg(test)]
-mod tests {
+mod given_a_domain_error {
     use super::*;
 
     #[test]

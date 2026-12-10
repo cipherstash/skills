@@ -4,6 +4,7 @@ use base64ct::{Base64UrlUnpadded, Encoding};
 
 /// The claims a token grants.
 #[derive(Debug, udigest::Digestable)]
+#[non_exhaustive]
 pub struct TokenClaim {
     /// Who the token is for.
     pub user_id: String,
@@ -12,6 +13,11 @@ pub struct TokenClaim {
 }
 
 impl TokenClaim {
+    /// Creates a claim for a user and scope.
+    pub fn new(user_id: String, scope: String) -> Self {
+        Self { user_id, scope }
+    }
+
     /// Hashes the claim with SHA-256.
     ///
     /// udigest encodes where each field starts and ends, so `("ab", "c")` and `("a", "bc")` hash differently.
@@ -53,7 +59,7 @@ impl SealedToken {
 }
 
 #[cfg(test)]
-mod tests {
+mod given_token_claims_with_different_fields {
     use super::*;
 
     #[test]
@@ -72,6 +78,11 @@ mod tests {
             "moving a byte between fields should change the hash"
         );
     }
+}
+
+#[cfg(test)]
+mod given_an_invalid_token {
+    use super::*;
 
     #[test]
     fn every_bad_token_gets_the_same_error() {

@@ -36,3 +36,29 @@ Any buffer that holds secret bytes on the way in or out is zeroized before the f
 - In `Serialize`, hold the key's bytes in `Zeroizing<Vec<u8>>`, or call `zeroize()` on the buffer after the encoder has run and before returning its result.
 - In `Deserialize`, decode into a fixed buffer, build the key from it, and zeroize the buffer whether that worked or not. Keep the result in a variable, zeroize, then return the result, so no `?` skips the zeroize.
 - Do not derive `Serialize` or `Deserialize` on a raw secret type. Write the impls by hand with `serdect`, so the encoding is constant time and the buffers are zeroized.
+
+The decoder writes directly into the key’s zeroizing allocation. An error drops the allocation, and success transfers ownership to the key. Serialization borrows those bytes.
+
+From [`security/src/serialization.rs`](../examples/security/src/serialization.rs):
+
+```rust
+/// A 32-byte key with zeroizing storage.
+pub struct Key(Zeroizing<Vec<u8>>);
+
+impl Serialize for Key {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serdect::slice::serialize_hex_lower_or_bin(&*self.0, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut bytes = Zeroizing::new(vec![0; 32]);
+        let decoded = serdect::array::deserialize_hex_or_bin(&mut bytes, deserializer)?;
+        if decoded.len() != 32 {
+            return Err(serde::de::Error::invalid_length(decoded.len(), &"32 bytes"));
+        }
+        Ok(Self(bytes))
+    }
+}
+```

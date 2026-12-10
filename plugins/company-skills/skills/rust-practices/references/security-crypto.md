@@ -2,6 +2,15 @@
 
 Which crypto libraries to use and how: encryption, hashing, errors at a crypto boundary, authentication and randomness. This reference targets edition 2024 with a minimum of Rust 1.89. Its examples are in the [examples workspace](../examples/Cargo.toml), with udigest 0.4, sha2 0.10 and base64ct 1. Secret types are in [security-secrets.md](security-secrets.md). For vitaminc's API, use the vitaminc skill or docs.rs, as that reference says.
 
+## Contents
+
+- [Libraries, in order](#libraries-in-order)
+- [Encryption](#encryption)
+- [Hashing](#hashing)
+- [One opaque error at a crypto boundary](#one-opaque-error-at-a-crypto-boundary)
+- [Authentication](#authentication)
+- [Randomness](#randomness)
+
 ## Libraries, in order
 
 1. **vitaminc**, built on `aws-lc-rs`: encryption, decryption, keyed hashing and secret randomness.
@@ -28,6 +37,7 @@ From [`security/src/crypto.rs`](../examples/security/src/crypto.rs):
 ```rust
 /// The claims a token grants.
 #[derive(Debug, udigest::Digestable)]
+#[non_exhaustive]
 pub struct TokenClaim {
     /// Who the token is for.
     pub user_id: String,
@@ -36,6 +46,11 @@ pub struct TokenClaim {
 }
 
 impl TokenClaim {
+    /// Creates a claim for a user and scope.
+    pub fn new(user_id: String, scope: String) -> Self {
+        Self { user_id, scope }
+    }
+
     /// Hashes the claim with SHA-256.
     ///
     /// udigest encodes where each field starts and ends, so `("ab", "c")` and `("a", "bc")` hash differently.

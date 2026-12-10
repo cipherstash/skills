@@ -1,4 +1,6 @@
-//! A client for a token endpoint, tested against a mocktail server.
+//! An HTTP-only token client for a local mock server. A production HTTPS endpoint needs a TLS backend.
+
+use std::time::Duration;
 
 use crate::{AuthError, Token};
 
@@ -7,6 +9,7 @@ use crate::{AuthError, Token};
 pub struct TokenClient {
     base_url: String,
     http: reqwest::Client,
+    timeout: Duration,
 }
 
 impl TokenClient {
@@ -15,7 +18,15 @@ impl TokenClient {
         Self {
             base_url: base_url.into(),
             http: reqwest::Client::new(),
+            timeout: Duration::from_secs(30),
         }
+    }
+
+    /// Sets the deadline for one token request, including the response body.
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     /// Asks the service for a token.
@@ -26,7 +37,7 @@ impl TokenClient {
     /// [`AuthError::Status`] for any other status but 200, and [`AuthError::Http`] when the request fails.
     pub async fn fetch_token(&self) -> Result<Token, AuthError> {
         let url = format!("{}/oauth/token", self.base_url.trim_end_matches('/'));
-        let response = self.http.post(url).send().await?;
+        let response = self.http.post(url).timeout(self.timeout).send().await?;
         match response.status().as_u16() {
             200 => Ok(Token::new(response.text().await?)),
             401 => Err(AuthError::InvalidClient),
@@ -100,5 +111,30 @@ mod tests {
                 "expected InvalidClient, got: {err:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod given_a_server_that_never_replies {
+    use super::*;
+    use std::time::Duration;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn times_out_the_token_request() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let endpoint = listener.local_addr().expect("read loopback address");
+        // The listening socket accepts TCP handshakes but sends no HTTP response.
+        let client =
+            TokenClient::new(format!("http://{endpoint}")).with_timeout(Duration::from_millis(100));
+        let result = tokio::time::timeout(Duration::from_secs(3), client.fetch_token())
+            .await
+            .expect("the client should enforce its own deadline");
+        assert!(
+            matches!(result, Err(AuthError::Http(error)) if error.is_timeout()),
+            "the request deadline should expire before the unresponsive server closes"
+        );
     }
 }

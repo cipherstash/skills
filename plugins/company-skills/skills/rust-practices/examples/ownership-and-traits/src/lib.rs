@@ -17,7 +17,7 @@ pub fn preview(text: &str, max_chars: usize) -> &str {
 }
 
 #[cfg(test)]
-mod tests {
+mod given_a_preview_length_limit {
     use super::preview;
 
     #[test]

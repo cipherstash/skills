@@ -69,7 +69,7 @@ ALLOWED_FRONTMATTER_KEYS = frozenset(
 # Removing a bundled plugin means removing it here and from every catalog.
 CODEX_BUNDLED_PLUGINS = frozenset({"differential-review", "insecure-defaults"})
 CLAUDE_BUNDLED_PLUGINS = CODEX_BUNDLED_PLUGINS | frozenset(
-    {"code-improver", "plugin-dev", "python-pro", "rust-engineer"}
+    {"code-improver", "plugin-dev", "python-pro"}
 )
 
 # A skill can use another plugin's skill only as an option: within three lines

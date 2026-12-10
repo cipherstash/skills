@@ -46,9 +46,8 @@ You can also describe your task in your own words. Both agents can select a matc
 | Review a Go change and get a verdict | [`golang-review`](plugins/company-skills/skills/golang-review/SKILL.md) |
 | Write TypeScript or JavaScript in a TypeScript project | [`typescript-practices`](plugins/company-skills/skills/typescript-practices/SKILL.md) |
 | Review a TypeScript change and get a verdict | [`typescript-review`](plugins/company-skills/skills/typescript-review/SKILL.md) |
-| Design a public Rust library or SDK | [`rust-sdk-dx`](plugins/company-skills/skills/rust-sdk-dx/SKILL.md) |
-| Handle secrets, encryption, or authentication in Rust | [`rust-security`](plugins/company-skills/skills/rust-security/SKILL.md) |
-| Write Rust tests | [`rust-testing`](plugins/company-skills/skills/rust-testing/SKILL.md) |
+| Write Rust code using CipherStash conventions | [`rust-practices`](plugins/company-skills/skills/rust-practices/SKILL.md) |
+| Review a Rust change and get a verdict | [`rust-review`](plugins/company-skills/skills/rust-review/SKILL.md) |
 | Design or review an AWS service | [`aws-service-architecture`](plugins/company-skills/skills/aws-service-architecture/SKILL.md) |
 | Write, revise, or check prose for your readers | [`plain-language`](plugins/company-skills/skills/plain-language/SKILL.md) |
 
@@ -108,6 +107,8 @@ These commands can push commits and update pull requests. Replace the example nu
 
 `golang-review` never runs a change's tests and never builds it, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. CI owns check results. The review reports findings about the change, not CI status or skipped tools. A request to run tests is directed to CI. When a change touches the files or flags that would make one of its context tools run code from the repository, such as cgo or a golangci-lint config, the review skips that tool and continues by reading.
 
+`rust-review` also runs none of the change’s code. It uses CI results from the reviewed commit as evidence for findings. It needs Git for local reviews and the GitHub connector or `gh` for pull requests. Its optional context tools are rustfmt from the stable Rust toolchain, cargo-deny, cargo-shear, and semgrep. It reviews by reading when it cannot use those tools.
+
 `stacking-pull-requests` requires Git and `gh` authenticated for the target repository. It uses GitHub's gh-stack extension where the extension is installed, or installs, and GitHub's GraphQL API works. Its `SKILL.md` names the gh-stack version it was checked with. When the extension is missing, it installs it with `gh extension install github/gh-stack` without asking, because asking for a stack is asking for the extension. Where GraphQL is refused, such as in a Claude Code cloud session, or the install fails, it builds and extends the stack with GitHub's REST API instead, and does not merge it. It never waits for an answer. Where going on would lose work, it stops and reports what would let it go on.
 
 `linking-github-issues` requires `gh` authenticated for the target repository, and uses the GitHub MCP server's `issue_read`, `issue_write`, and `sub_issue_write` when they are available. Where GraphQL is refused, as in Claude Code cloud sessions, it makes every link except these: relates to, a linked branch, a duplicate without the MCP server, and a closing link for a pull request into a long-lived branch or needed before its retarget. For those it names the issue's sidebar. It runs these `gh` commands:
@@ -161,9 +162,10 @@ claude plugin update company-skills@company
 <details>
 <summary>Updating an older Claude Code installation</summary>
 
-Company Skills replaced two plugins that the `company` marketplace used to offer. If you still have either installed, uninstall it, because a retired plugin causes a load error:
+If you still have a retired plugin installed, including if it was installed as a dependency, uninstall it to stop Claude Code reporting a load error:
 
 - `typescript-pro`: run `claude plugin uninstall typescript-pro@company`. Company Skills now provides `typescript-practices` and `typescript-review`.
+- `rust-engineer`: run `claude plugin uninstall rust-engineer@company`. Company Skills now provides `rust-practices` and `rust-review`.
 - `golang-pro`: run `claude plugin uninstall golang-pro@company`. Company Skills now provides `golang-practices` and `golang-review`.
 
 If Claude Code reports `cannot determine orphans`, uninstall the retired plugin first. If you want to remove other unused dependencies, preview them with `claude plugin prune --dry-run`, then run `claude plugin prune`.
@@ -185,7 +187,7 @@ Install and update each extra plugin by name. For example, use `claude plugin in
 
 ### Bundled language practice skills
 
-Claude Code also offers `python-pro` and `rust-engineer` for language-specific coding guidance. For example, install Python support with `claude plugin install python-pro@company`, then run `/python-pro:python-pro` with your request.
+Claude Code also offers `python-pro` for Python coding guidance. Install it with `claude plugin install python-pro@company`, then run `/python-pro:python-pro` with your request.
 
 ## Develop locally
 
@@ -208,15 +210,22 @@ Use one source for the `company` marketplace at a time. After editing a local sk
 
 Release 0.8.0 renamed three review skills. Use their new names from release 0.10.0 onward.
 
+Use `rust-practices` in place of the three retired Rust convention skills. Their old names remain available for one release.
+
 | Old name | New name | Notes |
 | --- | --- | --- |
 | `address-code-review` | `review-fix` | Same task |
 | `audit-pr-feedback` | `review-audit` | Same task |
 | `cross-check-review-findings` | `review-cross-check` | Produces a report. Run `review-post` to publish the findings |
+| `rust-sdk-dx` | `rust-practices` | Use its API design and documentation references |
+| `rust-security` | `rust-practices` | Use its secrets, cryptography, and serialization references |
+| `rust-testing` | `rust-practices` | Use its testing references |
 
 ## Contribute
 
 See the [contributor guide](CONTRIBUTING.md) to add a skill, test a change, or publish a release.
+
+The Rust practice script tests match the references to their source examples and need no Rust toolchain. CI runs the [Rust check suite](plugins/company-skills/skills/rust-practices/references/checks.md) over those examples in the `rust-check-suite` job. That job also checks the review skill’s seeded-defect fixture. The fixture’s tool tests use cargo, clippy, and rustfmt from rustup, plus cargo-deny and cargo-shear. They skip locally unless you set `RUST_REVIEW_FIXTURE_TOOLS=1`. With it set, a missing tool fails the tests.
 
 ## License
 
@@ -227,5 +236,7 @@ The repository is licensed under the MIT License. See [LICENSE](LICENSE).
 `plugins/company-skills/skills/plain-language` is licensed under the Apache License 2.0, and some of its content is public sector information under the Open Government Licence v3.0. See its [LICENSE](plugins/company-skills/skills/plain-language/LICENSE) and [NOTICE](plugins/company-skills/skills/plain-language/NOTICE).
 
 `plugins/company-skills/skills/golang-practices` adapts MIT-licensed material from [Jeffallan/claude-skills](https://github.com/Jeffallan/claude-skills). See its [LICENSE](plugins/company-skills/skills/golang-practices/LICENSE) and [NOTICE](plugins/company-skills/skills/golang-practices/NOTICE). `plugins/company-skills/skills/typescript-practices` does the same. See its [LICENSE](plugins/company-skills/skills/typescript-practices/LICENSE) and [NOTICE](plugins/company-skills/skills/typescript-practices/NOTICE).
+
+`rust-practices` adapts MIT-licensed material from [Jeffallan/claude-skills](https://github.com/Jeffallan/claude-skills) and [Microsoft’s Pragmatic Rust Guidelines](https://github.com/microsoft/rust-guidelines). See its [LICENSE](plugins/company-skills/skills/rust-practices/LICENSE) and [NOTICE](plugins/company-skills/skills/rust-practices/NOTICE).
 
 The plugin manifests declare the combined SPDX expression `MIT AND Apache-2.0 AND OGL-UK-3.0`.

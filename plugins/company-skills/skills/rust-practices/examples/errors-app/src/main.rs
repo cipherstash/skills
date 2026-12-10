@@ -22,9 +22,14 @@ fn parse_port(content: &str) -> Result<u16> {
         .with_context(|| format!("{content:?} is not a port number"))
 }
 
+/// Writes the status line and returns any I/O error, including a closed output pipe.
+fn write_status(mut output: impl Write, port: u16) -> io::Result<()> {
+    writeln!(output, "listening on port {port}")
+}
+
 fn main() -> Result<()> {
     let port = read_port(Path::new("port.txt")).context("failed to load the configuration")?;
-    writeln!(io::stdout(), "listening on port {port}")?;
+    write_status(io::stdout().lock(), port)?;
     Ok(())
 }
 

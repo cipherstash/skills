@@ -259,6 +259,22 @@ class AssetsTest(unittest.TestCase):
                 with self.subTest(lint=f"{tool}::{name}"):
                     self.assertEqual(lints[tool][name], "deny")
 
+    def test_secret_attributes_preserve_baseline_denials(self):
+        text = (ASSETS / "lints.toml").read_text()
+        for name in BASELINE_LINTS["clippy"]:
+            with self.subTest(lint=name):
+                self.assertNotIn(f"#![warn(clippy::{name})]", text)
+
+    def test_transitive_unmaintained_advisories_are_checked(self):
+        self.assertEqual(read_toml(ASSETS / "deny.toml")["advisories"]["unmaintained"], "all")
+
+    def test_installed_references_keep_relative_links_inside_the_skill(self):
+        for path in references():
+            for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", path.read_text()):
+                if "://" not in target:
+                    with self.subTest(reference=path.name, target=target):
+                        self.assertTrue((path.parent / target).resolve().is_relative_to(SKILL.resolve()))
+
     def test_unsafe_code_is_denied_not_forbidden(self):
         # forbid cannot be lifted, so a module with a reason could never allow unsafe code.
         self.assertEqual(read_toml(ASSETS / "lints.toml")["workspace"]["lints"]["rust"]["unsafe_code"], "deny")

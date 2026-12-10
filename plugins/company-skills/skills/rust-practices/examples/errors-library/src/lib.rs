@@ -7,10 +7,10 @@ use std::time::Duration;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ClientError {
-    /// The server refused the credentials.
-    #[error("authentication failed: {reason}")]
-    AuthFailed {
-        /// Why the server refused them.
+    /// The server sent an invalid greeting.
+    #[error("invalid greeting: {reason}")]
+    InvalidGreeting {
+        /// Why the greeting is invalid.
         reason: String,
     },
 
@@ -26,17 +26,17 @@ pub enum ClientError {
     Io(#[from] std::io::Error),
 }
 
-/// Reads the server's reply to a sign-in from `reader`.
+/// Reads the server's public greeting from `reader`.
 ///
 /// # Errors
 ///
-/// Returns [`ClientError::Io`] when reading fails, and [`ClientError::AuthFailed`] when the reply is empty.
+/// Returns [`ClientError::Io`] when reading fails, and [`ClientError::InvalidGreeting`] when the reply is empty.
 pub fn read_reply(mut reader: impl Read) -> Result<String, ClientError> {
     let mut reply = String::new();
     // `?` converts the `io::Error` into `ClientError::Io` through the `From` impl that `#[from]` derives.
     reader.read_to_string(&mut reply)?;
     if reply.is_empty() {
-        return Err(ClientError::AuthFailed {
+        return Err(ClientError::InvalidGreeting {
             reason: "the server sent an empty reply".to_owned(),
         });
     }
@@ -62,8 +62,8 @@ mod tests {
     fn rejects_an_empty_reply() {
         let result = read_reply(io::empty());
         assert!(
-            matches!(result, Err(ClientError::AuthFailed { .. })),
-            "an empty reply is a refusal: {result:?}"
+            matches!(result, Err(ClientError::InvalidGreeting { .. })),
+            "an empty greeting is invalid: {result:?}"
         );
     }
 

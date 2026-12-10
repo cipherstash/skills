@@ -13,10 +13,10 @@ From [`errors-library/src/lib.rs`](../examples/errors-library/src/lib.rs):
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ClientError {
-    /// The server refused the credentials.
-    #[error("authentication failed: {reason}")]
-    AuthFailed {
-        /// Why the server refused them.
+    /// The server sent an invalid greeting.
+    #[error("invalid greeting: {reason}")]
+    InvalidGreeting {
+        /// Why the greeting is invalid.
         reason: String,
     },
 
@@ -43,17 +43,17 @@ pub enum ClientError {
 A `?` converts the upstream error, and the doc comment lists the errors under `# Errors`, as every public function's does. From [`errors-library/src/lib.rs`](../examples/errors-library/src/lib.rs):
 
 ```rust
-/// Reads the server's reply to a sign-in from `reader`.
+/// Reads the server's public greeting from `reader`.
 ///
 /// # Errors
 ///
-/// Returns [`ClientError::Io`] when reading fails, and [`ClientError::AuthFailed`] when the reply is empty.
+/// Returns [`ClientError::Io`] when reading fails, and [`ClientError::InvalidGreeting`] when the reply is empty.
 pub fn read_reply(mut reader: impl Read) -> Result<String, ClientError> {
     let mut reply = String::new();
     // `?` converts the `io::Error` into `ClientError::Io` through the `From` impl that `#[from]` derives.
     reader.read_to_string(&mut reply)?;
     if reply.is_empty() {
-        return Err(ClientError::AuthFailed {
+        return Err(ClientError::InvalidGreeting {
             reason: "the server sent an empty reply".to_owned(),
         });
     }
@@ -91,7 +91,7 @@ fn parse_port(content: &str) -> Result<u16> {
 }
 ```
 
-Do not write your own `Context` trait or context error type: anyhow's covers it. Print an error with `{:#}` to show its whole chain of causes. Log or report an error once, where it is handled, and return it everywhere else.
+Do not write your own `Context` trait or context error type: anyhow's covers it. For CLI output that can fail, write to an `io::Write` and propagate the error with `?`, as `write_status` does in the example. Print an error with `{:#}` to show its whole chain of causes. Log or report an error once, where it is handled, and return it everywhere else.
 
 ## Option and Result
 

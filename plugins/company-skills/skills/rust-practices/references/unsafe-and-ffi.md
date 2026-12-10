@@ -10,7 +10,7 @@ Mark a function `unsafe` only when misusing it can cause undefined behaviour, no
 
 ## Deny it by default, and allow it per module
 
-The workspace lint baseline in [assets/lints.toml](../assets/lints.toml) denies `unsafe_code`, so `unsafe` anywhere is an error. A module that needs it lifts the lint for itself alone, with `#[expect]` and a reason (Microsoft M-LINT-OVERRIDE-EXPECT). `#[expect]` fails when the module no longer has any `unsafe` code, so a stale exception does not linger. Never lift it for a whole crate, and never use `forbid`, which no module can lift.
+The workspace lint baseline in [assets/lints.toml](../assets/lints.toml) denies `unsafe_code`, so `unsafe` anywhere is an error. A module that needs it lifts the lint for itself alone, with `#[expect]` and a reason (Microsoft M-LINT-OVERRIDE-EXPECT). A stale `#[expect]` triggers the `unfulfilled_lint_expectations` warning. CI treats warnings as errors. Never lift it for a whole crate, and never use `forbid`, which no module can lift.
 
 From [`unsafe-and-ffi/src/lib.rs`](../examples/unsafe-and-ffi/src/lib.rs):
 
@@ -30,7 +30,7 @@ Keep that module small: it holds the `unsafe` code and the checks around it, and
 
 Put each `unsafe` block's reasoning in a `// SAFETY:` comment on the lines just above it. The comment says why each requirement of the unsafe operation holds at that point. clippy's `undocumented_unsafe_blocks`, in the baseline, fails a block without one. An `unsafe fn` documents what its caller must uphold under a `# Safety` heading.
 
-Keep each `unsafe` block as small as possible: one unsafe operation, with the safe work before and after it outside the block. Edition 2024 needs an `unsafe` block even inside an `unsafe fn`, so the operation that needs it is visible there too.
+Keep each `unsafe` block as small as possible: one unsafe operation, with the safe work before and after it outside the block. Edition 2024 warns on an unsafe operation without an explicit block inside an `unsafe fn` (`unsafe_op_in_unsafe_fn`). CI treats that warning as an error.
 
 From [`unsafe-and-ffi/src/c_strings.rs`](../examples/unsafe-and-ffi/src/c_strings.rs):
 

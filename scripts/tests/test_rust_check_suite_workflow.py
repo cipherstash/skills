@@ -7,9 +7,12 @@ every language shares come from language_drift.DriftTests; the rest are Rust's o
 
 import ast
 import re
+import shlex
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import language_drift
 
@@ -51,12 +54,20 @@ def denies_warnings(step):
     `-D warnings` on the command line or in RUSTFLAGS or RUSTDOCFLAGS, CARGO_BUILD_WARNINGS=deny, or
     `[build] warnings = "deny"` in the examples workspace's .cargo/config.toml.
     """
-    env = {key: str(value) for key, value in (step.get("env") or {}).items()}
-    if env.get("CARGO_BUILD_WARNINGS") == "deny":
-        return True
-    if any(re.search(r"(?:^|\s)-D\s*warnings\b", env.get(name, "")) for name in ("RUSTFLAGS", "RUSTDOCFLAGS")):
-        return True
-    if re.search(r"(?:^|\s)-D\s*warnings\b", step.get("run") or ""):
+    env = step.get("env") or {}
+    commands = [shlex.split(line) for line in language_drift.shell_lines(step.get("run") or "")]
+    if len(commands) != 1 or commands[0][:2] not in (["cargo", "clippy"], ["cargo", "doc"]):
+        return False
+    command = commands[0]
+    flag_env = "RUSTDOCFLAGS" if command[1] == "doc" else "RUSTFLAGS"
+    flags = shlex.split(str(env.get(flag_env, "")))
+    if "--" in command:
+        flags += command[command.index("--") + 1:]
+    if any(flag.startswith(("-A", "--allow", "--cap-lints")) for flag in flags):
+        return False
+    if "CARGO_BUILD_WARNINGS" in env:
+        return env["CARGO_BUILD_WARNINGS"] == "deny"
+    if re.search(r"(?:^| )-D ?warnings(?: |$)", " ".join(flags)):
         return True
     config = REPO / EXAMPLES / ".cargo/config.toml"
     if config.is_file():
@@ -69,7 +80,7 @@ def workspace_roots():
     roots = set()
     for manifest in REPO.rglob("Cargo.toml"):
         parts = manifest.relative_to(REPO).parts
-        if "target" in parts or ".git" in parts:
+        if "target" in parts or ".git" in parts or ("tests", "fixtures") in zip(parts, parts[1:]):
             continue
         if "workspace" in tomllib.loads(manifest.read_text(encoding="utf-8")):
             roots.add(manifest.parent.relative_to(REPO).as_posix())
@@ -79,11 +90,64 @@ def workspace_roots():
 def crates_with_unsafe():
     """Return the name of each examples crate whose source uses the `unsafe` keyword."""
     names = set()
-    for manifest in (REPO / EXAMPLES).glob("*/Cargo.toml"):
+    root = REPO / EXAMPLES
+    workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
+    members = {path for pattern in workspace["members"] for path in root.glob(pattern)}
+    excluded = {path for pattern in workspace.get("exclude", []) for path in root.glob(pattern)}
+    for member in members - excluded:
+        manifest = member / "Cargo.toml"
         sources = (manifest.parent / "src").rglob("*.rs")
         if any(re.search(r"\bunsafe\b", path.read_text(encoding="utf-8")) for path in sources):
             names.add(tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["name"])
     return names
+
+
+class RustWorkflowInputsTests(unittest.TestCase):
+    def test_clippy_warning_settings(self):
+        command = "cargo clippy --workspace --all-targets --all-features --locked"
+        for env, suffix, expected in (
+            ({"CARGO_BUILD_WARNINGS": "deny"}, "", True),
+            ({}, " -- -D warnings", True),
+            ({"RUSTFLAGS": "-Dwarnings"}, "", True),
+            ({"CARGO_BUILD_WARNINGS": "deny"}, " -- -A warnings", False),
+            ({}, " # not -D warnings", False),
+            ({"RUSTDOCFLAGS": "-Dwarnings"}, "", False),
+            ({}, "", False),
+        ):
+            with self.subTest(env=env, suffix=suffix):
+                self.assertEqual(denies_warnings({"run": command + suffix, "env": env}), expected)
+
+    def test_discovers_nested_members_and_skips_excluded_crates(self):
+        with tempfile.TemporaryDirectory() as tmp, patch(__name__ + ".REPO", Path(tmp)):
+            root = Path(tmp) / EXAMPLES
+            root.mkdir(parents=True)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers=["crates/*"]\nexclude=["crates/skipped"]')
+            for name in ("included", "skipped"):
+                crate = root / "crates" / name
+                (crate / "src").mkdir(parents=True)
+                (crate / "Cargo.toml").write_text(f'[package]\nname="{name}"')
+                (crate / "src/lib.rs").write_text("pub unsafe fn read() {}")
+            self.assertEqual(crates_with_unsafe(), {"included"})
+
+    def test_miri_requires_the_exact_package(self):
+        step = next(s for s in STEPS if s.get("name") == "Miri")
+        wrong_package = step["run"].replace("--package unsafe-and-ffi", "--package unsafe-and-ffi-extra")
+        with patch.dict(step, run=wrong_package):
+            case = CheckSuiteWorkflowTests("test_runs_miri_over_every_crate_with_unsafe")
+            result = unittest.TestResult()
+            case.run(result)
+            self.assertTrue(result.failures, "a different package must fail the Miri check")
+
+    def test_fixture_manifests_are_excluded_before_parsing(self):
+        with tempfile.TemporaryDirectory() as tmp, patch(__name__ + ".REPO", Path(tmp)):
+            fixture = Path(tmp) / "review/tests/fixtures/broken"
+            fixture.mkdir(parents=True)
+            (fixture / "Cargo.toml").write_text("[workspace")
+            try:
+                roots = workspace_roots()
+            except tomllib.TOMLDecodeError:
+                self.fail("workspace discovery parsed an excluded fixture")
+            self.assertEqual(roots, set())
 
 
 class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
@@ -145,7 +209,7 @@ class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
         self.assertRuns(r"^cargo fmt --all --check$")
 
     def test_lints_with_clippy_and_warnings_as_errors(self):
-        pattern = r"^cargo clippy --workspace --all-targets --all-features --locked\b"
+        pattern = r"^cargo clippy --workspace --all-targets --all-features --locked(?: -- -D ?warnings)?$"
         self.assertRuns(pattern)
         for step in steps_running(pattern):
             with self.subTest(step=language_drift.step_label(step)):
@@ -175,6 +239,10 @@ class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
 
     def test_replays_the_fuzz_corpus_once_on_the_dated_nightly(self):
         nightly = re.escape(TOOLCHAINS["miri"].version)
+        replay = next(step["run"] for step in STEPS if step.get("name") == "Fuzz corpus replay")
+        preflight = f"cargo +{TOOLCHAINS['miri'].version} metadata --locked --manifest-path fuzz/Cargo.toml"
+        self.assertIn(preflight, replay)
+        self.assertLess(replay.index(preflight), replay.index("fuzz list"))
         self.assertRuns(
             rf'cargo \+{nightly} fuzz run "\$target" "fuzz/corpus/\$target" -- -runs=0\b'
         )
@@ -191,9 +259,9 @@ class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
             line for line in language_drift.shell_lines(miri[0]["run"]) if re.search(r"\bmiri test\b", line)
         )
         self.assertRegex(line, r"--locked\b")
-        for crate in sorted(crates):
-            with self.subTest(crate=crate):
-                self.assertIn(f"--package {crate}", line)
+        args = shlex.split(line)
+        packages = {value for flag, value in zip(args, args[1:]) if flag in {"--package", "-p"}}
+        self.assertLessEqual(crates, packages)
 
     def test_builds_and_tests_on_the_declared_rust_version(self):
         workspace = tomllib.loads((REPO / EXAMPLES / "Cargo.toml").read_text(encoding="utf-8"))
@@ -232,8 +300,7 @@ class CheckSuiteWorkflowTests(language_drift.DriftTests, unittest.TestCase):
     def test_covers_every_cargo_workspace(self):
         # Every check runs over the examples workspace only, so a workspace anywhere else would go unchecked. Fixtures
         # with planted defects, which a later rust-review ticket adds under its tests/fixtures/, are left out.
-        roots = {root for root in workspace_roots() if "/tests/fixtures/" not in f"/{root}/"}
-        self.assertEqual(roots, {EXAMPLES})
+        self.assertEqual(workspace_roots(), {EXAMPLES})
 
     def test_imports_no_other_languages_drift_test(self):
         # The shared helper is the only test module this one may import: a helper another language's drift test

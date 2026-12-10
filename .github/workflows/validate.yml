@@ -284,6 +284,7 @@ jobs:
       - name: Fuzz corpus replay
         run: |
           if [ -f fuzz/Cargo.toml ]; then
+            cargo +nightly-2026-12-01 metadata --locked --manifest-path fuzz/Cargo.toml > /dev/null
             cargo +nightly-2026-12-01 fuzz list > "$RUNNER_TEMP/fuzz-targets"
             while read -r target; do
               cargo +nightly-2026-12-01 fuzz run "$target" "fuzz/corpus/$target" -- -runs=0

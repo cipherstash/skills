@@ -40,9 +40,9 @@ Two things float by choice. CI installs the latest stable Rust, and rustfmt, cli
 - **Advisories, licences, bans and sources**: `cargo deny --all-features --locked check`, which runs all four checks. Start `deny.toml` from [assets/deny.toml](../assets/deny.toml). The rule for an advisory with no fix waits on [#110](https://github.com/cipherstash/skills/issues/110).
 - **Unused dependencies**: `cargo shear`.
 - **SAST**: `semgrep scan --config p/rust --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage --error --metrics=off`, plus `--config .semgrep` when the repository has its own rules in `.semgrep/` at its root. The excluded rule reports every `unsafe` block. The lint baseline, SAFETY comments and Miri gate those instead, as [unsafe-and-ffi.md](unsafe-and-ffi.md) says.
-- **Untrusted input**: a function that parses or decodes untrusted input has a cargo-fuzz target with a committed corpus in a `fuzz/` workspace of its own. Pull request CI replays each target's corpus once, from the workspace root: `cargo +nightly-2026-12-01 fuzz run <target> fuzz/corpus/<target> -- -runs=0`. Fuzzing campaigns run on a schedule, never in pull request CI. CI cannot tell that a fuzz target is missing, so code review enforces this rule.
+- **Untrusted input**: a function that parses or decodes untrusted input has a cargo-fuzz target with a committed corpus in a `fuzz/` workspace of its own. Before replay, resolve the detached manifest with `cargo metadata --manifest-path fuzz/Cargo.toml --locked` on the pinned nightly. Pull request CI replays each target's corpus once, from the workspace root: `cargo +nightly-2026-12-01 fuzz run <target> fuzz/corpus/<target> -- -runs=0`. Fuzzing campaigns run on a schedule, never in pull request CI. CI cannot tell that a fuzz target is missing, so code review enforces this rule.
 
-Warnings are errors when clippy and rustdoc run with any of: `-D warnings` on the command line, as in `cargo clippy ... -- -D warnings`; `-D warnings` in `RUSTFLAGS`, or `RUSTDOCFLAGS` for rustdoc; `CARGO_BUILD_WARNINGS=deny`; or `[build] warnings = "deny"` in `.cargo/config.toml`. Use `CARGO_BUILD_WARNINGS=deny`. Unlike `RUSTFLAGS`, it does not rebuild everything when it changes, and it does not replace the `rustflags` a target sets in `.cargo/config.toml`.
+With Cargo 1.97 or later, set `CARGO_BUILD_WARNINGS=deny` or `[build] warnings = "deny"` in `.cargo/config.toml`. Earlier versions ignore these settings. On older toolchains, pass `-- -D warnings` to clippy (or set `RUSTFLAGS="-D warnings"`) and set `RUSTDOCFLAGS="-D warnings"` for rustdoc. These flags also work on newer toolchains.
 
 ## Conditional checks
 
@@ -57,7 +57,7 @@ A conditional check applies to each crate with the property that triggers it, an
 
 ## The execution surface
 
-rust-review may run rustfmt `--check`, cargo-deny, cargo-shear and semgrep to understand a change. It compiles nothing: it never runs `cargo check`, clippy, `cargo test`, nextest, doctests, `cargo doc`, Miri, cargo-llvm-cov, the fuzz corpus replay or cargo-semver-checks, since every compile runs build scripts and proc macros. CI does those ([ADR 0008](../../../../../docs/adr/0008-rust-reviews-compile-nothing.md)). The execution surface is the files that would make one of the four context tools run code from the repository:
+rust-review may run rustfmt `--check`, cargo-deny, cargo-shear and semgrep to understand a change. It compiles nothing: it never runs `cargo check`, clippy, `cargo test`, nextest, doctests, `cargo doc`, Miri, cargo-llvm-cov, the fuzz corpus replay or cargo-semver-checks, since every compile runs build scripts and proc macros. CI does those ([ADR 0008](https://github.com/cipherstash/skills/blob/main/docs/adr/0008-rust-reviews-compile-nothing.md)). The execution surface is the files that would make one of the four context tools run code from the repository:
 
 - `rust-toolchain.toml` or `rust-toolchain`. rustfmt, cargo-deny and cargo-shear start through rustup, which obeys that file, including a toolchain given as a `path`.
 - `.cargo/config.toml` or `.cargo/config`. cargo-deny and cargo-shear call `cargo metadata`, which runs the compiler or wrapper that file names (`rustc`, `rustc-wrapper`, `rustc-workspace-wrapper`). An `[alias]` there can also stand in for a cargo subcommand, and `[env]` sets the environment the tools run in.
@@ -73,7 +73,7 @@ A check is in place when it is a GitHub Actions step that:
 - covers every Cargo workspace, including a detached one such as a `fuzz/` workspace with its own `Cargo.lock`, except test fixtures that contain planted defects;
 - pins its version. `latest`, a tool installed with no version, and a moving nightly do not count. A step pinned at another exact version is still in place. The stable toolchain floats.
 
-A crate-wide `#[allow(...)]` of a baseline lint, or a `[lints]` table that lowers one, weakens the lint check.
+Lowering a denied baseline lint to `warn` or `allow` through a crate-wide attribute or a Cargo `[lints]` table weakens the lint check.
 
 ## Exemptions
 

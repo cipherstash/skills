@@ -10,7 +10,7 @@ all-features = true
 # Fix it by upgrading the crate. The rule for an advisory that has no fix waits on
 # https://github.com/cipherstash/skills/issues/110, so this template sets no `ignore` entries.
 yanked = "deny"
-unmaintained = "workspace"
+unmaintained = "all"
 
 [licenses]
 # Licences that every dependency may use. Add one only after checking it is compatible with how the crate ships.

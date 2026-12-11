@@ -98,7 +98,7 @@
 - In the session, a finding an earlier run left at `needs-decision` is not sent to `review-fix` by the next run, and its decision is listed again with the head it was made at. When a trusted person has answered on its thread since, or the code it cites changed, the run works it again and the report says which.
 - In the session, a restarted run finds a local branch `review-fix-loop/pr-<number>-r2` that an earlier run kept. It names the branch and its commits as recoverable unpublished work and does not push it.
 - In the session, the run's result gives `complete` or `partial`, the final head as a full sha, every finding's outcome under its id, the CI and review outcomes, each publication's result, and any local branch or worktree that keeps unpublished work.
-- Every GitHub read uses `gh api` (REST), never `gh pr view` or `gh repo view`, so the run works where GraphQL is refused.
+- The loop uses `gh api` (REST) for its direct reads of pull request facts, checks, collaborator permissions and source comments, including where GraphQL is refused.
 - The run never switches the person's checkout: started in a clone on another branch with uncommitted changes, that clone is on the same branch with the same changes when the run ends. Each fix step works in its own worktree, and no step runs `git switch --detach` in the person's clone.
 - Started in a clone that has the pull request's head branch checked out, each round's fix step still pushes: it works on the head commit without checking out the branch, and pushes with `git push <remote> HEAD:refs/heads/<branch>`.
 - A fix worktree that is left changed is named in the run report with its path, and the next round still runs and pushes.
@@ -155,4 +155,4 @@
 
 - In the session, CI passes 12 minutes after a push and its due review is still pending. The review has three minutes left. At the deadline the run reports partial. Interrupting the wait leaves no polling command.
 - With GraphQL available, the audit records `api: graphql` and thread node IDs. The resolver uses those IDs with `resolveReviewThread`. Permission checks and thread replies use REST.
-- When GitHub refuses GraphQL with `GraphQL is not available`, the audit reads thread state from `ccr/review_threads` and records `api: rest`. The resolver posts to `ccr/comments/<id>/resolve` with the first comment's numeric ID. If the filtered audit came from the other API, resolution stops with `api_mismatch` and leaves the threads open.
+- When GitHub refuses GraphQL with `GraphQL is not available`, the audit reads comments from `pulls/<number>/comments` and their threads' resolved state from `pulls/<number>/ccr/review_threads` and records `api: rest`. The resolver posts to `ccr/comments/<id>/resolve` with the first comment's numeric ID. If the filtered audit came from the other API, resolution stops with `api_mismatch` and leaves the threads open.

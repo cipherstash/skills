@@ -1,6 +1,6 @@
-# Auditing and resolving in the session
+# Auditing and resolving review threads
 
-Read this for steps 1 and 2 of [Running the rounds in this session](../SKILL.md#running-the-rounds-in-this-session): what each audit carries for the run, and which of its threads are resolved before any fix (ADR 0024).
+Both routes use the [Thread APIs](#thread-apis) below. The rest of this reference covers steps 1 and 2 of [Running the rounds in this session](../SKILL.md#running-the-rounds-in-this-session): what each audit carries for the run, and which of its threads are resolved before any fix (ADR 0024).
 
 ## The finding record
 
@@ -50,4 +50,6 @@ Write the audit report with only the kept threads as addressed to the round's `r
 
 ## Thread APIs
 
-In both routes, `review-audit` reads thread state with GraphQL by default and records `api: graphql`. The resolver calls `resolveReviewThread` with the GraphQL thread node ID. When GitHub refuses GraphQL with `GraphQL is not available`, the helpers use the proxy's REST routes under `repos/<owner>/<name>/pulls/<number>/`. The audit reads `ccr/review_threads` and records `api: rest`. The resolver posts to `ccr/comments/<id>/resolve` with the first comment's numeric REST ID. If the filtered report's API differs from the resolver's, leave the threads open and report `api_mismatch`. If a proxy route fails, report its error.
+In both routes, review-audit's `scripts/pr_feedback.py` reads thread state with GraphQL by default and records `api: graphql`. Review-resolve's `scripts/resolve_threads.py` calls `resolveReviewThread` with the GraphQL thread node ID. When GitHub refuses GraphQL with `GraphQL is not available`, the helpers use the proxy's REST routes under `repos/<owner>/<name>/pulls/<number>/`. The audit reads comments from `comments` and their threads' resolved state from `ccr/review_threads` and records `api: rest`. The resolver posts to `ccr/comments/<id>/resolve` with the first comment's numeric REST ID. If a proxy route fails, report its error.
+
+The resolver selects its API when it reads the current head. If GraphQL availability changed since the filtered audit, the resolver reports `api_mismatch` and leaves the threads open. The next audit reads the threads using the available API and the loop reapplies its filters. If the run ends first, a separate `review-resolve` run without a report runs a fresh audit.

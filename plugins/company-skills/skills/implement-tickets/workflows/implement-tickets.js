@@ -1,12 +1,12 @@
 export const meta = {
   name: 'implement-tickets',
-  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a wait for CI, then the review-fix-loop workflow on each PR, then a run report',
+  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a CI check, then the review-fix-loop workflow on each PR, then a run report',
   whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, skillsDir, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
     { title: 'Feature PR', detail: 'with more than one ticket, the feature branch with an empty first commit, and its draft feature PR into the default branch, before any build' },
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
-    { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for CI only, and request no review' },
+    { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; check CI once, and request no review' },
     { title: 'Fix', detail: 'the review-fix-loop workflow on each PR, with the round cap (ADR 0014); each runs as its own nested workflow, so its agents show there and this phase lists none' },
     { title: 'Stack', detail: 'rebase each branch onto the one below it in the line, set each base, then create one GitHub stack over REST' },
     { title: 'Report', detail: 'run-report with every decision and deviation' },
@@ -31,8 +31,7 @@ export const meta = {
 //                 each fix loop, whose agents read review-audit's and review-fix's files from it.
 //   repo          owner/name (default: the repository of the working directory)
 //   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 1, as the fix loop's)
-//   waitRounds    times to wait for CI before the fix loop (default 3); also passed to the fix loop, when
-//                 given, for its CI waits on a draft
+//   waitRounds    optional legacy count forwarded to the fix loop
 //   agents        how many agents run at once (default 4); a positive integer. The runtime's own cap
 //                 still applies on top of it.
 //   planOnly      stop after Plan and return the plan (default false)
@@ -66,10 +65,9 @@ if (!A.fixLoop && !A.planOnly) {
 if ((A.skillsDir != null || !A.planOnly) && !absolutePath(A.skillsDir)) {
   throw new Error(`implement-tickets needs args.skillsDir to be the absolute path of the company-skills skills directory, not ${JSON.stringify(A.skillsDir)}`)
 }
-const WAIT_ROUNDS = A.waitRounds ?? 3
 // Checked here, before any build, as the fix loop checks it: a bad value would otherwise fail every PR's
-// fix loop after its build, review and wait had run.
-if (!Number.isInteger(WAIT_ROUNDS) || WAIT_ROUNDS < 1) {
+// fix loop after its build, review and CI check had run.
+if (A.waitRounds !== undefined && (!Number.isInteger(A.waitRounds) || A.waitRounds < 1)) {
   throw new Error(`implement-tickets needs args.waitRounds to be a whole number of 1 or more, not ${JSON.stringify(A.waitRounds)}`)
 }
 
@@ -192,7 +190,7 @@ Rules for every step of this run:
   and never claim a check passed that you did not see pass.`
 
 // The run never requests a review or waits for one (#225, ADR 0014). Its PRs stay drafts, a push to a draft
-// starts no automated review, and the repository's reviewer reviews each push once a person marks a PR ready.
+// starts no automated review.
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -816,23 +814,15 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
       }
     }
 
-    // Wait for CI on the PR's first head, so the fix loop's first audit sees it. Nothing requests a review or
-    // waits for one: the PR is a draft, and a push to a draft starts no automated review. Polling is haiku's job.
-    let wait = null
-    for (let w = 1; w <= WAIT_ROUNDS; w++) {
-      const got = await tryRun(t.number, 'wait', `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
-1. Wait up to 15 minutes for the check runs on the PR's current head to finish. Use the Monitor tool with an
-   until-loop if you have one. Otherwise check with Bash, \`sleep 120\` between checks. If waiting is
-   blocked, check once and return.
-2. Return the current head, CI's state and the failing checks.`, {
-        label: `wait #${t.number}.${w}`, phase: 'Review', model: HAIKU, schema: WAIT_SCHEMA,
-      })
-      if (!got) continue
-      wait = got
-      note(t.number, 'wait', 'deviation', wait.deviations)
-      if (wait.ci !== 'pending') break
-    }
-    if (!wait) note(t.number, 'wait', 'deviation', [`No wait agent reported CI on ${head}; the fix loop checks it.`])
+    // The fix loop reads CI again during its audit. Take one snapshot for the report in case that loop fails.
+    const snapshot = await tryRun(t.number, 'wait', `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
+Read CI once on the current head. Read the head SHA and its check runs with ordinary foreground gh api
+requests. Return the head, CI state and failing checks immediately, including when checks are still pending.
+Start no watcher, background command, timer or polling loop.`, {
+      label: `wait #${t.number}.1`, phase: 'Review', model: HAIKU, schema: WAIT_SCHEMA,
+    })
+    if (snapshot) note(t.number, 'wait', 'deviation', snapshot.deviations)
+    else note(t.number, 'wait', 'deviation', [`CI could not be read on ${head}; the fix loop checks it.`])
 
     // Fix: the fix loop works the PR's feedback through, round after round, under its own rules.
     // Always a URL: a bare number would be read against the checkout's repository, which may not be REPO.
@@ -848,7 +838,7 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
     const criteriaOpen = build.criteria.filter(x => !x.met).map(x => x.criterion)
     if (!loop) {
       return {
-        ticket: t.number, status: 'not fixed', ci: (wait && wait.ci) || 'unknown',
+        ticket: t.number, status: 'not fixed', ci: snapshot && snapshot.headSha === head ? snapshot.ci : 'unknown',
         pr: pr.url, prNumber: pr.number, branch: o.branch, base: o.base, head, criteriaOpen, openFindings: [], fixLoop: null,
       }
     }

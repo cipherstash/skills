@@ -761,7 +761,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         pr = " ".join(prompt(run([ticket(2)]), "pr #2").split())
         self.assertIn("Keep it a draft. Request no review", pr)
 
-    def test_the_review_phase_waits_for_ci_only(self):
+    def test_the_review_phase_reads_ci_in_the_foreground(self):
         r = run([ticket(2)])
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "wait"), ["wait #2.1"])
@@ -769,15 +769,18 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(wait["model"], "haiku")
         text = " ".join(wait["prompt"].split())
         self.assertIn("Check CI on pull request #", text)
+        self.assertIn("foreground gh api", text)
+        self.assertIn("Start no watcher, background command, timer or polling loop", text)
         self.assertIn("do not request a review", text)
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
-    def test_the_review_phase_waits_again_while_ci_is_pending(self):
+    def test_pending_ci_starts_the_fix_loop_without_another_wait(self):
         pending = {"headSha": "b2", "ci": "pending", "failingChecks": [], "deviations": []}
         r = run([ticket(2)], overrides={"wait #2.1": pending})
-        self.assertEqual(labels(r, "wait"), ["wait #2.1", "wait #2.2"])
+        self.assertEqual(labels(r, "wait"), ["wait #2.1"])
+        self.assertEqual(labels(r, "fix loop"), ["fix loop #2"])
 
-    def test_finished_ci_ends_the_wait(self):
+    def test_finished_ci_takes_only_one_read(self):
         for ci in ("passed", "failed", "none"):
             done = {"headSha": "b2", "ci": ci, "failingChecks": [], "deviations": []}
             r = run([ticket(2)], overrides={"wait #2.1": done})
@@ -1169,11 +1172,11 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(t.get("branch"), "feat/2", t)
         self.assertIn("fix loop #2", [c["label"] for c in self.loops(r)])
 
-    def test_a_wait_agent_that_throws_is_retried_like_one_that_returns_nothing(self):
-        # IT-F2: `if (!got) continue` never sees a throw.
+    def test_an_interrupted_ci_read_leaves_no_followup_wait(self):
         r = run([ticket(2)], overrides={"wait #2.1": {"__throw": "agent stalled on all 6 attempts"}})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait #2.1", "wait #2.2"])
+        self.assertEqual(labels(r, "wait"), ["wait #2.1"])
+        self.assertEqual(labels(r, "fix loop"), ["fix loop #2"])
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
     def test_rerun_side_effect_agents_look_for_their_earlier_output(self):
@@ -1365,16 +1368,14 @@ class ImplementTicketsInSessionTest(unittest.TestCase):
     @unittest.skipUnless(NODE or os.environ.get("CI"), "node is not installed")
     def test_in_session_limits_match_the_default_workflow_run(self):
         ref = self.flat(self.REF)
-        limits = re.search(r"up to (\d+) waits of (\d+) minutes", ref)
-        self.assertIsNotNone(limits, "the CI step must give the wait count and duration")
-        wait_count, minutes = map(int, limits.groups())
+        self.assertIn("Read CI once on the current head", ref)
         pending = {"headSha": "b2", "ci": "pending", "failingChecks": [], "deviations": []}
         result = run([ticket(n) for n in range(2, 12)],
-                     overrides={f"wait #2.{n}": pending for n in range(1, wait_count + 2)})
+                     overrides={"wait #2.1": pending})
         self.assertIsNone(result["error"])
         self.assertIn(f"up to `agents` at once ({result['peak']} by default)", ref)
-        self.assertEqual(len(labels(result, "wait #2.")), wait_count)
-        self.assertIn(f"Wait up to {minutes} minutes", prompt(result, "wait #2.1"))
+        self.assertEqual(labels(result, "wait #2."), ["wait #2.1"])
+        self.assertIn("Read CI once on the current head", prompt(result, "wait #2.1"))
         self.assertEqual(result["loopsPeak"], 1)
         self.assertIn("Run one fix loop at a time", ref)
 

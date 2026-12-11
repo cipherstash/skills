@@ -22,7 +22,7 @@ OUTPUT = f"plugins/company-skills/skills/{GUIDE}"
 
 def comment(template):
     return (
-        f"<!-- Generated from {template} by scripts/build_guides.py. "
+        f"<!-- Generated from {template} in cipherstash/skills by scripts/build_guides.py. "
         "Edit the template, then run python3 scripts/build_guides.py. -->\n\n"
     )
 
@@ -44,10 +44,12 @@ class Checkout:
     def read(self, name):
         return (self.root / name).read_bytes().decode("utf-8")
 
-    def run(self, *args):
+    def run(self, *args, root=None):
+        """Run the build in this checkout, or in root, a copy of it such as a clone."""
+        root = root or self.root
         return subprocess.run(
-            [sys.executable, str(self.root / "scripts/build_guides.py"), *args],
-            cwd=self.root,
+            [sys.executable, str(root / "scripts/build_guides.py"), *args],
+            cwd=root,
             capture_output=True,
             text=True,
             timeout=60,
@@ -110,6 +112,34 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(
             checkout.read(OUTPUT), comment(TEMPLATE) + "# Go check suite\n\n- rule one\n- rule two\n- after\n"
         )
+
+    def test_the_source_comment_names_the_repository_that_holds_the_template(self):
+        # The guide is read where scripts/ and templates/ do not exist, so the comment says where they live.
+        checkout = Checkout(self)
+        checkout.write({TEMPLATE: "# Go check suite\n"})
+        self.assertEqual(checkout.run().returncode, 0)
+        first_line = checkout.read(OUTPUT).splitlines()[0]
+        self.assertIn(f"{TEMPLATE} in cipherstash/skills", first_line)
+
+    def test_a_template_with_frontmatter_keeps_the_frontmatter_first(self):
+        skill = "templates/skills/golang-practices/SKILL.md"
+        output = "plugins/company-skills/skills/golang-practices/SKILL.md"
+        frontmatter = "---\nname: golang-practices\ndescription: Go.\n---\n"
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=repr(newline)):
+                checkout = Checkout(self)
+                checkout.write({skill: (frontmatter + "\n# Go\n").replace("\n", newline)})
+                result = checkout.run()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                # Jinja2 renders every line ending as LF.
+                self.assertEqual(checkout.read(output), frontmatter + "\n" + comment(skill) + "# Go\n")
+                result = checkout.run("--check")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+                (checkout.root / skill).unlink()
+                result = checkout.run("--check")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(f"orphaned: {output} names {skill}", result.stderr)
 
     def test_a_second_build_writes_the_same_bytes(self):
         checkout = Checkout(self)
@@ -210,6 +240,34 @@ class OrphanTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+class HandWrittenGuideTests(unittest.TestCase):
+    """A template added at the path of a hand-written guide does not replace that guide."""
+
+    def setUp(self):
+        self.checkout = Checkout(self)
+        self.checkout.write({
+            TEMPLATE: "# Go check suite\n\nTemplate text.\n",
+            TS_TEMPLATE: "# TypeScript check suite\n",
+            OUTPUT: "# Go check suite\n\nHand-written text.\n",
+        })
+
+    def test_both_modes_name_the_guide_and_write_nothing(self):
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                before = self.checkout.snapshot()
+                result = self.checkout.run(*args)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn(f"hand-written: {OUTPUT}", result.stderr)
+                self.assertEqual(self.checkout.snapshot(), before)
+
+    def test_a_guide_without_the_comment_line_is_hand_written_even_if_it_mentions_it(self):
+        self.checkout.write({OUTPUT: "# Go check suite\n\n" + comment(TEMPLATE)})
+        result = self.checkout.run()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"hand-written: {OUTPUT}", result.stderr)
+
+
 class UsageTests(unittest.TestCase):
     def test_an_unknown_argument_is_a_usage_error_and_writes_nothing(self):
         checkout = Checkout(self)
@@ -272,6 +330,21 @@ class RenderFailureTests(unittest.TestCase):
     def test_a_template_error_names_the_template_and_line_and_writes_nothing(self):
         self.checkout.write({TS_TEMPLATE: "# TypeScript check suite\n\n{% if %}\n"})
         self.assert_fails_untouched((), f"{TS_TEMPLATE}:3:")
+
+    def test_templates_that_are_not_utf8_are_each_named_and_nothing_is_written(self):
+        latin1 = "# Check suite\n\nCaf\u00e9.\n".encode("latin-1")
+        (self.checkout.root / TEMPLATE).write_bytes(latin1)
+        (self.checkout.root / TS_TEMPLATE).parent.mkdir(parents=True, exist_ok=True)
+        (self.checkout.root / TS_TEMPLATE).write_bytes(latin1)
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                self.assert_fails_untouched(args, f"error: {TEMPLATE}", f"error: {TS_TEMPLATE}")
+
+    def test_an_include_that_is_not_utf8_is_named(self):
+        self.checkout.write({TS_TEMPLATE: '# TypeScript check suite\n\n{% include "includes/policy.md" %}\n'})
+        (self.checkout.root / "templates/includes").mkdir(parents=True, exist_ok=True)
+        (self.checkout.root / "templates/includes/policy.md").write_bytes("Caf\u00e9.\n".encode("latin-1"))
+        self.assert_fails_untouched((), "templates/includes/policy.md")
 
     def test_an_undefined_value_fails_instead_of_rendering_empty(self):
         self.checkout.write({TS_TEMPLATE: "# TypeScript check suite\n\n{{ policy }}\n"})

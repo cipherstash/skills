@@ -1,4 +1,4 @@
-<!-- Generated from templates/skills/typescript-practices/references/checks.md by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+<!-- Generated from templates/skills/typescript-practices/references/checks.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
 
 # TypeScript check suite
 

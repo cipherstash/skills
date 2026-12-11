@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -47,24 +46,18 @@ class GuidePathTests(unittest.TestCase):
             guide = clone / OUTPUT
             before = guide.read_bytes()
             self.assertIn(b"\r\n", before, "Git did not convert the fixture's line endings")
-            result = self.run_build(clone, "--check")
+            result = checkout.run("--check", root=clone)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(guide.read_bytes(), before, "check changed the checkout")
 
             guide.write_bytes(before.replace(b"# Check suite", b"# Edited suite"))
-            result = self.run_build(clone, "--check")
+            result = checkout.run("--check", root=clone)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertIn(f"stale: {OUTPUT}", result.stderr)
 
-            result = self.run_build(clone)
+            result = checkout.run(root=clone)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(guide.read_bytes(), before.replace(b"\r\n", b"\n"))
-
-    def run_build(self, root, *args):
-        return subprocess.run(
-            [sys.executable, "scripts/build_guides.py", *args],
-            cwd=root, capture_output=True, text=True, timeout=60,
-        )
 
     def git(self, root, *args):
         result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=60)

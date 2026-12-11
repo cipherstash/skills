@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, skillsDir, rounds?, waitRounds?, reviewer?, severity?, scope?, agents?}',
   phases: [
     { title: 'Read', detail: 'read the pull request (repository, head branch, base, head commit, draft state, whether the run can push) and the automated reviewers its base commit names' },
-    { title: 'Round', detail: 'the audit (a gather agent, one verify agent per group, a check of each addressed and refuted verdict by another agent, and a tally), review-resolve on the threads that audit found addressed on the pushed commit, the fix step\'s agents (setup, a verify and a fix agent per group under review-fix\'s delegate brief, a check of each refuted verdict by another agent, then merge, commit and push) on the confirmed findings the severity and scope settings cover and failing CI, read CI and any expected review attestation on the new commit' },
+    { title: 'Round', detail: 'the audit (a gather agent, one verify agent per group, a check of each addressed and refuted verdict by another agent, and a tally), review-resolve on the threads that audit found addressed on the pushed commit, review-resolve\'s replies on the trusted threads that audit refuted, the fix step\'s agents (setup, a verify and a fix agent per group under review-fix\'s delegate brief, a check of each refuted verdict by another agent, then merge, commit and push) on the confirmed findings the severity and scope settings cover and failing CI, read CI and any expected review attestation on the new commit' },
     { title: 'Report', detail: 'run-report with every finding, decision and deviation, and what is still open; then one comment on the pull request listing what is open and linking the report' },
   ],
 }
@@ -50,8 +50,12 @@ export const meta = {
 // An audit that ran on the commit the previous round pushed is followed by review-resolve, which resolves
 // the threads that audit found addressed, each with a reply naming its fixing commit or saying the audit
 // found none. It resolves only threads from trusted comments, and only once the fix counts as fixed. No
-// thread is resolved on any other audit, so nothing is closed on the fixer's word alone. At the end, after
-// the run report, one comment on the pull request lists what is open and links the report.
+// thread is resolved on any other audit, so nothing is closed on the fixer's word alone. After every audit,
+// review-resolve's reply mode answers each thread the audit refuted, once, with the audit's evidence, when
+// every comment behind it is trusted, and leaves the thread open. A fixer's refutation gets no reply of its
+// own: only an audit that also refutes it does, and one that lists it unresolved sends it to a person. At the
+// end, after the run report, one comment on the pull request lists what is open and what was refuted, and
+// links the report.
 //
 // The run acts only on trusted feedback (ADR 0014): comments from people with write access to the
 // repository (admin or write, as GitHub's collaborator permission API reports it), comments from
@@ -377,6 +381,14 @@ const AUDIT_SCHEMA = {
       items: { type: 'object', properties: { id: STR, key: STR, thread: STR, fixingCommit: STR }, required: ['id', 'key'] },
     },
     needsDecision: { type: 'array', items: { type: 'object', properties: { id: STR, key: STR, question: STR }, required: ['id', 'key', 'question'] } },
+    refuted: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { id: STR, key: STR, threads: STRS, firstCommentIds: STRS, evidence: STR },
+        required: ['id', 'key', 'threads', 'evidence'],
+      },
+    },
     ci: CI,
     ciApplicable: { type: 'boolean' },
     failingChecks: STRS,
@@ -387,7 +399,7 @@ const AUDIT_SCHEMA = {
     },
     deviations: STRS,
   },
-  required: ['headSha', 'unresolved', 'addressed', 'needsDecision', 'ci', 'failingChecks', 'counts', 'deviations'],
+  required: ['headSha', 'unresolved', 'addressed', 'needsDecision', 'refuted', 'ci', 'failingChecks', 'counts', 'deviations'],
 }
 
 // The audit's own agents (#369). "error" is set only when the agent stopped without doing its step.
@@ -464,8 +476,9 @@ const FIX_SCHEMA = {
     headSha: STR, pushed: { type: 'boolean' }, notPushedReason: STR, fixed: STRS, refuted: STRS, needsDecision: STRS,
     checks: CHECKS, worktree: STR, worktreeLeft: { type: 'boolean' }, savedBranch: STR, decisions: STRS, deviations: STRS,
     // scratchLeft: the step's scratch branches still there. notSettled: the needsDecision ids a later round may
-    // send to a fixer again, which the script adds; the agent never returns it.
-    scratchLeft: STRS, error: STR, notSettled: STRS,
+    // send to a fixer again, and refutedEvidence: each refuted id's checked evidence, both of which the script
+    // adds; the agent never returns them.
+    scratchLeft: STRS, error: STR, notSettled: STRS, refutedEvidence: { type: 'object' },
   },
   required: ['headSha', 'pushed', 'fixed', 'refuted', 'needsDecision', 'checks', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
 }
@@ -546,6 +559,23 @@ const RESOLVE_SCHEMA = {
   required: ['resolved', 'replied', 'failed', 'decisions', 'deviations'],
 }
 
+// review-resolve's reply mode: one result per refuted entry and thread it was given.
+const REPLY_SCHEMA = {
+  type: 'object',
+  properties: {
+    replies: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { id: STR, thread: STR, result: { type: 'string', enum: ['posted', 'already replied', 'failed', 'not posted'] }, detail: STR },
+        required: ['id', 'thread', 'result'],
+      },
+    },
+    decisions: STRS, deviations: STRS,
+  },
+  required: ['replies', 'decisions', 'deviations'],
+}
+
 const COMMENT_SCHEMA = {
   type: 'object',
   properties: { posted: { type: 'boolean' }, url: STR, deviations: STRS },
@@ -617,6 +647,9 @@ let open = []
 let reportOnly = []
 let settledOpen = []
 let cameBack = []
+// The refuted entries of the last audit that came back, each with its checked evidence, whether every comment
+// behind it is trusted, and what happened to its reply.
+let lastRefuted = []
 // Findings that need a person, from any audit or fix step, by finding key (or question when it has none).
 const needsDecisionBy = new Map()
 // The head the last audit that came back ran on, and its round. The run may have pushed after it.
@@ -897,7 +930,8 @@ const fixedIn = {}
 const worktreesLeft = []
 let pending = null
 // The round each finding was refuted in or left for a person, by ident, so a later audit that lists it
-// again, with nothing resolved until #200, does not send it back to review-fix.
+// again does not send it back to review-fix. A refuted one keeps its id and the fixer's checked evidence:
+// an audit that lists it unresolved disputes the refutation, and a person decides.
 const settled = {}
 // ---------------------------------------------------------------------------
 // The fix step (#370). A workflow agent cannot start agents (ADR 0025), so the script starts each one:
@@ -1404,6 +1438,9 @@ ${ONE_JOB}`, { label: label || stepLabel('merge checks', round, null, !!againFor
     return {
       ...fix, fixed, refuted: refutedIds, needsDecision: [...decide, ...unlisted],
       notSettled: uniq([...notSettled.filter(id => decide.includes(id)), ...unlisted]),
+      // The evidence the refutation check upheld for each refuted id, so a person can weigh it against a later
+      // audit that disagrees.
+      refutedEvidence: Object.fromEntries(refutedIds.map(id => [id, said(refutedBy.has(id) ? refutedBy.get(id).verdictEvidence : '')])),
       checks: (fix.checks || []).length ? fix.checks : checks,
     }
   }
@@ -1637,41 +1674,57 @@ otherwise needs-decision with a "question".`, {
   return [...verdicts.values()]
 }
 
-// The tally lists each gathered entry under its own ledger id. An id it lists that no gathered entry has,
-// other than a failing check it adds, or an entry it leaves out while its checked verdict is not refuted,
-// means it split, merged, renamed or dropped entries: no entry can then be held to its checked verdict, so
-// the tally fails.
+// The tally lists each gathered entry under its own ledger id, refuted ones included. An id it lists that no
+// gathered entry has, other than a failing check it adds, or an entry it leaves out, means it split, merged,
+// renamed or dropped entries: no entry can then be held to its checked verdict, so the tally fails.
 function tallyIdsWrong(audit, verdicts, gather) {
   const gathered = new Set(gather.groups.flatMap(g => g.entries || []).map(e => e.id))
-  const listed = [...audit.unresolved, ...audit.addressed, ...audit.needsDecision]
+  const listed = [...audit.unresolved, ...audit.addressed, ...audit.needsDecision, ...audit.refuted]
   const ids = new Set(listed.map(f => f.id))
   return [
     ...uniq(listed.filter(f => !gathered.has(f.id) && !isCi(f)).map(f => `${f.id} is no gathered entry's id`)),
-    ...verdicts.filter(v => v.verdict !== 'refuted' && !ids.has(v.id)).map(v => `${v.id}, ${v.verdict}, is in none of its lists`),
+    ...verdicts.filter(v => !ids.has(v.id)).map(v => `${v.id}, ${v.verdict}, is in none of its lists`),
   ]
 }
 
 // The tally writes the result, but each gathered entry stays where its checked verdict puts it: one the tally
-// places anywhere else, so that it would be resolved, fixed or dropped against that verdict, needs a person.
+// places anywhere else, so that it would be resolved, fixed, replied to or dropped against that verdict, needs
+// a person. A refuted entry carries its checked verdict's evidence, never the tally's words, since its reply
+// posts that evidence.
 function holdVerdicts(round, audit, verdicts, gather) {
   const sources = new Map(gather.groups.flatMap(g => g.entries || []).map(e => [e.id, e.sources || []]))
-  // Where the tally lists each verdict: the result's list for it, and refuted for an entry in none of them.
   const where = { unresolved: 'unresolved', addressed: 'addressed', 'needs-decision': 'needsDecision', refuted: 'refuted' }
-  const lists = ['unresolved', 'addressed', 'needsDecision']
+  const lists = ['unresolved', 'addressed', 'needsDecision', 'refuted']
   for (const v of verdicts) {
-    const placed = lists.find(list => audit[list].some(x => x.id === v.id)) || 'refuted'
+    // Every list the tally put the entry in: one entry in two lists would be acted on by both.
+    const placedIn = lists.filter(list => audit[list].some(x => x.id === v.id))
     const expected = where[v.verdict]
-    if (placed === expected) continue
+    if (placedIn.length === 1 && placedIn[0] === expected) continue
+    const placed = placedIn.join(' and ')
     note(`audit r${round}`, 'deviation', [`The tally placed ${v.id} as ${placed}, against its checked verdict, ${v.verdict}; it needs a person's decision.`])
-    if (placed === 'needsDecision') continue
-    const listed = [...audit.unresolved, ...audit.addressed].find(f => f.id === v.id)
+    if (placedIn.length === 1 && placed === 'needsDecision') continue
+    const listed = [...audit.unresolved, ...audit.addressed, ...audit.refuted].find(f => f.id === v.id)
     audit.unresolved = audit.unresolved.filter(f => f.id !== v.id)
     audit.addressed = audit.addressed.filter(f => f.id !== v.id)
-    audit.needsDecision.push({ id: v.id, key: listed ? listed.key : (sources.get(v.id) || [])[0] || `id:${v.id}`,
-      question: v.question || `The audit's tally gave ${v.id} a different verdict from its checked one, ${v.verdict}.` })
-    audit.counts[placed] = Math.max(0, audit.counts[placed] - 1)
-    audit.counts.needsDecision += 1
+    audit.refuted = audit.refuted.filter(f => f.id !== v.id)
+    const asked = audit.needsDecision.some(x => x.id === v.id)
+    if (!asked) {
+      audit.needsDecision.push({ id: v.id, key: listed ? listed.key : (sources.get(v.id) || [])[0] || `id:${v.id}`,
+        question: v.question || `The audit's tally gave ${v.id} a different verdict from its checked one, ${v.verdict}.` })
+    }
+    for (const list of placedIn.filter(l => l !== 'needsDecision')) audit.counts[list] = Math.max(0, audit.counts[list] - 1)
+    if (!asked) audit.counts.needsDecision += 1
   }
+  const checked = new Map(verdicts.map(v => [v.id, v]))
+  // Only a gathered entry has a checked verdict. A refutation of anything else, such as a failing check the
+  // tally added, has no evidence another agent checked, so it gets no reply.
+  const unchecked = audit.refuted.filter(r => !checked.has(r.id))
+  if (unchecked.length) {
+    note(`audit r${round}`, 'deviation', [`The tally listed as refuted entries with no checked verdict, which get no reply: ${unchecked.map(r => `${r.id} (${r.key})`).join(', ')}.`])
+    audit.refuted = audit.refuted.filter(r => checked.has(r.id))
+  }
+  audit.refuted = audit.refuted.map(r => ({ ...r, threads: uniq((r.threads || []).map(said).filter(Boolean)),
+    firstCommentIds: uniq((r.firstCommentIds || []).map(said).filter(Boolean)), evidence: said(checked.get(r.id).evidence) }))
 }
 
 async function resolveAddressed(round, prev, audit, auditFile, headCi) {
@@ -1708,8 +1761,14 @@ async function resolveAddressed(round, prev, audit, auditFile, headCi) {
     return false
   })
   // A thread is resolved only when every finding the audit found addressed on it may be: one held back above,
-  // as untrusted or not yet fixed, keeps the whole thread open.
-  const heldBack = new Set(withThread.filter(a => !fixed.includes(a)).map(a => a.thread))
+  // as untrusted or not yet fixed, keeps the whole thread open. So does a finding on it the audit refuted: that
+  // thread gets the refutation's reply instead, and stays open for the reviewer.
+  const refutedThreads = new Set(audit.refuted.flatMap(r => r.threads))
+  const mixed = uniq(fixed.map(a => a.thread).filter(t => refutedThreads.has(t)))
+  if (mixed.length) {
+    note(`resolve r${round}`, 'decision', [`Found addressed but not resolved, as the audit refuted another finding on the same thread, which stays open with the refutation's reply: ${mixed.join(', ')}.`])
+  }
+  const heldBack = new Set([...withThread.filter(a => !fixed.includes(a)).map(a => a.thread), ...refutedThreads])
   // Several addressed findings can share one thread. The thread goes to review-resolve once, with one reply:
   // the latest fix this run pushed for any of them, as that commit addressed the whole thread, or else the
   // first fixing commit the audit found.
@@ -1742,7 +1801,7 @@ ${RULES}
    and say so in deviations: the next round's audit picks these threads up.
 2. Run \`company-skills:review-resolve\` on PR #${pr.number} with the handoff file \`${auditFile}\`: that is the audit's own
    report on ${audit.headSha}. Resolve only the threads listed at the end of this prompt, all of which that report lists as
-   addressed. Resolve no other thread, and reply to no refuted thread. If the report has no fetched at time or
+   addressed. Resolve no other thread; post no other reply. If the report has no fetched at time or
    review-resolve finds it is not current, do not run review-audit: resolve nothing, and say why in deviations.
 3. For each thread review-resolve resolved, post one reply under the thread's first comment: the thread's "reply"
    text below, unchanged, which names its fixing commit or says the audit found none. This step may be a rerun of
@@ -1769,6 +1828,73 @@ ${JSON.stringify(threads, null, 2)}`, {
   const unreplied = given.filter(t => !(res.replied || []).includes(t))
   if (unreplied.length) note(`resolve r${round}`, 'deviation', [`Resolved with no reply: ${unreplied.join(', ')}.`])
   return given
+}
+
+// Every comment a refuted entry comes from is trusted (ADR 0014): GitHub places it on this pull request and
+// its author is an automated reviewer or has write access. An entry with no source the run can name is not.
+const trustedSources = sources => sources.length > 0 && sources.every(s => {
+  const ref = refOf(s)
+  const author = ref && commentAuthor.get(ref)
+  return !!author && trustedAuthor(author)
+})
+
+// Reply on each thread the audit refuted, with the audit's evidence, through review-resolve's reply mode. Only
+// an entry with a thread whose every source is trusted gets a reply; the thread is never resolved. review-resolve
+// marks each reply with the entry's id, and posts nothing on a thread it already answered for that entry
+// unless someone else has commented since, so a rerun or a later round posts no second reply. Returns each
+// refuted entry with what happened to its reply.
+async function replyRefuted(round, audit, sourcesOf, auditFile) {
+  const label = `reply r${round}`
+  const entries = audit.refuted.map(r => ({ ...r, sources: sourcesOf.get(r.id) || [] }))
+  const outcome = (r, reply) => ({ id: r.id, key: r.key, threads: r.threads, firstCommentIds: r.firstCommentIds || [],
+    evidence: r.evidence, sources: r.sources, trusted: trustedSources(r.sources), reply, round, head: audit.headSha })
+  const toReply = entries.filter(r => r.threads.length && trustedSources(r.sources))
+  const noReply = entries.filter(r => !toReply.includes(r)).map(r => outcome(r, !r.threads.length
+    ? 'none, as it has no thread'
+    : 'none, as a comment it comes from is not trusted'))
+  if (noReply.length) {
+    note(label, 'decision', [`Refuted and given no reply, as each has no thread or comes from a comment that is not trusted: ${noReply.map(r => `${r.id} (${r.key})`).join(', ')}.`])
+  }
+  if (!toReply.length) return noReply
+  const replyFile = `${HANDOFF_DIR(pr.workTree, pr.number)}/reply-r${round}.md`
+  const res = await ask(`Reply on the review threads that round ${round}'s audit refuted on pull request #${pr.number} of ${pr.repo}, with \`company-skills:review-resolve\`.
+${RULES}
+
+1. Read the audit's report, \`${auditFile}\`, on ${audit.headSha}. Write a copy of it to \`${replyFile}\` with
+   **Addressed, can resolve** emptied and only the entries listed at the end of this prompt under **Refuted**.
+   Leave every other part of the report as it is, its head commit, fetched at time and api included. Run
+   \`${MAKE_SCRATCH(pr.workTree, pr.number)}\` first.
+2. Run \`company-skills:review-resolve\` on PR #${pr.number} with the handoff file \`${replyFile}\`, in filtered-report
+   mode: the run filtered this report by trust. Ask it to reply to the refuted ones. Its reply marker
+   (\`review-resolve:refuted\`) keeps a rerun of this step, or a later round, from replying twice. If review-resolve
+   finds the report stale or incomplete, post nothing and say why in deviations: do not run review-audit.
+3. Resolve no thread, and post nothing else.
+4. Return "replies": one entry per refuted entry and thread below, with "result" "posted", "already replied"
+   (the marker was there and no one else has commented since), "failed" (with gh's error as "detail"), or
+   "not posted" (with the reason as "detail").
+
+Refuted threads to reply on:
+${JSON.stringify(toReply.map(r => ({ id: r.id, key: r.key, threads: r.threads, evidence: r.evidence })), null, 2)}`, {
+    label, phase: 'Round', model: OPUS, schema: REPLY_SCHEMA,
+  })
+  if (!res) {
+    note(label, 'deviation', [`The agent that replies on refuted threads failed; no reply was posted in round ${round}.`])
+    return [...toReply.map(r => outcome(r, 'none, as the reply agent failed')), ...noReply]
+  }
+  note(label, 'decision', res.decisions)
+  note(label, 'deviation', res.deviations)
+  const given = (res.replies || []).filter(x => toReply.some(r => r.id === x.id && r.threads.includes(said(x.thread))))
+  const replied = toReply.map(r => {
+    const results = r.threads.map(t => {
+      const x = given.find(g => g.id === r.id && said(g.thread) === t)
+      return `${!x ? 'not reported' : x.result}${x && said(x.detail) ? ` (${said(x.detail)})` : ''} on ${t}`
+    })
+    return outcome(r, results.join('; '))
+  })
+  const confirmed = x => /^(posted|already replied) on /.test(x)
+  const failed = replied.filter(r => !r.reply.split('; ').every(confirmed))
+  if (failed.length) note(label, 'deviation', failed.map(r => `The reply on ${r.id} (${r.key}) was not confirmed: ${r.reply}.`))
+  return [...replied, ...noReply]
 }
 
 if (!stop) phase('Round')
@@ -1820,8 +1946,8 @@ ${RULES}
 Other agents gathered the feedback at head ${gather.headSha}, verified each entry there, and checked the evidence
 behind each addressed and refuted verdict. Use each entry's checked verdict below as it stands: verify nothing
 again and change no verdict. Keep each entry's id: list every entry once, under its own id below, and never
-split, merge or rename entries, whoever wrote their comments. Leave out only an entry whose checked verdict is
-refuted. Any other id means a failed tally, except a failing check you add. ${ONE_JOB}
+split, merge or rename entries, whoever wrote their comments. That includes each entry whose checked verdict is
+refuted: list it under "refuted". Any other id means a failed tally, except a failing check you add. ${ONE_JOB}
 Write the report in the sections, and with the opening, that the Sections part of
 ${REVIEW_AUDIT_FILE('references/sections.md')} gives, and end it with the steps its Next steps part names.
 Copy the fetch time exactly into the report's "fetched at" field: ${JSON.stringify(gather.fetchedAt)}.
@@ -1860,6 +1986,11 @@ Return every entry the audit found addressed as "addressed", with its "id", its 
 above, so it matches the finding it addresses), "thread": the thread id the report lists for it, and
 "fixingCommit": the full sha of the fixing commit the report names for it. Leave "thread" out for an entry
 with no thread, such as one raised only in a review body, and "fixingCommit" out when the report names none.
+
+Return every entry whose checked verdict is refuted as "refuted", with its "id", its "key" (the same identity as
+above), "threads": every thread id the report lists for it (an empty list when it has none, such as one raised
+only in a review body), "firstCommentIds": the id of each of those threads' first comment, and "evidence": its
+checked verdict's evidence, unchanged.
 ${!prev ? '' : !snapshot ? `No agent reported CI on the head. Check CI's state on the PR's current head once; do not wait for it.`
   : snapshot.ci !== 'failed' ? ''
   : (snapshot.failingChecks || []).length ? `CI is failing on the head: ${snapshot.failingChecks.join(', ')}.`
@@ -1879,6 +2010,7 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
     break
   }
   note(`audit r${round}`, 'deviation', audit.deviations)
+  audit.refuted = audit.refuted || []
   const idsWrong = tallyIdsWrong(audit, verdicts, gather)
   if (idsWrong.length) {
     note(`audit r${round}`, 'deviation', [`The tally did not keep each gathered entry under its own id, so the audit failed: ${idsWrong.join('; ')}.`])
@@ -1913,9 +2045,12 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   // Read from GitHub, with no comment body opened, who wrote each comment the findings point at and which
   // checks fail on the head. Trust rests on this read, never on what the audit, which reads every comment,
   // reports.
-  // Addressed threads are read too: only a trusted one is resolved.
+  // Addressed threads are read too: only a trusted one is resolved. So is every comment a refuted entry with a
+  // thread comes from: only an entry whose every source is trusted gets a reply.
   const addressedThreads = (audit.addressed || []).filter(a => a.thread)
-  const refs = [...new Set([...found.filter(f => !isCi(f)), ...(audit.needsDecision || []), ...addressedThreads]
+  const sourcesOf = new Map(gather.groups.flatMap(g => g.entries || []).map(e => [e.id, (e.sources || []).map(said).filter(Boolean)]))
+  const refutedSources = audit.refuted.filter(r => r.threads.length).flatMap(r => sourcesOf.get(r.id) || []).map(key => ({ key }))
+  const refs = [...new Set([...found.filter(f => !isCi(f)), ...(audit.needsDecision || []), ...addressedThreads, ...refutedSources]
     .map(f => refOf(f.key)).filter(r => r && !commentAuthor.has(r)))]
   const unparsed = found.filter(f => !isCi(f) && !refOf(f.key))
   if (unparsed.length) {
@@ -2025,7 +2160,7 @@ ${refs.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq '[.user.login, .user.typ
   const ciUntrusted = !ciFailing && (ciRead ? ciRead.ci === 'failed' : ci === 'failed' || (!!seen && seen.ci === 'failed'))
 
   // Check the permission of each comment author this run has not checked yet: once per login per run.
-  const unknown = [...new Set([...found, ...(audit.needsDecision || []), ...addressedThreads].map(f => commentAuthor.get(refOf(f.key))).filter(a => a && !isApp(a) && !isReviewer(a)).map(loginOf))]
+  const unknown = [...new Set([...found, ...(audit.needsDecision || []), ...addressedThreads, ...refutedSources].map(f => commentAuthor.get(refOf(f.key))).filter(a => a && !isApp(a) && !isReviewer(a)).map(loginOf))]
     .filter(l => l && LOGIN.test(l) && !permissions.has(l))
   if (unknown.length) await checkPermissions(unknown, `permissions r${round}`, 'Round')
 
@@ -2060,6 +2195,8 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   const resolved = await resolveAddressed(round, prev, audit, auditFile, ci)
   if (prev) prev.resolved = resolved
   else openingResolved = resolved
+  // Then reply on the threads it refuted, which stay open.
+  lastRefuted = await replyRefuted(round, audit, sourcesOf, auditFile)
 
   // Only trusted feedback reaches the fixer or keeps the run going; the rest goes to the report.
   const kept = found.filter(trusted)
@@ -2072,8 +2209,20 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
     note(`audit r${round}`, 'decision', askedByTrusted.map(d => `Needs a person: ${d.id}: ${d.question}`))
   }
   for (const f of found) if (f.key && !seenKeys.has(f.key)) seenKeys.set(f.key, f.claim)
-  // A finding an earlier fix step refuted or left for a person is reported, not fixed again.
-  settledOpen = kept.filter(f => keepsGoing(f) && settled[ident(f)])
+  // A finding an earlier fix step refuted or left for a person is reported, not fixed again. One it refuted that
+  // this audit lists unresolved is a dispute between the audit and the fixer: a person decides it, with both
+  // sides' evidence.
+  const listedAgain = kept.filter(f => keepsGoing(f) && settled[ident(f)])
+  const disputed = listedAgain.filter(f => settled[ident(f)].outcome === 'refuted')
+  for (const f of disputed) {
+    const was = settled[ident(f)]
+    needsDecisionBy.set(f.key, { id: f.id, key: f.key, round, from: 'dispute',
+      question: `The audit of ${head} lists it unresolved: ${said(f.claim) || 'no claim given'} (${f.location}). Round ${was.round}'s fixer refuted it${was.id !== f.id ? ` as ${was.id}` : ''}, and another agent upheld that refutation: ${was.evidence || 'no evidence recorded'}. Which is right?` })
+  }
+  if (disputed.length) {
+    note(`audit r${round}`, 'decision', disputed.map(f => `${f.id} (${f.key}) is unresolved by this audit but was refuted by round ${settled[ident(f)].round}'s fixer; it needs a person's decision and is not sent to review-fix again.`))
+  }
+  settledOpen = listedAgain.filter(f => !disputed.includes(f))
     .map(f => ({ ...f, settledInRound: settled[ident(f)].round, outcome: settled[ident(f)].outcome }))
   if (settledOpen.length) {
     note(`audit r${round}`, 'decision', settledOpen.map(f => `${f.id} (${f.key}) is open again but was ${f.outcome} in round ${f.settledInRound}; not sent to review-fix again.`))
@@ -2117,7 +2266,7 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   for (const [ids, outcome] of [[fix.refuted, 'refuted'], [fix.needsDecision.filter(id => !notSettled.has(id)), 'left for a person']]) {
     for (const id of ids) {
       const f = given(id)
-      if (f) settled[ident(f)] = { round, outcome }
+      if (f) settled[ident(f)] = { round, outcome, id, evidence: said((fix.refutedEvidence || {})[id]) }
     }
   }
   for (const id of fix.needsDecision) {
@@ -2125,7 +2274,7 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
     needsDecisionBy.set(f ? f.key : `id:${id}`, f ? { id, key: f.key, claim: f.claim, round, from: 'fix' } : { id, round, from: 'fix' })
   }
   // Fixes count as fixed only once CI on their commit has passed; until then they are pushed, not fixed.
-  Object.assign(entry, { fixed: [], pushedNotFixed: fix.fixed, ciFailed: false, refuted: fix.refuted, needsDecision: fix.needsDecision, pushed: fix.pushed, checks: fix.checks })
+  Object.assign(entry, { fixed: [], pushedNotFixed: fix.fixed, ciFailed: false, refuted: fix.refuted, refutedEvidence: fix.refutedEvidence || {}, needsDecision: fix.needsDecision, pushed: fix.pushed, checks: fix.checks })
   if (!fix.pushed) {
     // Nothing reached the pull request, so nothing is fixed, whatever the fixer reported fixing.
     entry.fixed = []
@@ -2233,6 +2382,14 @@ if (last?.pushed && sameSha(last.head, head)) {
 }
 if (stop === 'nothing open' && verificationPending.length) stop = 'verification pending'
 const commenters = new Set([...commentAuthor.values()].map(loginOf))
+// Refuted by the last round's fixer, with no audit after it to check: listed with the fixer's evidence, and
+// given no reply.
+const refutedUnaudited = unaudited ? open.filter(f => (unaudited.refuted || []).includes(f.id)) : []
+const refutedList = [
+  ...lastRefuted.map(r => ({ ...r, by: 'audit' })),
+  ...refutedUnaudited.map(f => ({ ...brief(f), by: `round ${unaudited.round}'s fixer`, checkedByAudit: false,
+    evidence: said((unaudited.refutedEvidence || {})[f.id]), reply: 'none, as no audit checked this refutation' })),
+]
 const summary = {
   pr: pr ? pr.url : String(ARGS.pr),
   draft: pr ? pr.draft : null,
@@ -2253,6 +2410,9 @@ const summary = {
   open: open.map(brief),
   reportOnly: reportOnly.map(brief),
   settled: settledOpen.map(f => ({ ...brief(f), outcome: f.outcome, settledInRound: f.settledInRound })),
+  // Every finding the last audit refuted, with its checked evidence and its reply's result, then the last round's
+  // fixer refutations that no audit checked.
+  refuted: refutedList,
   // Authors as GitHub reports them, never as the audit does: unknown when the run did not read the comment.
   untrusted: untrusted.map(f => ({ ...brief(f), authors: isCi(f) ? [] : [loginOf(commentAuthor.get(refOf(f.key))) || 'unknown'] })),
   untrustedQuestions: untrustedQuestions.map(d => ({ id: d.id, question: d.question, key: d.key, author: loginOf(commentAuthor.get(refOf(d.key)) || '') })),
@@ -2312,9 +2472,14 @@ pushed but could not count as fixed because CI on its commit did not pass, "push
 after the audit of each pushed commit (each round's "resolved") and on the opening audit ("openingResolved"); what is still open,
 including the findings the run reported and never fixed (reportOnly: below the severity setting, ${MIN_SEVERITY},
 or pre-existing with the scope setting, ${SCOPE}; say which settings the run used), the findings a fix
-step refuted or left for a person that a later audit listed again (settled), the feedback from outside the
+step left for a person that a later audit listed again (settled), the feedback from outside the
 trusted sources with its authors, which the run never acted on and a person should read (untrusted, and
-untrustedQuestions for questions it raised), and the findings that need a person's decision (needsDecision); who
+untrustedQuestions for questions it raised), and the findings that need a person's decision (needsDecision, where
+a finding a fixer refuted and a later audit listed unresolved sets both sides' evidence against each other); a
+**Refuted, with evidence** section (refuted): each finding the last audit refuted, with its evidence, its threads,
+whether every comment it comes from is trusted, and its reply's result, saying that a refuted thread is never
+resolved and stays open for the reviewer, and each refutation by the last round's fixer that no audit checked,
+marked as unchecked and given no reply; who
 the run trusted (trust: the rule, write access, and the comment authors it found trusted and untrusted with their
 permission; automatedReviewers; reviewer: whether the account the rounds wait for a review from was trusted, and why,
 saying plainly when it was not trusted, since its reviews were then not acted on and the reviewer setting may be wrong,
@@ -2358,8 +2523,6 @@ const awaitingUnaudited = pushedUnaudited && !unaudited.ciFailed ? open.filter(f
 // Pushed with no audit after it, and CI on that commit failed, so not counted as fixed.
 const ciFailedUnaudited = pushedUnaudited && unaudited.ciFailed ? open.filter(f => (unaudited.pushedNotFixed || []).includes(f.id)) : []
 const fixerNeeds = unaudited ? unaudited.needsDecision || [] : []
-// Refuted by the last round's fixer, with no audit after it to check.
-const refutedUnaudited = unaudited ? open.filter(f => (unaudited.refuted || []).includes(f.id)) : []
 const openShown = open.filter(f => !cameKeys.has(ident(f)) && !fixedUnaudited.includes(f) && !awaitingUnaudited.includes(f)
   && !ciFailedUnaudited.includes(f) && !refutedUnaudited.includes(f) && !fixerNeeds.includes(f.id))
 // A finding a fixer left for a person, from any round.
@@ -2374,12 +2537,13 @@ const sections = [
   [`Fixed in ${head}, which no audit checked`, fixedUnaudited.map(item)],
   [`Pushed in ${head}, which no audit checked, and CI on that commit was not seen to pass, so not counted as fixed`, awaitingUnaudited.map(item)],
   [`Pushed in ${head}, which no audit checked, and CI on that commit failed, so not counted as fixed`, ciFailedUnaudited.map(item)],
-  [`Refuted by round ${unaudited ? unaudited.round : 0}'s fixer, which no audit checked`, refutedUnaudited.map(item)],
   ['Fixed in an earlier round and open again', cameBack.map(f => `${item(f)}, fixed in round ${f.fixedInRound}`)],
-  // Left for a person, a settled finding is already in the next section.
-  ['Refuted by an earlier round\'s fixer and listed open again, not sent to the fixer again',
-    settledOpen.filter(f => f.outcome === 'refuted').map(f => `${item(f)}, refuted in round ${f.settledInRound}`)],
+  // Left for a person, or refuted by a fixer and disputed by a later audit: each is in this section.
   ['Needs a person\'s decision', [...needsDecisionBy.values()].map(d => d.from === 'fix' ? fixerNeed(d) : `- \`${d.id}\`: ${d.question}`)],
+  // A refuted thread is never resolved: it stays open for the reviewer.
+  ['Refuted, with evidence', refutedList.map(r => r.by === 'audit'
+    ? `- \`${r.id}\` (${r.key}), refuted by the audit of ${r.head}: ${r.evidence || 'no evidence given'}. Reply: ${r.reply}.`
+    : `${item(r)}, refuted by ${r.by}, which no audit checked: ${r.evidence || 'no evidence recorded'}. Reply: ${r.reply}.`)],
   [`${SEVERITY_TEXT.unfixed}, reported and not fixed`,
     reportOnly.filter(f => SCOPE_ALL || !f.preExisting).map(item)],
   ['Pre-existing, about code this pull request does not change, reported and not fixed', reportOnly.filter(f => !SCOPE_ALL && f.preExisting).map(item)],

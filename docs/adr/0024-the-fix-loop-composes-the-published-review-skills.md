@@ -1,6 +1,6 @@
 # The fix loop composes the published review skills
 
-Status: accepted, 2026-12-10. Supersedes parts of [ADR 0014](0014-the-fix-loop-acts-only-on-trusted-feedback.md), as listed below. Spec #383: tickets #384 and #385 made it, and tickets #386, #387, #388 and #389 extended it. Amended 2026-12-11 for the [round defaults and opening resolution](#one-fix-pass-by-default-ticket-400) and [post-push waiting](#waiting-after-a-push-tickets-305-and-398).
+Status: accepted, 2026-12-10. Supersedes parts of [ADR 0014](0014-the-fix-loop-acts-only-on-trusted-feedback.md), as listed below. Spec #383: tickets #384 and #385 made it, and tickets #386, #387, #388 and #389 extended it. Amended 2026-12-11 for the [round defaults and opening resolution](#one-fix-pass-by-default-ticket-400) and [post-push waiting](#waiting-after-a-push-tickets-305-and-398). Amended 2026-12-11 by ticket #347, which gives the workflow decisions 10 and 11 as far as they concern an audit, as [Refutations and the agent budget](#refutations-and-the-agent-budget-ticket-386) says.
 
 ADR 0014 made the fix loop audit, fix, push and wait in rounds, and resolve threads only after the audit of a commit it pushed. The loop also made its own decisions about each finding: it read comment authors and their permissions itself, gave findings keys of its own, and judged each thread's eligibility before review-resolve judged it again. Running the published skills one by one could then give a different outcome for the same pull request. Spec #383 has the loop compose `review-audit`, `review-fix` and `review-resolve` instead, and carry each finding through them.
 
@@ -41,7 +41,7 @@ ADR 0018 gave the workflow an `agents` cap, and #368 has implement-tickets keep 
 10. **Weak refutations and disputes go to a person.** A refutation whose evidence does not hold up, or that a later audit lists as unresolved, is a decision for a person, with both sides' evidence. It is not sent to a fixer again until a trusted person answers, new evidence arrives, or the code it cites changes.
 11. **A trusted, audit-checked refutation gets one reply, and its thread stays open.** `review-resolve` replies with the audit's evidence, marking the reply with the finding's id, and posts again only after someone else comments. A mixed thread, with fixed claims and a refuted one, stays open too. A refutation with its reply needs nothing more, so its open thread does not make the run partial.
 
-The workflow keeps its own rules for both until it is changed: #347 holds its reply and report requirements and #368 its nested budget.
+The workflow keeps its own budget rules until #368 changes them. #347 gave it decisions 10 and 11, as far as they concern an audit: after each audit, its script writes the audit report with only the trusted refuted entries that have a thread and runs `review-resolve`'s reply mode on it, a fixer's refutation that a later audit lists as unresolved goes to a person, and its run report and closing comment have the **Refuted, with evidence** section. A fixer's refutation whose evidence does not hold up can still go to a later round's fixer in the workflow.
 
 ### Considered options
 

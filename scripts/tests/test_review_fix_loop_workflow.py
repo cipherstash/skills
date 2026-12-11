@@ -3432,7 +3432,7 @@ MUTATIONS = [
      "    if (pushedIn) {\n",
      "    if (false) {\n"),
     ("resolve another thread only once CI on the audited head passed",
-     "    if (audit.ci === 'passed') return true\n",
+     "    if (headCi === 'passed') return true\n",
      "    return true\n"),
     ("do not count a fix as fixed when the audit saw CI fail on its commit",
      "else if (same && ci === 'failed') dropPending(",

@@ -1,6 +1,6 @@
 # One check suite policy for every language
 
-Status: accepted, 2026-11-26
+Status: accepted, 2026-11-26. Amended 2026-12-10: the Go and TypeScript practices check guides render their trigger wording from a shared include.
 
 The TypeScript, Python and Rust research reports each proposed rules for their check suites, and two of them disagreed. We settled the rules that apply to every language once, so each language's grill only picks its tools and versions:
 
@@ -13,6 +13,8 @@ The TypeScript, Python and Rust research reports each proposed rules for their c
 - "In place" is defined once, for every language (see GLOSSARY). A path-filtered trigger counts only alongside a changes job that fails closed. A `continue-on-error` step followed by a step that enforces its result does not count.
 - A language's review skill may add areas beyond Go's ten when a suite tool gives evidence for the area and the review fixture can plant a defect in it. The spec records why.
 - Every language's drift test uses one shared parser for the pinned-versions table.
+
+The Go and TypeScript practices check guides render their trigger wording from the [shared include](../../templates/includes/check-suite-triggers.md). This decision record defines the policy. The include supplies the wording that both guides publish.
 
 ## Considered options
 

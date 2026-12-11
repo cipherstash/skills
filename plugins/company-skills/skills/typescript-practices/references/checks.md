@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/typescript-practices/references/checks.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # TypeScript check suite
 
 The TypeScript check suite is the set of checks that gate every pull request in a TypeScript repository. They run in CI, and CI is the gate. Run any of these tools locally when it helps you get a change right, but do not treat a local run as the gate.
@@ -60,7 +62,7 @@ Nothing else is on the surface:
 
 A check is in place when it is a GitHub Actions step that:
 
-- runs on `pull_request`, with no path filter unless a changes job that fails closed sits beside it;
+- runs on `pull_request`. A path-filtered trigger counts only alongside a changes job that fails closed;
 - blocks: it has no `continue-on-error`, even when a later step enforces its result, no `|| true`, and no other way of ignoring the tool's exit status, such as a shell set without `-e` (`shell: bash {0}`), or a pipe such as `osv-scanner scan source -r . | tee out.txt` under the default shell, which sets no `pipefail`;
 - covers every package, except test fixtures that contain planted defects. A `pnpm -r` or Turborepo run that skips a package without the script does not cover it;
 - pins its version. `@latest`, `npx <tool>` with no version, and a range with no frozen install do not count. A step pinned at another exact version is still in place.

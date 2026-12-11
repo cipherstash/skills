@@ -22,15 +22,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: python3 -m pip install pyyaml==6.0.2
+      # scripts/build_guides.py renders the generated guides with Jinja2, which runs MarkupSafe, so both are pinned.
+      - run: python3 -m pip install pyyaml==6.0.2 jinja2==3.1.6 markupsafe==3.0.4
+      # Each generated guide matches its template under templates/, and no guide is orphaned. It writes nothing.
+      # scripts/tests/test_guides_workflow.py checks that it runs here, before the validator.
+      - name: Generated guides are fresh
+        run: python3 scripts/build_guides.py --check
       # The golang-practices and golang-review script tests run Go.
-      - uses: actions/setup-go@v5
+      - if: ${{ !cancelled() }}
+        uses: actions/setup-go@v5
         with:
           go-version: stable
           cache: false
       # The typescript-review script tests run tsc, oxlint, and Vitest over its
       # fixture, installed from the typescript-practices examples package's lockfile.
-      - uses: pnpm/action-setup@v4
+      - if: ${{ !cancelled() }}
+        uses: pnpm/action-setup@v4
         with:
           package_json_file: plugins/company-skills/skills/typescript-practices/examples/package.json
       # validate.py runs the agent instructions and descriptions content checks
@@ -38,6 +45,7 @@ jobs:
       # goes to the job summary. scripts/tests/test_validate_workflow.py checks
       # that this step stays in place.
       - name: Validate manifests, skills and agent instructions
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           python3 scripts/validate.py | tee -a "$GITHUB_STEP_SUMMARY"
@@ -80,10 +88,11 @@ jobs:
       # repository:"none/none" stops remark-validate-links reading the origin remote. It still checks
       # relative links and repository-root links such as /docs/x.md#y, and leaves full
       # https://github.com/cipherstash/skills/... links alone.
-      - name: Check relative links and anchors in every tracked Markdown file
+      # Check template links from their rendered guides (ADR 0023).
+      - name: Check relative links and anchors
         if: ${{ !cancelled() }}
         run: |
-          git ls-files -z -- '*.md' > "$RUNNER_TEMP/markdown-files"
+          git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' > "$RUNNER_TEMP/markdown-files"
           mapfile -d '' files < "$RUNNER_TEMP/markdown-files"
           echo "Checking ${#files[@]} Markdown files"
           npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"' "${files[@]}"

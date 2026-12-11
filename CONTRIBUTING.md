@@ -265,13 +265,13 @@ A name that never shipped in a release needs no alias.
 
 ## Validation
 
-Run the [generated guides](#generated-guides) check and the repository validator before opening a pull request. Use the same PyYAML and Jinja2 versions as CI. If pip returns an `externally-managed-environment` error, install them in a virtual environment.
+Run the [generated guides](#generated-guides) check and the repository validator before opening a pull request. Use the same PyYAML, Jinja2, and MarkupSafe versions as CI. If pip returns an `externally-managed-environment` error, install them in a virtual environment.
 
 The link tests run the CI link check against a small Git checkout. The tests need Git, Bash 4.4 or later, and the Node tools that `npm ci` installs. If a prerequisite is missing, the test suite skips the link tests locally but fails in CI.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate  # only where pip refuses the system Python
-python3 -m pip install pyyaml==6.0.2 jinja2==3.1.6
+python3 -m pip install pyyaml==6.0.2 jinja2==3.1.6 markupsafe==3.0.4
 python3 scripts/build_guides.py --check
 python3 scripts/validate.py
 npm ci
@@ -290,10 +290,11 @@ Some published guides are rendered from templates, so several guides can reuse t
 
 - A template's path under `templates/skills/` mirrors its guide's path under `plugins/company-skills/skills/`. Every Markdown file under `templates/skills/` is a template, and renders to that path.
 - Shared text lives in `templates/includes/`. A template pulls it in with `{% include "includes/<name>.md" %}` on a line of its own.
-- Each rendered guide starts with an HTML comment naming its template. Edit the template, never the guide.
+- A template is Jinja2 source, rendered with every undefined name an error. To write a literal `{{`, `{%`, or `{#`, such as a GitHub Actions expression `${{ ... }}`, wrap it in `{% raw %}` and `{% endraw %}`.
+- Each rendered guide starts with an HTML comment naming its template and this repository. When the rendered text starts with YAML frontmatter, such as a `SKILL.md`, the comment is the first line after the frontmatter. Edit the template, never the guide.
 - Commit the rendered guides with their templates. Codex and Claude Code install the guides from Git as plain Markdown, and run no build. A change to shared text carries every guide it changes.
 
-The build needs Jinja2 3.1.6, the version CI installs. To render every guide, from the repository root:
+The build needs the Jinja2 and MarkupSafe versions CI installs, which [Validation](#validation) pins. To render every guide, from the repository root:
 
 ```sh
 python3 scripts/build_guides.py
@@ -301,7 +302,9 @@ python3 scripts/build_guides.py
 
 It renders every template before it writes a guide, so when one fails it writes nothing. A missing include is reported with the template that includes it. To check without writing anything, as CI does before `scripts/validate.py`, run `python3 scripts/build_guides.py --check`. It names each guide that is missing, stale (it differs from what its template renders), or orphaned, and exits 1.
 
-A guide is orphaned when its comment names a template that no longer renders to it, such as after the template is deleted or moved. Both commands report it and leave it in place. Retire it by hand: delete it, or remove its first line, the comment, to keep it as a hand-written guide.
+A guide is orphaned when its comment names a template that no longer renders to it, such as after the template is deleted or moved. Both commands report it and leave it in place. Retire it by hand: delete it, or remove the comment to keep it as a hand-written guide.
+
+A file at a template's rendered path that has no such comment is hand-written. Both commands name it, exit 1, and write nothing, so a template never replaces a hand-written guide. Move the template, or delete the guide to generate it.
 
 ### Shared check-suite trigger rules
 

@@ -32,6 +32,10 @@ def jinja2_pins(text):
     return re.findall(r"jinja2==[\w.]+", text, flags=re.IGNORECASE)
 
 
+def markupsafe_pins(text):
+    return re.findall(r"markupsafe==[\w.]+", text, flags=re.IGNORECASE)
+
+
 class FreshnessStepTests(unittest.TestCase):
     def test_runs_on_every_pull_request(self):
         self.assertEqual(language_drift.trigger_problems(WORKFLOW, "validate"), [])
@@ -73,6 +77,17 @@ class FreshnessStepTests(unittest.TestCase):
         self.assertEqual(set(jinja2_pins(CONTRIBUTING)), {pin}, "CONTRIBUTING.md must pin CI's Jinja2")
         script = (REPO / "scripts/build_guides.py").read_text(encoding="utf-8")
         self.assertEqual(set(jinja2_pins(script)), {pin}, "build_guides.py's install hint must pin CI's Jinja2")
+
+    def test_installs_an_exact_markupsafe_with_jinja2(self):
+        # Jinja2 depends on MarkupSafe, and the check runs its code, so CI pins it too.
+        run = JOB["steps"][step_index(r"pip install\b.*\bjinja2==")]["run"]
+        pins = markupsafe_pins(run)
+        self.assertEqual(len(pins), 1, pins)
+        self.assertRegex(pins[0], r"^markupsafe==\d+\.\d+\.\d+$")
+        self.assertEqual(set(markupsafe_pins(CONTRIBUTING)), {pins[0]}, "CONTRIBUTING.md must pin CI's MarkupSafe")
+
+    def test_contributing_states_no_jinja2_version_outside_its_pins(self):
+        self.assertEqual(re.findall(r"Jinja2 v?\d+\.\d+", CONTRIBUTING), [])
 
     def test_contributing_gives_the_build_and_check_commands(self):
         self.assertIn(CHECK, CONTRIBUTING)

@@ -22,8 +22,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      # scripts/build_guides.py renders the generated guides with Jinja2.
-      - run: python3 -m pip install pyyaml==6.0.2 jinja2==3.1.6
+      # scripts/build_guides.py renders the generated guides with Jinja2, which runs MarkupSafe, so both are pinned.
+      - run: python3 -m pip install pyyaml==6.0.2 jinja2==3.1.6 markupsafe==3.0.4
       # Each generated guide matches its template under templates/, and no guide is orphaned. It writes nothing.
       # scripts/tests/test_guides_workflow.py checks that it runs here, before the validator.
       - name: Generated guides are fresh

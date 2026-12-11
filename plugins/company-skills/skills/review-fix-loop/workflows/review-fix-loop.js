@@ -167,6 +167,7 @@ const waitedFor = r => r.waitedMinutes >= REVIEW_MINUTES ? `within ${REVIEW_MINU
 // Why a round with no review attestation got none, for the next audit's note and the report alike. With no
 // reviewer or an untrusted one, no review was waited for, whatever the draft state.
 const notReviewedWhy = r => r.headMoved ? 'head moved' : r.draft ? 'draft' : r.noReviewer ? 'no reviewer' : r.untrustedReviewer ? 'untrusted reviewer'
+  : r.pushReview === 'disabled' ? 'push review disabled' : r.pushReview === 'unknown' ? 'push review unknown'
   : r.draft === false ? 'no attestation' : 'draft state unknown'
 
 // Models: the strongest where correctness is decided (audit, fix, resolve); sonnet to read the PR, write
@@ -279,10 +280,10 @@ const PR_SCHEMA = {
   type: 'object',
   properties: {
     number: INT, url: STR, repo: STR, workingRepo: STR, headRepo: { type: ['string', 'null'] }, workTree: STR, headBranch: STR, base: STR, baseSha: STR, headSha: STR,
-    draft: { type: 'boolean' }, open: { type: 'boolean' }, hasReviewer: { type: 'boolean' }, canPush: { type: 'boolean' }, cannotPushReason: STR,
+    draft: { type: 'boolean' }, open: { type: 'boolean' }, hasReviewer: { type: 'boolean' }, pushReview: { enum: ['enabled', 'disabled', 'unknown'], type: 'string' }, canPush: { type: 'boolean' }, cannotPushReason: STR,
     decisions: STRS, deviations: STRS,
   },
-  required: ['number', 'url', 'repo', 'workingRepo', 'headRepo', 'workTree', 'headBranch', 'base', 'baseSha', 'headSha', 'draft', 'open', 'hasReviewer', 'canPush', 'decisions', 'deviations'],
+  required: ['number', 'url', 'repo', 'workingRepo', 'headRepo', 'workTree', 'headBranch', 'base', 'baseSha', 'headSha', 'draft', 'open', 'hasReviewer', 'pushReview', 'canPush', 'decisions', 'deviations'],
 }
 
 const TRUST_SCHEMA = {
@@ -568,6 +569,14 @@ cannot be found, return the default branch's tip and say why in deviations.
 Set hasReviewer to whether \`.github/workflows/claude-review.yml\` exists at baseSha in the pull request's base
 repository: \`gh api repos/<owner>/<name>/contents/.github/workflows/claude-review.yml?ref=<baseSha>\` finds it,
 and a 404 means it does not exist. If the read fails for another reason, set it to true and say why in deviations.
+Return "pushReview" for the post-push event, independently of reviewer trust. Read the decoded workflow YAML at
+baseSha, ignoring comments. For \`pull_request\` and \`pull_request_target\`, a push is \`synchronize\`:
+omitting types includes it, an explicit types list must include it. No matching event means "disabled".
+Check applicable branch filters against the PR base and explicit review-job conditions. For a reusable review
+workflow, inspect its pinned definition when needed, including whether its trigger-events input admits push.
+Return "enabled" when the configuration admits a review after a push, "disabled" when it excludes it,
+or "unknown" if a required read fails or eligibility cannot be determined. Record the reason for "unknown"
+in deviations. Never read the PR head's workflow to decide this.
 Set canPush to whether this session can push new commits to the head branch: the head is a branch of the same
 repository (head.repo is base.repo) and the viewer has write access (permissions.push), or it is a fork that allows
 maintainer edits (maintainer_can_modify) and the viewer has write access to the base repository. When it cannot,
@@ -1754,6 +1763,8 @@ for (let round = 1; !stop; round++) {
     'draft': () => `The pull request is a draft, so ${prev.head} gets no automated review`,
     'no reviewer': () => `The repository has no automated reviewer, so ${prev.head} gets no automated review`,
     'untrusted reviewer': () => `The reviewer account, ${REVIEWER}, is not trusted, so ${prev.head} gets no automated review`,
+    'push review disabled': () => `The base review workflow does not review pushes, so no review is due on ${prev.head}`,
+    'push review unknown': () => `The run could not establish whether a review is due after a push to ${prev.head}`,
     'no attestation': () => `No review attestation for ${prev.head} arrived ${waitedFor(prev)}`,
   }
   const reviewNote = !prev ? ''
@@ -2133,9 +2144,9 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   const noReviewer = pr.hasReviewer === false
   // An untrusted reviewer account's reviews are never acted on, so the round waits for CI only too.
   const untrustedReviewer = !noReviewer && !(reviewerTrust && reviewerTrust.trusted)
-  const forReview = () => draft === false && !noReviewer && !untrustedReviewer
-  // With no reviewer, or an untrusted one, no review counts, so the wait does not read them.
-  const readsReviews = !noReviewer && !untrustedReviewer
+  const noPushReview = pr.pushReview !== 'enabled'
+  const readsReviews = !noReviewer && !untrustedReviewer && !noPushReview
+  const forReview = () => draft === false && readsReviews
   for (let w = 1; ; w++) {
     waits = w
     const slice = forReview() ? Math.max(1, Math.min(WAIT_SLICE, Math.ceil(REVIEW_MINUTES - waitedMinutes))) : WAIT_SLICE
@@ -2198,6 +2209,7 @@ ${RULES}
   entry.draft = draft
   if (noReviewer) entry.noReviewer = true
   else if (untrustedReviewer) entry.untrustedReviewer = true
+  else if (noPushReview) entry.pushReview = pr.pushReview === 'disabled' ? 'disabled' : 'unknown'
   if (moved) entry.headMoved = moved
   entry.review = review ? review.url : null
 }
@@ -2251,6 +2263,8 @@ const unreviewed = summary.notReviewed.map(r => `Round ${r.round}'s fixes at ${r
   : r.why === 'draft' ? 'the pull request was a draft, which gets no automated review'
   : r.why === 'no reviewer' ? `the repository has no automated reviewer (no .github/workflows/claude-review.yml at the base commit ${pr.baseSha})`
   : r.why === 'untrusted reviewer' ? `no review was waited for because the reviewer account ${REVIEWER} is not trusted`
+  : r.why === 'push review disabled' ? `the review workflow at the base commit ${pr.baseSha} does not review pushes`
+  : r.why === 'push review unknown' ? `push review eligibility at the base commit ${pr.baseSha} could not be verified`
   : r.why === 'no attestation' ? `no review attestation for that commit arrived ${waitedFor(r)}`
   : 'no wait agent read the pull request\'s draft state'}.`).join('\n')
 const notFixed = rounds.filter(r => r.pushedNotFixed && r.pushedNotFixed.length)

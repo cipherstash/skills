@@ -70,7 +70,7 @@ function canned(label, prompt) {
   if (label in SCENARIO.overrides) return SCENARIO.overrides[label];
   if (label === 'pr') {
     return { number: 7, url: 'https://example.test/o/r/pull/7', repo: 'o/r', headBranch: 'feat/x',
-             base: 'main', baseSha: 'b0', headSha: 'h0', draft: true, hasReviewer: true, canPush: true, workingRepo: 'o/r', headRepo: 'o/r',
+             base: 'main', baseSha: 'b0', headSha: 'h0', draft: true, hasReviewer: true, pushReview: 'enabled', canPush: true, workingRepo: 'o/r', headRepo: 'o/r',
              workTree: '/clone', decisions: [], deviations: [] };
   }
   if (label === 'trust') {
@@ -372,7 +372,7 @@ def texts(result, kind=None):
 class ReviewFixLoopWorkflowTest(unittest.TestCase):
     # The pr agent's result for a ready pull request.
     READY_PR = {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "headBranch": "feat/x",
-                "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False, "hasReviewer": True, "canPush": True,
+                "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False, "hasReviewer": True, "pushReview": "enabled", "canPush": True,
                 "workingRepo": "o/r", "headRepo": "o/r", "workTree": "/clone", "decisions": [], "deviations": []}
 
     def setUp(self):
@@ -914,7 +914,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # PR #278 thread 4779739070: origin is the base repository. A fork's head branch is not there, so the
         # fix step fetches it from the fork and pushes to the fork, never to a branch of the same name in origin.
         fork = {"number": 7, "url": "u", "repo": "o/r", "headRepo": "c/r", "headBranch": "feat/x", "base": "main",
-                "baseSha": "b0", "headSha": "h0", "draft": True, "hasReviewer": True, "canPush": True,
+                "baseSha": "b0", "headSha": "h0", "draft": True, "hasReviewer": True, "pushReview": "enabled", "canPush": True,
                 "workingRepo": "o/r", "workTree": "/clone", "decisions": [], "deviations": []}
         r = run({"pr": fork, "audit r1": audit("h0", finding("F1", "k1"))})
         self.assertIsNone(r["error"])
@@ -1179,7 +1179,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_ready_pull_request_with_no_automated_reviewer_waits_for_ci_only(self):
         no_reviewer = {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "headBranch": "feat/x",
-                       "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False, "hasReviewer": False, "canPush": True,
+                       "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False, "hasReviewer": False, "pushReview": "disabled", "canPush": True,
                        "workingRepo": "o/r", "headRepo": "o/r", "workTree": "/clone", "decisions": [], "deviations": []}
         r = run({"pr": no_reviewer, "audit r1": audit("h0", finding("F1", "k1")),
                  "wait r1": waited("h1", draft=False, minutes=2)})
@@ -1195,10 +1195,27 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(r["out"]["notReviewed"], [{"round": 1, "head": "h1", "fixes": ["F1"], "why": "no reviewer"}])
         self.assertIn("the repository has no automated reviewer", prompt(r, "run report"))
 
+    def test_a_ready_pr_checks_ci_without_a_review_when_push_reviews_are_disabled_or_unknown(self):
+        for eligibility, reason in (("disabled", "push review disabled"), ("unknown", "push review unknown")):
+            with self.subTest(eligibility=eligibility):
+                r = run({"pr": {**self.READY_PR, "pushReview": eligibility},
+                         "audit r1": audit("h0", finding("F1", "k1")),
+                         "wait r1": waited("h1", draft=False, minutes=0)})
+                self.assertIsNone(r["error"])
+                self.assertEqual(labels(r, "wait"), ["wait r1"])
+                self.assertNotIn("/reviews --paginate", prompt(r, "wait r1"))
+                self.assertEqual(r["out"]["rounds"][0]["fixed"], ["F1"])
+                self.assertEqual(r["out"]["notReviewed"], [
+                    {"round": 1, "head": "h1", "fixes": ["F1"], "why": reason}])
+                self.assertFalse(any("No review attestation" in d for d in texts(r, "deviation")))
+
     def test_the_read_checks_for_the_review_workflow_on_the_base_branch(self):
         r = run()
         self.assertIn("claude-review.yml", prompt(r, "pr"))
         self.assertIn("hasReviewer", prompt(r, "pr"))
+        self.assertIn("synchronize", prompt(r, "pr"))
+        self.assertIn("omitting types includes it", prompt(r, "pr"))
+        self.assertIn("pinned definition", prompt(r, "pr"))
 
     def test_the_read_checks_for_the_review_workflow_at_the_trusted_base_commit(self):
         # A stacked pull request's base branch is another unmerged pull request, which could add the review
@@ -1345,7 +1362,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run()
         self.assertIn("state,", prompt(r, "pr"))
         closed = {"number": 7, "url": "u", "repo": "o/r", "headBranch": "feat/x", "base": "main", "baseSha": "b0",
-                  "headSha": "h0", "draft": False, "hasReviewer": True, "canPush": True, "workingRepo": "o/r",
+                  "headSha": "h0", "draft": False, "hasReviewer": True, "pushReview": "enabled", "canPush": True, "workingRepo": "o/r",
                   "open": False, "decisions": [], "deviations": []}
         r = run({"pr": closed})
         self.assertIsNone(r["error"])
@@ -3332,7 +3349,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                       "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])},
             "ready": {"pr": {"number": 7, "url": "https://example.test/o/r/pull/7", "repo": "o/r", "workingRepo": "o/r",
                              "headRepo": "o/r", "headBranch": "feat/x", "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False,
-                             "hasReviewer": True, "canPush": True, "workTree": "/clone", "decisions": [], "deviations": []},
+                             "hasReviewer": True, "pushReview": "enabled", "canPush": True, "workTree": "/clone", "decisions": [], "deviations": []},
                       "audit r1": audit("h0", finding("F1", "k1")),
                       "wait r1": waited("h1", attestation("h1")),
                       "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])},

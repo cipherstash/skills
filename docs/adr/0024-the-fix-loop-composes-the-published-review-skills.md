@@ -109,3 +109,7 @@ The workflow still posts a new closing comment on each run, so #308 stays open f
 ## One fix pass by default (ticket #400)
 
 Both routes allow one fix pass by default, include minor defects in the change and resolve eligible threads from the opening audit. Verification of the final pushed head uses no fix pass. In the session, a separate fix agent receives the trusted assignment. Without that agent the run reports the findings still open. This amends the earlier defaults and the session’s fix lead described above.
+
+## Waiting after a push (tickets #305 and #398)
+
+CI and an automated review due on a pushed head share one 15-minute deadline from the push. Both routes check whether the trusted reviewer handles that event. The session uses a cancellable host wait when available. A workflow or session that cannot guarantee cancellation takes a foreground snapshot and reports what is pending. The ticket caller also reads CI once before starting the fix loop.

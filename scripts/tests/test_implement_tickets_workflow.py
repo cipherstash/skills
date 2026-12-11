@@ -1120,6 +1120,13 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(t["head"], "f2")
         self.assertEqual(t["openFindings"], [])
 
+    def test_ticket_report_names_pending_verification_from_the_fix_loop(self):
+        loop = {"stop": "verification pending", "ci": "passed", "head": "h1",
+                "verificationPending": ["automated review pending"]}
+        result = by_ticket(run([ticket(2)], overrides={"fix loop #2": loop}))[2]
+        self.assertEqual(result["status"], "stopped: verification pending")
+        self.assertEqual(result["fixLoop"]["verificationPending"], ["automated review pending"])
+
     def test_a_fix_loop_that_stops_early_is_not_clean(self):
         r = run([ticket(2)], overrides={"fix loop #2": {"stop": "audit failed", "rounds": []}})
         self.assertEqual(by_ticket(r)[2]["status"], "stopped: audit failed")

@@ -1,10 +1,10 @@
 export const meta = {
   name: 'review-fix-loop',
-  description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on the current head, fixes the confirmed findings at or above the severity setting (every severity by default) within the scope setting (the change by default) and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report and one closing comment on the pull request',
+  description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on the current head, fixes the confirmed findings at or above the severity setting (every severity by default) within the scope setting (the change by default) and failing CI, pushes new signed commits and checks CI and any expected automated review on each pushed commit, until it stops; then a run report and one closing comment on the pull request',
   whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, skillsDir, rounds?, waitRounds?, reviewer?, severity?, scope?, agents?}',
   phases: [
     { title: 'Read', detail: 'read the pull request (repository, head branch, base, head commit, draft state, whether the run can push) and the automated reviewers its base commit names' },
-    { title: 'Round', detail: 'the audit (a gather agent, one verify agent per group, a check of each addressed and refuted verdict by another agent, and a tally), review-resolve on the threads that audit found addressed on the pushed commit, the fix step\'s agents (setup, a verify and a fix agent per group under review-fix\'s delegate brief, a check of each refuted verdict by another agent, then merge, commit and push) on the confirmed findings the severity and scope settings cover and failing CI, wait for CI and, on a ready pull request, the review attestation of the new commit' },
+    { title: 'Round', detail: 'the audit (a gather agent, one verify agent per group, a check of each addressed and refuted verdict by another agent, and a tally), review-resolve on the threads that audit found addressed on the pushed commit, the fix step\'s agents (setup, a verify and a fix agent per group under review-fix\'s delegate brief, a check of each refuted verdict by another agent, then merge, commit and push) on the confirmed findings the severity and scope settings cover and failing CI, read CI and any expected review attestation on the new commit' },
     { title: 'Report', detail: 'run-report with every finding, decision and deviation, and what is still open; then one comment on the pull request listing what is open and linking the report' },
   ],
 }
@@ -15,9 +15,7 @@ export const meta = {
 //   skillsDir   absolute path of the company-skills skills directory, which holds review-audit and review-fix
 //               (required). Its agents read those skills' files by path.
 //   rounds      the round cap: fix passes (default 1)
-//   waitRounds  in a round that waits for CI only (a draft, no automated reviewer, an untrusted reviewer
-//               account, or a draft state never read), times to wait for CI on a pushed commit while it is
-//               still running (default 3)
+//   waitRounds  accepted for compatibility. The workflow takes one foreground status snapshot per push.
 //   reviewer    the login of the repository's automated reviewer (default cipherstash-agent, the account
 //               .github/workflows/claude-review.yml reviews as). Its reviews are acted on only when a review
 //               workflow at the base commit names it or it has write access.
@@ -29,10 +27,8 @@ export const meta = {
 //
 // A round audits the feedback on the head, fixes the confirmed findings the severity and scope settings
 // cover (by default all confirmed findings about the change) and failing CI, commits and pushes,
-// and waits. The wait reads the draft state first. On a ready pull request it waits up to 30 minutes for CI and for the review attestation that names the new commit; with none, the
-// next audit uses CI alone and a deviation is logged. On a draft, or in a repository with no automated
-// reviewer (no .github/workflows/claude-review.yml at the base commit) or an untrusted reviewer account,
-// it waits for CI only, and the report says those fixes were not reviewed. A finding counts as fixed only once CI on its commit has
+// and reads CI and any expected review once. This runtime has no cancellable timer. Pending results
+// are reported after the final audit. A finding counts as fixed only once CI on its commit has
 // passed (ADR 0014), in the wait or in the next audit of that same commit; until then it is pushed, not
 // fixed. A fix whose CI failed is reported as pushed, CI failed, and the failing check is a finding the
 // next round fixes. The head the last round pushed is audited
@@ -88,7 +84,7 @@ const wholeAtLeastOne = (name, fallback) => {
   return value
 }
 const MAX_ROUNDS = wholeAtLeastOne('rounds', 1)
-const WAIT_ROUNDS = wholeAtLeastOne('waitRounds', 3)
+wholeAtLeastOne('waitRounds', 3) // Validate older callers' wait limit without extending the deadline.
 const MAX_AGENTS = wholeAtLeastOne('agents', 4)
 // Which confirmed findings a round fixes (ADR 0014). A setting outside its values is refused, so a typo never
 // widens or narrows the run silently. Case is ignored. Only a setting left out takes the default: null, as
@@ -131,18 +127,6 @@ const REVIEWER = typeof (ARGS.reviewer ?? 'cipherstash-agent') === 'string' ? ba
 if (!REVIEWER) {
   throw new Error(`review-fix-loop needs args.reviewer to be the automated reviewer's login, not ${JSON.stringify(ARGS.reviewer)}`)
 }
-// On a ready pull request a round waits up to 30 minutes for the automated review of its commit, in
-// waits of 15 minutes each. Measured on this repository from 20 to 29 November 2026: the median review
-// landed in 6.8 minutes, 95% within 20 and the slowest in 29, and CI took 4 minutes at most.
-const REVIEW_MINUTES = 30
-const WAIT_SLICE = 15
-// The limit is time that actually passed, as each wait reports it: a wait that cannot wait returns at
-// once and uses up none of it. The cap on wait calls is a backstop for waits that never wait.
-const REVIEW_WAIT_CAP = 2 * REVIEW_MINUTES / WAIT_SLICE
-// CI has finished on a commit once its checks passed or failed. "none" counts only after a wait that
-// actually waited: right after a push GitHub often has no check runs registered yet. Finished is when a
-// wait stops waiting for CI; only "passed" counts a fix as fixed.
-const ciKnown = (state, waited) => state === 'passed' || state === 'failed' || (state === 'none' && waited > 0)
 // Agents report commits in full or by a short sha. Two names match when one is a prefix of the other and the
 // shorter has at least 7 characters.
 const sameSha = (a, b) => {
@@ -160,10 +144,6 @@ const attests = (rv, sha) => {
   const author = String(rv.author || '').trim().toLowerCase()
   return author === REVIEWER.toLowerCase() && /^## Review attestation$/.test(heading) && sameSha(rv.reviewedCommit, sha)
 }
-const minutes = n => { const v = Math.round(n * 10) / 10; return `${v} minute${v === 1 ? '' : 's'}` }
-// What a round that got no attestation says about how long it waited.
-const waitedFor = r => r.waitedMinutes >= REVIEW_MINUTES ? `within ${REVIEW_MINUTES} minutes`
-  : `in the ${minutes(r.waitedMinutes || 0)} the waits actually waited, short of the ${REVIEW_MINUTES}-minute limit`
 // Why a round with no review attestation got none, for the next audit's note and the report alike. With no
 // reviewer or an untrusted one, no review was waited for, whatever the draft state.
 const notReviewedWhy = r => r.headMoved ? 'head moved' : r.draft ? 'draft' : r.noReviewer ? 'no reviewer' : r.untrustedReviewer ? 'untrusted reviewer'
@@ -273,7 +253,6 @@ const MAKE_SCRATCH = (workTree, n) => `mkdir -p "${HANDOFF_DIR(workTree, n)}" &&
 const STR = { type: 'string' }
 const STRS = { type: 'array', items: STR }
 const INT = { type: 'integer' }
-const NUM = { type: 'number' }
 const CI = { type: 'string', enum: ['passed', 'failed', 'pending', 'none'] }
 
 const PR_SCHEMA = {
@@ -516,9 +495,9 @@ const WAIT_SCHEMA = {
         required: ['url', 'author', 'heading', 'reviewedCommit'],
       },
     },
-    waitedMinutes: NUM, deviations: STRS,
+    deviations: STRS,
   },
-  required: ['headSha', 'draft', 'ci', 'failingChecks', 'reviews', 'waitedMinutes', 'deviations'],
+  required: ['headSha', 'draft', 'ci', 'failingChecks', 'reviews', 'deviations'],
 }
 
 const RESOLVE_SCHEMA = {
@@ -1765,7 +1744,7 @@ for (let round = 1; !stop; round++) {
     'untrusted reviewer': () => `The reviewer account, ${REVIEWER}, is not trusted, so ${prev.head} gets no automated review`,
     'push review disabled': () => `The base review workflow does not review pushes, so no review is due on ${prev.head}`,
     'push review unknown': () => `The run could not establish whether a review is due after a push to ${prev.head}`,
-    'no attestation': () => `No review attestation for ${prev.head} arrived ${waitedFor(prev)}`,
+    'no attestation': () => `No review attestation for ${prev.head} was present at the post-push check`,
   }
   const reviewNote = !prev ? ''
     : prev.review ? `The review attestation for ${prev.head} arrived (${prev.review}); audit its findings with the rest of the feedback.`
@@ -1902,7 +1881,7 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   if (unparsed.length) {
     note(`audit r${round}`, 'deviation', [`Not trusted, as their keys name no GitHub comment: ${unparsed.map(f => `${f.id} (${f.key})`).join(', ')}.`])
   }
-  const waitOnHead = wait && sameSha(wait.headSha, head) && ciKnown(wait.ci, prev && prev.waitedMinutes) ? wait : null
+  const waitOnHead = wait && sameSha(wait.headSha, head) && ['passed', 'failed'].includes(wait.ci) ? wait : null
   let prov = null
   if (refs.length || audit.ci === 'failed' || (waitOnHead && waitOnHead.ci === 'failed') || found.some(isCi)) {
     prov = await ask(`Read, for pull request #${pr.number} of ${pr.repo}, who wrote some comments and which checks fail on commit ${head}.
@@ -2131,15 +2110,12 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   }
   pending = { round, head, keys: fixedKeys, ids: fix.fixed, entry }
 
-  // Wait for CI on the pushed commit and, on a ready pull request, for the automated review of it. The
-  // shared review workflow reviews every push to a ready pull request and none to a draft, so the loop
-  // never asks for a review. Polling is the smallest model's job.
+  // The workflow runtime has no cancellable timer. Read both statuses once in the foreground.
+  // The final audit still verifies the pushed head. A missing result is reported as pending.
   let waited = null
   let draft = null
   let review = null
   let moved = null
-  let waits = 0
-  let waitedMinutes = 0
   // With no automated reviewer in the repository, a ready pull request waits for CI only, as a draft does.
   const noReviewer = pr.hasReviewer === false
   // An untrusted reviewer account's reviews are never acted on, so the round waits for CI only too.
@@ -2147,54 +2123,35 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   const noPushReview = pr.pushReview !== 'enabled'
   const readsReviews = !noReviewer && !untrustedReviewer && !noPushReview
   const forReview = () => draft === false && readsReviews
-  for (let w = 1; ; w++) {
-    waits = w
-    const slice = forReview() ? Math.max(1, Math.min(WAIT_SLICE, Math.ceil(REVIEW_MINUTES - waitedMinutes))) : WAIT_SLICE
-    const result = await ask(`Wait on pull request #${pr.number} of ${pr.repo} at head ${head}. Do not change anything or post anything, and do not request a review.
+  const result = await ask(`Read the current status of pull request #${pr.number} of ${pr.repo} at head ${head}. Do not change anything or post anything, and do not request a review.
 ${RULES}
 
-1. First read the pull request's draft state with \`gh api repos/${pr.repo}/pulls/${pr.number} --jq '{draft, head: .head.sha}'\`, and return it as "draft".
-2. Wait up to ${slice} minutes for the check runs on head ${head} to finish${noReviewer ? `. The repository has no
-   automated reviewer, so do not wait for a review.` : untrustedReviewer ? `. The reviewer account ${REVIEWER} is not
-   trusted, so do not wait for a review.` : ` and, when the pull request is not
-   a draft, for the repository's automated reviewer, the account ${REVIEWER}, to review that commit: a submitted
-   review by ${REVIEWER} whose body starts with the heading "## Review attestation" and whose reviewed commit is
-   ${head}.`} Use the Monitor tool with an until-loop if you have one. Otherwise check with Bash, \`sleep 120\`
-   between checks. If waiting is blocked, check once and return. Run \`date +%s\` when you start and when you
-   stop, and return the minutes that actually passed as "waitedMinutes": 0 when you checked once and did not wait.
-3. ${readsReviews ? `Read the reviews with \`gh api repos/${pr.repo}/pulls/${pr.number}/reviews --paginate\`, which only reads. In
-   "reviews" list each submitted review from the automated reviewer's account, ${REVIEWER}, whatever its heading: its URL,
-   its author's login, "heading" set to the first line of its body, and "reviewedCommit" set to the commit its
-   "Reviewed \`<sha>\`" line names, or the review's commit_id when it has no such line. Inline review comments
-   and replies are not reviews: leave them out.` : 'Do not read the reviews: no review is waited for. Return "reviews" as an empty list.'}
-4. Return the PR's current head, CI's state and the failing checks.`, {
-      label: w === 1 ? `wait r${round}` : `wait r${round}.${w}`, phase: 'Round', model: HAIKU, schema: WAIT_SCHEMA,
-    })
-    if (result) {
-      note(`wait r${round}`, 'deviation', result.deviations)
-      if (!sameSha(result.headSha, head)) {
-        // Someone pushed during the wait: its CI and reviews are not about this round's commit.
-        moved = result.headSha
-        note(`wait r${round}`, 'deviation', [`The head moved from ${head} to ${result.headSha} during the wait, so its CI is not CI on the pushed commit; the audit checks CI once.`])
-        break
-      }
+Read once, in the foreground, and return immediately. Do not sleep, poll, watch, launch a Monitor or start any
+background task. The workflow has no cancellable timer. Pending CI or review is a valid result.
+
+1. Read the pull request's draft state and current head with \`gh api repos/${pr.repo}/pulls/${pr.number} --jq '{draft, head: .head.sha}'\`.
+2. Read the check runs on ${head} once. Return CI's state and the failing checks.
+3. ${readsReviews ? `If the PR is ready and still on head ${head}, read the reviews with
+   \`gh api repos/${pr.repo}/pulls/${pr.number}/reviews --paginate\`. List each submitted review from
+   the account ${REVIEWER}, with its URL, author, first body line as "heading", and "reviewedCommit" from
+   its "Reviewed \`<sha>\`" line or its commit_id. The workflow checks the ## Review attestation heading.
+   On a draft or another head, return an empty list.` : 'Do not read the reviews; do not wait for a review. Return an empty reviews list.'}`, {
+    label: `wait r${round}`, phase: 'Round', model: HAIKU, schema: WAIT_SCHEMA,
+  })
+  if (result) {
+    note(`wait r${round}`, 'deviation', result.deviations)
+    if (sameSha(result.headSha, head)) {
       waited = result
-      // A wait that reports no time, or nonsense, is taken to have waited none.
-      const spent = Number(result.waitedMinutes)
-      waitedMinutes += Number.isFinite(spent) && spent > 0 ? spent : 0
-      // The draft state read at the start of the wait decides what the round waits for.
-      if (draft === null) draft = result.draft
-      if (forReview() && !review) review = (result.reviews || []).find(rv => attests(rv, head)) || null
+      draft = result.draft
+      if (forReview()) review = (result.reviews || []).find(rv => attests(rv, head)) || null
+    } else {
+      moved = result.headSha
+      note(`wait r${round}`, 'deviation', [`The head moved from ${head} to ${moved} during the wait, so its CI is not CI on the pushed commit; the audit checks CI once.`])
     }
-    const ciDone = !!waited && ciKnown(waited.ci, waitedMinutes)
-    if (forReview() ? (review && ciDone) || waitedMinutes >= REVIEW_MINUTES || w >= REVIEW_WAIT_CAP : ciDone || w >= WAIT_ROUNDS) break
   }
   if (!waited) note(`wait r${round}`, 'deviation', [`No wait agent reported CI on ${head}; the audit checks it once.`])
-  else if (waited.ci === 'pending') note(`wait r${round}`, 'deviation', [`CI was still running on ${head} after ${waits} wait(s).`])
-  if (forReview() && !review && !moved) {
-    const why = waitedMinutes >= REVIEW_MINUTES ? ''
-      : ` The ${waits} wait(s) returned before the limit, so the run stopped waiting at its cap of ${REVIEW_WAIT_CAP} waits.`
-    note(`wait r${round}`, 'deviation', [`No review attestation for ${head} arrived ${waitedFor({ waitedMinutes })}; the next audit uses CI and the feedback already on the pull request.${why}`])
+  if (forReview() && !review) {
+    note(`wait r${round}`, 'deviation', [`No review attestation for ${head} was present at the post-push check.`])
   }
   // Keep the full sha when the wait read it for the commit the fix agent named.
   if (waited && String(waited.headSha).trim().length > String(head).trim().length) {
@@ -2205,7 +2162,7 @@ ${RULES}
   if (waited && waited.ci === 'passed') confirmFixed(`CI passed on ${head}`)
   else if (waited && waited.ci === 'failed') dropPending(`CI failed on ${head}`, true)
   entry.wait = waited
-  entry.waitedMinutes = waitedMinutes
+  entry.waitedMinutes = 0
   entry.draft = draft
   if (noReviewer) entry.noReviewer = true
   else if (untrustedReviewer) entry.untrustedReviewer = true
@@ -2223,6 +2180,17 @@ phase('Report')
 const last = rounds[rounds.length - 1]
 const unaudited = last && last.round === lastAuditRound ? last : null
 const pushedUnaudited = !!(unaudited && unaudited.pushed)
+const verificationPending = []
+if (last?.pushed && sameSha(last.head, head)) {
+  const finalCi = pushedUnaudited ? last.wait?.ci : ci
+  if (finalCi !== 'passed' && finalCi !== 'failed') verificationPending.push('CI pending')
+  if (!last.review) {
+    const reason = notReviewedWhy(last)
+    if (reason === 'no attestation') verificationPending.push('automated review pending')
+    if (reason === 'push review unknown' || reason === 'draft state unknown') verificationPending.push('review eligibility unverified')
+  }
+}
+if (stop === 'nothing open' && verificationPending.length) stop = 'verification pending'
 const commenters = new Set([...commentAuthor.values()].map(loginOf))
 const summary = {
   pr: pr ? pr.url : String(ARGS.pr),
@@ -2237,7 +2205,7 @@ const summary = {
   automatedReviewers: [...automatedReviewers],
   // The reviewer setting's account, whether the run trusted it, and why.
   reviewer: reviewerTrust,
-  stop, head, audited, ci, openingResolved, maxRounds: MAX_ROUNDS,
+  stop, head, audited, ci, verificationPending, openingResolved, maxRounds: MAX_ROUNDS,
   // The lowest severity the rounds fixed, and whether they fixed pre-existing findings too (scope "all").
   severity: MIN_SEVERITY, scope: SCOPE,
   rounds: rounds.map(({ wait, ...r }) => ({ ...r, ciAfterPush: wait ? wait.ci : null })),
@@ -2265,7 +2233,7 @@ const unreviewed = summary.notReviewed.map(r => `Round ${r.round}'s fixes at ${r
   : r.why === 'untrusted reviewer' ? `no review was waited for because the reviewer account ${REVIEWER} is not trusted`
   : r.why === 'push review disabled' ? `the review workflow at the base commit ${pr.baseSha} does not review pushes`
   : r.why === 'push review unknown' ? `push review eligibility at the base commit ${pr.baseSha} could not be verified`
-  : r.why === 'no attestation' ? `no review attestation for that commit arrived ${waitedFor(r)}`
+  : r.why === 'no attestation' ? `no review attestation for that commit was present at the post-push check`
   : 'no wait agent read the pull request\'s draft state'}.`).join('\n')
 const notFixed = rounds.filter(r => r.pushedNotFixed && r.pushedNotFixed.length)
   .map(r => `Round ${r.round}'s ${r.pushedNotFixed.join(', ')} at ${r.head}: ${r.ciFailed ? 'pushed, CI failed' : 'pushed, not fixed'} (${r.notFixedBecause || 'CI on that commit was not seen to pass'}).`).join('\n')
@@ -2276,7 +2244,9 @@ const notPushed = last && last.pushed === false && (last.fixedNotPushed || []).l
 const saved = last && last.pushed === false && last.savedBranch
   ? ` Its unpushed commits are kept on the local branch \`${last.savedBranch}\`, for a person to push or delete.`
   : ''
+const pendingNote = verificationPending.length ? `Partial: ${verificationPending.join(' and ')} on ${head}.` : ''
 const why = {
+  'verification pending': 'No actionable feedback remains on the audited head. The post-push verification is pending.',
   'nothing open': `Nothing that keeps the run going is open: no ${fixedOne} ${fixedWhere}, and no failing CI.`,
   'CI still running': `No ${fixedOne} ${fixedWhere} is open, but CI was still running on ${head}
 when the run stopped, so its result there is not known. Do not call the head clean or the last round's fixes done:
@@ -2296,7 +2266,7 @@ say to rethink the approach: more rounds of the same fixes are unlikely to close
 const report = await ask(`Write the run report for this fix loop run with \`company-skills:run-report\`.
 The run was unattended. Do not change any code, pull request, or issue.
 
-Why it stopped: ${why}
+Why it stopped: ${why} ${pendingNote}
 ${unreviewed ? `\nSay which fixes no automated review looked at:\n${unreviewed}\n` : ''}${notFixed ? `
 Report these findings (pushedNotFixed) as pushed but not fixed: a finding is not fixed until CI on its commit has passed.
 Where CI failed on that commit (ciFailed), call them "pushed, CI failed".
@@ -2395,12 +2365,13 @@ const body = [
   '',
   `${lead}${SETTINGS_NOTE} The run ran ${rounds.length} fixing round(s), ${audited ? `last audited ${audited}` : 'audited no commit'}${pushedUnaudited ? `, and pushed ${head}, which no audit checked` : ''}. It left the pull request's draft state as it was.`,
   '',
+  ...(pendingNote ? [pendingNote, ''] : []),
   ...(audited && sections.length ? [`The lists below come from the audit of ${audited}${pushedUnaudited ? ' and from what the last round reported fixing' : ''}.`, ''] : []),
   reportUrl ? `Run report: ${reportUrl}` : 'This run has no link to its run report; the report is in the run\'s final message.',
   '',
   ...(sections.length ? sections.flatMap(([title, lines]) => [`### ${title}`, '', ...lines, ''])
     : !audited ? ['No audit finished, so what is open is not known.', '']
-    : stop === 'CI still running' ? [] : ['Nothing is open.', '']),
+    : stop === 'CI still running' || verificationPending.length ? [] : ['Nothing is open.', '']),
 ].join('\n')
 let comment = null
 if (!pr) {

@@ -877,6 +877,7 @@ Start no watcher, background command, timer or polling loop.`, {
         reportOnly: (loop.reportOnly || []).map(brief),
         untrusted: loop.untrusted || [],
         notReviewed: loop.notReviewed || [],
+        verificationPending: loop.verificationPending || [],
       },
     }
   })()
@@ -1028,7 +1029,7 @@ Then, for the person: ${STACK_SIZE > 1 ? `the stack number, and each pull reques
 (summary.stack.pullRequests; if there is no stack, say so and why), its CI state and open findings` : 'the pull request, its CI state and open findings'}; for each PR, what its
 fix loop did (fixLoop: why it stopped, its rounds and cap, the findings that came back, the findings that need
 a person's decision, the minor and pre-existing findings it reported and never fixed, the feedback from outside
-the trusted sources, the fixes no automated review looked at, and links to its own run report and PR comment);
+the trusted sources, the fixes no automated review looked at, verification still pending on the head, and links to its own run report and PR comment);
 ${stackReady ? `the order to mark pull requests Ready: bottom up, so no draft sits below a ready one; the merge instruction: press Merge on the top pull request once every pull request is reviewed and green, so the whole stack lands together; and why: never merge ${bottomAlone} alone, because it carries the Closes lines, so merging it alone would close issues without the rest;` : singleReady ? 'that the person marks it Ready and merges it once it is reviewed and green;' : 'tell the person to keep the PRs in draft and hold the merge: the complete intended line was not verified. Identify every missing PR or failed step;'}
 each retained handoff directory path and its ticket from handoffDirectories, each retained worktree and its path from worktreesLeft, and what waits on the PRs (decisions, reviews, merges).
 Do not change any code, PR, or issue.

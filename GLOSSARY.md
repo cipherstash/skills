@@ -137,7 +137,7 @@ A failing check that the pull request did not cause, shown by evidence such as t
 _Avoid_: Flaky check, pre-existing failure
 
 **Due review**:
-An automated review that a fix loop run in a session expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. The loop waits up to 30 minutes from that event for it, and never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
+An automated review that a fix loop expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. After a push the loop gives CI and a due review 15 minutes together. A session can wait up to 30 minutes for a review due on the starting head. The loop never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
 _Avoid_: Pending review, requested review
 
 **Summary comment**:

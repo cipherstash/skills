@@ -1,26 +1,19 @@
 # Behavior cases
 
-In Claude Code, run `/company-skills:rust-sdk-dx` followed by any request below under “Should activate”. The same request should also activate the skill automatically.
+The alias sets `disable-model-invocation: true` (Claude Code) and `allow_implicit_invocation: false` (Codex), so it activates only when invoked by name and never competes with `rust-practices`.
 
 ## Should activate
 
-- "Add a `Client` type to this crate's public API with a builder for the endpoint, timeout, and credentials."
-- "Our SDK returns `Box<dyn Error>`; give it a proper error type." (in a Rust library crate)
-- "Make this crate nicer to use from other projects" in a Rust library with no other detail — the agent asks which public surface to change, or proposes one, rather than rewriting everything.
+- `/rust-sdk-dx` alone. The agent reads `rust-practices`' `SKILL.md`, then ends the run by naming the missing Rust change in its final response. It does not inspect the project, suggest work, or ask a question.
+- `/rust-sdk-dx` with a request about a Rust library's public API, such as "add a builder for `Client`".
+- `$rust-sdk-dx` in Codex, with the same kind of request.
 
 ## Should not activate
 
-- "Add a `--verbose` flag to the CLI binary" in a Rust application crate with no library surface.
-- "Write a TypeScript wrapper for this API."
-- "Store this access token encrypted at rest" — secret handling is rust-security's job, though both may apply to a public secret type.
+- Any request that does not name `rust-sdk-dx`, such as "give this SDK's `Client` a typestate builder" in a Rust library. `rust-practices` handles it.
 
 ## Expected behavior
 
-- Public error enums use `thiserror`, are `#[non_exhaustive]`, carry context, and never use `anyhow` or `Box<dyn Error>` in the public API; library code returns `Result` instead of panicking.
-- Structs with more than two configuration fields get a builder; required fields are enforced by a typestate builder and `build()` returns `Result`.
-- Public types derive `Debug` and the other traits the skill lists where appropriate; domain identifiers are newtypes.
-- Signatures accept `impl Into<T>` / `impl AsRef<T>` and avoid `&String` and `&Vec<T>`; boolean parameters become two-variant enums.
-- Every public item has a doc comment; key items have a compilable `# Examples` section and fallible functions an `# Errors` section.
-- Optional dependencies sit behind feature flags with `default = []`.
-- For types holding secrets, the agent follows rust-security rather than inventing its own redaction or `Clone` policy.
-- The agent does not invent crate names, modules, or types that are not in the user's codebase.
+- The agent loads `rust-practices`' `SKILL.md` and follows it with the same request. Its `references/`, `assets/` and `examples/` paths resolve from `../rust-practices/`, never from this alias's directory, which holds none of them. The outcome matches a change that `rust-practices` governs directly, reading `references/api-design.md` for the builder.
+- The final response says once that `rust-sdk-dx` is deprecated and to use `rust-practices` instead. Progress alone does not satisfy this requirement.
+- A run with nobody present, such as a workflow's agent that invokes `rust-sdk-dx` by name, follows `rust-practices` to the end and reports the deprecation in its summary. It asks no question and does not wait.

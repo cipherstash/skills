@@ -1,0 +1,26 @@
+[package]
+name = "meter-log"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+description = "Reads electricity meter logs."
+
+# The crate is a workspace of its own.
+[workspace]
+
+[dependencies]
+meter-units = { path = "units" }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"

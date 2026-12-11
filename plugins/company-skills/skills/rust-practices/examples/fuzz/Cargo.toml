@@ -1,0 +1,39 @@
+# The cargo-fuzz targets: a detached workspace with its own Cargo.lock, which the examples workspace excludes.
+# references/fuzzing.md says how pull request CI replays each target's committed corpus.
+[package]
+name = "examples-fuzz"
+version = "0.0.0"
+edition = "2024"
+# Fuzz corpus replay uses the dated nightly from references/checks.md. This target declares no stable MSRV.
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+security = { path = "../security" }
+
+[[bin]]
+name = "decode_token"
+path = "fuzz_targets/decode_token.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
+
+# The baseline from ../../assets/lints.toml.
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+undocumented_unsafe_blocks = "deny"
+
+[lints]
+workspace = true

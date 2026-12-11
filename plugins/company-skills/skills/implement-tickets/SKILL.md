@@ -27,7 +27,7 @@ The repository's [coordination map](https://github.com/cipherstash/skills/blob/m
    - `tickets 12,13` sets `tickets: [12, 13]`;
    - `base <branch>` sets `base`, the existing feature branch whose feature PR the run reuses;
    - `feature-branch off` sets `featureBranch: false`: a spec with more than one ticket gets no feature branch or feature PR, and the bottom ticket PR targets `main` and carries every `Closes` line (ADR 0016). Never pass it with `base <branch>`: the script stops and names both;
-   - `rounds <n>` sets `maxFixRounds`, the fix loop's round cap on each PR. Leave it out for the default of 3, the fix loop's own;
+   - `rounds <n>` sets `maxFixRounds`, the fix loop's round cap on each PR. Leave it out for the default of 1, the fix loop's own;
    - `agents <n>` sets `agents` as a number: how many agents run at once, with a default of 4. When what follows `agents` is not a number, pass it as the text typed, such as `"lots"`, and never correct it. When nothing follows `agents`, or another setting's keyword does, pass `""`, and parse that keyword as its own setting. Either way the script stops the run before any agent starts and names the bad value. The runtime's own cap still applies on top: it may run fewer agents than asked. A nested fix loop's agents count toward `agents`: the script holds up to 4 of its slots for the loop's whole run, as many as are free when the loop starts, and passes the loop that number as its own `agents`;
 
    With no spec and no tickets, stop and say the run needs the spec issue number, and start nothing. Pass `args` as a JSON object, not a string.

@@ -846,7 +846,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         args = {c["label"]: c["args"] for c in loops}
         self.assertEqual(args["fix loop #2"]["pr"], "https://example.test/pr/2")
         self.assertEqual(args["fix loop #3"]["pr"], "https://example.test/pr/3")
-        self.assertEqual(args["fix loop #2"]["rounds"], 3)
+        self.assertEqual(args["fix loop #2"]["rounds"], 1)
         self.assertEqual(args["fix loop #2"]["skillsDir"], SKILLS)
 
     def test_a_run_without_an_absolute_skills_dir_stops_before_any_work(self):
@@ -865,9 +865,9 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertLess(order.index("review #2"), order.index("fix loop #2"))
         self.assertLess(order.index("fix loop #2"), order.index("run report"))
 
-    def test_the_round_cap_defaults_to_three_and_an_override_is_passed_through(self):
+    def test_the_round_cap_defaults_to_one_and_an_override_is_passed_through(self):
         r = run([ticket(2)])
-        self.assertEqual(self.loops(r)[0]["args"]["rounds"], 3)
+        self.assertEqual(self.loops(r)[0]["args"]["rounds"], 1)
         r = run([ticket(2)], maxFixRounds=5)
         self.assertEqual(self.loops(r)[0]["args"]["rounds"], 5)
 
@@ -1323,7 +1323,7 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         self.assertIn("${CLAUDE_SKILL_DIR}/../review-fix-loop/workflows/review-fix-loop.js", text)
         self.assertTrue((SKILL_DIR.parent / "review-fix-loop" / "workflows" / "review-fix-loop.js").is_file())
         self.assertIn("`rounds <n>` sets `maxFixRounds`", text)
-        self.assertIn("default of 3", text[text.index("`rounds <n>` sets `maxFixRounds`"):])
+        self.assertIn("default of 1", text[text.index("`rounds <n>` sets `maxFixRounds`"):])
 
     def test_stops_without_a_spec_or_tickets(self):
         # With nobody present, a question is never answered: the missing input is a stop (ADR 0013).

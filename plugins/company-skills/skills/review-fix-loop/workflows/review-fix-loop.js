@@ -1,6 +1,6 @@
 export const meta = {
   name: 'review-fix-loop',
-  description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on a commit the run pushed, fixes the confirmed findings at or above the severity setting (critical and major by default) within the scope setting (the change by default) and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report and one closing comment on the pull request',
+  description: 'Work one pull request\'s review feedback through as a fix loop (ADR 0014): each round audits the feedback on the head, resolves the threads that audit found addressed on the current head, fixes the confirmed findings at or above the severity setting (every severity by default) within the scope setting (the change by default) and failing CI, pushes new signed commits and waits for CI and, on a ready pull request, the automated review of the new commit, until it stops; then a run report and one closing comment on the pull request',
   whenToUse: 'A person typed the review-fix-loop command with a pull request number or URL, or implement-tickets runs it as a nested workflow for one PR\'s Fix phase. Never on the model\'s own initiative. Args: {pr, skillsDir, rounds?, waitRounds?, reviewer?, severity?, scope?, agents?}',
   phases: [
     { title: 'Read', detail: 'read the pull request (repository, head branch, base, head commit, draft state, whether the run can push) and the automated reviewers its base commit names' },
@@ -14,22 +14,21 @@ export const meta = {
 //   pr          pull request number or URL (required)
 //   skillsDir   absolute path of the company-skills skills directory, which holds review-audit and review-fix
 //               (required). Its agents read those skills' files by path.
-//   rounds      the round cap: rounds that fix and push (default 3)
+//   rounds      the round cap: fix passes (default 1)
 //   waitRounds  in a round that waits for CI only (a draft, no automated reviewer, an untrusted reviewer
 //               account, or a draft state never read), times to wait for CI on a pushed commit while it is
 //               still running (default 3)
 //   reviewer    the login of the repository's automated reviewer (default cipherstash-agent, the account
 //               .github/workflows/claude-review.yml reviews as). Its reviews are acted on only when a review
 //               workflow at the base commit names it or it has write access.
-//   severity    the lowest severity a round fixes: critical, major or minor. The default, major, fixes
-//               critical and major findings and reports minor ones (ADR 0014).
+//   severity    the lowest severity a round fixes: critical, major or minor. The default, minor, includes every severity.
 //   scope       where a round fixes findings. The default, change, fixes only findings about the code the
 //               pull request changes. all fixes pre-existing findings in code it does not change too.
 //   agents      the most agents the run has active at once (default 4, ADR 0018). Every agent it starts
 //               counts. implement-tickets passes the number of its own slots it holds for this run.
 //
 // A round audits the feedback on the head, fixes the confirmed findings the severity and scope settings
-// cover (by default critical and major findings about the change) and failing CI, commits and pushes,
+// cover (by default all confirmed findings about the change) and failing CI, commits and pushes,
 // and waits. The wait reads the draft state first. On a ready pull request it waits up to 30 minutes for CI and for the review attestation that names the new commit; with none, the
 // next audit uses CI alone and a deviation is logged. On a draft, or in a repository with no automated
 // reviewer (no .github/workflows/claude-review.yml at the base commit) or an untrusted reviewer account,
@@ -88,7 +87,7 @@ const wholeAtLeastOne = (name, fallback) => {
   }
   return value
 }
-const MAX_ROUNDS = wholeAtLeastOne('rounds', 3)
+const MAX_ROUNDS = wholeAtLeastOne('rounds', 1)
 const WAIT_ROUNDS = wholeAtLeastOne('waitRounds', 3)
 const MAX_AGENTS = wholeAtLeastOne('agents', 4)
 // Which confirmed findings a round fixes (ADR 0014). A setting outside its values is refused, so a typo never
@@ -103,8 +102,8 @@ const oneOf = (name, values, fallback) => {
   return value
 }
 const SEVERITIES = ['critical', 'major', 'minor']
-// The lowest severity a round fixes: major by default, so critical and major findings are fixed.
-const MIN_SEVERITY = oneOf('severity', SEVERITIES, 'major')
+// The lowest severity a round fixes: minor by default, including every severity.
+const MIN_SEVERITY = oneOf('severity', SEVERITIES, 'minor')
 const FIXED_SEVERITIES = SEVERITIES.slice(0, SEVERITIES.indexOf(MIN_SEVERITY) + 1)
 // Where a round fixes findings: only about the code the pull request changes by default, or anywhere with "all".
 const SCOPE = oneOf('scope', ['change', 'all'], 'change')
@@ -123,7 +122,7 @@ const fixedList = `confirmed ${SEVERITY_TEXT.and}findings${PRE_EXISTING_TOO}`
 const fixedOne = `confirmed ${SEVERITY_TEXT.or}finding`
 const fixedWhere = SCOPE_ALL ? 'in the code' : 'about the change'
 // Named in the closing comment's opening when either setting is not its default.
-const SETTINGS_NOTE = MIN_SEVERITY !== 'major' || SCOPE_ALL ? ` The run used severity ${MIN_SEVERITY} and scope ${SCOPE}.` : ''
+const SETTINGS_NOTE = MIN_SEVERITY !== 'minor' || SCOPE_ALL ? ` The run used severity ${MIN_SEVERITY} and scope ${SCOPE}.` : ''
 // A login as given: trimmed and without a leading @. Every login the run compares goes through it.
 const bareLogin = l => String(l || '').trim().replace(/^@/, '').trim()
 // The reviewer's login, normalised once, so the trust check, the wait and the attestation match all compare
@@ -576,6 +575,7 @@ say why in cannotPushReason.`, {
   label: 'pr', phase: 'Read', model: SONNET, schema: PR_SCHEMA,
 })
 
+let openingResolved = []
 const rounds = []
 let stop = null
 let head = null
@@ -1645,10 +1645,10 @@ function holdVerdicts(round, audit, verdicts, gather) {
   }
 }
 
-async function resolveAddressed(round, prev, audit, auditFile) {
-  prev.resolved = []
+async function resolveAddressed(round, prev, audit, auditFile, headCi) {
+  if (prev) prev.resolved = []
   const withThread = (audit.addressed || []).filter(a => a.thread)
-  if (!sameSha(audit.headSha, prev.head)) {
+  if (prev && !sameSha(audit.headSha, prev.head)) {
     const left = withThread.map(a => a.thread)
     note(`resolve r${round}`, 'deviation', [`Round ${round}'s audit ran on ${audit.headSha}, not on ${prev.head}, the commit round ${prev.round} pushed, so it resolved no thread. ` + (left.length
       ? `These threads it found addressed stay unresolved: ${left.join(', ')}. A later audit of a commit this run pushes can resolve them; if the run ends first, they are left for review-resolve.`
@@ -1675,8 +1675,8 @@ async function resolveAddressed(round, prev, audit, auditFile) {
       notFixed.push(`${a.thread} (round ${pushedIn.round}'s fix ${pushedIn.ciFailed ? 'was pushed, CI failed' : 'was pushed but CI on its commit was not seen to pass'})`)
       return false
     }
-    if (audit.ci === 'passed') return true
-    notFixed.push(`${a.thread} (CI on ${audit.headSha} is ${audit.ci || 'not reported'}, not passed)`)
+    if (headCi === 'passed') return true
+    notFixed.push(`${a.thread} (CI on ${audit.headSha} is ${headCi || 'not reported'}, not passed)`)
     return false
   })
   // A thread is resolved only when every finding the audit found addressed on it may be: one held back above,
@@ -1740,7 +1740,8 @@ ${JSON.stringify(threads, null, 2)}`, {
   if (unknown.length) note(`resolve r${round}`, 'deviation', [`The resolve agent reported threads it was not given as resolved: ${unknown.join(', ')}.`])
   const unreplied = given.filter(t => !(res.replied || []).includes(t))
   if (unreplied.length) note(`resolve r${round}`, 'deviation', [`Resolved with no reply: ${unreplied.join(', ')}.`])
-  prev.resolved = given
+  if (prev) prev.resolved = given
+  else openingResolved = given
 }
 
 if (!stop) phase('Round')
@@ -1883,7 +1884,7 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   // checks fail on the head. Trust rests on this read, never on what the audit, which reads every comment,
   // reports.
   // Addressed threads are read too: only a trusted one is resolved.
-  const addressedThreads = prev && prev.pushed ? (audit.addressed || []).filter(a => a.thread) : []
+  const addressedThreads = (audit.addressed || []).filter(a => a.thread)
   const refs = [...new Set([...found.filter(f => !isCi(f)), ...(audit.needsDecision || []), ...addressedThreads]
     .map(f => refOf(f.key)).filter(r => r && !commentAuthor.has(r)))]
   const unparsed = found.filter(f => !isCi(f) && !refOf(f.key))
@@ -1938,6 +1939,7 @@ ${refs.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq '[.user.login, .user.typ
   // that the failing check's workflow exists at the base commit: a pull request can add a workflow, or a
   // test, that fails with text written to steer the fix agent.
   const ciRead = prov && sameSha(prov.headSha, head) ? prov : null
+  if (ciRead?.ci) ci = ciRead.ci
   const seen = ciRead || waitOnHead
   const outside = new Set(((ciRead && ciRead.outsideBase) || []).map(checkName))
   const own = ciRead && ciRead.ci === 'failed'
@@ -2023,9 +2025,9 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
     }
   }
 
-  // Resolve what this audit of the pushed commit found addressed, now that CI on it is reconciled and the
+  // Resolve what this audit of the current head found addressed, now that CI on it is reconciled and the
   // commenters are known.
-  if (prev && prev.pushed) await resolveAddressed(round, prev, audit, auditFile)
+  await resolveAddressed(round, prev, audit, auditFile, ci)
 
   // Only trusted feedback reaches the fixer or keeps the run going; the rest goes to the report.
   const kept = found.filter(trusted)
@@ -2058,7 +2060,7 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   }
   // With CI still running, its result on the head is not known, so the head is not reported clean.
   if (!keep.length) { stop = ciUntrusted ? 'CI failing, not trusted' : ci === 'pending' ? 'CI still running' : 'nothing open'; break }
-  if (round > MAX_ROUNDS) {
+  if (rounds.length >= MAX_ROUNDS) {
     stop = 'round cap'
     note('rounds', 'deviation', [`${keep.length} finding(s) still open after ${MAX_ROUNDS} round(s): ${keep.map(f => f.id).join(', ')}`])
     break
@@ -2223,7 +2225,7 @@ const summary = {
   automatedReviewers: [...automatedReviewers],
   // The reviewer setting's account, whether the run trusted it, and why.
   reviewer: reviewerTrust,
-  stop, head, audited, ci, maxRounds: MAX_ROUNDS,
+  stop, head, audited, ci, openingResolved, maxRounds: MAX_ROUNDS,
   // The lowest severity the rounds fixed, and whether they fixed pre-existing findings too (scope "all").
   severity: MIN_SEVERITY, scope: SCOPE,
   rounds: rounds.map(({ wait, ...r }) => ({ ...r, ciAfterPush: wait ? wait.ci : null })),
@@ -2289,7 +2291,7 @@ ${notFixed}
 Report each entry in the ledger below, a decision or a deviation, with its analysis and impact. Then, for the
 person: every finding with its outcome in each round (each round's "findings", the ids it fixed, and the ids it
 pushed but could not count as fixed because CI on its commit did not pass, "pushedNotFixed"); the threads resolved
-after the audit of each pushed commit (each round's "resolved"); what is still open,
+after the audit of each pushed commit (each round's "resolved") and on the opening audit ("openingResolved"); what is still open,
 including the findings the run reported and never fixed (reportOnly: below the severity setting, ${MIN_SEVERITY},
 or pre-existing with the scope setting, ${SCOPE}; say which settings the run used), the findings a fix
 step refuted or left for a person that a later audit listed again (settled), the feedback from outside the

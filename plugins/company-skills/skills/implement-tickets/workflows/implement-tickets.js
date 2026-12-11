@@ -30,7 +30,7 @@ export const meta = {
 //   skillsDir     absolute path of the company-skills skills directory (required unless planOnly). Passed to
 //                 each fix loop, whose agents read review-audit's and review-fix's files from it.
 //   repo          owner/name (default: the repository of the working directory)
-//   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 3, as the fix loop's)
+//   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 1, as the fix loop's)
 //   waitRounds    times to wait for CI before the fix loop (default 3); also passed to the fix loop, when
 //                 given, for its CI waits on a draft
 //   agents        how many agents run at once (default 4); a positive integer. The runtime's own cap
@@ -55,7 +55,7 @@ if (A.fixLoop != null && !absolutePath(A.fixLoop)) {
 if (!A.spec && !(A.tickets && A.tickets.length)) {
   throw new Error('implement-tickets needs args.spec (spec issue number) or args.tickets (ticket numbers)')
 }
-const MAX_FIX_ROUNDS = A.maxFixRounds ?? 3
+const MAX_FIX_ROUNDS = A.maxFixRounds ?? 1
 if (!Number.isInteger(MAX_FIX_ROUNDS) || MAX_FIX_ROUNDS < 1) {
   throw new Error(`implement-tickets needs args.maxFixRounds to be a whole number of 1 or more, not ${JSON.stringify(A.maxFixRounds)}`)
 }

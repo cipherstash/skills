@@ -105,3 +105,7 @@ The workflow still posts a new closing comment on each run, so #308 stays open f
 - **Keep the run's history in a file in the working tree.** Rejected: a run in a fresh clone, or after its worktree was removed, would find nothing. The pull request is the one record every run can read.
 - **Retry a failed write until it lands.** Rejected: a write that did land but lost its answer would be repeated, giving a thread two replies.
 - **Find the summary by its text, as the workflow does.** Rejected: each run links a new report and words its findings differently, so the text never matches (#308).
+
+## One fix pass by default (ticket #400)
+
+Both routes allow one fix pass by default, include minor defects in the change and resolve eligible threads from the opening audit. Verification of the final pushed head uses no fix pass. In the session, a separate fix agent receives the trusted assignment. Without that agent the run reports the findings still open. This amends the earlier defaults and the session’s fix lead described above.

@@ -105,11 +105,11 @@ _Avoid_: Refile, recreate
 ## Fix loop
 
 **Fix loop**:
-A workflow that takes the review feedback already on a pull request through audit and fix, then waits for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of each new commit, round after round. It starts no review of its own. It never approves or merges a pull request, and never changes whether it is a draft (ADR 0014).
+A run that audits review feedback on a pull request, resolves eligible threads and fixes outstanding findings in rounds. After a push, it checks CI and any due review. It starts no review of its own. It never approves or merges a pull request, and never changes whether it is a draft (ADR 0014).
 _Avoid_: Review loop, autofix
 
 **Round**:
-The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default the critical and major findings about the change) and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number. Run in a session, it resolves addressed threads from its first audit, before any fix, fixes minor findings about the change by default, sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, counts only its `review-fix` runs against the cap, and retries a fixed finding that comes back once before recording a decision for a person (ADR 0024).
+The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default all confirmed findings about the change) and failing CI, push the fixes, then check CI and any due review on the new commit. Both routes resolve eligible threads from the opening audit and allow one round by default. The final verification audit uses no round. The session sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, and counts only its `review-fix` runs against the cap. If a fixed finding comes back, the session retries it once if a round remains. If the retry fails or the cap is spent, it records a decision for a person (ADR 0024).
 _Avoid_: Iteration, pass, cycle
 
 **Finding id**:
@@ -137,7 +137,7 @@ A failing check that the pull request did not cause, shown by evidence such as t
 _Avoid_: Flaky check, pre-existing failure
 
 **Due review**:
-An automated review that a fix loop run in a session expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. The loop waits up to 30 minutes from that event for it, and never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
+An automated review that a fix loop expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. After a push the workflow checks CI and a due review once. The session gives them 15 minutes together when the host can cancel its wait, and otherwise checks once. A session can wait up to 30 minutes for a review due on the starting head. The loop never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
 _Avoid_: Pending review, requested review
 
 **Summary comment**:

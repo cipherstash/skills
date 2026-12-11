@@ -9,7 +9,7 @@ The run takes `agents <n>` from the request, a whole number of 1 or more, and 4 
 The run never has more than `agents` agents active at once, counting every agent a skill it runs starts for it. One rule counts them all: an agent holds a slot while it does a step's work, and this session is one of them. It holds a slot whenever it does a step's work itself, as a skill's lead or as the integration agent, and while it reads GitHub or writes handoff files. It holds none only while it waits for a subagent it started, which holds the slot instead. So:
 
 - the audit: this session leads `company-skills:review-audit` and holds one slot, so run it with an agent limit of `agents` minus one. With `agents 1`, that limit is 0, and the audit verifies its groups in turn itself;
-- the fix: write `"agents": <n>` into the round's assignment. The fix lead holds one slot whether it is a subagent or this session, so `review-fix` starts at most `agents` minus one delegates;
+- the fix: write `"agents": <n>` into the round's assignment. If the separate fix agent cannot start delegates, give it a budget of one and use the one-slot refutation check below. The fix lead holds one slot while the session waits, so `review-fix` starts at most `agents` minus one delegates;
 - the one fresh audit agent that checks provisional refutations, below: it holds the slot while this session waits for it;
 - the integration agent: a subagent holds the slot while this session waits, or this session holds it when it publishes the round itself.
 

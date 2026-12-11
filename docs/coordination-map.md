@@ -49,7 +49,7 @@ flowchart TD
     B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent<br/>(opens or updates the draft PR)"]
     PR --> RV["Review agent<br/>runs code-review and the language review skills whole,<br/>one after another, with no delegates"]
     RV --> PO["Post agent<br/>(review-post)"]
-    PO --> W["Wait agent, up to waitRounds times<br/>(CI on the head)"]
+    PO --> W["Status agent reads CI on the head"]
     W --> FL[["workflow(): review-fix-loop<br/>one loop at a time, given agents j,<br/>keeps j slots (j = free slots, up to 4)"]]
   end
   T --> SY["Stack sync agent, own worktree<br/>(stacking-pull-requests, only with more than one PR)"]
@@ -67,7 +67,7 @@ flowchart TD
   subgraph T["Each ticket, at the same time as the others"]
     B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent"]
     PR --> RV[["workflow(): review-pr<br/>#327"]]
-    RV --> W["Wait agent, up to waitRounds times"]
+    RV --> W["Status agent reads CI"]
     W --> FL[["workflow(): review-fix-loop<br/>given agents j, keeps j slots"]]
   end
   T --> SY["Stack sync agent, own worktree"]
@@ -89,7 +89,7 @@ flowchart TD
   FP --> B["Build agent per ready ticket, own worktree<br/>background, up to agents at once"]
   B --> RV["Review agent<br/>(did not build the ticket)"]
   RV --> PO["Post with review-post"]
-  PO --> W["Wait for CI"]
+  PO --> W["Read CI once"]
   W --> FL["review-fix-loop, in-session route<br/>run by the session, one PR at a time,<br/>after every build has returned"]
   FL --> SY["Stack sync<br/>(stacking-pull-requests)"]
   SY --> RR["Run report"]
@@ -138,7 +138,7 @@ flowchart TD
       FM2 --> FC
       FM -->|push kept groups after repair| FC
     end
-    FC --> WT["Wait agent, repeated<br/>(CI and the automated review)"]
+    FC --> WT["Status agent reads CI<br/>and any due review once"]
   end
   WT -->|next round| AG
   Round -->|stop| RR["Report agent (run-report)"]
@@ -148,7 +148,7 @@ Nested under implement-tickets, `review-fix-loop` is already one level down, so 
 
 ### review-fix-loop: in-session route
 
-The session runs each step itself, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). The run never has more than `agents` agents active (4 by default), counting those delegates, the session whenever it does a step's work, such as leading the audit, `review-fix`'s fix lead, the fresh audit agent that checks provisional refutations, and the integration agent, as the skill's `references/refutations.md` says.
+The session coordinates the steps and gives the fix assignment to a separate agent, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). The run never has more than `agents` agents active (4 by default), counting those delegates, the session when it leads the audit or does other step work, the separate fix agent leading `review-fix`, the fresh audit agent that checks provisional refutations, and the integration agent, as the skill's `references/refutations.md` says.
 
 ```mermaid
 flowchart TD
@@ -156,10 +156,10 @@ flowchart TD
     A["review-audit on the current head, with author permissions<br/>(starts its own verify delegates)"] --> RS["review-resolve, on every audit, the first included"]
     RS --> RP["review-resolve replies once on trusted<br/>refuted threads, which stay open"]
     RP --> H["Session reads each trusted comment from GitHub<br/>and writes the assignment"]
-    H --> FX["review-fix once, with the round's assignment,<br/>in a worktree detached at the audited head<br/>(starts its own verify and fix delegates)"]
+    H --> FX["Separate fix agent: review-fix once, with the round's assignment,<br/>in a worktree detached at the audited head<br/>(starts its own verify and fix delegates)"]
     FX --> PC["With agents 1 only: one fresh audit agent checks<br/>the fixer's provisional refutations, after it returns"]
     PC --> PU["Integration agent: authoring-pull-requests<br/>checks, signed commits, push, read back"]
-    PU --> WT["Session waits for CI and the review"]
+    PU --> WT["CI and any due review share a 15-minute deadline"]
   end
   WT -->|next round, on the new head| A
   PU -->|no push, checked refutation still pending| A

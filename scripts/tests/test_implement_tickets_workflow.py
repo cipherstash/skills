@@ -60,7 +60,7 @@ function canned(label, prompt) {
     return { reviewedSha: 'b' + n, handoffPath: '', skillsUsed: [], findings: [], limits: [], decisions: [], deviations: [] };
   }
   if (label.startsWith('post review')) return { posted: true, url: 'https://example.test/review/' + n, decisions: [], deviations: [] };
-  if (label.startsWith('wait')) {
+  if (label.startsWith('snapshot')) {
     return { headSha: 'b' + n, ci: 'passed', failingChecks: [], deviations: [] };
   }
   if (label === 'feature pr') {
@@ -389,7 +389,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         models = {c["label"].split(" ")[0]: c["model"] for c in r["calls"]}
         self.assertEqual(models, {
             "plan": "sonnet", "build": "opus", "pr": "sonnet", "review": "opus", "post": "sonnet",
-            "wait": "haiku", "fix": None, "run": "sonnet",
+            "snapshot": "haiku", "fix": None, "run": "sonnet",
         })
         isolated = {c["label"] for c in r["calls"] if c["isolation"] == "worktree"}
         self.assertEqual(isolated, {"build #2"})
@@ -761,27 +761,30 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         pr = " ".join(prompt(run([ticket(2)]), "pr #2").split())
         self.assertIn("Keep it a draft. Request no review", pr)
 
-    def test_the_review_phase_waits_for_ci_only(self):
+    def test_the_review_phase_reads_ci_in_the_foreground(self):
         r = run([ticket(2)])
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait #2.1"])
-        wait = next(c for c in r["calls"] if c["label"] == "wait #2.1")
+        self.assertEqual(labels(r, "snapshot"), ["snapshot #2.1"])
+        wait = next(c for c in r["calls"] if c["label"] == "snapshot #2.1")
         self.assertEqual(wait["model"], "haiku")
         text = " ".join(wait["prompt"].split())
         self.assertIn("Check CI on pull request #", text)
+        self.assertIn("foreground gh api", text)
+        self.assertIn("Start no watcher, background command, timer or polling loop", text)
         self.assertIn("do not request a review", text)
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
-    def test_the_review_phase_waits_again_while_ci_is_pending(self):
+    def test_pending_ci_starts_the_fix_loop_without_another_wait(self):
         pending = {"headSha": "b2", "ci": "pending", "failingChecks": [], "deviations": []}
-        r = run([ticket(2)], overrides={"wait #2.1": pending})
-        self.assertEqual(labels(r, "wait"), ["wait #2.1", "wait #2.2"])
+        r = run([ticket(2)], overrides={"snapshot #2.1": pending})
+        self.assertEqual(labels(r, "snapshot"), ["snapshot #2.1"])
+        self.assertEqual(labels(r, "fix loop"), ["fix loop #2"])
 
-    def test_finished_ci_ends_the_wait(self):
+    def test_finished_ci_takes_only_one_read(self):
         for ci in ("passed", "failed", "none"):
             done = {"headSha": "b2", "ci": ci, "failingChecks": [], "deviations": []}
-            r = run([ticket(2)], overrides={"wait #2.1": done})
-            self.assertEqual(labels(r, "wait"), ["wait #2.1"], ci)
+            r = run([ticket(2)], overrides={"snapshot #2.1": done})
+            self.assertEqual(labels(r, "snapshot"), ["snapshot #2.1"], ci)
 
     def test_no_prompt_or_result_mentions_a_version_bump(self):
         # ADR 0022: release-please makes releases, so no step of a run raises the version or reports a bump.
@@ -846,7 +849,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         args = {c["label"]: c["args"] for c in loops}
         self.assertEqual(args["fix loop #2"]["pr"], "https://example.test/pr/2")
         self.assertEqual(args["fix loop #3"]["pr"], "https://example.test/pr/3")
-        self.assertEqual(args["fix loop #2"]["rounds"], 3)
+        self.assertEqual(args["fix loop #2"]["rounds"], 1)
         self.assertEqual(args["fix loop #2"]["skillsDir"], SKILLS)
 
     def test_a_run_without_an_absolute_skills_dir_stops_before_any_work(self):
@@ -865,9 +868,9 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertLess(order.index("review #2"), order.index("fix loop #2"))
         self.assertLess(order.index("fix loop #2"), order.index("run report"))
 
-    def test_the_round_cap_defaults_to_three_and_an_override_is_passed_through(self):
+    def test_the_round_cap_defaults_to_one_and_an_override_is_passed_through(self):
         r = run([ticket(2)])
-        self.assertEqual(self.loops(r)[0]["args"]["rounds"], 3)
+        self.assertEqual(self.loops(r)[0]["args"]["rounds"], 1)
         r = run([ticket(2)], maxFixRounds=5)
         self.assertEqual(self.loops(r)[0]["args"]["rounds"], 5)
 
@@ -881,6 +884,26 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertNotIn("waitRounds", self.loops(r)[0]["args"])
         r = run([ticket(2)], waitRounds=1)
         self.assertEqual(self.loops(r)[0]["args"]["waitRounds"], 1)
+
+    def test_null_wait_rounds_use_the_default(self):
+        r = run([ticket(2)], waitRounds=None)
+        self.assertIsNone(r["error"])
+        self.assertNotIn("waitRounds", self.loops(r)[0]["args"])
+
+    def test_snapshot_and_rebase_match_full_and_abbreviated_heads(self):
+        full = "abcdef1" + "0" * 33
+        for head, same in ((full[:7], True), (full, True), (full[:6], False), ("1234567", False)):
+            with self.subTest(head=head, step="snapshot"):
+                r = run([ticket(2)], overrides={"pr #2": {"number": 102, "url": "https://example.test/pr/2",
+                                                          "headSha": head, "base": "main", "decisions": [], "deviations": []},
+                                                "snapshot #2.1": {"headSha": full, "ci": "passed", "failingChecks": [], "deviations": []},
+                                                "fix loop #2": None})
+                self.assertEqual(by_ticket(r)[2]["ci"], "passed" if same else "unknown")
+            with self.subTest(head=head, step="stack"):
+                sync = {"rebases": [{"branch": "feat/3", "onto": "feat/2", "result": "rebased", "headSha": full}],
+                        "decisions": [], "deviations": []}
+                r = run([ticket(2), ticket(3, [2])], overrides={"fix loop #3": {"head": head}, "sync stack": sync})
+                self.assertEqual(by_ticket(r)[3]["status"], "clean" if same else "stack rebase not reviewed")
 
     def test_a_round_cap_that_is_not_a_whole_number_stops_before_any_work(self):
         for bad in (0, -1, 1.5, "3"):
@@ -1117,6 +1140,13 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(t["head"], "f2")
         self.assertEqual(t["openFindings"], [])
 
+    def test_ticket_report_names_pending_verification_from_the_fix_loop(self):
+        loop = {"stop": "verification pending", "ci": "passed", "head": "h1",
+                "verificationPending": ["automated review pending"]}
+        result = by_ticket(run([ticket(2)], overrides={"fix loop #2": loop}))[2]
+        self.assertEqual(result["status"], "stopped: verification pending")
+        self.assertEqual(result["fixLoop"]["verificationPending"], ["automated review pending"])
+
     def test_a_fix_loop_that_stops_early_is_not_clean(self):
         r = run([ticket(2)], overrides={"fix loop #2": {"stop": "audit failed", "rounds": []}})
         self.assertEqual(by_ticket(r)[2]["status"], "stopped: audit failed")
@@ -1169,11 +1199,11 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual(t.get("branch"), "feat/2", t)
         self.assertIn("fix loop #2", [c["label"] for c in self.loops(r)])
 
-    def test_a_wait_agent_that_throws_is_retried_like_one_that_returns_nothing(self):
-        # IT-F2: `if (!got) continue` never sees a throw.
-        r = run([ticket(2)], overrides={"wait #2.1": {"__throw": "agent stalled on all 6 attempts"}})
+    def test_an_interrupted_ci_read_leaves_no_followup_wait(self):
+        r = run([ticket(2)], overrides={"snapshot #2.1": {"__throw": "agent stalled on all 6 attempts"}})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait #2.1", "wait #2.2"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot #2.1"])
+        self.assertEqual(labels(r, "fix loop"), ["fix loop #2"])
         self.assertEqual(by_ticket(r)[2]["status"], "clean")
 
     def test_rerun_side_effect_agents_look_for_their_earlier_output(self):
@@ -1323,7 +1353,7 @@ class ImplementTicketsSkillTest(unittest.TestCase):
         self.assertIn("${CLAUDE_SKILL_DIR}/../review-fix-loop/workflows/review-fix-loop.js", text)
         self.assertTrue((SKILL_DIR.parent / "review-fix-loop" / "workflows" / "review-fix-loop.js").is_file())
         self.assertIn("`rounds <n>` sets `maxFixRounds`", text)
-        self.assertIn("default of 3", text[text.index("`rounds <n>` sets `maxFixRounds`"):])
+        self.assertIn("default of 1", text[text.index("`rounds <n>` sets `maxFixRounds`"):])
 
     def test_stops_without_a_spec_or_tickets(self):
         # With nobody present, a question is never answered: the missing input is a stop (ADR 0013).
@@ -1365,16 +1395,14 @@ class ImplementTicketsInSessionTest(unittest.TestCase):
     @unittest.skipUnless(NODE or os.environ.get("CI"), "node is not installed")
     def test_in_session_limits_match_the_default_workflow_run(self):
         ref = self.flat(self.REF)
-        limits = re.search(r"up to (\d+) waits of (\d+) minutes", ref)
-        self.assertIsNotNone(limits, "the CI step must give the wait count and duration")
-        wait_count, minutes = map(int, limits.groups())
+        self.assertIn("Read CI once on the current head", ref)
         pending = {"headSha": "b2", "ci": "pending", "failingChecks": [], "deviations": []}
         result = run([ticket(n) for n in range(2, 12)],
-                     overrides={f"wait #2.{n}": pending for n in range(1, wait_count + 2)})
+                     overrides={"snapshot #2.1": pending})
         self.assertIsNone(result["error"])
         self.assertIn(f"up to `agents` at once ({result['peak']} by default)", ref)
-        self.assertEqual(len(labels(result, "wait #2.")), wait_count)
-        self.assertIn(f"Wait up to {minutes} minutes", prompt(result, "wait #2.1"))
+        self.assertEqual(labels(result, "snapshot #2."), ["snapshot #2.1"])
+        self.assertIn("Read CI once on the current head", prompt(result, "snapshot #2.1"))
         self.assertEqual(result["loopsPeak"], 1)
         self.assertIn("Run one fix loop at a time", ref)
 

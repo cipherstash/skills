@@ -2,6 +2,27 @@
 
 release-please writes an entry here for each release. The entries for releases before it ran hold only the upgrade notes that used to be in the README.
 
+## [0.32.0](https://github.com/cipherstash/skills/compare/v0.31.0...v0.32.0) (2026-12-11)
+
+
+### Features
+
+* **check-guides:** generate Go and TypeScript guides from shared policy ([#393](https://github.com/cipherstash/skills/issues/393)) ([1b8c591](https://github.com/cipherstash/skills/commit/1b8c591e5166c47eec04fc01e61955827858b668))
+* **plugin:** release the Rust skills and remove the bundled rust-engineer ([#298](https://github.com/cipherstash/skills/issues/298)) ([69c8cb5](https://github.com/cipherstash/skills/commit/69c8cb57b32f3d6e382caddacfae12e4142885b2))
+* **review-fix-loop:** compose the loop from the published review skills ([#392](https://github.com/cipherstash/skills/issues/392)) ([c4bf716](https://github.com/cipherstash/skills/commit/c4bf7165205fca28e0d94470d0e39b5e38df55fa))
+* **review-fix-loop:** the workflow script starts every audit and fix agent ([#373](https://github.com/cipherstash/skills/issues/373)) ([c7eeb4a](https://github.com/cipherstash/skills/commit/c7eeb4aafe57d68f933d2e528e2c5c7df2327e4a))
+* **rust-practices:** add the first slice with errors, unsafe and FFI, and the Rust check suite ([#294](https://github.com/cipherstash/skills/issues/294)) ([d4a8378](https://github.com/cipherstash/skills/commit/d4a8378b0908cb7c558befe28718714338fa5b12))
+* **rust-practices:** add the remaining references and fold in the three Rust skills ([#295](https://github.com/cipherstash/skills/issues/295)) ([c987e29](https://github.com/cipherstash/skills/commit/c987e29185846333f40fb8735fe05d80a6fc0510))
+* **rust-review:** add the first slice with error handling, unsafe and FFI, and a seeded-defect fixture ([#296](https://github.com/cipherstash/skills/issues/296)) ([cd21c47](https://github.com/cipherstash/skills/commit/cd21c475012948c06a479ad8066e1ce7d6c79ec3))
+* **rust-review:** review all eleven areas and compare CI with the check suite ([#297](https://github.com/cipherstash/skills/issues/297)) ([335c77b](https://github.com/cipherstash/skills/commit/335c77bfe5d67ba27034796742bc7b2edc7d5e7a))
+
+
+### Bug Fixes
+
+* **review-fix-loop:** clarify GitHub thread API paths ([#403](https://github.com/cipherstash/skills/issues/403)) ([655fe33](https://github.com/cipherstash/skills/commit/655fe337df3b0cf5552e17bea7958ff23fcf6671))
+* **review-fix-loop:** default to one pass and bound post-push waits ([#401](https://github.com/cipherstash/skills/issues/401)) ([5a3e9a7](https://github.com/cipherstash/skills/commit/5a3e9a7432f9a8da511b9edbc928d3d3463da667))
+* **skills:** standardize temporary file locations ([#375](https://github.com/cipherstash/skills/issues/375)) ([c136d42](https://github.com/cipherstash/skills/commit/c136d42f928e53dabc64f7327b9cf2db21cf3430))
+
 ## [0.31.0](https://github.com/cipherstash/skills/compare/v0.30.1...v0.31.0) (2026-12-09)
 
 

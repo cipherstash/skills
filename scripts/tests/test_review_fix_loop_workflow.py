@@ -1688,6 +1688,11 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertLess(final.index("add a changeset"), final.index("Run the done bar"))
         self.assertNotIn("do not run them again", final)
         self.assertEqual(r["out"]["rounds"][0]["fixed"], ["F1"])
+        # With deferred work, the intermediate merge must include the companion before its checks too.
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")),
+                 "group fix r1 g1": {**made, "deferred": ["F2"]}})
+        intermediate = prompt(r, "merge checks r1")
+        self.assertLess(intermediate.index("add a changeset"), intermediate.index("Run the done bar"))
         # The combine agent checks the commits it will push in either case.
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
         self.assertIn("Otherwise push the commits you just checked.", prompt(r, "fix r1"))

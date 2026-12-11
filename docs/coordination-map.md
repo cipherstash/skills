@@ -103,6 +103,8 @@ The script `review-fix-loop/workflows/review-fix-loop.js` coordinates, as its ow
 
 In the audit, the verify agents run at the same time, and a different agent checks the evidence behind each addressed and refuted verdict. A verdict whose evidence cites no head file:line goes back to a verify agent once first. In the fix step, a verify agent and a fix agent per group run side by side, and a different agent checks each refuted verdict. A deferred entry, or a refutation that cites no file:line, goes back to its group's verify agent once first. These retries run one at a time so each group sees files claimed by earlier groups. An entry still deferred then, and an entry a fix agent defers, go to one more group whose agents own every file. Its verify agent runs after the others, and its fix agent works on top of the other groups' merged fixes once their checks pass, followed by one more merge checks agent. The groups pass their work on through scratch branches. A verify agent that commits no red test leaves its group's scratch branch for the fix agent to make. A group whose fix breaks a check goes back to its fix agent once. A group whose repair fails, fixes nothing, or still breaks a check is left out of the push, and its findings need a person, as is a group that breaks a check once another group was repaired. A fix agent names any change the repository requires alongside its fix, such as a changeset, and the combine agent makes it before checking and pushing. When all groups finish without deferring or breaking a check, that agent merges, checks, commits and pushes in one worktree. Once the push goes through, the push agent deletes the scratch branches of the groups it pushed and keeps the others.
 
+After the audit, a resolve agent runs `review-resolve` on the threads it found addressed, when any may be resolved. A reply agent then runs `review-resolve`'s reply mode on the threads the audit refuted whose every comment is trusted, and starts only when there is one.
+
 ```mermaid
 flowchart TD
   RD["PR agent<br/>(reads the PR)"] --> TR["Trust agent<br/>(automated reviewers at the base)"]
@@ -119,8 +121,9 @@ flowchart TD
     A --> PV["Provenance agent<br/>(comment authors and failing checks, when needed)"]
     PV --> PM["Permissions agent<br/>(new comment authors, when needed)"]
     PM --> CM["Comments agent<br/>(text of trusted comments, when needed)"]
-    CM --> RS["Resolve agent<br/>(review-resolve, after a round that pushed)"]
-    RS --> FS
+    CM --> RS["Resolve agent<br/>(review-resolve on the addressed threads)"]
+    RS --> RY["Reply agent<br/>(review-resolve's reply mode, when a trusted<br/>refuted thread is left to answer)"]
+    RY --> FS
     subgraph Fix["Fix step"]
       FS["Setup agent, own worktree<br/>(review-fix's ledger.md and checks.md:<br/>ledger, groups and baseline)"] --> FV["Verify agent × group, own worktree<br/>(delegate brief, verify batch;<br/>red tests on the group's scratch branch)"]
       FV -->|deferred or refuted with no file:line, once| FV2["Verify agent again × group, own worktree"]

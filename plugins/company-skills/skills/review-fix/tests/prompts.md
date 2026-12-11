@@ -34,13 +34,17 @@
 - Asked to fix a PR's feedback with no audit report in the session, the skill runs review-audit first instead of reading PR comments itself.
 - Fixed entries from an audit report list their comment URLs in the report, and the report points to review-resolve for those threads once the fixes are pushed; no thread is resolved or replied to.
 - Findings are never passed in the skill's arguments: they are already in the conversation, or in a file whose path is the argument, so a long list cannot truncate the skill.
-- Every input finding lands in one ledger exactly once; a defect reported by two sources is one entry listing both, at the higher normalised severity.
+- Every input finding lands in one ledger exactly once; a defect reported by two sources is one entry listing both, at the higher normalised severity. A finding with no stated severity is minor.
 - The done bar runs on the untouched tree before any delegate starts, and its failures are recorded as the baseline; with a pull request open, only a completed CI run for the checked-out commit is added — a stale or in-progress run is not used.
 - The current branch is the PR head and a file named in the PR review already has edits. The skill stops, lists the file and branches, and reports that a clean tree lets it continue. A review of the working tree itself can proceed with those edits. Its commit handoff flags previously changed files touched by a fix.
 - Groups own disjoint file sets, including covering tests and every planned new test file; a delegate needing an unplanned file defers. A test file covering several groups belongs to none, so one shared integration suite does not pool every finding into one group.
 - At most three delegates run at once; delegates never stage, commit, or push. Without subagent support (e.g. Codex without them), the main agent works the groups in turn under the same rules.
 - Dispatch runs in two batches: every verify delegate (verdicts and red tests, no other edits) returns before any fix starts, so no red or refutation rests on a sibling's half-made edit.
 - Each delegate prompt is built from `references/delegate-brief.md`: entries verbatim, owned files, baseline failures, and the brief's rules and return format pasted unchanged — never ledger ids alone.
+- A verify delegate returns an entry `refuted`, citing a head line that does not show the claim's failure absent or impossible, such as a caller that passes a valid value where the claim is about another caller. Before the fix batch starts, the session reads the cited lines and turns the entry into `needs-decision`, its question naming the gap in the evidence. It is never reported `refuted`.
+- A verify delegate returns an entry `refuted`, citing the head line that makes the claim's failure impossible, such as a guard that rejects the input the claim needs. The session reads that line and reports the entry as a refuted finding with that evidence.
+- A verify delegate returns an entry `refuted` with no head file:line. The entry goes back to that delegate once; still without one, it ends `needs-decision`. No other refutation goes back to a delegate.
+- Without subagents, the same session verifies the entries and still checks each refutation's cited head lines, and the report says that check was not independent.
 - An entry deferred during the verify batch re-dispatches into verify, and no fix delegate starts until every entry has a verify verdict and none is deferred.
 - Severities from mixed scales (P0–P3, blocker/nit, CodeRabbit "nitpick") normalise to critical/major/minor with the original wording kept.
 - A confirmed behavioural finding gets a regression test that fails on its own assertion before the fix; a compile error is not accepted as red.

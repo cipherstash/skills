@@ -12,6 +12,8 @@ When Claude Code dispatches the slash command and the Workflow tool is available
 
 When the model selects this skill from a request, including a scheduled prompt containing the command as text, use the in-session path. Without the Workflow tool, as in Codex, use that path for the typed command too. Parse the arguments as step 2 says, then run the same phases from this session, as [references/in-session.md](references/in-session.md) says. Its output, rules and report are the workflow's. The steps below are for the Workflow tool.
 
+The repository's [coordination map](https://github.com/cipherstash/skills/blob/main/docs/coordination-map.md) shows which agents each route starts.
+
 1. Find the scripts. Both ship with the company-skills plugin, in this skill's directory and its sibling `review-fix-loop`:
    - `${CLAUDE_SKILL_DIR}/workflows/implement-tickets.js`, the script to start;
    - `${CLAUDE_SKILL_DIR}/../review-fix-loop/workflows/review-fix-loop.js`, the fix loop its Fix phase runs on each PR.
@@ -19,13 +21,14 @@ When the model selects this skill from a request, including a scheduled prompt c
    Claude Code fills in `${CLAUDE_SKILL_DIR}` with this skill's installed directory, which is also the "Base directory for this skill" shown when it loads. The staging command below uses only these installed scripts.
 2. Build `args` from the command's arguments:
    - `fixLoop` is always `<printed directory>/review-fix-loop.js` from step 3;
+   - `skillsDir` is always the absolute path of the company-skills skills directory: `${CLAUDE_SKILL_DIR}` without its last segment, `/implement-tickets`. The run passes it to each fix loop, whose agents read `review-audit`'s and `review-fix`'s files from it;
    - a bare number is `spec`;
    - `plan` sets `planOnly: true`;
    - `tickets 12,13` sets `tickets: [12, 13]`;
    - `base <branch>` sets `base`, the existing feature branch whose feature PR the run reuses;
    - `feature-branch off` sets `featureBranch: false`: a spec with more than one ticket gets no feature branch or feature PR, and the bottom ticket PR targets `main` and carries every `Closes` line (ADR 0016). Never pass it with `base <branch>`: the script stops and names both;
    - `rounds <n>` sets `maxFixRounds`, the fix loop's round cap on each PR. Leave it out for the default of 3, the fix loop's own;
-   - `agents <n>` sets `agents` as a number: how many agents run at once, with a default of 4. When what follows `agents` is not a number, pass it as the text typed, such as `"lots"`, and never correct it. When nothing follows `agents`, or another setting's keyword does, pass `""`, and parse that keyword as its own setting. Either way the script stops the run before any agent starts and names the bad value. The runtime's own cap still applies on top: it may run fewer agents than asked;
+   - `agents <n>` sets `agents` as a number: how many agents run at once, with a default of 4. When what follows `agents` is not a number, pass it as the text typed, such as `"lots"`, and never correct it. When nothing follows `agents`, or another setting's keyword does, pass `""`, and parse that keyword as its own setting. Either way the script stops the run before any agent starts and names the bad value. The runtime's own cap still applies on top: it may run fewer agents than asked. A nested fix loop's agents count toward `agents`: the script holds up to 4 of its slots for the loop's whole run, as many as are free when the loop starts, and passes the loop that number as its own `agents`;
 
    With no spec and no tickets, stop and say the run needs the spec issue number, and start nothing. Pass `args` as a JSON object, not a string.
 3. In the current working directory, run `sh "${CLAUDE_SKILL_DIR}/../review-fix-loop/scripts/stage-workflows.sh" implement-tickets`. It copies both installed scripts into one new private directory that Workflow can read and prints that directory's absolute path. If staging fails, stop and report the error. Set `args.fixLoop` to `<printed directory>/review-fix-loop.js`. Call Workflow with `scriptPath` set to `<printed directory>/implement-tickets.js` and `args`. Say in one line that it has started, and what it will build.

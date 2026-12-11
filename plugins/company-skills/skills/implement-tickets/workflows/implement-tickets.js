@@ -1,7 +1,7 @@
 export const meta = {
   name: 'implement-tickets',
   description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a wait for CI, then the review-fix-loop workflow on each PR, then a run report',
-  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
+  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, skillsDir, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
     { title: 'Feature PR', detail: 'with more than one ticket, the feature branch with an empty first commit, and its draft feature PR into the default branch, before any build' },
@@ -27,6 +27,8 @@ export const meta = {
 //                 The installed workflows/review-fix-loop.js is outside Workflow's readable directories.
 //                 The Fix phase runs it as a nested workflow on each PR, so every PR is fixed under the
 //                 fix loop's rules (ADR 0014).
+//   skillsDir     absolute path of the company-skills skills directory (required unless planOnly). Passed to
+//                 each fix loop, whose agents read review-audit's and review-fix's files from it.
 //   repo          owner/name (default: the repository of the working directory)
 //   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 3, as the fix loop's)
 //   waitRounds    times to wait for CI before the fix loop (default 3); also passed to the fix loop, when
@@ -60,6 +62,10 @@ if (!Number.isInteger(MAX_FIX_ROUNDS) || MAX_FIX_ROUNDS < 1) {
 if (!A.fixLoop && !A.planOnly) {
   throw new Error('implement-tickets needs args.fixLoop (the absolute path of the review-fix-loop.js that review-fix-loop\'s scripts/stage-workflows.sh staged)')
 }
+// The fix loop's agents read review-audit's and review-fix's files from the company-skills skills directory.
+if ((A.skillsDir != null || !A.planOnly) && !absolutePath(A.skillsDir)) {
+  throw new Error(`implement-tickets needs args.skillsDir to be the absolute path of the company-skills skills directory, not ${JSON.stringify(A.skillsDir)}`)
+}
 const WAIT_ROUNDS = A.waitRounds ?? 3
 // Checked here, before any build, as the fix loop checks it: a bad value would otherwise fail every PR's
 // fix loop after its build, review and wait had run.
@@ -73,29 +79,49 @@ if (A.agents != null && !(Number.isInteger(A.agents) && A.agents > 0)) {
   throw new Error(`implement-tickets needs args.agents to be a positive integer, not ${JSON.stringify(A.agents)}`)
 }
 const MAX_PARALLEL = A.agents ?? 4
-let active = 0
-const waiting = []
-function limit(fn) {
-  return new Promise((resolve, reject) => {
-    const start = () => {
-      active++
-      fn().then(resolve, reject).finally(() => {
-        active--
-        if (waiting.length) waiting.shift()()
-      })
+// slots(max) keeps a pool of max slots, given out first come, first served. take(fn, upTo) waits until a slot is
+// free, takes as many free slots as there are, up to upTo, calls fn with that number, and holds them until fn
+// settles. A request waiting at the head of the queue takes slots before any request behind it, so nothing
+// overtakes it. review-fix-loop keeps the same helper, and a test keeps the two copies the same.
+// A resume replays agent() calls in the order they started. Here each ticket's steps queue their agents as
+// that ticket's earlier steps finish, and a nested fix loop's agents start beside the builds, so the start
+// order follows the order agents finish and a resume can stop matching early. That is safe because each step
+// looks for its own earlier work first (ADR 0018), as SKILL.md tells the person.
+function slots(max) {
+  let free = max
+  const queue = []
+  const grant = () => {
+    while (queue.length && free > 0) {
+      const { upTo, start } = queue.shift()
+      const held = Math.min(free, upTo)
+      free -= held
+      start(held)
     }
-    if (active < MAX_PARALLEL) start()
-    else waiting.push(start)
+  }
+  return (fn, upTo = 1) => new Promise((resolve, reject) => {
+    queue.push({ upTo, start: held => {
+      new Promise(r => r(fn(held))).then(resolve, reject).finally(() => {
+        free += held
+        grant()
+      })
+    } })
+    grant()
   })
 }
-const run = (prompt, opts) => limit(() => agent(prompt, opts))
-// The fix loop runs its agents one after another, so a nested run holds one of the MAX_PARALLEL slots while it runs.
+const take = slots(MAX_PARALLEL)
+const run = (prompt, opts) => take(() => agent(prompt, opts))
+// A nested fix loop counts every agent it starts against MAX_PARALLEL (ADR 0025, point 5). A script can pass a
+// nested workflow only a number, fixed when it starts, so the fix loop waits until at least one slot is free,
+// takes as many free slots as it can, up to FIX_LOOP_AGENTS, passes the loop that number as args.agents, and
+// holds exactly those slots until the loop ends. FIX_LOOP_AGENTS is the smaller of the loop's own default and
+// MAX_PARALLEL.
 // Fix loops also run one at a time. Each fix step works in its own worktree, but every worktree shares the
 // clone's refs, and each loop's steps fetch from origin into them, so two loops at once could fail on each
 // other's ref locks.
+const FIX_LOOP_AGENTS = Math.min(4, MAX_PARALLEL)
 let fixLoops = Promise.resolve()
 const runFixLoop = loopArgs => {
-  const next = fixLoops.then(() => limit(() => workflow({ scriptPath: A.fixLoop }, loopArgs)))
+  const next = fixLoops.then(() => take(held => workflow({ scriptPath: A.fixLoop }, { ...loopArgs, agents: held }), FIX_LOOP_AGENTS))
   fixLoops = next.catch(() => {})
   return next
 }
@@ -810,7 +836,7 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
 
     // Fix: the fix loop works the PR's feedback through, round after round, under its own rules.
     // Always a URL: a bare number would be read against the checkout's repository, which may not be REPO.
-    const loopArgs = { pr: pr.url || `https://github.com/${REPO}/pull/${pr.number}`, rounds: MAX_FIX_ROUNDS }
+    const loopArgs = { pr: pr.url || `https://github.com/${REPO}/pull/${pr.number}`, skillsDir: A.skillsDir, rounds: MAX_FIX_ROUNDS }
     if (A.waitRounds !== undefined) loopArgs.waitRounds = A.waitRounds
     let loop = null
     try {

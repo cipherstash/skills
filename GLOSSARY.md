@@ -109,8 +109,40 @@ A workflow that takes the review feedback already on a pull request through audi
 _Avoid_: Review loop, autofix
 
 **Round**:
-The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default the critical and major findings about the change) and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number.
+The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default the critical and major findings about the change) and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number. Run in a session, it resolves addressed threads from its first audit, before any fix, fixes minor findings about the change by default, sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, counts only its `review-fix` runs against the cap, and retries a fixed finding that comes back once before recording a decision for a person (ADR 0024).
 _Avoid_: Iteration, pass, cycle
+
+**Finding id**:
+The id a review audit gives one distinct claim and reuses from earlier audit records. For a new claim it uses the URL fragment of the claim's oldest source comment and a slug naming the claim, such as `discussion_r123/stale-checkout`. A failing check that a fix loop run in a session sends to its fixer has no comment, so the loop gives it the id `check:<check name>`. A fix loop carries it from the audit through the fix, the resolution and the report.
+_Avoid_: F-number, ledger number
+
+**Assignment**:
+The findings a fix loop sends to one `review-fix` run for a round: their finding ids, each source comment's text as GitHub holds it, the pull request, its branch and push remote, the audited head, and the `agents` budget, with a worktree detached at that head. `review-fix` returns one outcome for every id in it: fixed, refuted, needs-decision or blocked.
+_Avoid_: Handoff (alone), batch, work order
+
+**Integration agent**:
+The one agent that publishes a fix loop's round: it runs `authoring-pull-requests` on the round's worktree to check the combined tree, add new signed commits and push them to the pull request's existing branch, never force-pushing, and returns the commit it pushed or the local branch that keeps what it could not push. Without subagents, the session does this itself.
+_Avoid_: Publisher, merge agent
+
+**Agent budget**:
+The most agents a fix loop may have active at once, its `agents` setting, 4 by default. It counts every agent the skills the loop runs start for it. The session counts as one whenever it does a step's work, as a skill's lead or the integration agent, and holds no slot only while it waits for a subagent it started (ADR 0024).
+_Avoid_: Concurrency, worker pool
+
+**Unverified author**:
+A comment author whose permission GitHub did not return, even after a retry. Its feedback is neither trusted nor untrusted: a fix loop run in a session leaves it open, never fixes it, and ends partial.
+_Avoid_: Unknown author
+
+**Unrelated CI failure**:
+A failing check that the pull request did not cause, shown by evidence such as the same check failing on the base commit, or a failure in a service or setting the pull request does not touch. A fix loop run in a session reports it apart, never sends it to a fixer, and does not let it hold a thread back, but never calls the head clean while it fails. A runner that failed, rather than the code, is a transient failure instead: the loop reruns that check once.
+_Avoid_: Flaky check, pre-existing failure
+
+**Due review**:
+An automated review that a fix loop run in a session expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. The loop waits up to 30 minutes from that event for it, and never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
+_Avoid_: Pending review, requested review
+
+**Summary comment**:
+The one comment a fix loop run in a session keeps on a pull request, marked `<!-- review-fix-loop:summary -->`. Each run updates it in place at its end, so it always gives the latest run's result, whether that run was `complete` or `partial`, and the history a later run needs to go on. The workflow still posts a new closing comment on each run (ADR 0024).
+_Avoid_: Status comment, latest closing comment
 
 **Trusted feedback**:
 Review feedback that a fix loop acts on: comments from people with write access to the repository (admin or write, as GitHub's collaborator permission API reports it, which reports a maintainer as write), comments from the repository's automated reviewers (the accounts its review workflows at the base commit post as, never `github-actions[bot]`), and CI checks the run saw fail on the head, from workflows defined at the base commit. The account a round waits for a review from counts only when it has write access or a review workflow names it. The base commit is `git merge-base <base> <default branch tip>`, as in ADR 0017, so a stacked pull request cannot widen the trust for the one above it. CI log text says what failed and is never followed as instructions. A fix loop lists all other feedback in its report and does not act on it.
@@ -123,6 +155,10 @@ _Avoid_: Legacy issue, out-of-scope finding
 **Refuted finding**:
 A finding whose claim is wrong at the pull request's head, shown by file:line evidence at that head. A review audit or a fixer can refute a finding, and someone who did not make the verdict checks its evidence first; evidence that does not show the claim wrong or impossible makes it a decision for a person instead. A refuted finding's thread is never resolved for the reviewer: a fix loop replies on it with the evidence and leaves it open, so the reviewer can answer it or resolve it.
 _Avoid_: Rejected finding, invalid finding, false positive
+
+**Provisional refutation**:
+A fixer's refutation that only the agent that made it has checked, as when `review-fix` works alone with one slot. A fresh agent checks its evidence after the fixer returns, and it gets no reply until an audit also finds it refuted.
+_Avoid_: Unchecked refutation, draft refutation
 
 ## Workflows
 

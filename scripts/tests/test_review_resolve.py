@@ -74,6 +74,17 @@ class ReviewResolveTest(unittest.TestCase):
                 self.assertIn("--head", run)
                 self.assertIn("--api", run)
 
+    def test_every_script_run_passes_the_audits_fetch_time(self):
+        # Ticket #384: a reply posted after the audit read a thread keeps the thread open.
+        skill = (RESOLVE / "SKILL.md").read_text(encoding="utf-8")
+        runs = re.findall(r"`python3 [^`]*resolve_threads\.py[^`]*`", skill)
+        for run in runs:
+            with self.subTest(run=run):
+                self.assertIn("--since <report's fetched at>", run)
+        flat_skill = flat(skill)
+        self.assertIn("**Left open, new reply**", flat_skill)
+        self.assertIn("`new_reply`", flat_skill)
+
     def test_an_exit_1_with_no_json_is_a_stop_in_the_resolve_step(self):
         # The script exits 1 with empty stdout when it cannot read the head (F3 on PR #209).
         skill = flat((RESOLVE / "SKILL.md").read_text(encoding="utf-8"))
@@ -106,6 +117,19 @@ class ReviewResolveTest(unittest.TestCase):
         self.assertTrue(replies[0].startswith("`gh api --method POST repos/"), replies[0])
         self.assertIn("-F body=@", replies[0])
 
+    def test_a_refuted_thread_gets_one_reply_until_someone_else_comments(self):
+        # Ticket #386 (#347): an audit words its evidence differently each round, so a text match cannot stop
+        # a repeat reply. A marker with the entry's stable id does, and a newer comment from anyone else lets
+        # the next reply through.
+        skill = flat((RESOLVE / "SKILL.md").read_text(encoding="utf-8"))
+        step4 = skill[skill.index("4. **Reply"):skill.index("5. **Report.**")]
+        self.assertIn("<!-- review-resolve:refuted <entry id> -->", step4)
+        self.assertIn("gh api user --jq .login", step4)
+        self.assertIn("in_reply_to_id", step4)
+        self.assertIn("newer than", step4)
+        report = skill[skill.index("5. **Report.**"):]
+        self.assertIn("already replied", report)
+
     def test_readme_has_ask_rules_for_resolving(self):
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         self.assertIn("Bash(python3 *resolve_threads.py*)", readme)
@@ -129,6 +153,44 @@ class ReviewResolveTest(unittest.TestCase):
         # resolve_threads.py compares the report's head with the PR's (F2 on PR #209).
         audit = flat((AUDIT / "references" / "sections.md").read_text(encoding="utf-8"))
         self.assertRegex(audit, r"full `(pr\.)?headRefOid`|full sha")
+
+
+class ReviewAuditFindingRecordTest(unittest.TestCase):
+    """Ticket #384: a caller gets the audited head, stable ids, source links, provenance, scope, evidence and
+    every thread for each distinct claim."""
+
+    def setUp(self):
+        self.skill = flat((AUDIT / "SKILL.md").read_text(encoding="utf-8"))
+        self.collate = flat((AUDIT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.sections = flat((AUDIT / "references" / "sections.md").read_text(encoding="utf-8"))
+        self.brief = flat((AUDIT / "references" / "verify-brief.md").read_text(encoding="utf-8"))
+
+    def test_ids_are_stable_across_runs(self):
+        self.assertNotIn("(F1, F2, …)", self.collate)
+        self.assertIn("reuse the prior id", self.collate)
+        self.assertIn("Never key by position", self.collate)
+        self.assertIn("URL fragment", self.collate)
+
+    def test_permissions_are_read_when_the_request_asks_for_provenance(self):
+        self.assertIn("--permissions", self.skill)
+        self.assertIn("**Unverified authors**", self.sections)
+
+    def test_every_entry_carries_its_scope(self):
+        self.assertIn("`pre-existing`", self.brief)
+        self.assertIn("`change`", self.brief)
+        self.assertIn("scope", self.sections)
+
+    def test_the_report_opens_with_the_fetch_time(self):
+        self.assertIn("`fetchedAt`", self.sections)
+
+
+class ReviewAuditAgentBudgetTest(unittest.TestCase):
+    def test_keeps_its_verify_delegates_within_an_agent_limit_the_request_names(self):
+        # Ticket #386: a fix loop's budget covers the agents the skills it runs start, the audit's included.
+        skill = flat((AUDIT / "SKILL.md").read_text(encoding="utf-8"))
+        verify = skill[skill.index("4. **Verify.**"):skill.index("5. **Report.**")]
+        self.assertIn("agent limit", verify)
+        self.assertIn("never more than that many", verify)
 
 
 class OtherSkillsNameReviewResolveForResolvingTest(unittest.TestCase):

@@ -154,3 +154,5 @@
 - With nobody present and no separate fix agent available, the session resolves eligible addressed threads, leaves the findings needing edits open and reports partial. With a separate fix agent, it sends one trusted assignment and verifies the pushed head. A new regression stays open at the default cap.
 
 - In the session, CI passes 12 minutes after a push and its due review is still pending. The review has three minutes left. At the deadline the run reports partial. Interrupting the wait leaves no polling command.
+- With GraphQL available, the audit records `api: graphql` and thread node IDs. The resolver uses those IDs with `resolveReviewThread`. Permission checks and thread replies use REST.
+- When the proxy reports `GraphQL is not available`, the audit reads thread state from `ccr/review_threads` and records `api: rest`. The resolver posts to `ccr/comments/<id>/resolve` with the first comment’s numeric ID. If the filtered audit came from the other API, resolution stops with `api_mismatch` and leaves the threads open.

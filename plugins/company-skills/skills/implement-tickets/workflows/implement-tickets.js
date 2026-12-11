@@ -110,7 +110,7 @@ function slots(max) {
 }
 const take = slots(MAX_PARALLEL)
 const run = (prompt, opts) => take(() => agent(prompt, opts))
-// A nested fix loop counts every agent it starts against MAX_PARALLEL (ADR 0023, point 5). A script can pass a
+// A nested fix loop counts every agent it starts against MAX_PARALLEL (ADR 0025, point 5). A script can pass a
 // nested workflow only a number, fixed when it starts, so the fix loop waits until at least one slot is free,
 // takes as many free slots as it can, up to FIX_LOOP_AGENTS, passes the loop that number as args.agents, and
 // holds exactly those slots until the loop ends. FIX_LOOP_AGENTS is the smaller of the loop's own default and

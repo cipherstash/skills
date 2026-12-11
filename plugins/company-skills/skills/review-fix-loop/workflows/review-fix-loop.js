@@ -46,7 +46,7 @@ export const meta = {
 // the head commit detached or on a scratch branch made from it, so the person's checkout is never switched
 // and no worktree holds the head branch. fixStep() below says which agents the step starts.
 //
-// The audit starts its own agents (ADR 0023): a gather agent collates the feedback and splits it into
+// The audit starts its own agents (ADR 0025): a gather agent collates the feedback and splits it into
 // groups, one verify agent per group reads the head in its own worktree, detached at the commit the gather
 // agent read, and an agent that gave none of the verdicts checks the evidence behind each addressed and
 // refuted one. The tally, the `audit rN` agent, writes the report review-resolve reads and returns the
@@ -871,7 +871,7 @@ let pending = null
 // again, with nothing resolved until #200, does not send it back to review-fix.
 const settled = {}
 // ---------------------------------------------------------------------------
-// The fix step (#370). A workflow agent cannot start agents (ADR 0023), so the script starts each one:
+// The fix step (#370). A workflow agent cannot start agents (ADR 0025), so the script starts each one:
 //   baseline rN          review-fix's ledger, groups and baseline, on the head commit
 //   verdicts rN gK       one per group: verdicts and red tests, on the group's scratch branch
 //   refutation check rN  a different agent reads the head lines behind each refuted verdict
@@ -911,7 +911,7 @@ const stepFailed = (label, result) => {
   note(label, 'deviation', [result ? `The ${label} agent stopped: ${said(result.error)}` : `The ${label} agent failed.`])
   return true
 }
-// Every audit and fix-step agent's whole job is its own prompt: no workflow agent can start agents (ADR 0023).
+// Every audit and fix-step agent's whole job is its own prompt: no workflow agent can start agents (ADR 0025).
 const ONE_JOB = `This prompt is your whole job. Start no agent of your own, and do no other agent's part of this step. If the
 job cannot be done without another agent, stop and say why in "error": the run records that as a failed step.`
 // The fix step's groups own separate files, so their scratch branches merge cleanly unless the grouping was wrong.
@@ -1499,7 +1499,7 @@ const SHA = /^[0-9a-f]{7,40}$/i
 // commenters are checked: a thread is resolved only when its comment is trusted, and only when its fix
 // counts as fixed (ADR 0014): a fix this run pushed once CI on its commit passed, any other once CI on the
 // audited head passed.
-// The audit's agents (#369, ADR 0023). No agent runs review-audit whole: the script starts a gather agent,
+// The audit's agents (#369, ADR 0025). No agent runs review-audit whole: the script starts a gather agent,
 // one verify agent per group, an agent that checks the evidence behind each addressed and refuted verdict,
 // and the tally (the `audit rN` agent). Their prompts name review-audit's files by path.
 const REVIEW_AUDIT_FILE = file => skillFile('review-audit', file)

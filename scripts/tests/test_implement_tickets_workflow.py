@@ -895,7 +895,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
             self.assertEqual(r["calls"], [])
 
     def test_the_fix_loop_gets_the_smaller_of_its_default_and_the_agents_setting(self):
-        # ADR 0023 point 5: the parent passes the nested loop an agents number and holds that many slots.
+        # ADR 0025 point 5: the parent passes the nested loop an agents number and holds that many slots.
         for given, passed in ((None, 4), (2, 2), (1, 1), (4, 4), (12, 4)):
             with self.subTest(agents=given):
                 r = run([ticket(2)], **({} if given is None else {"agents": given}))

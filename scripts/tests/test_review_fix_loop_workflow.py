@@ -2158,7 +2158,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         for c in r["calls"]:
             text = " ".join(c["prompt"].split())
             with self.subTest(c["label"]):
-                # ADR 0023 point 4: prompts name the reference files, not a SKILL.md step by its number.
+                # ADR 0025 point 4: prompts name the reference files, not a SKILL.md step by its number.
                 self.assertNotIn("SKILL.md", text)
                 self.assertNotRegex(text, r"\bsteps? \d+ (\(|of\b)")
                 self.assertNotIn("with `company-skills:review-audit`", text)

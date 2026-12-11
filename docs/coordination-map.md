@@ -7,7 +7,7 @@ A skill can run by two routes:
 - **Workflow route.** In Claude Code, a typed command starts a workflow script. The script is JavaScript that starts each workflow agent with `agent()`. A workflow agent cannot start agents of its own: it has no Agent tool. So in a workflow, only the script can run agents side by side.
 - **In-session route.** Without the Workflow tool, as in Codex, or when the model picks the skill, the session runs the steps. A session with the Agent tool can start delegates itself.
 
-[ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md) records that in a workflow, the script starts every agent. Spec [#367](https://github.com/cipherstash/skills/issues/367) brought `review-fix-loop` in line with it.
+[ADR 0025](adr/0025-in-a-workflow-the-script-starts-every-agent.md) records that in a workflow, the script starts every agent. Spec [#367](https://github.com/cipherstash/skills/issues/367) brought `review-fix-loop` in line with it.
 
 When a pull request changes which agents a coordinating skill starts, it updates that skill's diagram here, as [CONTRIBUTING.md](../CONTRIBUTING.md#contributing-skills) says.
 
@@ -33,7 +33,7 @@ When a pull request changes which agents a coordinating skill starts, it updates
 
 | Gap | Issue |
 | --- | --- |
-| implement-tickets' review is one agent that runs each review skill whole. It should run `review-pr`'s workflow script ([ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md)). | [#327](https://github.com/cipherstash/skills/issues/327) |
+| implement-tickets' review is one agent that runs each review skill whole. It should run `review-pr`'s workflow script ([ADR 0025](adr/0025-in-a-workflow-the-script-starts-every-agent.md)). | [#327](https://github.com/cipherstash/skills/issues/327) |
 
 ## implement-tickets
 
@@ -194,7 +194,7 @@ flowchart LR
 
 ## review-pr
 
-`review-pr` is planned in [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) and not built yet. [ADR 0023](adr/0023-in-a-workflow-the-script-starts-every-agent.md) amends that ADR so `review-pr` comes with a workflow script. Issue [#327](https://github.com/cipherstash/skills/issues/327) builds the script and runs it from implement-tickets. The diagram below is the planned workflow route. In a session, the session starts the same agents with the Agent tool.
+`review-pr` is planned in [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) and not built yet. [ADR 0025](adr/0025-in-a-workflow-the-script-starts-every-agent.md) amends that ADR so `review-pr` comes with a workflow script. Issue [#327](https://github.com/cipherstash/skills/issues/327) builds the script and runs it from implement-tickets. The diagram below is the planned workflow route. In a session, the session starts the same agents with the Agent tool.
 
 ```mermaid
 flowchart TD

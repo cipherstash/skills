@@ -1,6 +1,6 @@
 # One check suite policy for every language
 
-Status: accepted, 2026-11-26
+Status: accepted, 2026-11-26. Amended 2026-12-10: the Go and TypeScript practices check guides render their trigger wording from a shared include.
 
 The TypeScript, Python and Rust research reports each proposed rules for their check suites, and two of them disagreed. We settled the rules that apply to every language once, so each language's grill only picks its tools and versions:
 

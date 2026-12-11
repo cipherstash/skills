@@ -115,7 +115,7 @@ function canned(label, prompt) {
   // agent keeps every verdict it is given.
   if (label.startsWith('feedback gather')) {
     const entries = tallied(round(label)).map(([f]) => ({ id: f.id, sources: [f.key], text: 'claim ' + f.id }));
-    return { headSha: 'h' + (round(label) - 1), api: 'graphql', fetchedAt: '2026-12-10T04:05:06Z', groups: entries.length ? [{ entries }] : [], tallies: 'none',
+    return { headSha: 'h' + (round(label) - 1), api: 'graphql', fetchedAt: '2026-12-10T04:05:06Z', groups: entries.length ? [{ entries }] : [], tallies: 'none', reviews: [],
              decisions: [], deviations: [] };
   }
   if (label.startsWith('feedback verify')) {
@@ -172,7 +172,7 @@ function canned(label, prompt) {
              checks: [], worktree: '/repo/.claude/worktrees/fix-' + round(label), worktreeLeft: false,
              decisions: [], deviations: [] };
   }
-  if (label.startsWith('wait')) {
+  if (label.startsWith('snapshot')) {
     return { headSha: 'h' + round(label), draft: true, ci: 'passed', failingChecks: [], reviews: [], deviations: [] };
   }
   if (label.startsWith('resolve')) {
@@ -330,7 +330,7 @@ def audit(head, *unresolved, ci="passed", failing=None, addressed=(), needs_deci
 
 def gathered(head, *groups):
     """The audit's gather agent's result: each group a list of entry ids, each entry from comment k<id>."""
-    return {"headSha": head, "api": "graphql", "fetchedAt": "2026-12-10T04:05:06Z", "tallies": "none", "decisions": [], "deviations": [],
+    return {"headSha": head, "api": "graphql", "fetchedAt": "2026-12-10T04:05:06Z", "tallies": "none", "reviews": [], "decisions": [], "deviations": [],
             "groups": [{"entries": [{"id": id, "sources": [comment_key("k" + id)], "text": "claim " + id}
                                     for id in group]} for group in groups]}
 
@@ -401,10 +401,10 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_one_round_that_fixes_everything_then_stops(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "feedback verify r1 g1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "feedback gather r2", "audit r2",
+        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "feedback verify r1 g1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "snapshot r1", "feedback gather r2", "audit r2",
                                      "run report", "closing comment"])
         self.assertIn('"F1"', prompt(r, "fix r1"))
-        self.assertIn("head h1", prompt(r, "wait r1"))
+        self.assertIn("head h1", prompt(r, "snapshot r1"))
         self.assertEqual(r["out"]["stop"], "nothing open")
         self.assertEqual(r["out"]["head"], "h1")
         self.assertEqual(len(r["out"]["rounds"]), 1)
@@ -623,10 +623,10 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # wait says nothing about CI on the commit.
         none_now = waited("h1", ci="none", draft=True)
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": none_now,
+                 "snapshot r1": none_now,
                  "audit r2": audit("h1", ci="pending")})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         entry = r["out"]["rounds"][0]
         self.assertEqual(entry["fixed"], [])
         self.assertEqual(entry["pushedNotFixed"], ["F1"])
@@ -634,9 +634,9 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_no_check_runs_on_verification_leaves_ci_pending(self):
         # A pushed head with no registered check runs has no passing CI result.
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1", ci="none", draft=True),
+                 "snapshot r1": waited("h1", ci="none", draft=True),
                  "audit r2": audit("h1", ci="none")})
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         entry = r["out"]["rounds"][0]
         self.assertEqual(entry["fixed"], [])
         self.assertEqual(entry["pushedNotFixed"], ["F1"])
@@ -646,12 +646,12 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         fixed = {"headSha": "abcdef1", "pushed": True, "fixed": ["F1"], "refuted": [], "needsDecision": [],
                  "checks": [], "decisions": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "fix r1": fixed,
-                 "wait r1": waited(full, attestation(full)), "audit r2": audit(full)})
+                 "snapshot r1": waited(full, attestation(full)), "audit r2": audit(full)})
         self.assertIsNone(r["error"])
         entry = r["out"]["rounds"][0]
         self.assertEqual(entry["fixed"], ["F1"])
         self.assertEqual(entry["head"], full)
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         self.assertFalse(any("head moved" in t for t in texts(r)))
 
 
@@ -689,7 +689,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_ci_still_running_on_the_pushed_head_is_not_reported_clean(self):
         pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": pending,
+                 "snapshot r1": pending,
                  "audit r2": audit("h1", ci="pending")})
         self.assertIsNone(r["error"])
         self.assertEqual(r["out"]["stop"], "CI still running")
@@ -768,7 +768,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_waits_never_request_a_review(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
-        self.assertIn("do not request a review", prompt(r, "wait r1"))
+        self.assertIn("do not request a review", prompt(r, "snapshot r1"))
 
     def test_findings_pass_as_handoff_files_under_the_working_trees_scratch_folder(self):
         # #334: the fix step runs in its own worktree, and isolation refuses writes to the clone's .git.
@@ -804,7 +804,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"audit r1": audit("h0", finding("F1", "k1"))})
         models = {c["label"].split(" ")[0]: c["model"] for c in r["calls"]}
         self.assertEqual(models["audit"], "opus")
-        self.assertEqual(models["wait"], "haiku")
+        self.assertEqual(models["snapshot"], "haiku")
         for label in self.fix_step(r):
             self.assertEqual(next(c["model"] for c in r["calls"] if c["label"] == label), "opus", label)
         # ADR 0014: only the fix step's agents and the audit's verify agents run in their own worktrees, which
@@ -1035,10 +1035,10 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_ready_round_audits_once_the_attestation_for_the_new_head_arrives(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1", attestation("h1"))})
+                 "snapshot r1": waited("h1", attestation("h1"))})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "feedback verify r1 g1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "feedback gather r2", "audit r2", "run report", "closing comment"])
-        wait = prompt(r, "wait r1")
+        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "feedback verify r1 g1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "snapshot r1", "feedback gather r2", "audit r2", "run report", "closing comment"])
+        wait = prompt(r, "snapshot r1")
         self.assertIn("## Review attestation", wait)
         self.assertIn("head h1", wait)
         self.assertIn("review attestation for h1 arrived", prompt(r, "audit r2"))
@@ -1050,9 +1050,9 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                   attestation("h1", heading="Fixed in h1.", url="u-reply"),
                   attestation("h0", url="u-old-commit"))
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1", *others)})
+                 "snapshot r1": waited("h1", *others)})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         self.assertIsNone(r["out"]["rounds"][0]["review"])
         self.assertTrue(any("No review attestation for h1" in t for t in texts(r, "deviation")))
 
@@ -1061,49 +1061,105 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         pushed = {"headSha": head, "pushed": True, "fixed": ["F1"], "refuted": [], "needsDecision": [],
                   "checks": [], "decisions": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "fix r1": pushed,
-                 "wait r1": waited(head, attestation("abcdef1")), "audit r2": audit(head)})
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+                 "snapshot r1": waited(head, attestation("abcdef1")), "audit r2": audit(head)})
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         self.assertEqual(r["out"]["rounds"][0]["review"], "https://example.test/o/r/pull/7#review-1")
         # A prefix shorter than a short sha could name another commit.
         r = run({"audit r1": audit("h0", finding("F1", "k1")), "fix r1": pushed,
-                 "wait r1": waited(head, attestation("abc")),
+                 "snapshot r1": waited(head, attestation("abc")),
                  "audit r2": audit(head)})
         self.assertIsNone(r["out"]["rounds"][0]["review"])
 
     def test_pending_review_remains_partial_after_a_clean_final_audit(self):
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": waited("h1")})
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": waited("h1")})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         self.assertEqual(labels(r, "audit"), ["audit r1", "audit r2"])
         self.assertEqual(r["out"]["stop"], "verification pending")
         self.assertEqual(r["out"]["verificationPending"], ["automated review pending"])
         self.assertIn("Partial: automated review pending on h1", self.closing(r))
         self.assertNotIn("Nothing is open.", self.closing(r))
 
+    def test_no_registered_checks_settle_only_when_the_final_audit_verifies_none_apply(self):
+        passed = [{"command": "make test", "result": "passed"}]
+        for evidence, checks, stop in (
+            ({}, passed, "verification pending"), ({"ciApplicable": True}, passed, "verification pending"),
+            ({"ciApplicable": False}, passed, "nothing open"), ({"ciApplicable": False}, [], "verification pending"),
+            ({"ciApplicable": False}, [{"command": "make test", "result": "failed"}], "verification pending"),
+            ({"ciApplicable": False}, [{"command": "make test", "result": "not run"}], "verification pending"),
+        ):
+            with self.subTest(evidence=evidence, checks=checks):
+                r = run({"audit r1": audit("h0", finding("F1", "k1")),
+                         "fix r1": {"headSha": "h1", "pushed": True, "fixed": ["F1"], "refuted": [],
+                                    "needsDecision": [], "checks": checks, "decisions": [], "deviations": []},
+                         "snapshot r1": waited("h1", draft=True, ci="none"),
+                         "audit r2": {**audit("h1", ci="none"), **evidence}})
+                self.assertEqual(r["out"]["stop"], stop)
+                entry = r["out"]["rounds"][0]
+                self.assertEqual(entry["fixed"], [])
+                self.assertEqual(entry["pushedNotFixed"], ["F1"])
+
+    def test_final_audit_records_only_trusted_attestations_for_the_pushed_head(self):
+        for review, accepted in ((attestation("h1"), True), (attestation("h0"), False),
+                                 (attestation("h1", author="outsider"), False),
+                                 (attestation("h1", heading="Other review"), False)):
+            with self.subTest(review=review):
+                r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": waited("h1"),
+                         "feedback gather r2": {**gathered("h1"), "reviews": [review]}})
+                self.assertEqual(r["out"]["rounds"][0]["review"], review["url"] if accepted else None)
+                self.assertEqual(r["out"]["verificationPending"], [] if accepted else ["automated review pending"])
+
+    def test_attestation_in_audited_feedback_settles_unknown_or_disabled_push_review(self):
+        for eligibility in ("unknown", "disabled"):
+            with self.subTest(eligibility=eligibility):
+                review = attestation("h1")
+                r = run({"pr": {**self.READY_PR, "pushReview": eligibility},
+                         "audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": waited("h1"),
+                         "feedback gather r2": {**gathered("h1"), "reviews": [review]}})
+                self.assertEqual(r["out"]["rounds"][0]["review"], review["url"])
+                self.assertEqual(r["out"]["notReviewed"], [])
+
+    def test_one_status_read_has_no_wait_duration(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": waited("h1")})
+        for entry in (r["out"]["rounds"][0], r["out"]["notReviewed"][0]):
+            self.assertNotIn("waitedMinutes", entry)
+
+    def test_audit_notes_when_the_draft_state_could_not_be_read(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": None})
+        self.assertIn("draft state", prompt(r, "audit r2").split("Other agents gathered", 1)[1].lower())
+
+    def test_completed_audits_explain_pending_review_and_untrusted_ci_in_the_closing_lead(self):
+        pending = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": waited("h1")})
+        failing = run({"audit r1": {**audit("h0", ci="failed", failing=["planted"]), "outsideBase": ["planted"]}})
+        for r, stop in ((pending, "verification pending"), (failing, "CI failing, not trusted")):
+            with self.subTest(stop=stop):
+                self.assertEqual(r["out"]["stop"], stop)
+                self.assertNotIn("The run stopped early", self.closing(r))
+
     def test_an_attestation_from_another_account_does_not_count(self):
         # Anyone can submit a review on a public repository, and review-post writes the same heading.
         others = (attestation("h1", author="someone-else", url="u-person"),)
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1", *others)})
+                 "snapshot r1": waited("h1", *others)})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         self.assertIsNone(r["out"]["rounds"][0]["review"])
         self.assertTrue(any("No review attestation for h1" in t for t in texts(r, "deviation")))
         self.assertNotIn("The review attestation for h1 arrived", prompt(r, "audit r2"))
         self.assertEqual([n["why"] for n in r["out"]["notReviewed"]], ["no attestation"])
         # The wait names the reviewer's account, and the login's case does not matter.
-        self.assertIn("cipherstash-agent", prompt(r, "wait r1"))
+        self.assertIn("cipherstash-agent", prompt(r, "snapshot r1"))
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1", attestation("h1", author="CipherStash-Agent"))})
+                 "snapshot r1": waited("h1", attestation("h1", author="CipherStash-Agent"))})
         self.assertEqual(r["out"]["rounds"][0]["review"], "https://example.test/o/r/pull/7#review-1")
 
     def test_a_reviewer_override_changes_the_account_that_counts(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1", attestation("h1", author="other-bot"))}, reviewer="other-bot",
+                 "snapshot r1": waited("h1", attestation("h1", author="other-bot"))}, reviewer="other-bot",
                 review_agents=["other-bot"])
         self.assertIsNone(r["error"])
         self.assertEqual(r["out"]["rounds"][0]["review"], "https://example.test/o/r/pull/7#review-1")
-        self.assertIn("other-bot", prompt(r, "wait r1"))
+        self.assertIn("other-bot", prompt(r, "snapshot r1"))
         for bad in ("", 3, "@", " @ "):
             r = run(reviewer=bad)
             self.assertIn("args.reviewer", r["error"], bad)
@@ -1114,20 +1170,20 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         for given in ("@cipherstash-agent", " @cipherstash-agent "):
             with self.subTest(given=given):
                 r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                         "wait r1": waited("h1", attestation("h1"))}, reviewer=given)
+                         "snapshot r1": waited("h1", attestation("h1"))}, reviewer=given)
                 self.assertIsNone(r["error"])
-                self.assertEqual(labels(r, "wait"), ["wait r1"])
+                self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
                 self.assertEqual(r["out"]["rounds"][0]["review"], "https://example.test/o/r/pull/7#review-1")
                 self.assertEqual(r["out"]["reviewer"]["login"], "cipherstash-agent")
                 self.assertTrue(r["out"]["reviewer"]["trusted"])
-                self.assertNotIn("@cipherstash-agent", prompt(r, "wait r1"))
-                self.assertIn("the account cipherstash-agent,", prompt(r, "wait r1"))
+                self.assertNotIn("@cipherstash-agent", prompt(r, "snapshot r1"))
+                self.assertIn("the account cipherstash-agent,", prompt(r, "snapshot r1"))
 
     def test_a_pending_snapshot_never_starts_another_wait(self):
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": waited("h1", ci="pending"),
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": waited("h1", ci="pending"),
                  "audit r2": audit("h1", ci="pending")}, waitRounds=90)
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         self.assertEqual(r["out"]["verificationPending"], ["CI pending", "automated review pending"])
         self.assertIn("Partial: CI pending and automated review pending on h1", self.closing(r))
 
@@ -1135,16 +1191,16 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         for eligibility, pending in (("disabled", []), ("enabled", ["review eligibility unverified"])):
             with self.subTest(eligibility=eligibility):
                 r = run({"pr": {**self.READY_PR, "pushReview": eligibility},
-                         "audit r1": audit("h0", finding("F1", "k1")), "wait r1": None,
+                         "audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": None,
                          "audit r2": audit("h1")})
                 self.assertIsNone(r["error"])
                 self.assertEqual(r["out"]["verificationPending"], pending)
 
     def test_interrupted_status_read_leaves_no_poll_or_followup_wait(self):
-        r = run({"audit r1": audit("h0", finding("F1", "k1"))}, cancel_at="wait r1")
-        self.assertEqual(r["cancelled"], "wait r1")
-        self.assertEqual(labels(r)[-1], "wait r1")
-        text = prompt(r, "wait r1")
+        r = run({"audit r1": audit("h0", finding("F1", "k1"))}, cancel_at="snapshot r1")
+        self.assertEqual(r["cancelled"], "snapshot r1")
+        self.assertEqual(labels(r)[-1], "snapshot r1")
+        text = prompt(r, "snapshot r1")
         self.assertIn("Read once, in the foreground, and return immediately", text)
         self.assertNotIn("sleep 120", text)
         self.assertNotIn("until-loop", text)
@@ -1155,7 +1211,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         pending = waited("h1", ci="pending", draft=True)
         back = finding("F9", "k1")
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": pending,
+                 "snapshot r1": pending,
                  "audit r2": audit("h1", back, ci="pending")}, rounds=2)
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
@@ -1168,9 +1224,9 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("pushed but not fixed", prompt(r, "run report"))
 
     def test_a_draft_round_waits_for_ci_only_with_no_deviation_and_reports_the_fixes_not_reviewed(self):
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": waited("h1", draft=True)})
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": waited("h1", draft=True)})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         self.assertIsNone(r["out"]["rounds"][0]["review"])
         self.assertFalse(any("attestation" in t or "review" in t for t in texts(r, "deviation")))
         self.assertIn("is a draft, so h1 gets no automated review", prompt(r, "audit r2"))
@@ -1184,12 +1240,12 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                        "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False, "hasReviewer": False, "pushReview": "disabled", "canPush": True,
                        "workingRepo": "o/r", "headRepo": "o/r", "workTree": "/clone", "decisions": [], "deviations": []}
         r = run({"pr": no_reviewer, "audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1", draft=False)})
+                 "snapshot r1": waited("h1", draft=False)})
         self.assertIsNone(r["error"])
         # CI is known after one wait, so the round does not idle for an attestation that never comes.
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
-        self.assertIn("do not wait for a review", prompt(r, "wait r1"))
-        self.assertNotIn("## Review attestation", prompt(r, "wait r1"))
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
+        self.assertIn("do not wait for a review", prompt(r, "snapshot r1"))
+        self.assertNotIn("## Review attestation", prompt(r, "snapshot r1"))
         self.assertFalse(any("attestation" in t for t in texts(r, "deviation")))
         self.assertTrue(any("claude-review.yml" in t for t in texts(r, "decision")))
         self.assertEqual(r["out"]["rounds"][0]["fixed"], ["F1"])
@@ -1202,10 +1258,10 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             with self.subTest(eligibility=eligibility):
                 r = run({"pr": {**self.READY_PR, "pushReview": eligibility},
                          "audit r1": audit("h0", finding("F1", "k1")),
-                         "wait r1": waited("h1", draft=False)})
+                         "snapshot r1": waited("h1", draft=False)})
                 self.assertIsNone(r["error"])
-                self.assertEqual(labels(r, "wait"), ["wait r1"])
-                self.assertNotIn("/reviews --paginate", prompt(r, "wait r1"))
+                self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
+                self.assertNotIn("/reviews --paginate", prompt(r, "snapshot r1"))
                 self.assertEqual(r["out"]["rounds"][0]["fixed"], ["F1"])
                 self.assertEqual(r["out"]["notReviewed"], [
                     {"round": 1, "head": "h1", "fixes": ["F1"], "why": reason}])
@@ -1228,16 +1284,16 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_draft_that_waits_for_ci_does_not_wait_for_a_review(self):
         pending = waited("h1", draft=True, ci="pending")
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": pending})
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": pending})
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         self.assertFalse(any("attestation" in t for t in texts(r, "deviation")))
 
     def test_no_step_posts_a_review_request_or_a_review_comment_command(self):
         pending = waited("h1", ci="pending")
         scenarios = [
             run(self.new_finding_every_audit(5)),
-            run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": pending}),
-            run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": waited("h1", attestation("h1"))}),
+            run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": pending}),
+            run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": waited("h1", attestation("h1"))}),
         ]
         for r in scenarios:
             for c in r["calls"]:
@@ -1247,13 +1303,13 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                                     "requested_reviewers", "@cipherstash-agent", "@claude", "-X POST",
                                     "--method POST", "-f event=", "/ccr/"):
                         self.assertNotIn(command, text)
-                    if c["label"].startswith("wait"):
+                    if c["label"].startswith("snapshot"):
                         self.assertIn("do not request a review", text)
 
     def test_a_finding_whose_commit_still_has_ci_pending_is_not_reported_as_fixed(self):
         pending = waited("h1", ci="pending", draft=True)
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": pending,
+                 "snapshot r1": pending,
                  "audit r2": audit("h1", ci="pending")})
         self.assertIsNone(r["error"])
         entry = r["out"]["rounds"][0]
@@ -1267,7 +1323,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_fix_counts_once_the_next_audit_knows_ci_on_its_commit(self):
         pending = waited("h1", ci="pending", draft=True)
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": pending,
+                 "snapshot r1": pending,
                  "audit r2": audit("h1", ci="passed")})
         entry = r["out"]["rounds"][0]
         self.assertEqual(entry["fixed"], ["F1"])
@@ -1276,7 +1332,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_fix_whose_ci_failed_is_reported_as_pushed_ci_failed_not_fixed(self):
         # Decision D7: a fix whose CI failed is "pushed, CI failed", and the round goes on.
         failed = waited("h1", ci="failed", draft=True)
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": failed,
                  "audit r2": audit("h1", ci="failed", failing=["test"])}, rounds=1)
         self.assertIsNone(r["error"])
         entry = r["out"]["rounds"][0]
@@ -1291,7 +1347,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # D7: the fixes a round pushed that no review looked at include those whose CI failed, so the
         # report does not say the round pushed no fix.
         failed = waited("h1", ci="failed", draft=True)
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": failed,
                  "audit r2": audit("h1", ci="failed", failing=["test"])}, rounds=1)
         self.assertIsNone(r["error"])
         self.assertEqual(r["out"]["notReviewed"], [{"round": 1, "head": "h1", "fixes": ["F1"], "why": "draft"}])
@@ -1299,7 +1355,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_failing_check_after_a_fix_still_starts_the_next_round(self):
         failed = waited("h1", ci="failed", draft=True)
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": failed,
                  "audit r2": audit("h1", ci="failed", failing=["test"])}, rounds=2)
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
@@ -1309,7 +1365,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_fix_awaiting_ci_whose_ci_then_fails_is_not_counted_as_fixed(self):
         pending = waited("h1", ci="pending", draft=True)
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": pending,
+                 "snapshot r1": pending,
                  "audit r2": audit("h1", ci="failed", failing=["test"])}, rounds=1)
         entry = r["out"]["rounds"][0]
         self.assertEqual(entry["fixed"], [])
@@ -1321,7 +1377,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_fix_whose_ci_was_still_running_is_not_reported_as_ci_failed(self):
         pending = waited("h1", ci="pending", draft=True)
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": pending,
+                 "snapshot r1": pending,
                  "audit r2": audit("h1", ci="pending")})
         entry = r["out"]["rounds"][0]
         self.assertEqual(entry["pushedNotFixed"], ["F1"])
@@ -1332,7 +1388,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # A fix whose CI failed never counted as fixed (ADR 0014), so its finding coming back is fixed
         # again in the next round rather than stopping the run as one that came back.
         failed = waited("h1", ci="failed", draft=True)
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed,
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": failed,
                  "audit r2": audit("h1", finding("F9", "k1"), ci="failed", failing=["test"])}, rounds=2)
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
@@ -1344,8 +1400,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_only_one_status_read_while_ci_is_pending(self):
         pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": pending})
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": pending})
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
 
     def test_a_pull_request_the_run_cannot_push_to_stops_before_any_round(self):
         fork = {"number": 7, "url": "u", "repo": "o/r", "headBranch": "feat/x", "base": "main",
@@ -1841,7 +1897,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_fix_whose_ci_failed_is_not_counted_fixed(self):
         failed = {"headSha": "h1", "ci": "failed", "failingChecks": ["lint"], "deviations": []}
-        r = run({"audit r1": audit("h0", ci="failed", failing=["lint"]), "wait r1": failed,
+        r = run({"audit r1": audit("h0", ci="failed", failing=["lint"]), "snapshot r1": failed,
                  "audit r2": audit("h1", ci="failed", failing=["lint"]), "audit r3": audit("h2")}, rounds=2)
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
@@ -1872,7 +1928,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_wait_that_saw_another_head_is_not_ci_on_the_pushed_commit(self):
         moved = {"headSha": "h9", "ci": "passed", "failingChecks": [], "deviations": []}
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": moved,
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": moved,
                  "audit r2": audit("h9")})
         self.assertIsNone(r["error"])
         self.assertTrue(any("h9" in t for t in texts(r, "deviation")))
@@ -1881,12 +1937,12 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_a_ready_round_whose_head_moved_during_the_wait_does_not_wait_for_its_review(self):
         moved = waited("h9", attestation("h9"))
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": moved, "audit r2": audit("h9")})
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": moved, "audit r2": audit("h9")})
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
         self.assertIsNone(r["out"]["rounds"][0]["review"])
         self.assertFalse(any("No review attestation" in t for t in texts(r, "deviation")))
-        self.assertIn("The head moved from h1 to h9 during the wait", prompt(r, "audit r2"))
+        self.assertIn("The head moved from h1 to h9 during the status check", prompt(r, "audit r2"))
         self.assertEqual([n["why"] for n in r["out"]["notReviewed"]], ["head moved"])
 
     def test_needs_decision_is_kept_across_rounds(self):
@@ -1901,7 +1957,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_failing_ci_with_no_check_names_says_to_read_the_check_runs(self):
         failed = {"headSha": "h1", "ci": "failed", "failingChecks": [], "deviations": []}
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failed})
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": failed})
         audit2 = prompt(r, "audit r2")
         self.assertNotIn("on the head: .", audit2)
         self.assertIn("read its check runs to find which", audit2)
@@ -2202,8 +2258,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "audit r2": audit("h1", finding("F2", "k2"), addressed=[addressed("A1", "k1", "T1")]),
                  "audit r3": audit("h2", addressed=[addressed("A2", "k2", "T2")])}, rounds=2)
         self.assertIsNone(r["error"])
-        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "feedback verify r1 g1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "wait r1", "feedback gather r2",
-                                     "feedback verify r2 g1", "feedback check r2", "audit r2", "provenance r2", "comments r2", "resolve r2", *FIX_STEP(2), "wait r2",
+        self.assertEqual(labels(r), ["pr", "trust", "feedback gather r1", "feedback verify r1 g1", "audit r1", "provenance r1", "permissions r1", "comments r1", *FIX_STEP(1), "snapshot r1", "feedback gather r2",
+                                     "feedback verify r2 g1", "feedback check r2", "audit r2", "provenance r2", "comments r2", "resolve r2", *FIX_STEP(2), "snapshot r2",
                                      "feedback gather r3", "feedback verify r3 g1", "feedback check r3", "audit r3", "resolve r3", "run report",
                                      "closing comment"])
         dir = "/clone/.scratch/review-fix-loop/pr-7"
@@ -2387,7 +2443,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_pushed_fix_with_unknown_ci_after_a_failed_audit_is_not_listed_as_open(self):
         pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": pending, "audit r2": None})
+                 "snapshot r1": pending, "audit r2": None})
         self.assertIsNone(r["error"])
         self.assertIsNone(self.section(r, "Open"))
         self.assertTrue(any("claim F1" in line for line in self.section(r, "Pushed in h1")))
@@ -2395,7 +2451,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_closing_comment_for_ci_still_running_does_not_read_as_clean(self):
         pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": pending,
+                 "snapshot r1": pending,
                  "audit r2": audit("h1", ci="pending")})
         body = self.closing(r)
         self.assertNotIn("Nothing is open", body)
@@ -2407,7 +2463,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
                  "fix r1": {"pushed": True, "headSha": full, "fixed": ["F1"], "refuted": [], "needsDecision": [],
                             "checks": [], "decisions": [], "deviations": []},
-                 "wait r1": waited(full, draft=True),
+                 "snapshot r1": waited(full, draft=True),
                  "audit r2": audit("abcdef1", addressed=[addressed("A1", "k1", "T1")])})
         self.assertIsNone(r["error"])
         self.assertEqual(labels(r, "resolve"), ["resolve r2"])
@@ -2490,19 +2546,19 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         pending = {"headSha": "h1", "ci": "pending", "failingChecks": [], "deviations": []}
         with self.subTest("CI failed on the pushed commit"):
             r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                     "wait r1": waited("h1", draft=True, ci="failed"),
+                     "snapshot r1": waited("h1", draft=True, ci="failed"),
                      "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])})
             self.assertIsNone(r["error"])
             self.assertEqual(self.resolved_threads(r, 2), [])
             self.assertTrue(any("T1" in t and "not resolved" in t for t in texts(r, "deviation")))
         with self.subTest("CI still running on the pushed commit"):
             r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                     "wait r1": pending,
+                     "snapshot r1": pending,
                      "audit r2": audit("h1", ci="pending", addressed=[addressed("A1", "k1", "T1")])})
             self.assertEqual(self.resolved_threads(r, 2), [])
         with self.subTest("CI that passes by the audit counts the fix, then resolves its thread"):
             r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                     "wait r1": pending,
+                     "snapshot r1": pending,
                      "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])})
             self.assertEqual(self.resolved_threads(r, 2), ["T1"])
             self.assertIn('"thread": "T1", "fixingCommit": "h1", "fixedByThisRun": true', prompt(r, "resolve r2"))
@@ -2590,7 +2646,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         fix = {"headSha": "h1", "pushed": True, "fixed": ["F1"], "refuted": ["F2"], "needsDecision": [],
                "checks": [], "decisions": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "fix r1": fix,
-                 "wait r1": waited("h1", draft=True, ci="failed"), "audit r2": None})
+                 "snapshot r1": waited("h1", draft=True, ci="failed"), "audit r2": None})
         self.assertIsNone(r["error"])
         self.assertIsNone(self.section(r, "Open"))
         self.assertTrue(any("`F1`" in l for l in self.section(r, "Pushed in h1, which no audit checked, and CI on that commit failed")))
@@ -2870,12 +2926,12 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_a_ready_round_with_an_untrusted_reviewer_waits_for_ci_only(self):
         # The workflow records the trust decision and skips the review read.
         r = run({"audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1", attestation("h1", author="cipherstash-agnet"))},
+                 "snapshot r1": waited("h1", attestation("h1", author="cipherstash-agnet"))},
                 reviewer="cipherstash-agnet", permissions={"cipherstash-agnet": "read"})
         self.assertIsNone(r["error"])
         self.assertFalse(r["out"]["reviewer"]["trusted"])
-        self.assertEqual(labels(r, "wait"), ["wait r1"])
-        wait = prompt(r, "wait r1")
+        self.assertEqual(labels(r, "snapshot"), ["snapshot r1"])
+        wait = prompt(r, "snapshot r1")
         self.assertIn("do not wait for a review", wait)
         self.assertNotIn("/reviews --paginate", wait)
         self.assertNotIn("## Review attestation", wait)
@@ -2886,7 +2942,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(r["out"]["notReviewed"],
                          [{"round": 1, "head": "h1", "fixes": ["F1"], "why": "untrusted reviewer"}])
         report = prompt(r, "run report")
-        self.assertIn("no review was waited for because the reviewer account cipherstash-agnet is not trusted", report)
+        self.assertIn("the reviewer account cipherstash-agnet is not trusted", report)
 
     def test_a_failed_reviewer_permission_check_is_not_trusted_and_is_a_deviation(self):
         r = run({"permissions reviewer": None,
@@ -2926,19 +2982,19 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                 self.assertEqual([p["login"] for p in trust["trusted"] + trust["untrusted"]], ["alice"])
 
     def test_a_round_with_an_untrusted_reviewer_does_not_read_its_reviews(self):
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": waited("h1")},
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": waited("h1")},
                 reviewer="cipherstash-agnet", permissions={"cipherstash-agnet": "read"})
         self.assertIsNone(r["error"])
-        self.assertNotIn("pulls/7/reviews", prompt(r, "wait r1"))
+        self.assertNotIn("pulls/7/reviews", prompt(r, "snapshot r1"))
         r = run({"pr": {**self.READY_PR, "hasReviewer": False}, "audit r1": audit("h0", finding("F1", "k1")),
-                 "wait r1": waited("h1")})
-        self.assertNotIn("pulls/7/reviews", prompt(r, "wait r1"))
+                 "snapshot r1": waited("h1")})
+        self.assertNotIn("pulls/7/reviews", prompt(r, "snapshot r1"))
 
     def test_the_next_audit_and_the_report_give_the_same_reason_a_round_was_not_reviewed(self):
         # A wait that never read the draft state, with an untrusted reviewer: no review was waited for
         # because of the reviewer, whatever the draft state, and both places must say so.
         unread = {**waited("h1"), "draft": None}
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": unread},
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": unread},
                 reviewer="cipherstash-agnet", permissions={"cipherstash-agnet": "read"})
         self.assertIsNone(r["error"])
         self.assertIn("cipherstash-agnet, is not trusted, so h1 gets no automated review", prompt(r, "audit r2"))
@@ -3038,7 +3094,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         failing = {"headSha": "h1", "ci": "failed", "failingChecks": ["test"], "deviations": []}
         real = finding("C1", "ci:test", source="CI")
         fake = finding("C2", "ci:deploy", source="CI")
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failing,
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": failing,
                  "audit r2": audit("h1", real, fake, ci="failed", failing=["test"]),
                  "audit r3": audit("h2", fake, ci="passed")}, rounds=2)
         self.assertIsNone(r["error"])
@@ -3049,7 +3105,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_failing_ci_is_still_added_when_the_audit_only_lists_an_untrusted_ci_finding(self):
         failing = {"headSha": "h1", "ci": "failed", "failingChecks": ["test"], "deviations": []}
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failing,
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": failing,
                  "audit r2": audit("h1", finding("C2", "ci:deploy", source="CI"), ci="failed", failing=["test"])}, rounds=2)
         fix = prompt(r, "baseline r2")
         self.assertNotIn('"C2"', fix)
@@ -3103,7 +3159,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
 
     def test_failing_ci_is_not_trusted_when_github_could_not_be_read(self):
         failing = {"headSha": "h1", "ci": "failed", "failingChecks": ["test"], "deviations": []}
-        r = run({"audit r1": audit("h0", finding("F1", "k1")), "wait r1": failing,
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "snapshot r1": failing,
                  "audit r2": audit("h1", finding("C1", "ci:test", source="CI"), ci="failed", failing=["test"]),
                  "provenance r2": None})
         self.assertIsNone(r["error"])
@@ -3353,7 +3409,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                              "headRepo": "o/r", "headBranch": "feat/x", "base": "main", "baseSha": "b0", "headSha": "h0", "draft": False,
                              "hasReviewer": True, "pushReview": "enabled", "canPush": True, "workTree": "/clone", "decisions": [], "deviations": []},
                       "audit r1": audit("h0", finding("F1", "k1")),
-                      "wait r1": waited("h1", attestation("h1")),
+                      "snapshot r1": waited("h1", attestation("h1")),
                       "audit r2": audit("h1", addressed=[addressed("A1", "k1", "T1")])},
         }
         for name, overrides in scenarios.items():
@@ -3460,8 +3516,8 @@ MUTATIONS = [
      "else dropPending(!same ? ",
      "else confirmFixed(!same ? "),
     ("do not count a fix as fixed when the wait saw CI fail on its commit",
-     "else if (waited && waited.ci === 'failed') dropPending(",
-     "else if (waited && waited.ci === 'failed') confirmFixed("),
+     "else if (snapshotAfterPush && snapshotAfterPush.ci === 'failed') dropPending(",
+     "else if (snapshotAfterPush && snapshotAfterPush.ci === 'failed') confirmFixed("),
     ("do not count a fix as fixed when the run stopped before CI on it passed",
      "\ndropPending('the run stopped before CI",
      "\nconfirmFixed('the run stopped before CI"),

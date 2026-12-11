@@ -1,6 +1,6 @@
 # The fix loop composes the published review skills
 
-Status: accepted, 2026-12-10. Supersedes parts of [ADR 0014](0014-the-fix-loop-acts-only-on-trusted-feedback.md), as listed below. Spec #383: tickets #384 and #385 made it, and tickets #386, #387, #388 and #389 extended it.
+Status: accepted, 2026-12-10. Supersedes parts of [ADR 0014](0014-the-fix-loop-acts-only-on-trusted-feedback.md), as listed below. Spec #383: tickets #384 and #385 made it, and tickets #386, #387, #388 and #389 extended it. Amended 2026-12-11 for the [round defaults and opening resolution](#one-fix-pass-by-default-ticket-400) and [post-push waiting](#waiting-after-a-push-tickets-305-and-398).
 
 ADR 0014 made the fix loop audit, fix, push and wait in rounds, and resolve threads only after the audit of a commit it pushed. The loop also made its own decisions about each finding: it read comment authors and their permissions itself, gave findings keys of its own, and judged each thread's eligibility before review-resolve judged it again. Running the published skills one by one could then give a different outcome for the same pull request. Spec #383 has the loop compose `review-audit`, `review-fix` and `review-resolve` instead, and carry each finding through them.
 
@@ -30,7 +30,7 @@ This supersedes, for the session's route, ADR 0014's rules that review-resolve r
 
 ## Consequences
 
-`review-audit`'s fetch script gains `--permissions` and a fetch time, and `review-resolve`'s script gains `--since`, which reads each thread's replies before resolving it. A session run can now end partial. `review-fix` gains assignments and a `blocked` outcome, and `authoring-pull-requests` gains a path that adds commits to an open pull request's branch without rewriting it. A session run fixes more findings by default, so it is more likely to reach its round cap. The workflow still resolves only after its own pushes and still treats an unread author as untrusted; the skill says so where it describes the session's route.
+`review-audit`'s fetch script gains `--permissions` and a fetch time, and `review-resolve`'s script gains `--since`, which reads each thread's replies before resolving it. A session run can now end partial. `review-fix` gains assignments and a `blocked` outcome, and `authoring-pull-requests` gains a path that adds commits to an open pull request's branch without rewriting it. A session run fixes more findings by default, so it is more likely to reach its round cap. The workflow treats an unread author as untrusted. The [opening resolution amendment](#one-fix-pass-by-default-ticket-400) supersedes the original rule that the workflow resolved only after its own pushes.
 
 ## Refutations and the agent budget (ticket #386)
 
@@ -108,7 +108,7 @@ The workflow still posts a new closing comment on each run, so #308 stays open f
 
 ## One fix pass by default (ticket #400)
 
-Both routes allow one fix pass by default, include minor defects in the change and resolve eligible threads from the opening audit. Verification of the final pushed head uses no fix pass. In the session, a separate fix agent receives the trusted assignment. Without that agent the run reports the findings still open. This amends the earlier defaults and the session’s fix lead described above.
+Both routes allow one fix pass by default, include minor defects in the change and resolve eligible threads from the opening audit. Verification of the final pushed head uses no fix pass. In the session, a separate fix agent receives the trusted assignment. Without that agent the run reports the findings still open. This amends the earlier defaults, the workflow's resolution after its own pushes only, and the session's fix lead.
 
 ## Waiting after a push (tickets #305 and #398)
 

@@ -67,7 +67,7 @@ if ((A.skillsDir != null || !A.planOnly) && !absolutePath(A.skillsDir)) {
 }
 // Checked here, before any build, as the fix loop checks it: a bad value would otherwise fail every PR's
 // fix loop after its build, review and CI check had run.
-if (A.waitRounds !== undefined && (!Number.isInteger(A.waitRounds) || A.waitRounds < 1)) {
+if (A.waitRounds != null && (!Number.isInteger(A.waitRounds) || A.waitRounds < 1)) {
   throw new Error(`implement-tickets needs args.waitRounds to be a whole number of 1 or more, not ${JSON.stringify(A.waitRounds)}`)
 }
 
@@ -191,6 +191,13 @@ Rules for every step of this run:
 
 // The run never requests a review or waits for one (#225, ADR 0014). Its PRs stay drafts, a push to a draft
 // starts no automated review.
+
+const sameSha = (a, b) => {
+  const x = String(a || '').trim().toLowerCase(), y = String(b || '').trim().toLowerCase()
+  if (!x || !y) return false
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x]
+  return short === long || (short.length >= 7 && long.startsWith(short))
+}
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -333,7 +340,7 @@ const REVIEW_SCHEMA = {
   required: ['reviewedSha', 'skillsUsed', 'findings', 'handoffPath', 'limits', 'decisions', 'deviations'],
 }
 
-const WAIT_SCHEMA = {
+const SNAPSHOT_SCHEMA = {
   type: 'object',
   properties: {
     headSha: STR,
@@ -815,19 +822,19 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
     }
 
     // The fix loop reads CI again during its audit. Take one snapshot for the report in case that loop fails.
-    const snapshot = await tryRun(t.number, 'wait', `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
+    const snapshot = await tryRun(t.number, 'snapshot', `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
 Read CI once on the current head. Read the head SHA and its check runs with ordinary foreground gh api
 requests. Return the head, CI state and failing checks immediately, including when checks are still pending.
 Start no watcher, background command, timer or polling loop.`, {
-      label: `wait #${t.number}.1`, phase: 'Review', model: HAIKU, schema: WAIT_SCHEMA,
+      label: `snapshot #${t.number}.1`, phase: 'Review', model: HAIKU, schema: SNAPSHOT_SCHEMA,
     })
-    if (snapshot) note(t.number, 'wait', 'deviation', snapshot.deviations)
-    else note(t.number, 'wait', 'deviation', [`CI could not be read on ${head}; the fix loop checks it.`])
+    if (snapshot) note(t.number, 'snapshot', 'deviation', snapshot.deviations)
+    else note(t.number, 'snapshot', 'deviation', [`CI could not be read on ${head}; the fix loop checks it.`])
 
     // Fix: the fix loop works the PR's feedback through, round after round, under its own rules.
     // Always a URL: a bare number would be read against the checkout's repository, which may not be REPO.
     const loopArgs = { pr: pr.url || `https://github.com/${REPO}/pull/${pr.number}`, skillsDir: A.skillsDir, rounds: MAX_FIX_ROUNDS }
-    if (A.waitRounds !== undefined) loopArgs.waitRounds = A.waitRounds
+    if (A.waitRounds != null) loopArgs.waitRounds = A.waitRounds
     let loop = null
     try {
       loop = await runFixLoop(loopArgs)
@@ -838,7 +845,7 @@ Start no watcher, background command, timer or polling loop.`, {
     const criteriaOpen = build.criteria.filter(x => !x.met).map(x => x.criterion)
     if (!loop) {
       return {
-        ticket: t.number, status: 'not fixed', ci: snapshot && snapshot.headSha === head ? snapshot.ci : 'unknown',
+        ticket: t.number, status: 'not fixed', ci: snapshot && sameSha(snapshot.headSha, head) ? snapshot.ci : 'unknown',
         pr: pr.url, prNumber: pr.number, branch: o.branch, base: o.base, head, criteriaOpen, openFindings: [], fixLoop: null,
       }
     }
@@ -980,7 +987,7 @@ ${RELEASE}`, {
     for (const m of sync.rebases || []) {
       if (!m.headSha || m.result !== 'rebased') continue
       const r = results.find(x => x.branch && plainBranch(x.branch) === plainBranch(m.branch))
-      if (!r || r.head === m.headSha) continue
+      if (!r || sameSha(r.head, m.headSha)) continue
       r.head = m.headSha
       r.ci = 'unknown'
       if (r.status === 'clean') r.status = 'stack rebase not reviewed'

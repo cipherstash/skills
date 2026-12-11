@@ -65,6 +65,6 @@ The run report and the summary comment give three outcomes, each on its own:
 
 - **Feedback**: what is open, fixed, refuted, needs a decision or is unverified, as the other references say.
 - **CI** on the final head: `passed`, `not applicable, local checks passed`, `still running`, `failing, caused by the pull request`, `failing, unrelated`, `failing, not trusted`, `missing` or `merge conflict`, with the checks that were rerun.
-- **Review**: `reviewed`, with the reviewed head; `not expected`, with why (a draft, no review workflow, a reviewer not trusted, or a workflow that does not run on the event); `pending` when the host could only check once, or `timed out` at the deadline, with the minutes waited.
+- **Review**: `reviewed`, with the reviewed head; `not expected`, with why (a draft, no review workflow, a reviewer not trusted, or a workflow that does not run on the event); `unverified, eligibility unknown` when a required policy could not be read, `pending` when the host could only check once, or `timed out` at the deadline, with the minutes waited.
 
 The run's result is `complete` only when no feedback the run must work is open, CI is `passed` or `not applicable, local checks passed`, and the review is `reviewed` or `not expected`. Any other outcome makes it `partial`, even when the feedback is done, so a caller never takes the head as clean.

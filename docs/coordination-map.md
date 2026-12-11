@@ -49,7 +49,7 @@ flowchart TD
     B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent<br/>(opens or updates the draft PR)"]
     PR --> RV["Review agent<br/>runs code-review and the language review skills whole,<br/>one after another, with no delegates"]
     RV --> PO["Post agent<br/>(review-post)"]
-    PO --> W["CI snapshot on the head"]
+    PO --> W["Status agent reads CI on the head"]
     W --> FL[["workflow(): review-fix-loop<br/>one loop at a time, given agents j,<br/>keeps j slots (j = free slots, up to 4)"]]
   end
   T --> SY["Stack sync agent, own worktree<br/>(stacking-pull-requests, only with more than one PR)"]
@@ -67,7 +67,7 @@ flowchart TD
   subgraph T["Each ticket, at the same time as the others"]
     B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent"]
     PR --> RV[["workflow(): review-pr<br/>#327"]]
-    RV --> W["CI snapshot"]
+    RV --> W["Status agent reads CI"]
     W --> FL[["workflow(): review-fix-loop<br/>given agents j, keeps j slots"]]
   end
   T --> SY["Stack sync agent, own worktree"]
@@ -138,7 +138,7 @@ flowchart TD
       FM2 --> FC
       FM -->|push kept groups after repair| FC
     end
-    FC --> WT["One status read<br/>(CI and any due review)"]
+    FC --> WT["Status agent reads CI<br/>and any due review once"]
   end
   WT -->|next round| AG
   Round -->|stop| RR["Report agent (run-report)"]
@@ -148,7 +148,7 @@ Nested under implement-tickets, `review-fix-loop` is already one level down, so 
 
 ### review-fix-loop: in-session route
 
-The session coordinates the steps and gives the fix assignment to a separate agent, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). The run never has more than `agents` agents active (4 by default), counting those delegates, the session whenever it does a step's work, such as leading the audit, `review-fix`'s fix lead, the fresh audit agent that checks provisional refutations, and the integration agent, as the skill's `references/refutations.md` says.
+The session coordinates the steps and gives the fix assignment to a separate agent, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). The run never has more than `agents` agents active (4 by default), counting those delegates, the session when it leads the audit or does other step work, the separate fix agent leading `review-fix`, the fresh audit agent that checks provisional refutations, and the integration agent, as the skill's `references/refutations.md` says.
 
 ```mermaid
 flowchart TD

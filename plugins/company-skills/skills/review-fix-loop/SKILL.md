@@ -67,7 +67,7 @@ The run never requests a review: after a push, both routes check for review only
 
 In both the workflow and the session, the review helpers select GraphQL or the proxy's REST routes for threads. Pass the filtered report to `review-resolve` with its recorded API and IDs unchanged, then report the result as described in [Thread APIs](references/audit-and-resolution.md#thread-apis).
 
-Each round's fix step makes signed commits and runs `git push` to the pull request's head branch. The resolver resolves eligible threads. The loop posts the replies and writes the workflow's closing comment or the session's summary comment. The other steps run `gh` to read the pull request and its checks. The person's permission settings decide whether those commands may run, so an unattended run needs them allowed (ADR 0018). Otherwise the run can stop at a permission prompt or a refusal. A refused push ends the round, and the run report says why.
+Each round's fix step makes signed commits and runs `git push` to the pull request's head branch. The audit reads feedback with `python3 <review-audit dir>/scripts/pr_feedback.py`. The resolver checks the audited head and resolves eligible threads with `python3 <review-resolve dir>/scripts/resolve_threads.py`. The loop posts the replies and writes the workflow's closing comment or the session's summary comment. The other steps run `gh` to read the pull request and its checks. For an unattended run, allow these two Python scripts as well as the loop's Git and GitHub CLI commands (ADR 0018). Otherwise the run can stop at a permission prompt or a refusal. A refused push ends the round, and the run report says why.
 
 ## Where it works
 

@@ -280,7 +280,7 @@ class FoldedSkillsTest(unittest.TestCase):
                 fields = frontmatter(directory / "SKILL.md")
                 self.assertEqual(fields["name"], alias)
                 self.assertTrue(fields["description"].startswith("Deprecated alias for rust-practices"))
-                self.assertEqual(fields.get("disable-model-invocation"), "true")
+                self.assertNotEqual(fields.get("disable-model-invocation"), "true")
                 self.assertNotIn("user-invocable", fields)
                 body = (directory / "SKILL.md").read_text(encoding="utf-8")
                 self.assertIn("../rust-practices/SKILL.md", body)

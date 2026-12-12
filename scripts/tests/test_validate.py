@@ -546,6 +546,12 @@ class FrontmatterTests(RepositoryTreeTestCase):
                 self.write_frontmatter(frontmatter)
                 self.check_result(1, f"{self.SKILL}: frontmatter {key} is missing")
 
+    def test_deprecated_alias_can_be_loaded_by_a_routine(self):
+        self.write_frontmatter(
+            "name: plain-language\ndescription: Deprecated alias for replacement.\ndisable-model-invocation: true\n"
+        )
+        self.check_result(1, "deprecated aliases must allow Claude routines to invoke them by name")
+
     def test_optional_keys_must_have_their_types(self):
         for line, diagnostic in (
             ('user-invocable: "false"\n', "frontmatter user-invocable must be true or false"),

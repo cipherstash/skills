@@ -1,9 +1,10 @@
 # Behavior cases
 
-The alias sets `disable-model-invocation: true` (Claude Code) and `allow_implicit_invocation: false` (Codex), so it activates only when invoked by name and never competes with `rust-practices`.
+Claude Code uses the alias description to select it when requested by name. Codex sets `allow_implicit_invocation: false`.
 
 ## Should activate
 
+- A Claude routine calls the Skill tool with `company-skills:rust-sdk-dx` while the reviewed repository has a local `rust-sdk-dx` skill. The tool loads the company alias and follows its installed target.
 - `/rust-sdk-dx` alone. The agent reads `rust-practices`' `SKILL.md`, then ends the run by naming the missing Rust change in its final response. It does not inspect the project, suggest work, or ask a question.
 - `/rust-sdk-dx` with a request about a Rust library's public API, such as "add a builder for `Client`".
 - `$rust-sdk-dx` in Codex, with the same kind of request.

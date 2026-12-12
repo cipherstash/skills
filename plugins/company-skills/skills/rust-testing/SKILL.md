@@ -1,7 +1,6 @@
 ---
 name: rust-testing
-description: Deprecated alias for rust-practices, kept so existing explicit invocations keep working until a later release removes it. Applies rust-practices unchanged, starting from its testing references.
-disable-model-invocation: true
+description: Deprecated alias for rust-practices. Use only when a person or routine explicitly requests rust-testing by name.
 ---
 
 # rust-testing

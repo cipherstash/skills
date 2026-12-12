@@ -71,6 +71,11 @@ class WhatToPostTest(unittest.TestCase):
             "step 9 takes sources only from findings, so an empty postable set reaches review-post with none",
         )
 
+    def test_the_handoff_lists_the_skills_used_and_the_deviations_apart_from_the_findings(self):
+        # review-post prints both, but never in its Findings count. Step 9.1 finds the attestation by its Skills line.
+        self.assertRegex(step(9), r"- the skills used, [^;]*`Skills:` line: `review-pr` first")
+        self.assertRegex(step(9), r"- the deviations from step 8, [^.]*never counts as findings")
+
 
 class CrossCheckAtAnotherHeadTest(unittest.TestCase):
     def test_a_refutation_at_another_head_does_not_replace_the_verdict_at_the_pinned_head(self):

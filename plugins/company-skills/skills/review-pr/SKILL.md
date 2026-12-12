@@ -110,25 +110,29 @@ Count the raw findings and the outcomes. A finding with no outcome, or with two,
 
 With `report-only`, skip this step: the run makes no GitHub write.
 
-Otherwise post one comment review with an attestation, even with no findings. When the host is not github.com, add `--hostname <host>` at the end of each `gh api` call.
+Otherwise post one comment review with an attestation, even with no findings, and even when step 8's counts do not reconcile: then it posts the postable set, and the attestation lists each deviation. Use the host, owner, repo, and number from step 2 for every call, with `--hostname <host>` at the end of each `gh api` call when the host is not github.com.
 
-1. **Look for an earlier post.** Record the posting login, `gh api user --jq .login`, and list the pull request's reviews, `gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[] | {html_url, login: .user.login, state, body}'`. A review is this skill's own attestation of the pinned head when all of these hold:
-   - the posting login wrote it, and its state is not `PENDING`;
-   - its body has the heading `## Review attestation`;
-   - its `` Reviewed `<sha>` `` line names the pinned head, by at least its first 7 characters;
-   - its `Skills:` line names `review-pr`, alone or as `company-skills:review-pr`.
-
-   When such an attestation of the pinned head is already there, from an earlier try or a resume, post nothing more: record that review's URL and login as the run's, and go to step 10. A non-zero exit from either call is a stop with gh's error, because the run cannot rule out posting twice.
-2. **Write the handoff file** for review-post in the scratch directory. It holds:
+1. **Look for an earlier post.** Record the posting login, `gh api user --jq .login`. List the pull request's reviews to a file in the scratch directory with `gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews`, and run `python3 <skill dir>/scripts/find_attestation.py --reviewed <pinned head> --login <login> < <file>`. It looks for this skill's own attestation of the pinned head; its docstring says what counts. When such an attestation of the pinned head is already there, from an earlier try or a resume, post nothing more: record that review's URL and login as the run's, and the reuse as a decision, and go to step 10. A non-zero exit from any of these calls is a stop with its message, because the run cannot rule out posting twice.
+2. **Check the head.** Read the current head, `gh api repos/<owner>/<repo>/pulls/<number> --jq .head.sha`. A non-zero exit is a stop with gh's error.
+3. **Write the handoff file** for review-post in the scratch directory. It holds:
    - the reviewed commit, which is always the pinned head, even when the pull request's head has moved;
    - the postable set, or `No findings` when it is empty, with each finding's sources less the R ids (they are this run's ledger ids, not reviewers);
-   - the review's own sources, listed apart from the findings: for each reviewer that completed, its skill or command and its model, `unknown` when it named none. An empty postable set carries no source, and review-post posts a no-findings attestation only with one;
-   - the skills the review used, for the attestation's `Skills:` line: `review-pr` first, spelled that way so that step 9.1 finds the attestation on a retry, then each completed reviewer's skill or command;
-   - the deviations from step 8, each by id.
-3. **Run `company-skills:review-post`** on the pull request's URL with that file's path. In the same request, ask explicitly for its **summary-only attestation** of the pinned head if the pull request's head is not the pinned head, where review-post would otherwise stop. While the two match, it posts the findings inline and in its summary. When the head moved, it anchors the attestation to the current head, names the pinned head as reviewed, and lists the postable set as summary bullets. Record a moved head as a deviation that names both commits. When the head moves after review-post's own check, it stops without posting: record the stop and its reason, and do not run it again in this run.
+   - the **review's own sources**, listed apart from the findings: for each reviewer that completed, its skill or command and its model, `unknown` when it named none. An empty postable set carries no source, and review-post posts a no-findings attestation only with one;
+   - the **skills used**, which review-post prints on the attestation's `Skills:` line: `review-pr` first, written exactly as `review-pr` or `company-skills:review-pr`, so that step 9.1 finds the attestation on a retry, then each completed reviewer's skill or command;
+   - the **deviations** from step 8, which review-post prints in a section of their own and never counts as findings. Each names the finding's id and reviewer, and says that it has no outcome or which two it has, never what the finding claims.
+4. **Run `company-skills:review-post`** on the pull request's URL with that file's path:
+   - When the head is still the pinned head, it posts the findings inline and in its summary.
+   - When the head moved, ask review-post explicitly for its **summary-only attestation** of the pinned head: anchored to the current head, it names the pinned head as reviewed and lists the postable set as summary bullets. The findings stay in the run report. Never re-pin, and never name the new head as reviewed. Record a moved head as a deviation in the run report that names both commits. Once the review is posted, the head it moved to is the review's `commit_id`, read with `gh api repos/<owner>/<repo>/pulls/<number>/reviews/<review id> --jq .commit_id`, because the head can move again after step 9.2. If that read fails, or review-post stops, use the head review-post reported.
+
+   review-post reads the head itself in its Resolve step, and re-checks it just before it posts. What a move after step 9.2 does depends on when it happens:
+   - Before the Resolve step, with the summary-only attestation asked for: review-post posts it, anchored to the newer head.
+   - Before the Resolve step, without it: review-post stops without posting, because the reviewed commit is not the head.
+   - After the Resolve step: review-post stops without posting in both cases, as its `references/posting.md` says.
+
+   When review-post stops, record its stop and its reason in the report, and post nothing more: never run review-post a second time in the same run.
 
 Record the review's URL and the posting login. Completion: a review naming the pinned head as reviewed is posted or was already there, with its URL and login recorded, or the stop is recorded.
 
 ### 10. Report
 
-Write the report from [references/report.md](references/report.md) to the scratch directory, then run `company-skills:run-report` with it as the run's output, so the run's deviations are published with it. Remove every worktree the run made, and say which could not be removed, with its path. End with the report in the final message: the pinned base and head, the reviewers and their outcomes, the findings by outcome, the questions for a person, the deviations, and, when step 9 posted a review or found one already there, the reviewed commit, the review's URL, and the posting login. Completion: the final message carries the report and the run report's link or its publishing error.
+Write the report from [references/report.md](references/report.md) to the scratch directory, then run `company-skills:run-report` with it as the run's output, so the run's deviations are published with it. Remove every worktree the run made, and say which could not be removed, with its path. End with the report in the final message: the pinned base and head, the reviewers and their outcomes, the findings by outcome, the questions for a person, the deviations, and, when a review of the pinned commit exists, posted by this run or found at step 9.1, the reviewed commit, the review's URL, and the posting login. A caller reads these three to know which review is the run's. Completion: the final message carries the report and the run report's link or its publishing error.

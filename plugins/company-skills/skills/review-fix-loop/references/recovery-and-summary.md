@@ -50,7 +50,7 @@ Every write the run makes to a thread or the conversation carries a marker, so a
 - the reply on a refuted thread carries `review-resolve`'s own marker, `<!-- review-resolve:refuted <finding id> -->`;
 - the summary comment carries `<!-- review-fix-loop:summary -->`.
 
-Before it posts a reply, the run looks for one from this account with the same marker on that thread, and posts nothing when it is there and no one else has commented since. So a rerun sends only the replies and updates still owed, and never a second copy of one that landed.
+Before it posts a reply, the run looks for one from this account with the same marker on that thread, and posts nothing when it is there and neither the reviewer nor anyone with write access has commented since. So a rerun sends only the replies and updates still owed, and never a second copy of one that landed.
 
 ## Restarting a run
 

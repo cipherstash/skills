@@ -33,7 +33,7 @@ The run never asks a question, and behaves the same whether a person is present 
 
 Needs `git` with push access to the target repos, Python 3, the target ecosystem's toolchain (`cargo`, `pnpm`/`npm`/`yarn`/`bun`, `go`, `poetry`/`uv`), and the Linear connector's tools. Stop and report a missing Linear connector. An issue whose ecosystem toolchain is missing is **blocked**, with the missing tool named.
 
-Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when neither route is available or when the selected route refuses authentication or permission.
+Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when a step needs the GitHub API and neither route is available, or when the selected route refuses authentication or permission.
 
 For PRs, use `list_pull_requests`, `create_pull_request`, and `update_pull_request`. The CLI fallback uses the REST calls in steps 3, 4, and 7. Even a dry run needs PR history to choose the worktree safely.
 

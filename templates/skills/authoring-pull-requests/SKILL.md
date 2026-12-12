@@ -22,7 +22,18 @@ Invoking this skill is the request to commit, push, and open or update the pull 
 
 {% include "includes/github-write-route.md" %}
 
-Use `list_pull_requests` to find the branch's open PR, `create_pull_request` to open one, `update_pull_request` to edit it, and `add_issue_comment` to comment. The CLI equivalents are `gh pr list --head`, `gh pr create --draft`, `gh pr edit`, and `gh pr comment`. Use `git` for branches, commits, and pushes.
+Use `list_pull_requests` to find the branch's open PR, `create_pull_request` to open one, `update_pull_request` to edit it, and `add_issue_comment` to comment. Use `git` for branches, commits, and pushes.
+
+With the CLI, use these REST commands, which also work where the host refuses GraphQL:
+
+- Find the open PR: `gh api --method GET repos/<owner>/<repo>/pulls -f state=open -f 'head=<owner>:<branch>'`
+- Open a PR: `gh api --method POST repos/{owner}/{repo}/pulls -f 'title=<title>' -f 'head=<branch>' -f 'base=<base>' -F draft=true -F body=@-`
+- Edit a PR: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -f 'title=<title>' -F body=@-`
+- Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@-`
+
+In the command that opens a PR, keep `{owner}` and `{repo}` as written, so that host permission rules match it. `gh` fills them in from `GH_REPO`: export it first as the target `<owner>/<repo>`.
+
+A body goes in on standard input, from a heredoc with a quoted delimiter (`<<'EOF'`), so the shell leaves its backticks alone. REST cannot mark a draft ready: when the request asks for that, use `gh pr ready <number>`, and stop and report if the host refuses GraphQL.
 
 ## 1. Branch
 

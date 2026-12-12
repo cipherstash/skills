@@ -19,9 +19,17 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
-Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when neither route is available or when the selected route refuses authentication or permission.
+Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when a step needs the GitHub API and neither route is available, or when the selected route refuses authentication or permission.
 
-Use `search_issues`, `issue_read`, `get_label`, `issue_write`, and `add_issue_comment`. The CLI equivalents include `gh search issues`, `gh issue view`, `gh label list`, `gh issue create`, and `gh issue comment`.
+Use `search_issues`, `issue_read`, `get_label`, `issue_write`, and `add_issue_comment`. With the CLI, use these REST commands, which also work where the host refuses GraphQL:
+
+- Search: `gh api --method GET search/issues -f 'q=repo:<owner>/<repo> is:issue <symptom>'`
+- Read an issue: `gh api repos/<owner>/<repo>/issues/<number>`
+- Read the labels: `gh api --paginate 'repos/<owner>/<repo>/labels?per_page=100' --jq '.[].name'`
+- File an issue: `gh api --method POST repos/<owner>/<repo>/issues -f 'title=<title>' -f 'labels[]=<label>' -F body=@-`, with one `-f 'labels[]=<label>'` for each label
+- Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@-`
+
+A body goes in on standard input, from a heredoc with a quoted delimiter (`<<'EOF'`), so the shell leaves its backticks alone.
 
 ## Steps
 

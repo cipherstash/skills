@@ -535,6 +535,8 @@ def validate_frontmatter(path: Path, fields: dict, directory: str) -> None:
         fail(path, "description must be 1-1024 characters")
     elif not description.strip():
         fail(path, "description must not be blank")
+    elif description.startswith("Deprecated alias for ") and fields.get("disable-model-invocation") is True:
+        fail(path, "deprecated aliases must allow Claude routines to invoke them by name")
     if any(isinstance(value, str) and XML_TAG_RE.search(value) for value in (name, description)):
         fail(path, "name and description must not contain XML tags")
 

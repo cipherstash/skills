@@ -1,7 +1,6 @@
 ---
 name: rust-sdk-dx
-description: Deprecated alias for rust-practices, kept so existing explicit invocations keep working until a later release removes it. Applies rust-practices unchanged, starting from its API design and documentation references.
-disable-model-invocation: true
+description: Deprecated alias for rust-practices. Use only when a person or routine explicitly requests rust-sdk-dx by name.
 ---
 
 # rust-sdk-dx

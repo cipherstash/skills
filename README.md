@@ -218,6 +218,8 @@ Release 0.8.0 renamed three review skills. Use their new names from release 0.10
 
 Use `rust-practices` in place of the three retired Rust convention skills. Their old names remain available for one release. The first Company Skills release after the one that introduces `rust-practices` removes all three aliases.
 
+In Claude routine prompts, request `company-skills:rust-practices` by its full name. This selects the installed company skill even when the target repository has a skill with the same name.
+
 | Old name | New name | Notes |
 | --- | --- | --- |
 | `address-code-review` | `review-fix` | Same task |

@@ -1,9 +1,10 @@
 # Behavior cases
 
-The alias sets `disable-model-invocation: true` (Claude Code) and `allow_implicit_invocation: false` (Codex), so it activates only when invoked by name and never competes with `rust-practices`.
+Claude Code uses the alias description to select it when requested by name. Codex sets `allow_implicit_invocation: false`.
 
 ## Should activate
 
+- A Claude routine calls the Skill tool with `company-skills:rust-security` while the reviewed repository has a local `rust-security` skill. The tool loads the company alias and follows its installed target.
 - `/rust-security` alone. The agent reads `rust-practices`' `SKILL.md`, then ends the run by naming the missing Rust change in its final response. It does not inspect the project, suggest work, or ask a question.
 - `/rust-security` with a request about Rust code that handles secrets, such as "stop the session token showing up in our logs".
 - `$rust-security` in Codex, with the same kind of request.

@@ -328,7 +328,7 @@ Check the rendered diff before you open the pull request. It shows what each ski
 Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them, and [ADR 0022](docs/adr/0022-releases-are-made-by-release-please.md) adds the title and release version checks. [ADR 0023](docs/adr/0023-check-generated-guides-and-their-links.md) adds freshness and explains how links in templates are checked. Each check below names the tool that runs it.
 
 - **Generated guides**: each [generated guide](#generated-guides) matches what its template renders, and no generated guide is left without its template. `scripts/build_guides.py --check` runs it, before `scripts/validate.py`.
-- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves, except guide entry points under `templates/skills/` and the shared trigger include. The link check reads their rendered guides instead. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
+- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves, except guide entry points under `templates/skills/` and the shared includes that rendered guides use. The link check reads their rendered guides instead. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys. `scripts/validate.py` runs it.
 - **Pull request title**: a pull request title follows Conventional Commits, because release-please reads it from the squash-merge commit. `scripts/check_pr_title.py` runs it.
 - **Release version**: a pull request into `main` leaves the version in every plugin manifest at `main`'s, unless it is the Release PR, whose branch starts with `release-please--`. `scripts/check_release_version.py` runs it.
@@ -340,7 +340,7 @@ The link and anchor check runs remark-validate-links at the versions in `package
 
 ```sh
 npm ci
-git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' ':(exclude)templates/includes/github-write-route.md' ':(exclude)templates/includes/review-pr-lookup.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
 
 Keep ordinary Markdown and unused includes in the link check. If you add or retire a shared include, update the workflow path list and the command above so only includes used by rendered guides are excluded.

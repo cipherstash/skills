@@ -3,6 +3,8 @@ name: authoring-pull-requests
 description: "Takes finished work from the working tree to a draft pull request on a CipherStash GitHub repository: branch, signed commits, the repository's own checks, and a plain-language PR body. Use when committing work, opening or updating a pull request, adding a fix loop's commits to an open pull request's branch, writing a PR title or body, re-signing or rebasing a branch with an open PR, or asked to ship work or push it up for review. Not for fixing or auditing review findings (review-fix, review-audit), filing GitHub issues (filing-github-issues), or a stack of pull requests that each need the one below (stacking-pull-requests)."
 ---
 
+<!-- Generated from templates/skills/authoring-pull-requests/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # authoring-pull-requests
 
 Turn finished work into a branch, signed commits, and a draft pull request a reviewer new to CipherStash can follow. These are company-wide rules. A repository's own checklist adds to them; it never loosens them.
@@ -20,7 +22,9 @@ Invoking this skill is the request to commit, push, and open or update the pull 
 
 ## Tools
 
-Use the GitHub MCP server's tools for every GitHub API step: `list_pull_requests` (find an open PR for the branch), `create_pull_request`, `update_pull_request`, and `add_issue_comment` (comment on a PR). Only when the host has no GitHub MCP server, fall back to the `gh` CLI (`gh pr list --head`, `gh pr create --draft`, `gh pr edit`, `gh pr comment`) and say in the report that you did. Use `git` for branches, commits, and pushes.
+Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when neither route is available or when the selected route refuses authentication or permission.
+
+Use `list_pull_requests` to find the branch's open PR, `create_pull_request` to open one, `update_pull_request` to edit it, and `add_issue_comment` to comment. The CLI equivalents are `gh pr list --head`, `gh pr create --draft`, `gh pr edit`, and `gh pr comment`. Use `git` for branches, commits, and pushes.
 
 ## 1. Branch
 

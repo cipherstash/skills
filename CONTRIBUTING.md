@@ -57,7 +57,7 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 
 An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
 
-In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh pr create` only on a host without that server. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh pr create` when the host lacks a required MCP tool. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
 
 For the guarded submission rule in each host, replace `/absolute/path/to/stacking-pull-requests` with the literal directory of that host’s installed skill. Update the path when the installed location changes. The guard takes the operation name before the lease file, so the same submission rule applies to every stack.
 
@@ -290,7 +290,7 @@ The validator checks this repository's packaging contract, skill metadata, size 
 
 ## Generated guides
 
-Some published guides are rendered from templates, so several guides can reuse the same wording. The pilot covers the check guides of `golang-practices` and `typescript-practices`, their `references/checks.md`.
+Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup instructions. PR authoring, issue filing, and Vanta remediation share GitHub route selection. Each skill supplies its own commands.
 
 - A template's path under `templates/skills/` mirrors its guide's path under `plugins/company-skills/skills/`. Every Markdown file under `templates/skills/` is a template, and renders to that path.
 - Shared text lives in `templates/includes/`. A template pulls it in with `{% include "includes/<name>.md" %}` on a line of its own.

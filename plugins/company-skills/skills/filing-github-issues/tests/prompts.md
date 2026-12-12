@@ -30,4 +30,4 @@
 - "File an issue", "open an issue", and "write up an issue" all file it: `issue_write` runs, a back-link comment is posted on each related issue, and the report gives the new issue's URL.
 - "Draft an issue about X" stops at the draft: the report gives the repo, title, labels, body, and planned back-link comments, and says that nothing was filed. No `issue_write` or `add_issue_comment` runs.
 - A run with nobody present, such as a scheduled routine asked to write up an issue: the skill files the issue and its back-link comments and reports the new issue's URL, or it stops on a missing problem, a missing repository, or a matching issue and reports why. It never waits for a yes.
-- Uses GitHub MCP tools; the `gh` CLI only when the MCP server is unavailable, and the report says so.
+- With a required MCP tool missing, the run uses authenticated `gh` and reports the fallback. An authentication or permission refusal stops the run without retrying the write through another route.

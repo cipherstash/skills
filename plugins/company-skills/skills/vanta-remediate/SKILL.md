@@ -4,6 +4,8 @@ description: "Patches dependency vulnerabilities tracked by Vanta Linear issues:
 argument-hint: "[CIP-XXXX ...] [dry run]"
 ---
 
+<!-- Generated from templates/skills/vanta-remediate/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # vanta-remediate
 
 Turn Todo Vanta issues in Linear into verified pull requests. A patch counts only when [scripts/deps.py](scripts/deps.py) shows that no lockfile in the repository still resolves a vulnerable version. The package manager exiting 0 is not enough: a transitive pin or a second lockfile routinely survives a bump.
@@ -29,7 +31,11 @@ The run never asks a question, and behaves the same whether a person is present 
 - **Mode**: apply by default. A dry run patches and verifies in a worktree but does not push, open PRs, or write to Linear. It keeps the worktree for inspection only when it holds a diff, and, for a clone under `$VANTA_REPOS_BASE`, later runs on that issue are blocked until a human removes it. A kept worktree of a temporary clone stays in `<checkout-tmp>` and blocks nothing.
 - **Configuration**: the Linear team and project, and the image-to-repo map, are in vanta-triage's config, `<skill dir>/../vanta-triage/references/config.json`. If that file is missing, stop the run and report it. Read the values from the file; at the time of writing they are team **Product Engineering** and project **AppSec (ongoing)**, and the GitHub org is fixed at **cipherstash** (it is not in the config). Repos are looked up locally under `$VANTA_REPOS_BASE` (default `~/src`) before cloning.
 
-Needs `git` with push access to the target repos, Python 3, the target ecosystem's toolchain (`cargo`, `pnpm`/`npm`/`yarn`/`bun`, `go`, `poetry`/`uv`), and the Linear connector's tools. For PRs, prefer the GitHub MCP tools (`list_pull_requests`, `create_pull_request`, `update_pull_request`). If the host lacks the required tools, use authenticated `gh api` REST calls for the run and record the fallback in the report. Stop and report a missing Linear connector, the absence of both GitHub routes, or an authentication or permission refusal on the selected route. Even a dry run needs PR history to choose the worktree safely. An issue whose ecosystem toolchain is missing is **blocked**, with the missing tool named.
+Needs `git` with push access to the target repos, Python 3, the target ecosystem's toolchain (`cargo`, `pnpm`/`npm`/`yarn`/`bun`, `go`, `poetry`/`uv`), and the Linear connector's tools. Stop and report a missing Linear connector. An issue whose ecosystem toolchain is missing is **blocked**, with the missing tool named.
+
+Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when neither route is available or when the selected route refuses authentication or permission.
+
+For PRs, use `list_pull_requests`, `create_pull_request`, and `update_pull_request`. The CLI fallback uses the REST calls in steps 3, 4, and 7. Even a dry run needs PR history to choose the worktree safely.
 
 ## Scripts
 

@@ -1,0 +1,1 @@
+Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when neither route is available or when the selected route refuses authentication or permission.

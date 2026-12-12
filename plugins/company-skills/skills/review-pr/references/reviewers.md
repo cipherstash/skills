@@ -1,0 +1,43 @@
+# Reviewers
+
+Read this at step 4, to check which reviewers can run on this host, and at step 5, to write each reviewer's assignment. Paste a reviewer's assignment into the **Assignment** field of [reviewer-brief.md](reviewer-brief.md).
+
+## Who reviews what
+
+`scripts/select_reviewers.py` picks the reviewers from the changed paths, and its tables are the mapping: `correctness` and `spec` always, a language's reviewer for its source files and its manifests and lockfiles, and `security` for mapped security paths. Each reviewer runs in its own agent.
+
+| Reviewer | Claude Code | Codex |
+| --- | --- | --- |
+| `correctness` | the built-in `/code-review` command at level `medium` | the built-in `$review-agent` skill at medium reasoning effort |
+| `spec` | the standards and spec review below | the standards and spec review below |
+| `go` | the `golang-review` skill | the `golang-review` skill |
+| `typescript` | the `typescript-review` skill | the `typescript-review` skill |
+| `python` | `python-review` (not yet shipped) | `python-review` (not yet shipped) |
+| `rust` | the `rust-review` skill | the `rust-review` skill |
+| `security` | the built-in `/security-review` command | a second, separate `$review-agent` at medium reasoning effort, with the security assignment below |
+
+The security paths, listed in the script, are paths whose words name authentication, sessions, secrets, tokens, keys, permissions, or cryptography; `.github/workflows/` and `.github/actions/`; Dockerfiles and `.env` files; and dependency manifests and lockfiles. The scope agent can add a reviewer the paths did not pick, with a reason.
+
+`spec` uses the `mattpocock-skills:code-review` skill, which reviews against the repository's standards and the linked issue; when `mattpocock-skills:code-review` cannot be loaded on the host, the `spec` reviewer is unavailable and the report names it as a limit of the review. With no linked issue, the reviewer still checks the standards, and the report says no spec was checked.
+
+A language reviewer whose skill is not installed is unavailable in the same way. `python-review` is planned and does not ship yet, so today a Python change always lists its language reviewer as unavailable. Check that a skill is listed in the host's skills, or a command among its commands, before starting its reviewer.
+
+## Assignments
+
+Each assignment names the reviewer, what it runs, and its focus. Fill `<base>`, `<head>`, `<PR URL>`, and `<issue URLs>` (the linked issues, or "none linked") from step 2.
+
+- **correctness, Claude Code**: Run the built-in `/code-review` command as `/code-review medium <PR URL>`, from your worktree at `<head>`. Always pass `<PR URL>`: your worktree has no uncommitted changes, so without a target the command reviews an empty diff. Check that it reviewed `<head>`; a review of any other commit is a failed assignment. The command may start review agents of its own. If it cannot, because you cannot start agents, or it ends without a review, return a failed assignment saying why in `limits`, never an empty `findings` list. Report its findings as it gave them, with its severities. The command may compare with another base, such as the default branch, so check each finding against `git diff <base>...<head>`: drop one about lines the comparison does not change or make reachable, and list each dropped finding under `limits`.
+- **correctness, Codex**: Run the built-in `$review-agent` skill at medium reasoning effort on the change from `<base>` to `<head>`, in your worktree at `<head>`. Report its findings as it gave them, with its priorities.
+- **spec**: Run `mattpocock-skills:code-review` on the change from `<base>` to `<head>`; if `mattpocock-skills:code-review` cannot be loaded, return no findings and a limit saying so. Its spec is the linked issues, `<issue URLs>`; read each with `gh`. Report both its standards and its spec findings.
+- **go**, **typescript**, **python**, **rust**: Run the `<lang>-review` skill on the change from `<base>` to `<head>`. Report its findings with its severities. Its verdict stays in its own report; quote it, but it approves or blocks nothing.
+- **security, Claude Code**: Run the built-in `/security-review` command on `<PR URL>`, from your worktree at `<head>`, and check that it reviewed `<head>`. If it cannot run its review, for the same reasons as the correctness reviewer's command, return a failed assignment saying why in `limits`, never an empty `findings` list. Report its findings with its severities. The command may compare with another base, such as the default branch, so check each finding against `git diff <base>...<head>`: drop one about lines the comparison does not change or make reachable, and list each dropped finding under `limits`.
+- **security, Codex**: Run the built-in `$review-agent` skill at medium reasoning effort on the change from `<base>` to `<head>`, with these instructions: review only for security. Look for injection, broken authentication or authorization, secrets in code or logs, unsafe cryptography, unsafe deserialization, path traversal, server-side request forgery, and changes to CI workflows or dependencies that widen what untrusted code can reach. Report each with a trigger an attacker controls. This is a separate agent from the correctness reviewer.
+- **an added reviewer**: the assignment of its row, plus the files and lines the scope agent named as the reason it was added. Pass the files and lines only, not the scope agent's wider reasoning.
+
+## Severities
+
+The ledger uses the Finding contract's severities, which every `<lang>-review` skill copies:
+
+- `critical`: the review traces a realistic trigger to severe harm outside the function's result: a crash in a common path, a security exposure, or wrong data that is stored or sent outside the program.
+- `major`: wrong behaviour under a concrete trigger. A dropped error, a data race, a deadlock, or a goroutine leak that grows with use is major, even when it yields a wrong result, unless the review shows it reaching critical harm.
+- `minor`: a bounded defect, or a broken rule with no demonstrated runtime consequence.

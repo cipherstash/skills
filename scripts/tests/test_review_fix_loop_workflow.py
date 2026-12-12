@@ -181,7 +181,7 @@ function canned(label, prompt) {
     return { resolved: threads, replied: threads, failed: [], decisions: [], deviations: [] };
   }
   if (label.startsWith('reply')) {
-    // review-resolve's reply mode: one reply posted on each thread of each entry the prompt lists.
+    // review-resolve, asked to reply to the refuted threads: one reply posted on each thread of each entry the prompt lists.
     const listed = JSON.parse((prompt.match(/Refuted threads to reply on:\n(\[[\s\S]*?\n\])/) || [])[1] || '[]');
     return { replies: listed.flatMap(e => e.threads.map(thread => ({ id: e.id, thread, result: 'posted' }))), decisions: [], deviations: [] };
   }
@@ -334,9 +334,13 @@ def audit(head, *unresolved, ci="passed", failing=None, addressed=(), needs_deci
             "deviations": []}
 
 
-def refuted_entry(id, key, *threads, evidence="the tally's words", author="alice", type="User"):
-    """A refuted entry as the tally lists it. The stub's GitHub gives its comment the author named here."""
-    return {"id": id, "key": comment_key(key), "threads": list(threads), "firstCommentIds": [f"c{t}" for t in threads],
+def refuted_entry(id, key, *threads, evidence="the tally's words", author="alice", type="User", first_comments=None):
+    """A refuted entry as the tally lists it. The stub's GitHub gives its comment the author named here.
+
+    Each thread's first comment is the one the key names, unless first_comments gives their ids.
+    """
+    first = [comment_key(key).rsplit("discussion_r", 1)[-1] for _ in threads] if first_comments is None else first_comments
+    return {"id": id, "key": comment_key(key), "threads": list(threads), "firstCommentIds": list(first),
             "evidence": evidence, "authors": [{"login": author, "type": type}]}
 
 
@@ -3412,7 +3416,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn('Return every entry whose checked verdict is refuted as "refuted"', tally)
         self.assertNotIn("Leave out only an entry whose checked verdict is refuted", tally)
         listed = r["out"]["refuted"]
-        self.assertEqual([(e["id"], e["threads"], e["firstCommentIds"]) for e in listed], [("F1", ["T1"], ["cT1"])])
+        self.assertEqual([(e["id"], e["threads"], e["firstCommentIds"]) for e in listed],
+                         [("F1", ["T1"], [ref_of("k1").removeprefix("discussion_r")])])
         # The evidence is the checked verdict's, never the tally's words.
         self.assertEqual(listed[0]["evidence"], "a.go:1")
         section = self.section(r, "Refuted, with evidence")
@@ -3530,6 +3535,169 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             self.assertEqual([e["id"] for e in r["out"]["refuted"]], ["F1"])
             self.assertNotIn('"T9"', prompt(r, "reply r1"))
             self.assertTrue(any("C1" in t and "no checked verdict" in t for t in texts(r, "deviation")), texts(r))
+
+    def test_a_later_gather_gets_the_earlier_entries_ids_so_a_reply_marker_still_matches(self):
+        # review-resolve's marker names the entry id, so a claim that gets a new id would get a second reply.
+        first = "discussion_r5/stale-checkout"
+        r = run({"audit r1": audit("h0", finding("F2", "k2"), refuted=[refuted_entry(first, "k1", "T1")]),
+                 "audit r2": audit("h1", refuted=[refuted_entry(first, "k1", "T1")])}, rounds=2)
+        self.assertIsNone(r["error"])
+        gather = prompt(r, "feedback gather r2")
+        self.assertIn(first, gather)
+        self.assertIn(comment_key("k1"), gather)
+
+    def test_a_reply_goes_only_to_a_thread_whose_first_comment_is_a_trusted_source_of_the_entry(self):
+        review = "https://example.test/o/r/pull/7#pullrequestreview-5"
+        others = {"pullrequestreview-5": {"login": "alice", "type": "User"}, "discussion_r999": {"login": "bob", "type": "User"}}
+        with self.subTest("an entry from a trusted review body, listed with an untrusted commenter's thread"):
+            r = run({"audit r1": audit("h0", refuted=[refuted_entry("F1", review, "T9", first_comments=["999"])])},
+                    comment_authors=others)
+            self.assertIsNone(r["error"])
+            self.assertEqual(labels(r, "reply"), [])
+        with self.subTest("an entry with its own trusted thread, listed with an untrusted commenter's thread too"):
+            own = ref_of("k1").removeprefix("discussion_r")
+            r = run({"audit r1": audit("h0", refuted=[refuted_entry("F1", "k1", "T1", "T9", first_comments=[own, "999"])])},
+                    comment_authors=others)
+            self.assertIsNone(r["error"])
+            self.assertIn('"T1"', prompt(r, "reply r1"))
+            self.assertNotIn('"T9"', prompt(r, "reply r1"))
+
+    def test_a_reply_is_confirmed_by_its_result_whatever_its_detail_says(self):
+        for result, detail, confirmed in (
+            ("posted", None, True), ("posted", "comment 99", True), ("posted", "comment 99; marker written", True),
+            ("already replied", None, True), ("already replied", "marker found", True),
+            ("failed", "HTTP 502", False), ("failed", "HTTP 502; posted on retry", False), ("not posted", "stale report", False),
+            (None, None, False),
+        ):
+            with self.subTest(result=result, detail=detail):
+                reply = {"id": "F1", "thread": "T1", "result": result, **({"detail": detail} if detail else {})}
+                r = run({"audit r1": audit("h0", refuted=[refuted_entry("F1", "k1", "T1")]),
+                         "reply r1": {"replies": [reply] if result else [], "decisions": [], "deviations": []}})
+                self.assertIsNone(r["error"])
+                unconfirmed = [t for t in texts(r, "deviation") if "was not confirmed" in t]
+                self.assertEqual(not unconfirmed, confirmed, unconfirmed)
+
+    def test_a_dispute_gives_the_audits_evidence_as_well_as_the_fixers(self):
+        listed = {**finding("F7", "k1"), "evidence": "b.go:9 still calls it with no guard"}
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                 "verdicts r1 g1": self.refuting("F1", evidence="a.go:3 returns before the call"),
+                 "audit r2": audit("h1", listed)}, rounds=3)
+        self.assertIsNone(r["error"])
+        question = next(d for d in r["out"]["needsDecision"] if d["id"] == "F7")["question"]
+        self.assertIn("a.go:3 returns before the call", question)
+        self.assertIn("b.go:9 still calls it with no guard", question)
+
+    def test_a_decision_a_later_audit_settles_no_longer_needs_a_person(self):
+        two_found = {"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS}
+        disputed = {**two_found, "verdicts r1 g1": self.refuting("F1"),
+                    "audit r2": audit("h1", finding("F7", "k1"), finding("F3", "k3"))}
+        left_by_fixer = {**two_found,
+                         "fix r1": {"headSha": "h1", "pushed": True, "fixed": ["F2"], "refuted": [], "needsDecision": ["F1"],
+                                    "checks": [], "decisions": [], "deviations": []},
+                         "audit r2": audit("h1", finding("F3", "k3"))}
+        asked = {"audit r1": audit("h0", finding("F2", "k2")),
+                 "audit r2": audit("h1", finding("F3", "k3"),
+                                   needs_decision=[{"id": "F7", "key": comment_key("k1"), "question": "Which is right?"}])}
+        settled = {"refuted": audit("h2", refuted=[refuted_entry("F7", "k1", "T1")]),
+                   "addressed": audit("h2", addressed=[addressed("F7", "k1", "T1")])}
+        for raised, overrides in (("a dispute", disputed), ("a fixer", left_by_fixer), ("an audit's question", asked)):
+            for outcome, final in settled.items():
+                with self.subTest(raised=raised, outcome=outcome):
+                    before = run({**overrides, "audit r3": None}, rounds=3)
+                    self.assertEqual([d["key"] for d in before["out"]["needsDecision"]], [comment_key("k1")])
+                    r = run({**overrides, "audit r3": final}, rounds=3)
+                    self.assertIsNone(r["error"])
+                    self.assertEqual(r["out"]["audited"], "h2")
+                    self.assertEqual(r["out"]["needsDecision"], [])
+                    self.assertIsNone(self.section(r, "Needs a person"))
+
+    def test_a_settled_finding_that_is_open_again_goes_to_one_place(self):
+        two_found = {"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS}
+        again = audit("h2", finding("F7", "k1"))
+        with self.subTest("left for a person, refuted by an audit, then open again: that person decides"):
+            r = run({**two_found,
+                     "fix r1": {"headSha": "h1", "pushed": True, "fixed": ["F2"], "refuted": [], "needsDecision": ["F1"],
+                                "checks": [], "decisions": [], "deviations": []},
+                     "audit r2": audit("h1", finding("F3", "k3"), refuted=[refuted_entry("F1", "k1", "T1")]),
+                     "audit r3": again}, rounds=4)
+            self.assertIsNone(r["error"])
+            self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
+            self.assertEqual([d["id"] for d in r["out"]["needsDecision"]], ["F7"])
+        with self.subTest("refuted by a fixer, found addressed, then open again: a fixer gets it"):
+            r = run({**two_found, "verdicts r1 g1": self.refuting("F1"),
+                     "audit r2": audit("h1", finding("F3", "k3"), addressed=[addressed("F1", "k1", "T1")]),
+                     "audit r3": again}, rounds=4)
+            self.assertIsNone(r["error"])
+            self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2", "fix r3"])
+            self.assertEqual(r["out"]["needsDecision"], [])
+        with self.subTest("asked about by an audit, then listed unresolved: it is open only"):
+            r = run({"audit r1": audit("h0", finding("F2", "k2"),
+                                       needs_decision=[{"id": "F7", "key": comment_key("k1"), "question": "Which is right?"}]),
+                     "audit r2": audit("h1", finding("F7", "k1"))})
+            self.assertIsNone(r["error"])
+            self.assertEqual([f["id"] for f in r["out"]["open"]], ["F7"])
+            self.assertEqual(r["out"]["needsDecision"], [])
+
+    def test_a_reply_posted_in_an_earlier_round_is_in_the_run_report(self):
+        r = run({"audit r1": audit("h0", finding("F2", "k2"), refuted=[refuted_entry("F1", "k1", "T1")]),
+                 "audit r2": audit("h1")}, rounds=2)
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "reply"), ["reply r1"])
+        self.assertIn("posted on T1", prompt(r, "run report"))
+
+    def test_a_held_thread_is_not_promised_a_reply_it_does_not_get(self):
+        mixed = {"audit r1": audit("h0", addressed=[addressed("A1", "k1", "T1")],
+                                   refuted=[refuted_entry("F1", "k2", "T1", author="bob")])}
+        r = run(mixed)
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "reply") + labels(r, "resolve"), [])
+        held = [t for t in texts(r, "decision") if "refuted another finding on the same thread" in t]
+        self.assertEqual(len(held), 1, texts(r))
+        self.assertNotIn("stays open with the refutation's reply", held[0])
+
+    def test_the_closing_comment_gives_each_refutations_sources_threads_trust_and_checker(self):
+        with self.subTest("refuted by the audit"):
+            found = gathered("h0", ["F1"])
+            found["groups"][0]["entries"][0]["sources"] = [comment_key("k1"), comment_key("k2")]
+            # With no reply agent's result, only the entry's own fields can name its thread.
+            r = run({"feedback gather r1": found, "audit r1": audit("h0", refuted=[refuted_entry("F1", "k1", "T1")]),
+                     "reply r1": None})
+            self.assertIsNone(r["error"])
+            line = next(l for l in self.section(r, "Refuted, with evidence") if "`F1`" in l)
+            self.assertIn(comment_key("k1"), line)
+            self.assertIn(comment_key("k2"), line)
+            self.assertIn("T1", line)
+            self.assertIn("trusted", line)
+        with self.subTest("refuted by the last round's fixer"):
+            r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                     "verdicts r1 g1": self.refuting("F1"), "audit r2": None})
+            self.assertIsNone(r["error"])
+            line = next(l for l in self.section(r, "Refuted, with evidence") if "`F1`" in l)
+            self.assertIn("no audit checked", line)
+            self.assertRegex(line, r"(another|a different|a separate) agent")
+
+    def test_a_refuted_finding_with_no_thread_is_reported_with_its_authors_trust(self):
+        for author, trusted in (("alice", True), ("bob", False)):
+            with self.subTest(author):
+                r = run({"audit r1": audit("h0", refuted=[refuted_entry("F1", "k1", author=author)])})
+                self.assertIsNone(r["error"])
+                self.assertEqual(labels(r, "reply"), [])
+                self.assertEqual([e["trusted"] for e in r["out"]["refuted"]], [trusted])
+
+    def test_a_dispute_outside_the_fix_settings_still_goes_to_a_person(self):
+        for name, listed, settings in (
+            ("pre-existing", finding("F7", "k1", pre_existing=True), {}),
+            ("below the severity setting", finding("F7", "k1", severity="minor"), {"severity": "major"}),
+        ):
+            with self.subTest(name):
+                r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                         "verdicts r1 g1": self.refuting("F1", evidence="a.go:3 returns before the call"),
+                         "audit r2": audit("h1", listed)}, rounds=3, **settings)
+                self.assertIsNone(r["error"])
+                self.assertEqual(labels(r, "fix"), ["fix r1"])
+                needs = self.section(r, "Needs a person")
+                self.assertTrue(needs and any("`F7`" in l and "a.go:3 returns before the call" in l for l in needs), needs)
+                self.assertEqual(self.raw_closing(r).count("`F7`"), 1)
 
     def test_a_failed_fix_agent_stops_the_run_with_a_report_and_a_closing_comment(self):
         # RFL-F13: an agent that returns no result (None), as opposed to one that throws.
@@ -3769,8 +3937,29 @@ MUTATIONS = [
      "fixing.forEach((g, i) => keepBranch(g, firstFixes[i]))",
      "fixing.forEach((g, i) => null)"),
     ("reply only on refuted threads whose every source is trusted",
-     "const toReply = entries.filter(r => r.threads.length && trustedSources(r.sources))",
-     "const toReply = entries.filter(r => r.threads.length)"),
+     "const toReply = entries.filter(r => r.trusted && r.opened.length)",
+     "const toReply = entries.filter(r => r.opened.length)"),
+    ("reply only on refuted threads that a comment the entry comes from opened",
+     ".filter(t => refs.has(`discussion_r${t.firstCommentId}`))",
+     ".filter(t => true)"),
+    ("give a later gather agent the earlier entries",
+     "${!earlierEntries.size ? '' : `",
+     "${true ? '' : `"),
+    ("clear a decision a later audit settles",
+     "if (d.key && (d.from === 'audit' ? listedNow : settledNow).has(ident(d))) needsDecisionBy.delete(k)",
+     "if (false) needsDecisionBy.delete(k)"),
+    ("clear an earlier audit's question when a later audit lists its finding unresolved",
+     "(d.from === 'audit' ? listedNow : settledNow)",
+     "settledNow"),
+    ("judge a finding found addressed afresh when it comes back",
+     "for (const k of addressedNow) delete settled[k]",
+     "for (const k of []) delete settled[k]"),
+    ("send a finding left for a person back to that person when it is open again",
+     "for (const f of settledOpen) {",
+     "for (const f of []) {"),
+    ("detect a dispute whatever the finding's severity and scope",
+     "const listedAgain = kept.filter(f => settled[ident(f)])",
+     "const listedAgain = kept.filter(f => keepsGoing(f) && settled[ident(f)])"),
     ("start no reply agent when nothing is left to reply to",
      "if (!toReply.length) return noReply",
      "if (false) return noReply"),
@@ -3784,8 +3973,8 @@ MUTATIONS = [
      "    audit.refuted = audit.refuted.filter(f => f.id !== v.id)\n",
      "\n"),
     ("give a refuted entry its checked verdict's evidence, not the tally's",
-     "evidence: said(checked.get(r.id).evidence) }))",
-     "evidence: said(r.evidence) }))"),
+     "evidence: said(checked.get(r.id).evidence) }",
+     "evidence: said(r.evidence) }"),
     ("send an entry the tally lists in two places to a person",
      "if (placedIn.length === 1 && placedIn[0] === expected) continue",
      "if (placedIn[0] === expected) continue"),

@@ -75,7 +75,9 @@ Make a new detached worktree for each agent as it starts, at a path no other age
 
 A reviewer or verifier that fails, or returns without its required fields, is started once more. A second failure records that reviewer's outcome as failed, a deviation; a failed verifier leaves its findings `needs-decision`.
 
-Completion: every review dimension has a recorded **outcome**: findings verified, no findings, failed, unavailable, or left out by `only`.
+A reviewer **completed** when it ran its review and returned its required fields, with findings or with none, whatever its verifier did. When no reviewer completed, because every picked one failed or is unavailable, stop here: run no cross-check and post nothing, not even a no-findings attestation. Report each reviewer's outcome and that no review was completed.
+
+Completion: every review dimension has a recorded **outcome**: findings verified, no findings, failed, unavailable, or left out by `only`; and at least one reviewer completed, or the run stopped.
 
 ### 6. Keep the ledger
 
@@ -90,7 +92,7 @@ Record each verifier's verdict on each finding: `confirmed`, `refuted`, or `need
 
 ### 7. Cross-check
 
-Begin only when every dimension has a recorded outcome. Write the `confirmed` findings to a handoff file in the scratch directory, each with its file:line, claim, failure scenario, and normalised severity, and its R id as the first of its sources, then run `company-skills:review-cross-check` on the pull request with that file's path, and ask it to give every entry's sources in every section of its report, not only the postable set's. It merges duplicates across reviewers and matches each finding with the feedback already on the pull request. Map each of its entries back through the R ids in its sources: an entry that lists several R ids gives the first its outcome and makes each other a duplicate of it. An entry reported without its sources is mapped by its file:line and claim to the one confirmed finding that matches, and the mapping is a deviation; when none or several match, those findings are left with no outcome, for step 8. When the head it verified is not the pinned head, record that as a deviation. With no confirmed findings, skip it and say so. Completion: cross-check reported, or was skipped with no confirmed findings.
+Begin only when every dimension has a recorded outcome. Write the `confirmed` findings to a handoff file in the scratch directory, each with its file:line, claim, failure scenario, and normalised severity, and its R id as the first of its sources, then run `company-skills:review-cross-check` on the pull request with that file's path, and ask it to give every entry's sources in every section of its report, not only the postable set's. It merges duplicates across reviewers and matches each finding with the feedback already on the pull request. Map each of its entries back through the R ids in its sources: an entry that lists several R ids gives the first its outcome and makes each other a duplicate of it. An entry reported without its sources is mapped by its file:line and claim to the one confirmed finding that matches, and the mapping is a deviation; when none or several match, those findings are left with no outcome, for step 8. When the head it verified is not the pinned head, record that as a deviation. The verifier's `confirmed` verdict at the pinned head then stands, because a commit pushed during the run can fix a defect that the reviewed commit has: a finding that cross-check refuted or left `needs-decision` at the other head ends in step 8 as confirmed at the pinned head only. With no confirmed findings, skip it and say so. Completion: cross-check reported, or was skipped with no confirmed findings.
 
 ### 8. Account for every finding
 
@@ -99,16 +101,34 @@ Give each raw finding exactly one final outcome:
 - **refuted** by its verifier, with the evidence;
 - **needs-decision**, from its verifier or cross-check, with the question for a person. It is never posted;
 - **duplicate** of another finding, naming it;
-- **new**, **adds to existing** (with the comment it adds to), **already covered** (with the comment), or **refuted at cross-check**, from cross-check.
+- **new**, **adds to existing** (with the comment it adds to), **already covered** (with the comment), or **refuted at cross-check**, from cross-check;
+- **confirmed at the pinned head only**, when cross-check refuted it or left it `needs-decision` at a head other than the pinned one. Record cross-check's verdict, its evidence, and that head. Cross-check matched it with no existing feedback, so never call it new.
 
-Count the raw findings and the outcomes. A finding with no outcome, or with two, is a **deviation**: list it by id in the report, and in the attestation when the run posts. The **postable set** is the new and adds-to-existing findings. Completion: the counts reconcile, or each gap is a listed deviation.
+Count the raw findings and the outcomes. A finding with no outcome, or with two, is a **deviation**: list it by id in the report, and in the attestation when the run posts. The **postable set** is the new, adds-to-existing, and confirmed-at-the-pinned-head-only findings. To the claim of each confirmed-at-the-pinned-head-only finding, add that cross-check did not confirm it at another head. Leave that commit out of the claim: review-post stops when its findings name two reviewed commits. Completion: the counts reconcile, or each gap is a listed deviation.
 
 ### 9. Post, unless report-only
 
 With `report-only`, skip this step: the run makes no GitHub write.
 
-Otherwise run `company-skills:review-post` on the pull request with a handoff file that holds the postable set, the pinned head as the reviewed commit, each finding's sources with the R ids removed (they are this run's ledger ids, not reviewers), and the deviations from step 8. It posts one comment review with an attestation, even with no findings, and runs its own head checks. Record the review's URL and the login it posted as (`gh api user --jq .login`). Completion: the review is posted, or review-post's stop is recorded.
+Otherwise post one comment review with an attestation, even with no findings. When the host is not github.com, add `--hostname <host>` at the end of each `gh api` call.
+
+1. **Look for an earlier post.** Record the posting login, `gh api user --jq .login`, and list the pull request's reviews, `gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[] | {html_url, login: .user.login, state, body}'`. A review is this skill's own attestation of the pinned head when all of these hold:
+   - the posting login wrote it, and its state is not `PENDING`;
+   - its body has the heading `## Review attestation`;
+   - its `` Reviewed `<sha>` `` line names the pinned head, by at least its first 7 characters;
+   - its `Skills:` line names `review-pr`, alone or as `company-skills:review-pr`.
+
+   When such an attestation of the pinned head is already there, from an earlier try or a resume, post nothing more: record that review's URL and login as the run's, and go to step 10. A non-zero exit from either call is a stop with gh's error, because the run cannot rule out posting twice.
+2. **Write the handoff file** for review-post in the scratch directory. It holds:
+   - the reviewed commit, which is always the pinned head, even when the pull request's head has moved;
+   - the postable set, or `No findings` when it is empty, with each finding's sources less the R ids (they are this run's ledger ids, not reviewers);
+   - the review's own sources, listed apart from the findings: for each reviewer that completed, its skill or command and its model, `unknown` when it named none. An empty postable set carries no source, and review-post posts a no-findings attestation only with one;
+   - the skills the review used, for the attestation's `Skills:` line: `review-pr` first, spelled that way so that step 9.1 finds the attestation on a retry, then each completed reviewer's skill or command;
+   - the deviations from step 8, each by id.
+3. **Run `company-skills:review-post`** on the pull request's URL with that file's path. In the same request, ask explicitly for its **summary-only attestation** of the pinned head if the pull request's head is not the pinned head, where review-post would otherwise stop. While the two match, it posts the findings inline and in its summary. When the head moved, it anchors the attestation to the current head, names the pinned head as reviewed, and lists the postable set as summary bullets. Record a moved head as a deviation that names both commits. When the head moves after review-post's own check, it stops without posting: record the stop and its reason, and do not run it again in this run.
+
+Record the review's URL and the posting login. Completion: a review naming the pinned head as reviewed is posted or was already there, with its URL and login recorded, or the stop is recorded.
 
 ### 10. Report
 
-Write the report from [references/report.md](references/report.md) to the scratch directory, then run `company-skills:run-report` with it as the run's output, so the run's deviations are published with it. Remove every worktree the run made, and say which could not be removed, with its path. End with the report in the final message: the pinned base and head, the reviewers and their outcomes, the findings by outcome, the questions for a person, the deviations, and, when the run posted, the reviewed commit, the review's URL, and the posting login. Completion: the final message carries the report and the run report's link or its publishing error.
+Write the report from [references/report.md](references/report.md) to the scratch directory, then run `company-skills:run-report` with it as the run's output, so the run's deviations are published with it. Remove every worktree the run made, and say which could not be removed, with its path. End with the report in the final message: the pinned base and head, the reviewers and their outcomes, the findings by outcome, the questions for a person, the deviations, and, when step 9 posted a review or found one already there, the reviewed commit, the review's URL, and the posting login. Completion: the final message carries the report and the run report's link or its publishing error.

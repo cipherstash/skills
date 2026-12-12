@@ -1,6 +1,6 @@
 # review-pr is the shared pull request review skill
 
-Status: accepted, 2026-12-08. Grill of #117, PR #34, PR #48 and PR #118. Amended 2026-12-10 by [ADR 0025](0025-in-a-workflow-the-script-starts-every-agent.md): in a workflow the script starts every agent, so `review-pr` also ships a workflow script, which a workflow caller runs with `workflow()`.
+Status: accepted, 2026-12-08. Grill of #117, PR #34, PR #48 and PR #118. Amended 2026-12-10 by [ADR 0025](0025-in-a-workflow-the-script-starts-every-agent.md): in a workflow the script starts every agent, so `review-pr` also ships a workflow script, which a workflow caller runs with `workflow()`. Amended 2026-12-12: `review-post` takes the skills used, the review's own sources and the deviations apart from the findings.
 
 Three earlier attempts tried to give a pull request a full review. PR #34 added a `review-code` entry point with its own language reviewers. PR #48 added `review-assessment`, which picks reviewers from changed file paths. PR #118 added a `review-pr` workflow script. None merged. The language reviewers in PR #34 are now replaced by the `<lang>-review` skills, and PR #118 predates ADRs 0013, 0014, 0017 and 0018. implement-tickets meanwhile runs its own single review agent.
 
@@ -39,8 +39,8 @@ The Review phase of `implement-tickets` invokes the skill for each pull request 
 
 - It posts one review with `review-post` by default, with an attestation even when there are no findings (ADR 0013). It always names the pinned head as the reviewed commit. The `report-only` setting runs the full review and returns the run report without posting to GitHub.
 - When the pull request's head moved during the run, it posts `review-post`'s summary-only attestation anchored to the current head, with the pinned commit named as reviewed, and the findings go in the run report. If the head moves again between `review-post`'s own check and its post, `review-post` stops, as its `references/posting.md` says, and the run report says so.
-- When the counts do not reconcile, it posts the verified findings, and the attestation lists each dropped finding as a deviation.
-- Before it posts, it looks for its own review attestation naming the pinned commit as reviewed on the pull request. When one is there, from an earlier try or a resume, it posts nothing more (ADR 0018).
+- When the counts do not reconcile, it posts the verified findings, and the attestation lists each dropped finding as a deviation, in a section of its own that the Findings count leaves out.
+- Before it posts, it looks for its own review attestation naming the pinned commit as reviewed on the pull request. When one is there, from an earlier try or a resume, it posts nothing more (ADR 0018). It knows its own attestation by `review-pr` on the `Skills:` line, so it hands `review-post` the skills the review used, and `review-post` prints every one.
 - It returns the reviewed commit, the review's URL and the login it posted as. implement-tickets uses the login to note when the fix loop does not trust that account, as it does today.
 - It ends with a run report. It never pushes, edits code, resolves threads, approves or merges.
 
@@ -64,8 +64,16 @@ The Review phase of `implement-tickets` invokes the skill for each pull request 
 - **Post only when the request says `post`** (PR #118). Rejected: ADR 0013 rejected "draft unless the request says publish".
 - **Skip posting when the head moved or the counts do not reconcile** (PR #118). Rejected: the outcome would then depend on the run, which ADR 0013 rules out.
 
+## Considered options for the 2026-12-12 amendment
+
+The first version of this ADR left `review-post` unchanged. Its `Skills:` line then came only from the findings' sources, so a run whose findings all came from `code-review` did not name `review-pr`, and a retry could post a second review. Deviations had no place in the attestation.
+
+- **Post each deviation as a minor finding.** Rejected: the Findings count is then too high exactly when the counts do not reconcile.
+- **Name `review-pr` as a source on every finding.** Rejected: each comment then credits a skill that did not raise the finding.
+- **Look for the attestation without its `Skills:` line.** Rejected: any other attestation of that commit from the same account would match, and the run would wrongly post nothing.
+
 ## Consequences
 
-implement-tickets loses its own review agent and post-review agent, and passes its `agents` setting to the review coordinator as the cap on active review assignments. The current ticket workflow queue counts only agents it starts directly. The integration must share that concurrency budget with the coordinator before replacing the current Review phase. [ADR 0025](0025-in-a-workflow-the-script-starts-every-agent.md) says how: implement-tickets gives the nested `review-pr` script an `agents` number and keeps that many of its own slots for the script's whole run. Each review costs more agents than implement-tickets' single reviewer: a scope agent, one reviewer and one verifier per dimension, a cross-check, a post and a report. A finding is verified twice, once by its dimension's verifier and again in `review-cross-check`. `review-cross-check` and `review-post` stay unchanged.
+implement-tickets loses its own review agent and post-review agent, and passes its `agents` setting to the review coordinator as the cap on active review assignments. The current ticket workflow queue counts only agents it starts directly. The integration must share that concurrency budget with the coordinator before replacing the current Review phase. [ADR 0025](0025-in-a-workflow-the-script-starts-every-agent.md) says how: implement-tickets gives the nested `review-pr` script an `agents` number and keeps that many of its own slots for the script's whole run. Each review costs more agents than implement-tickets' single reviewer: a scope agent, one reviewer and one verifier per dimension, a cross-check, a post and a report. A finding is verified twice, once by its dimension's verifier and again in `review-cross-check`. `review-cross-check` stays unchanged. `review-post` gains three optional inputs, apart from the findings: the skills used, the review's own sources and the deviations. Its other callers need no change.
 
 Spec #322 supersedes the closed issues #117 and #66. It must be aligned with this ADR before implementation. PRs #34, #48 and #118 close unmerged with a comment linking #322.

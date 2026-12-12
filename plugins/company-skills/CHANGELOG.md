@@ -2,6 +2,19 @@
 
 release-please writes an entry here for each release. The entries for releases before it ran hold only the upgrade notes that used to be in the README.
 
+## [0.33.0](https://github.com/cipherstash/skills/compare/v0.32.0...v0.33.0) (2026-12-12)
+
+
+### Features
+
+* **review-pr:** post one review safely and never twice ([#332](https://github.com/cipherstash/skills/issues/332)) ([ae9daae](https://github.com/cipherstash/skills/commit/ae9daaef83a12d41297c28f58aa3361f99086262))
+* **review-pr:** review a pull request directly, with report-only ([#330](https://github.com/cipherstash/skills/issues/330)) ([19023cd](https://github.com/cipherstash/skills/commit/19023cde544d2a1d43e64aa2f36dcc4f3fca9262))
+
+
+### Bug Fixes
+
+* **rust:** allow routines to invoke deprecated aliases by name ([#407](https://github.com/cipherstash/skills/issues/407)) ([564e719](https://github.com/cipherstash/skills/commit/564e719ccfb9926e4241edd0d3fa187661657403)), closes [#408](https://github.com/cipherstash/skills/issues/408)
+
 ## [0.32.0](https://github.com/cipherstash/skills/compare/v0.31.0...v0.32.0) (2026-12-11)
 
 

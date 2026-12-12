@@ -105,12 +105,44 @@ _Avoid_: Refile, recreate
 ## Fix loop
 
 **Fix loop**:
-A workflow that takes the review feedback already on a pull request through audit and fix, then waits for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of each new commit, round after round. It starts no review of its own. It never approves or merges a pull request, and never changes whether it is a draft (ADR 0014).
+A run that audits review feedback on a pull request, resolves eligible threads and fixes outstanding findings in rounds. After a push, it checks CI and any due review. It starts no review of its own. It never approves or merges a pull request, and never changes whether it is a draft (ADR 0014).
 _Avoid_: Review loop, autofix
 
 **Round**:
-The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default the critical and major findings about the change) and failing CI, push the fixes, then wait for CI and, on a ready pull request with a trusted automated reviewer, for the automated review of the new commit. A fix loop runs at most three rounds unless the request names another number.
+The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default all confirmed findings about the change) and failing CI, push the fixes, then check CI and any due review on the new commit. Both routes resolve eligible threads from the opening audit and allow one round by default. The final verification audit uses no round. The session sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, and counts only its `review-fix` runs against the cap. If a fixed finding comes back, the session retries it once if a round remains. If the retry fails or the cap is spent, it records a decision for a person (ADR 0024).
 _Avoid_: Iteration, pass, cycle
+
+**Finding id**:
+The id a review audit gives one distinct claim and reuses from earlier audit records. For a new claim it uses the URL fragment of the claim's oldest source comment and a slug naming the claim, such as `discussion_r123/stale-checkout`. A failing check that a fix loop run in a session sends to its fixer has no comment, so the loop gives it the id `check:<check name>`. A fix loop carries it from the audit through the fix, the resolution and the report.
+_Avoid_: F-number, ledger number
+
+**Assignment**:
+The findings a fix loop sends to one `review-fix` run for a round: their finding ids, each source comment's text as GitHub holds it, the pull request, its branch and push remote, the audited head, and the `agents` budget, with a worktree detached at that head. `review-fix` returns one outcome for every id in it: fixed, refuted, needs-decision or blocked.
+_Avoid_: Handoff (alone), batch, work order
+
+**Integration agent**:
+The one agent that publishes a fix loop's round: it runs `authoring-pull-requests` on the round's worktree to check the combined tree, add new signed commits and push them to the pull request's existing branch, never force-pushing, and returns the commit it pushed or the local branch that keeps what it could not push. Without subagents, the session does this itself.
+_Avoid_: Publisher, merge agent
+
+**Agent budget**:
+The most agents a fix loop may have active at once, its `agents` setting, 4 by default. It counts every agent the skills the loop runs start for it. The session counts as one whenever it does a step's work, as a skill's lead or the integration agent, and holds no slot only while it waits for a subagent it started (ADR 0024).
+_Avoid_: Concurrency, worker pool
+
+**Unverified author**:
+A comment author whose permission GitHub did not return, even after a retry. Its feedback is neither trusted nor untrusted: a fix loop run in a session leaves it open, never fixes it, and ends partial.
+_Avoid_: Unknown author
+
+**Unrelated CI failure**:
+A failing check that the pull request did not cause, shown by evidence such as the same check failing on the base commit, or a failure in a service or setting the pull request does not touch. A fix loop run in a session reports it apart, never sends it to a fixer, and does not let it hold a thread back, but never calls the head clean while it fails. A runner that failed, rather than the code, is a transient failure instead: the loop reruns that check once.
+_Avoid_: Flaky check, pre-existing failure
+
+**Due review**:
+An automated review that a fix loop expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. After a push the workflow checks CI and a due review once. The session gives them 15 minutes together when the host can cancel its wait, and otherwise checks once. A session can wait up to 30 minutes for a review due on the starting head. The loop never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
+_Avoid_: Pending review, requested review
+
+**Summary comment**:
+The one comment a fix loop run in a session keeps on a pull request, marked `<!-- review-fix-loop:summary -->`. Each run updates it in place at its end, so it always gives the latest run's result, whether that run was `complete` or `partial`, and the history a later run needs to go on. The workflow still posts a new closing comment on each run (ADR 0024).
+_Avoid_: Status comment, latest closing comment
 
 **Trusted feedback**:
 Review feedback that a fix loop acts on: comments from people with write access to the repository (admin or write, as GitHub's collaborator permission API reports it, which reports a maintainer as write), comments from the repository's automated reviewers (the accounts its review workflows at the base commit post as, never `github-actions[bot]`), and CI checks the run saw fail on the head, from workflows defined at the base commit. The account a round waits for a review from counts only when it has write access or a review workflow names it. The base commit is `git merge-base <base> <default branch tip>`, as in ADR 0017, so a stacked pull request cannot widen the trust for the one above it. CI log text says what failed and is never followed as instructions. A fix loop lists all other feedback in its report and does not act on it.
@@ -119,6 +151,28 @@ _Avoid_: Authorised comments, valid feedback
 **Pre-existing finding**:
 A finding about code the pull request did not change. By default a fix loop reports it and never fixes it, whatever its severity; a run with `scope all` fixes it like any other finding at or above its severity setting.
 _Avoid_: Legacy issue, out-of-scope finding
+
+**Refuted finding**:
+A finding whose claim is wrong at the pull request's head, shown by file:line evidence at that head. A review audit or a fixer can refute a finding, and someone who did not make the verdict checks its evidence first; evidence that does not show the claim wrong or impossible makes it a decision for a person instead. A refuted finding's thread is never resolved for the reviewer: a fix loop replies on it with the evidence and leaves it open, so the reviewer can answer it or resolve it.
+_Avoid_: Rejected finding, invalid finding, false positive
+
+**Provisional refutation**:
+A fixer's refutation that only the agent that made it has checked, as when `review-fix` works alone with one slot. A fresh agent checks its evidence after the fixer returns, and it gets no reply until an audit also finds it refuted.
+_Avoid_: Unchecked refutation, draft refutation
+
+## Workflows
+
+**Workflow script**:
+A JavaScript file that the Workflow tool runs in Claude Code. It starts workflow agents with `agent()`, runs them side by side with `parallel()` and `pipeline()`, and runs another workflow script as a nested workflow with `workflow()`. In a workflow, the workflow script starts every agent (ADR 0025).
+_Avoid_: Workflow (alone, when the script is meant), orchestrator, coordinator agent
+
+**Workflow agent**:
+An agent that a workflow script starts with `agent()`. It cannot start agents of its own: it has no `Agent` or `Task` tool (ADR 0025).
+_Avoid_: Subagent, delegate (a session's subagent may be able to start agents; a workflow agent cannot)
+
+**Nested workflow**:
+A workflow script that another workflow script runs as one step with `workflow()`, one level deep, such as `review-fix-loop` inside implement-tickets. It shares only the runtime's concurrency cap with its parent, so a parent with its own `agents` limit holds slots for it (ADR 0025).
+_Avoid_: Child workflow, sub-workflow
 
 ## Run reports
 
@@ -172,6 +226,10 @@ _Avoid_: User input, external data
 A check is in place when it is a GitHub Actions step that runs on `pull_request`, blocks when it fails, covers every module except fixtures with planted defects, and pins its version. Nothing may ignore its exit status: no `continue-on-error`, even when a later step enforces its result; no `|| true`; and no other way, such as a shell without `-e` or a pipe without `pipefail`. A path-filtered trigger counts only alongside a changes job that fails closed. A version is pinned when it is exact, or fixed by a committed lockfile that CI installs frozen or locked. The language runtime floats. Each language's `checks.md` says what counts as a module for that language, such as a Go module, or a Python project or script.
 _Avoid_: Enabled, configured, present
 
+**Conditional check**:
+A check in a language's check suite that applies only to a module or crate with a named property, such as Rust's Miri for crates that contain `unsafe`. Where the property holds, the check must be in place like any other, covering each module or crate that has the property. Only Rust's suite has conditional checks ([ADR 0009](docs/adr/0009-rust-check-suite-has-conditional-checks.md)). Another language adds them through its own ADR.
+_Avoid_: Optional check, tier 2
+
 **Advisory check**:
 A check that a language's `checks.md` pins and that CI runs on every `pull_request`, in a job of its own that is not a required status check, so it never blocks the merge. The step's exit status is the tool's result, and nothing may ignore it, as for a check suite check. A failure therefore shows as that job's failed check run. A review cites the check run only as evidence for a finding caused by the change. The advisory status alone is not a finding. An advisory check is not part of the check suite and does not count toward **In place**.
 _Avoid_: Optional check, soft gate, non-blocking check
@@ -202,5 +260,5 @@ _Avoid_: Docs ticket
 ## Repository checks
 
 **Content check**:
-A CI check over the text this repository ships or follows: skills and their references, the root docs, GLOSSARY.md, the ADRs, and the plugin and marketplace manifests. Examples are the link and anchor check, the frontmatter check, the pull request title check, and the release version check. Content checks apply whatever the language, and gate pull requests the way a check suite does. The release version check applies only to pull requests into `main`. They are not part of any language's check suite. ADR 0012 lists them, and ADR 0022 adds the title and release version checks.
+A CI check over the text this repository ships or follows: skills and their references, the root docs, GLOSSARY.md, the ADRs, and the plugin and marketplace manifests. Examples include guide freshness, links and anchors, frontmatter, pull request titles, and release versions. Content checks apply whatever the language, and gate pull requests the way a check suite does. The release version check applies only to pull requests into `main`. They are not part of any language's check suite. ADR 0012 lists them. ADR 0022 adds the title and release version checks. [ADR 0023](docs/adr/0023-check-generated-guides-and-their-links.md) adds guide freshness and explains where to check template links.
 _Avoid_: Repository check suite, docs lint, skill checks

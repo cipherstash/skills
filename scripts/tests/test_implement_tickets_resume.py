@@ -26,7 +26,7 @@ class InSessionResumeTests(unittest.TestCase):
             ("Any other head", "Run Fix on the current head"),
         ):
             self.assertEqual(rows.get(condition), action, condition)
-        self.assertIn("Once Fix has started, keep Review, Post and the CI wait complete", REFERENCE.read_text())
+        self.assertIn("Once Fix has started, keep Review, Post and the CI read complete", REFERENCE.read_text())
 
     def test_stack_waits_for_all_ticket_results(self):
         self.assertIn("await Promise.all(inScope.map(t => finishTicket", SCRIPT.read_text())

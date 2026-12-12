@@ -1,12 +1,12 @@
 export const meta = {
   name: 'implement-tickets',
-  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a wait for CI, then the review-fix-loop workflow on each PR, then a run report',
-  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
+  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a CI check, then the review-fix-loop workflow on each PR, then a run report',
+  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, skillsDir, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
   phases: [
     { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
     { title: 'Feature PR', detail: 'with more than one ticket, the feature branch with an empty first commit, and its draft feature PR into the default branch, before any build' },
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
-    { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; wait for CI only, and request no review' },
+    { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; check CI once, and request no review' },
     { title: 'Fix', detail: 'the review-fix-loop workflow on each PR, with the round cap (ADR 0014); each runs as its own nested workflow, so its agents show there and this phase lists none' },
     { title: 'Stack', detail: 'rebase each branch onto the one below it in the line, set each base, then create one GitHub stack over REST' },
     { title: 'Report', detail: 'run-report with every decision and deviation' },
@@ -27,10 +27,11 @@ export const meta = {
 //                 The installed workflows/review-fix-loop.js is outside Workflow's readable directories.
 //                 The Fix phase runs it as a nested workflow on each PR, so every PR is fixed under the
 //                 fix loop's rules (ADR 0014).
+//   skillsDir     absolute path of the company-skills skills directory (required unless planOnly). Passed to
+//                 each fix loop, whose agents read review-audit's and review-fix's files from it.
 //   repo          owner/name (default: the repository of the working directory)
-//   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 3, as the fix loop's)
-//   waitRounds    times to wait for CI before the fix loop (default 3); also passed to the fix loop, when
-//                 given, for its CI waits on a draft
+//   maxFixRounds  the fix loop's round cap per PR, passed to it as rounds (default 1, as the fix loop's)
+//   waitRounds    optional legacy count forwarded to the fix loop
 //   agents        how many agents run at once (default 4); a positive integer. The runtime's own cap
 //                 still applies on top of it.
 //   planOnly      stop after Plan and return the plan (default false)
@@ -53,17 +54,20 @@ if (A.fixLoop != null && !absolutePath(A.fixLoop)) {
 if (!A.spec && !(A.tickets && A.tickets.length)) {
   throw new Error('implement-tickets needs args.spec (spec issue number) or args.tickets (ticket numbers)')
 }
-const MAX_FIX_ROUNDS = A.maxFixRounds ?? 3
+const MAX_FIX_ROUNDS = A.maxFixRounds ?? 1
 if (!Number.isInteger(MAX_FIX_ROUNDS) || MAX_FIX_ROUNDS < 1) {
   throw new Error(`implement-tickets needs args.maxFixRounds to be a whole number of 1 or more, not ${JSON.stringify(A.maxFixRounds)}`)
 }
 if (!A.fixLoop && !A.planOnly) {
   throw new Error('implement-tickets needs args.fixLoop (the absolute path of the review-fix-loop.js that review-fix-loop\'s scripts/stage-workflows.sh staged)')
 }
-const WAIT_ROUNDS = A.waitRounds ?? 3
+// The fix loop's agents read review-audit's and review-fix's files from the company-skills skills directory.
+if ((A.skillsDir != null || !A.planOnly) && !absolutePath(A.skillsDir)) {
+  throw new Error(`implement-tickets needs args.skillsDir to be the absolute path of the company-skills skills directory, not ${JSON.stringify(A.skillsDir)}`)
+}
 // Checked here, before any build, as the fix loop checks it: a bad value would otherwise fail every PR's
-// fix loop after its build, review and wait had run.
-if (!Number.isInteger(WAIT_ROUNDS) || WAIT_ROUNDS < 1) {
+// fix loop after its build, review and CI check had run.
+if (A.waitRounds != null && (!Number.isInteger(A.waitRounds) || A.waitRounds < 1)) {
   throw new Error(`implement-tickets needs args.waitRounds to be a whole number of 1 or more, not ${JSON.stringify(A.waitRounds)}`)
 }
 
@@ -73,29 +77,49 @@ if (A.agents != null && !(Number.isInteger(A.agents) && A.agents > 0)) {
   throw new Error(`implement-tickets needs args.agents to be a positive integer, not ${JSON.stringify(A.agents)}`)
 }
 const MAX_PARALLEL = A.agents ?? 4
-let active = 0
-const waiting = []
-function limit(fn) {
-  return new Promise((resolve, reject) => {
-    const start = () => {
-      active++
-      fn().then(resolve, reject).finally(() => {
-        active--
-        if (waiting.length) waiting.shift()()
-      })
+// slots(max) keeps a pool of max slots, given out first come, first served. take(fn, upTo) waits until a slot is
+// free, takes as many free slots as there are, up to upTo, calls fn with that number, and holds them until fn
+// settles. A request waiting at the head of the queue takes slots before any request behind it, so nothing
+// overtakes it. review-fix-loop keeps the same helper, and a test keeps the two copies the same.
+// A resume replays agent() calls in the order they started. Here each ticket's steps queue their agents as
+// that ticket's earlier steps finish, and a nested fix loop's agents start beside the builds, so the start
+// order follows the order agents finish and a resume can stop matching early. That is safe because each step
+// looks for its own earlier work first (ADR 0018), as SKILL.md tells the person.
+function slots(max) {
+  let free = max
+  const queue = []
+  const grant = () => {
+    while (queue.length && free > 0) {
+      const { upTo, start } = queue.shift()
+      const held = Math.min(free, upTo)
+      free -= held
+      start(held)
     }
-    if (active < MAX_PARALLEL) start()
-    else waiting.push(start)
+  }
+  return (fn, upTo = 1) => new Promise((resolve, reject) => {
+    queue.push({ upTo, start: held => {
+      new Promise(r => r(fn(held))).then(resolve, reject).finally(() => {
+        free += held
+        grant()
+      })
+    } })
+    grant()
   })
 }
-const run = (prompt, opts) => limit(() => agent(prompt, opts))
-// The fix loop runs its agents one after another, so a nested run holds one of the MAX_PARALLEL slots while it runs.
+const take = slots(MAX_PARALLEL)
+const run = (prompt, opts) => take(() => agent(prompt, opts))
+// A nested fix loop counts every agent it starts against MAX_PARALLEL (ADR 0025, point 5). A script can pass a
+// nested workflow only a number, fixed when it starts, so the fix loop waits until at least one slot is free,
+// takes as many free slots as it can, up to FIX_LOOP_AGENTS, passes the loop that number as args.agents, and
+// holds exactly those slots until the loop ends. FIX_LOOP_AGENTS is the smaller of the loop's own default and
+// MAX_PARALLEL.
 // Fix loops also run one at a time. Each fix step works in its own worktree, but every worktree shares the
 // clone's refs, and each loop's steps fetch from origin into them, so two loops at once could fail on each
 // other's ref locks.
+const FIX_LOOP_AGENTS = Math.min(4, MAX_PARALLEL)
 let fixLoops = Promise.resolve()
 const runFixLoop = loopArgs => {
-  const next = fixLoops.then(() => limit(() => workflow({ scriptPath: A.fixLoop }, loopArgs)))
+  const next = fixLoops.then(() => take(held => workflow({ scriptPath: A.fixLoop }, { ...loopArgs, agents: held }), FIX_LOOP_AGENTS))
   fixLoops = next.catch(() => {})
   return next
 }
@@ -108,6 +132,7 @@ const HAIKU = 'haiku'
 
 // Every decision and deviation lands here and goes to run-report at the end.
 const ledger = []
+const handoffDirectories = []
 const note = (ticket, step, kind, items) => {
   for (const text of items || []) ledger.push({ ticket, step, kind, text })
 }
@@ -165,7 +190,14 @@ Rules for every step of this run:
   and never claim a check passed that you did not see pass.`
 
 // The run never requests a review or waits for one (#225, ADR 0014). Its PRs stay drafts, a push to a draft
-// starts no automated review, and the repository's reviewer reviews each push once a person marks a PR ready.
+// starts no automated review.
+
+const sameSha = (a, b) => {
+  const x = String(a || '').trim().toLowerCase(), y = String(b || '').trim().toLowerCase()
+  if (!x || !y) return false
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x]
+  return short === long || (short.length >= 7 && long.startsWith(short))
+}
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -265,13 +297,21 @@ const PR_SCHEMA = {
 }
 
 // Full evidence travels in the handoff file. The script uses these summaries for CI and the run report.
-const HANDOFF = `Write the full JSON array of findings to a new private temporary file outside the repository
-that the other agents on this machine can read by absolute path. Keep it for the whole run. Each object
+const FINDINGS_PATH = 'Find the working tree root with `git rev-parse --show-toplevel`. Create a private run directory under `.scratch/implement-tickets/` there and put `*` in that run directory’s `.gitignore`. Write the findings in that run directory and use the absolute path.'
+const HANDOFF = `Write the full JSON array of findings to a new file. ${FINDINGS_PATH}
+Keep the file for the run so a retry can read it. Each object
 has id, severity, location, claim, evidence and source, plus trigger and fix where known. Return its
 absolute path as handoffPath and a summary for each entry. For an empty array return an empty path.`
 // Worktree agents can resolve an absolute path even on a different drive.
 function absolutePath(path) {
   return typeof path === 'string' && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
+}
+
+function retainHandoff(ticket, path) {
+  if (!absolutePath(path)) return
+  const separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  const rootLength = path[1] === ':' ? 3 : 1
+  handoffDirectories.push({ ticket, path: path.slice(0, Math.max(separator, rootLength)) })
 }
 
 const FINDINGS = {
@@ -300,7 +340,7 @@ const REVIEW_SCHEMA = {
   required: ['reviewedSha', 'skillsUsed', 'findings', 'handoffPath', 'limits', 'decisions', 'deviations'],
 }
 
-const WAIT_SCHEMA = {
+const SNAPSHOT_SCHEMA = {
   type: 'object',
   properties: {
     headSha: STR,
@@ -313,7 +353,7 @@ const WAIT_SCHEMA = {
 
 const POST_SCHEMA = {
   type: 'object',
-  properties: { posted: { type: 'boolean' }, url: STR, login: STR, decisions: STRS, deviations: STRS },
+  properties: { posted: { type: 'boolean' }, url: STR, login: STR, handoffPath: STR, decisions: STRS, deviations: STRS },
   required: ['posted', 'login', 'decisions', 'deviations'],
 }
 
@@ -722,7 +762,7 @@ function finishTicket(t) {
 ${RULES}
 
 You did not write this code. Review only this ticket's own commits: the diff \`origin/${pr.base}...origin/${o.branch}\` at
-head ${head}. Keep the repository read-only. Do not commit, push, post to GitHub, or resolve threads.
+head ${head}. Keep the repository read-only apart from the findings handoff below. Do not commit, push, post to GitHub, or resolve threads.
 Use \`mattpocock-skills:code-review\` with the fixed point \`origin/${pr.base}\` and ticket #${t.number} as the
 spec. If \`mattpocock-skills:code-review\` cannot be loaded (the mattpocock-skills plugin is not installed),
 review the diff against ticket #${t.number} yourself: does it meet each acceptance criterion, and does it
@@ -739,6 +779,7 @@ not review as limits. ${HANDOFF}`, {
     let reviewFindings = []
     const reviewPath = review && absolutePath(review.handoffPath) ? review.handoffPath : ''
     if (review) {
+      retainHandoff(t.number, reviewPath)
       note(t.number, 'review', 'decision', review.decisions)
       note(t.number, 'review', 'deviation', review.deviations)
       note(t.number, 'review', 'deviation', review.limits.map(l => `Review limit: ${l}`))
@@ -764,13 +805,15 @@ request a review, or change the PR's draft state.
 Return in login the GitHub login, without the @, of the account the review was posted as (the review's author,
 or \`gh api user --jq .login\`), or an empty string if nothing was posted.
 ${reviewPath ? `The review's findings are in \`${reviewPath}\`: pass review-post that file's path, never the findings themselves.`
-  : `Write the findings below to a file in your scratchpad directory, or another directory outside the repository,
-and pass review-post that file's path, never the findings themselves:
+  : `Write the findings below to a file. ${FINDINGS_PATH}
+Return its absolute path as handoffPath if you wrote it, even if posting failed.
+Pass review-post that file's path, never the findings themselves:
 ${JSON.stringify(reviewFindings, null, 2)}`}`, {
         label: `post review #${t.number}`, phase: 'Review', model: SONNET, schema: POST_SCHEMA,
       })
       if (!post) note(t.number, 'post review', 'deviation', ['The agent that posts the independent review failed; the fix loop cannot see its findings.'])
       else {
+        if (!reviewPath) retainHandoff(t.number, post.handoffPath)
         note(t.number, 'post review', 'decision', post.decisions)
         note(t.number, 'post review', 'deviation', post.deviations)
         if (post.posted) postedAs = String(post.login || '').trim().replace(/^@/, '').toLowerCase()
@@ -778,28 +821,20 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
       }
     }
 
-    // Wait for CI on the PR's first head, so the fix loop's first audit sees it. Nothing requests a review or
-    // waits for one: the PR is a draft, and a push to a draft starts no automated review. Polling is haiku's job.
-    let wait = null
-    for (let w = 1; w <= WAIT_ROUNDS; w++) {
-      const got = await tryRun(t.number, 'wait', `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
-1. Wait up to 15 minutes for the check runs on the PR's current head to finish. Use the Monitor tool with an
-   until-loop if you have one. Otherwise check with Bash, \`sleep 120\` between checks. If waiting is
-   blocked, check once and return.
-2. Return the current head, CI's state and the failing checks.`, {
-        label: `wait #${t.number}.${w}`, phase: 'Review', model: HAIKU, schema: WAIT_SCHEMA,
-      })
-      if (!got) continue
-      wait = got
-      note(t.number, 'wait', 'deviation', wait.deviations)
-      if (wait.ci !== 'pending') break
-    }
-    if (!wait) note(t.number, 'wait', 'deviation', [`No wait agent reported CI on ${head}; the fix loop checks it.`])
+    // The fix loop reads CI again during its audit. Take one snapshot for the report in case that loop fails.
+    const snapshot = await tryRun(t.number, 'snapshot', `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
+Read CI once on the current head. Read the head SHA and its check runs with ordinary foreground gh api
+requests. Return the head, CI state and failing checks immediately, including when checks are still pending.
+Start no watcher, background command, timer or polling loop.`, {
+      label: `snapshot #${t.number}.1`, phase: 'Review', model: HAIKU, schema: SNAPSHOT_SCHEMA,
+    })
+    if (snapshot) note(t.number, 'snapshot', 'deviation', snapshot.deviations)
+    else note(t.number, 'snapshot', 'deviation', [`CI could not be read on ${head}; the fix loop checks it.`])
 
     // Fix: the fix loop works the PR's feedback through, round after round, under its own rules.
     // Always a URL: a bare number would be read against the checkout's repository, which may not be REPO.
-    const loopArgs = { pr: pr.url || `https://github.com/${REPO}/pull/${pr.number}`, rounds: MAX_FIX_ROUNDS }
-    if (A.waitRounds !== undefined) loopArgs.waitRounds = A.waitRounds
+    const loopArgs = { pr: pr.url || `https://github.com/${REPO}/pull/${pr.number}`, skillsDir: A.skillsDir, rounds: MAX_FIX_ROUNDS }
+    if (A.waitRounds != null) loopArgs.waitRounds = A.waitRounds
     let loop = null
     try {
       loop = await runFixLoop(loopArgs)
@@ -810,7 +845,7 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
     const criteriaOpen = build.criteria.filter(x => !x.met).map(x => x.criterion)
     if (!loop) {
       return {
-        ticket: t.number, status: 'not fixed', ci: (wait && wait.ci) || 'unknown',
+        ticket: t.number, status: 'not fixed', ci: snapshot && sameSha(snapshot.headSha, head) ? snapshot.ci : 'unknown',
         pr: pr.url, prNumber: pr.number, branch: o.branch, base: o.base, head, criteriaOpen, openFindings: [], fixLoop: null,
       }
     }
@@ -849,6 +884,7 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
         reportOnly: (loop.reportOnly || []).map(brief),
         untrusted: loop.untrusted || [],
         notReviewed: loop.notReviewed || [],
+        verificationPending: loop.verificationPending || [],
       },
     }
   })()
@@ -951,7 +987,7 @@ ${RELEASE}`, {
     for (const m of sync.rebases || []) {
       if (!m.headSha || m.result !== 'rebased') continue
       const r = results.find(x => x.branch && plainBranch(x.branch) === plainBranch(m.branch))
-      if (!r || r.head === m.headSha) continue
+      if (!r || sameSha(r.head, m.headSha)) continue
       r.head = m.headSha
       r.ci = 'unknown'
       if (r.status === 'clean') r.status = 'stack rebase not reviewed'
@@ -974,6 +1010,7 @@ const summary = {
   skipped: plan.tickets.filter(t => !byNum[t.number]).map(t => t.number),
   stack,
   worktreesLeft,
+  handoffDirectories,
   stackSync: sync ? sync.rebases : null,
 }
 // GitHub's full readback must account for every planned PR, including when older stack members
@@ -999,9 +1036,9 @@ Then, for the person: ${STACK_SIZE > 1 ? `the stack number, and each pull reques
 (summary.stack.pullRequests; if there is no stack, say so and why), its CI state and open findings` : 'the pull request, its CI state and open findings'}; for each PR, what its
 fix loop did (fixLoop: why it stopped, its rounds and cap, the findings that came back, the findings that need
 a person's decision, the minor and pre-existing findings it reported and never fixed, the feedback from outside
-the trusted sources, the fixes no automated review looked at, and links to its own run report and PR comment);
+the trusted sources, the fixes no automated review looked at, verification still pending on the head, and links to its own run report and PR comment);
 ${stackReady ? `the order to mark pull requests Ready: bottom up, so no draft sits below a ready one; the merge instruction: press Merge on the top pull request once every pull request is reviewed and green, so the whole stack lands together; and why: never merge ${bottomAlone} alone, because it carries the Closes lines, so merging it alone would close issues without the rest;` : singleReady ? 'that the person marks it Ready and merges it once it is reviewed and green;' : 'tell the person to keep the PRs in draft and hold the merge: the complete intended line was not verified. Identify every missing PR or failed step;'}
-each retained worktree and its path from worktreesLeft, and what waits on the PRs (decisions, reviews, merges).
+each retained handoff directory path and its ticket from handoffDirectories, each retained worktree and its path from worktreesLeft, and what waits on the PRs (decisions, reviews, merges).
 Do not change any code, PR, or issue.
 
 Summary:

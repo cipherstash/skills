@@ -1,8 +1,9 @@
 """Test the link and anchor check in .github/workflows/validate.yml.
 
 ADR 0012 decides the check: remark-validate-links, run through remark-cli with remark-frontmatter and remark-gfm and
-with --frail, over every tracked Markdown file. A package-lock.json pins all four packages, and CI installs them with
-npm ci. The fixture tests run the workflow step against a small Git checkout.
+with --frail. ADR 0023 checks template links in their rendered guides instead of their source files. A
+package-lock.json pins all four packages, and CI installs them with npm ci. The fixture tests run the workflow
+step against a small Git checkout.
 """
 
 import json
@@ -91,7 +92,7 @@ class LinksWorkflowTests(unittest.TestCase):
                     language_drift.lockfile_problems(WORKFLOW, JOB, package, pin, REPO, "package-lock.json"), []
                 )
 
-    def test_checks_every_tracked_markdown_file(self):
+    def test_lists_tracked_markdown_files(self):
         # A git pathspec's * matches across directories, so '*.md' lists .claude/ and docs/ files too.
         self.assertIsNotNone(
             index_of(r"git ls-files\b.*'\*\.md'"), f"no step lists the tracked Markdown files: {commands()}"
@@ -124,6 +125,13 @@ class LinksWorkflowTests(unittest.TestCase):
             with self.subTest(step=language_drift.step_label(step)):
                 # Without a condition, a step after a failed one is skipped, and hides its own failures.
                 self.assertIn("!cancelled()", step.get("if") or "")
+
+    def test_contributing_lists_the_files_ci_lists(self):
+        listing = index_of(r"git ls-files\b")
+        self.assertIsNotNone(listing, f"no step lists the tracked Markdown files: {commands()}")
+        pathspec = re.search(r"git ls-files -z -- [^>|]*[^>| ]", commands()[listing])
+        self.assertIsNotNone(pathspec, commands()[listing])
+        self.assertIn(pathspec.group(0), CONTRIBUTING.read_text(encoding="utf-8"))
 
     def test_contributing_gives_the_command_ci_runs(self):
         remark = index_of(REMARK_COMMAND)
@@ -168,7 +176,9 @@ class LinksBehaviorTests(unittest.TestCase):
         _, step = find_step(REMARK_COMMAND, "npx --no-install remark")
         cls.link_command = step["run"]
 
-    def run_check(self, markdown):
+    def run_check(self, markdown, extra=None):
+        """Run the CI link check over a checkout with markdown tracked at .claude/fixture.md, and extra tracked files."""
+        extra = extra or {}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             env = {
@@ -184,10 +194,13 @@ class LinksBehaviorTests(unittest.TestCase):
             (root / ".claude").mkdir()
             (root / ".claude" / "fixture.md").write_text(markdown, encoding="utf-8")
             (root / "untracked.md").write_text("[Missing](missing.md)\n", encoding="utf-8")
+            for name, text in extra.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
             for args in (
                 ["init", "--quiet"],
                 ["remote", "add", "origin", "https://github.com/cipherstash/skills.git"],
-                ["add", "--force", "--", "docs/guide.md", ".claude/fixture.md"],
+                ["add", "--force", "--", "docs/guide.md", ".claude/fixture.md", *extra],
             ):
                 subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True, timeout=10)
             return subprocess.run(
@@ -223,6 +236,31 @@ class LinksBehaviorTests(unittest.TestCase):
             "```md\n[Ignore](missing.md)\n```\n"
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_markdown_without_a_rendered_guide_is_still_checked(self):
+        for path in ("templates/README.md", "templates/includes/unused.md"):
+            with self.subTest(path=path):
+                result = self.run_check("# Guide\n", {path: "[Missing](missing.md)\n"})
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 1, output)
+                self.assertIn(path, output)
+                self.assertIn("Cannot find file", output)
+
+    def test_templates_are_left_to_their_rendered_guides(self):
+        # A template's relative links resolve from the guide it renders to, under plugins/, so the check reads the
+        # guide and skips the template. A broken link elsewhere still fails beside it.
+        template = "templates/skills/golang-practices/references/checks.md"
+        include = "templates/includes/check-suite-triggers.md"
+        source_links = {path: "[Examples](../examples/go.mod)\n" for path in (template, include)}
+        result = self.run_check("[Guide](../docs/guide.md#setup)\n", source_links)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        guide = "plugins/company-skills/skills/golang-practices/references/checks.md"
+        result = self.run_check("# Guide\n", {**source_links, guide: source_links[template]})
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn(guide, output)
+        self.assertNotIn(template, output)
+        self.assertNotIn(include, output)
 
 
 if __name__ == "__main__":

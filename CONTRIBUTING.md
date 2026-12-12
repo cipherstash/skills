@@ -8,6 +8,10 @@ A multi-agent workflow script runs in Claude Code only, through the Workflow too
 
 Only a typed command starts a workflow, because typing it is the person's opt-in to a multi-agent run. Each workflow skill decides whether the model may also choose it. A skill the model may choose calls the Workflow tool only for the typed command, and says what it does otherwise and in Codex, such as running its steps in the session, as `implement-tickets` and `review-fix-loop` do. A skill only a person may start sets `disable-model-invocation: true` in `SKILL.md` and `policy.allow_implicit_invocation: false` in `agents/openai.yaml`. Without the Workflow tool, as in Codex, it either runs the same steps from the session or says that workflows need Claude Code and stops. Test the script under `scripts/tests/` with a stub `agent()`. Its behavior cases list the commands a person types, and the indirect requests that choose it when the model may.
 
+In a workflow, the workflow script starts every agent. A workflow agent, one that the script starts with `agent()`, cannot start agents of its own, so the sequential fallback in [Codex compatibility](#codex-compatibility) is not a design for a workflow. When a skill whose `SKILL.md` delegates also runs in a workflow, ship a workflow script that starts the same agents, keep the briefs and anything else both routes use in the skill's reference files, and have `SKILL.md` and the script's agent prompts name those files rather than restate them. A workflow caller runs that script as a nested workflow with `workflow()`. A nested workflow shares only the runtime's concurrency cap with its parent, so a parent script with its own `agents` limit passes the nested workflow an `agents` number and holds that many of its own slots until it finishes. [ADR 0025](docs/adr/0025-in-a-workflow-the-script-starts-every-agent.md) records this.
+
+A coordinating skill is one that starts other agents, from a workflow script or from the session, such as `implement-tickets`, `review-fix-loop`, `review-audit` and `review-fix`. Each has a diagram in [docs/coordination-map.md](docs/coordination-map.md). A pull request that changes which agents a coordinating skill starts, what each one follows, which run in parallel, which get their own worktree, or where one workflow runs another, updates that skill's diagram in the same pull request. A new coordinating skill adds its diagram.
+
 `implement-tickets` is the worked example. It builds a spec's `ready-for-agent` tickets into stacked draft PRs, then reviews and fixes each PR and writes a run report. Start it with `/company-skills:implement-tickets <spec number>`, or add `plan` to see the plan first. The command runs the installed plugin's cached copy of the script, so test an edit with `claude --plugin-dir <clone>/plugins/company-skills` (see the README's [Develop locally](README.md#develop-locally)). The comment at the top of its script lists its other arguments.
 
 ## Skill skeleton
@@ -25,9 +29,10 @@ Write the instructions the agent should follow.
 
 ## Authoring contract
 
+- Write temporary and handoff files under `.scratch/<skill>/<run>/` at the working tree root. Put `*` in a `.gitignore` owned by the skill or run. Leave the parent `.scratch/.gitignore` alone. Stage workflow scripts under `.scratch/workflows/` in the directory where the session starts. Keep temporary checkouts and files that tools must not discover outside the working tree. Keep logs and state that must outlive or be shared across worktrees separately. Say what the run removes and what it keeps.
 - Give each skill one recognizable user goal. Split workflows with different triggers, inputs, or success criteria.
 - Name the directory and frontmatter `name` identically. Use 1–64 lowercase ASCII letters, digits, and single hyphens, with no leading or trailing hyphen. Do not use the reserved words `anthropic` or `claude`. Prefer a specific gerund or noun phrase (`processing-pdfs`, `pdf-processing`) over vague names such as `helper` or `utils`.
-- Group related skills under a shared domain prefix followed by a verb or topic: `rust-testing`, `vanta-triage`, `review-fix`. Group by what the skills are about, not where they run — the `review-` skills are about a code review's findings, and one of them works without a pull request, so they are not `pr-`. `review-pr` is the one exception that names a pull request: it is the shared skill that reviews one, and it verifies, cross-checks and posts that review's findings ([ADR 0019](docs/adr/0019-review-pr-is-the-shared-pull-request-review-skill.md)). A review skill for one language is about that language, so it takes the language prefix, such as `golang-review` (see [Language skills](#language-skills)). Choose verbs for what the skill actually does: `review-fix` fixes findings, and does not reply to or resolve threads, so it is not "address".
+- Group related skills under a shared domain prefix followed by a verb or topic: `rust-practices`, `vanta-triage`, `review-fix`. Group by what the skills are about, not where they run — the `review-` skills are about a code review's findings, and one of them works without a pull request, so they are not `pr-`. `review-pr` is the one exception that names a pull request: it is the shared skill that reviews one, and it verifies, cross-checks and posts that review's findings ([ADR 0019](docs/adr/0019-review-pr-is-the-shared-pull-request-review-skill.md)). A review skill for one language is about that language, so it takes the language prefix, such as `golang-review` (see [Language skills](#language-skills)). Choose verbs for what the skill actually does: `review-fix` fixes findings, and does not reply to or resolve threads, so it is not "address".
 - Write a non-empty `description` of at most 1,024 characters, in the third person and without XML tags, that says what the skill does and when it should activate. Include a boundary when a nearby request should not activate it. The frontmatter is YAML, so write a new description in double quotes and put a backslash before any `"` or `\` inside it. Without quotes, a `: ` in the description is a YAML error and a ` #` starts a comment that cuts the description short. Quote any other frontmatter string value that holds a ` #`, top-level or nested such as `metadata.author`, the same way. The validator fails a value that a ` #` comment cuts short.
 - Write imperative steps with explicit inputs, outputs, decision points, and stopping conditions. Preserve explicit user instructions and authorization boundaries.
 - Keep `SKILL.md` concise—preferably below 500 lines—and move branch-specific detail into focused files under `references/`. Link each reference directly from `SKILL.md`, keep references one level deep, and state when to read each one. Start any reference longer than 100 lines with a table of contents. Use forward-slash relative paths.
@@ -102,7 +107,7 @@ prefix_rule(
 
 ## Convention skills
 
-Most skills here are workflows: a user asks for a result and the skill runs a procedure. A **convention skill** instead carries coding rules the agent applies while it writes code (for example `rust-sdk-dx`). Author one like this:
+Most skills here are workflows: a user asks for a result and the skill runs a procedure. A **convention skill** instead carries coding rules the agent applies while it writes code (for example `rust-practices`). Author one like this:
 
 - Write the `description` in three parts:
   1. what the conventions cover
@@ -122,9 +127,7 @@ A programming language gets two skills with the language as the shared prefix: `
 
 To build a new language's skills, follow the [`building-language-skills`](.claude/skills/building-language-skills/SKILL.md) project skill. It takes a language ticket through research, an audit, a grill on the language's own decisions, and tickets to one stack of PRs on its feature PR.
 
-Rust already has convention skills: `rust-sdk-dx`, `rust-security`, and `rust-testing`. Rust is exempt from the practices-skill rules below for now. A `rust-review` skill may read those three as they are, with no check suite, `examples/` module, script test, or short `SKILL.md`. The exemption ends when a `rust-practices` skill is added.
-
-Any other language that already has convention skills needs a decision like this before you build its skills.
+A language that already has convention skills needs a grill decision on what happens to them before you build its skills. Rust's grill decided to fold its three into `rust-practices` ([ADR 0007](docs/adr/0007-fold-the-rust-convention-skills-into-rust-practices.md)).
 
 - Name the review skill `<lang>-review`, not `review-<lang>`. This guide groups skills by what they are about. A language review is about the language. The `review-` prefix stays reserved for skills that work on a review's findings, such as `review-fix` and `review-post`.
 - Put all knowledge about the language in the practices skill. The practices skill is a convention skill, so the rules above apply to it.
@@ -149,7 +152,7 @@ Any other language that already has convention skills needs a decision like this
 
 ### Shared rules for every language
 
-These rules were settled once for every language, in [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md), [ADR 0003](docs/adr/0003-settle-shared-language-decisions-once.md), [ADR 0006](docs/adr/0006-advisory-checks-report-without-blocking.md), and [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md), which supersedes ADR 0002. The terms are defined under [Language skills](GLOSSARY.md#language-skills) in GLOSSARY.md. Apply them to each language's skills. Do not decide them again in a language's grill or spec. Go's [checks.md](plugins/company-skills/skills/golang-practices/references/checks.md) predates them and does not yet state every case, such as path-filtered triggers. Where it is silent, these rules hold.
+These rules were settled once for every language, in [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md), [ADR 0003](docs/adr/0003-settle-shared-language-decisions-once.md), [ADR 0006](docs/adr/0006-advisory-checks-report-without-blocking.md), and [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md), which supersedes ADR 0002. The terms are defined under [Language skills](GLOSSARY.md#language-skills) in GLOSSARY.md. Apply them to each language's skills. Do not decide them again in a language's grill or spec. Go's [checks.md](plugins/company-skills/skills/golang-practices/references/checks.md) predates them and does not yet state every case. Where it is silent, these rules hold.
 
 The check suite:
 
@@ -171,7 +174,7 @@ Advisory checks:
 When a check is in place:
 
 - A check is in place when it meets the **In place** entry in [GLOSSARY.md](GLOSSARY.md#language-skills): a GitHub Actions step that runs on `pull_request`, blocks when it fails, covers every module except fixtures with planted defects, and pins its version. This one definition holds for every language.
-- A path-filtered trigger counts only alongside a changes job that fails closed.
+- A path-filtered trigger counts only alongside a changes job that fails closed. The Go and TypeScript check guides take this rule from one shared file, as [Shared check-suite trigger rules](#shared-check-suite-trigger-rules) says.
 - A `continue-on-error` step does not count, even when a later step enforces its result.
 
 Reviews:
@@ -191,7 +194,7 @@ Scope:
 
 Pull requests:
 
-- A language's PRs change only its own skill directories, its own CI job, and its own drift test, so several languages can build at once. The drift test may use the shared parser; it does not change it. One exception: the release ticket PR updates the catalogs, the company-skills dependencies, and the README, as [Taking in upstream material](#taking-in-upstream-material) says.
+- A language's PRs change only its own skill directories, its own CI job, and its own drift test, so several languages can build at once. The drift test may use the shared parser; it does not change it. The release ticket PR updates the catalogs, the company-skills dependencies, and the README, as [Taking in upstream material](#taking-in-upstream-material) says. It also updates references to any convention skills it replaces.
 - Shared text, such as this file, GLOSSARY.md, and the process skill, changes only through its own ticket. A language that finds a gap in shared text files a ticket for it.
 
 ### Taking in upstream material
@@ -204,7 +207,7 @@ A language's skills often start from an upstream skill. Take its material in lik
 - Drop the upstream frontmatter metadata, persona line, and links to skills that do not exist here.
 - If the `company` marketplace bundles the upstream skill as its own plugin, the new `<lang>-practices` replaces it. The README lists these under **Bundled language practice skills**. The release ticket PR is the last of the stacked PRs that build the language's skills. It drops the upstream plugin from every catalog that lists it and from `CLAUDE_BUNDLED_PLUGINS` (and `CODEX_BUNDLED_PLUGINS`, if listed there) in `scripts/validate.py`. That PR also tells users how to uninstall the old plugin. The validator rejects a catalog entry, other than company-skills, that those lists do not name, and a listed plugin that a catalog is missing.
 - company-skills must not declare `dependencies` in any of its three manifests. Claude Code disables a plugin while any dependency is missing, and the claude.ai organisation sync delivers company-skills without its sibling plugins. The validator rejects the field.
-- A skill may use another plugin's skill only as an option. Name it as `<plugin>:<skill>` and, within three lines before or after, write a sentence that names the plugin or skill and says what to do when it cannot be loaded, as `implement-tickets` does for `mattpocock-skills:tdd`. A reference to a company-skills skill, bare ("the `rust-security` skill") or as `company-skills:<name>`, must name one the plugin ships. The validator checks both in every `.md`, `.js`, `.yaml`, `.yml`, `.py`, `.json`, `.sh` and `.toml` file outside `tests/`. It reads any backticked `<plugin>:<skill>` except forms such as `path:line` and `localhost:6060`, and an unbackticked one only when the plugin is company-skills, a bundled plugin, or ends in `-skills`.
+- A skill may use another plugin's skill only as an option. Name it as `<plugin>:<skill>` and, within three lines before or after, write a sentence that names the plugin or skill and says what to do when it cannot be loaded, as `implement-tickets` does for `mattpocock-skills:tdd`. A reference to a company-skills skill, bare ("the `rust-practices` skill") or as `company-skills:<name>`, must name one the plugin ships. The validator checks both in every `.md`, `.js`, `.yaml`, `.yml`, `.py`, `.json`, `.sh` and `.toml` file outside `tests/`. It reads any backticked `<plugin>:<skill>` except forms such as `path:line` and `localhost:6060`, and an unbackticked one only when the plugin is company-skills, a bundled plugin, or ends in `-skills`.
 
 ## Behavior cases
 
@@ -237,7 +240,7 @@ Use the cases for forward testing; they are evaluation inputs, not exact-output 
 
 Keep the shared workflow usable with the host's available tools. If a workflow delegates, describe a sequential fallback for hosts without subagents. `review-pr` is the exception: its reviewers and verifiers must be independent agents, so without delegation it stops before reviewing ([ADR 0019](docs/adr/0019-review-pr-is-the-shared-pull-request-review-skill.md)). Resolve bundled scripts and references from the installed skill directory, since the working directory is usually the user's project.
 
-Skills activate automatically by default: write a description precise enough to trigger implicitly rather than making a skill explicit-only. Explicit-only is reserved for deprecated aliases (see [Renaming a skill](#renaming-a-skill)), which would otherwise compete with the skill they point to, and for workflow skills that only a person may start. For those, set `policy.allow_implicit_invocation: false` in the skill's `agents/openai.yaml`, and keep Claude Code's `disable-model-invocation: true` in `SKILL.md` as well; it is not the Codex policy setting. Other skills may omit `agents/openai.yaml`. See [Codex optional metadata](https://learn.chatgpt.com/docs/build-skills#optional-metadata).
+Skills activate automatically by default: write a description precise enough to trigger implicitly rather than making a skill explicit-only. For deprecated aliases, use a description that selects the alias only when requested by name. Allow Claude Code's Skill tool to load it so existing routine prompts still work. Set `policy.allow_implicit_invocation: false` in the alias's `agents/openai.yaml` for Codex. Workflow skills that only a person may start also set `disable-model-invocation: true` in Claude Code's frontmatter. Other skills may omit `agents/openai.yaml`. See [Codex optional metadata](https://learn.chatgpt.com/docs/build-skills#optional-metadata).
 
 Install and refresh the plugin using the [README's Codex instructions](README.md#codex). In a fresh session, confirm each added skill appears in `/skills` or the `$` picker, then exercise its behavior cases. For explicit-only skills, check both selection and non-activation on an unselected matching request. Record the host/version and observed results; structural validation does not establish runtime behavior.
 
@@ -258,7 +261,7 @@ Keep all three manifests aligned on identity as well. The Codex compatibility ma
 A released skill name is part of the public interface: users invoke it by name, and other skills name it as a boundary. To rename one:
 
 1. Move the directory with `git mv` and update the frontmatter `name`, the heading, and every reference to it in other skills, behavior cases, the README, and this file.
-2. Leave a deprecated alias at the old name: a `SKILL.md` with `disable-model-invocation: true`, a description starting `Deprecated alias for <new-name>`, and a body that reads `../<new-name>/SKILL.md` and follows it with the same inputs, stating that the target's `<skill dir>`, `scripts/`, and `references/` paths resolve from `../<new-name>/` (the alias directory holds none of them); an `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; and a `tests/prompts.md`. Do not symlink the old directory — the validator rejects a name that differs from its directory, and both copies would trigger.
+2. Leave a deprecated alias at the old name: a model-invocable `SKILL.md` with a name-only trigger in its description starting `Deprecated alias for <new-name>`, and a body that reads `../<new-name>/SKILL.md` and follows it with the same inputs, stating that the target's `<skill dir>`, `scripts/`, and `references/` paths resolve from `../<new-name>/` (the alias directory holds none of them); an `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; and a `tests/prompts.md`. Do not symlink the old directory — the validator rejects a name that differs from its directory, and both copies would trigger.
 3. Add the rename to the README's **Renamed skills** table, noting any behaviour that changed with it and the release that will remove the alias. Leave the version to the Release PR, as [Releases](#releases) says.
 4. In that later release, delete the alias directories only. Keep the table rows: they are the permanent record that points an old name to its replacement.
 
@@ -266,13 +269,14 @@ A name that never shipped in a release needs no alias.
 
 ## Validation
 
-Run the repository validator before opening a pull request. Use the same PyYAML version as CI. If pip returns an `externally-managed-environment` error, install PyYAML in a virtual environment.
+Run the [generated guides](#generated-guides) check and the repository validator before opening a pull request. Use the same PyYAML, Jinja2, and MarkupSafe versions as CI. If pip returns an `externally-managed-environment` error, install them in a virtual environment.
 
 The link tests run the CI link check against a small Git checkout. The tests need Git, Bash 4.4 or later, and the Node tools that `npm ci` installs. If a prerequisite is missing, the test suite skips the link tests locally but fails in CI.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate  # only where pip refuses the system Python
-python3 -m pip install pyyaml==6.0.2
+python3 -m pip install pyyaml==6.0.2 jinja2==3.1.6 markupsafe==3.0.4
+python3 scripts/build_guides.py --check
 python3 scripts/validate.py
 npm ci
 python3 -m unittest discover -s scripts/tests
@@ -284,11 +288,47 @@ CI runs Claude Code's plugin validator on every pull request, so running it loca
 
 The validator checks this repository's packaging contract, skill metadata, size limits, and the behavior-case structure. It rejects a reference path in `SKILL.md` that leaves the skill directory. Whether a link's target exists is the link and anchor check's decision. Its regression tests cover broken packaging configurations. It is not a complete upstream JSON/YAML schema validator and does not validate every optional `agents/openai.yaml` field. Run each skill's script tests separately when changing those scripts. Exercise representative prompts in both Codex and Claude Code for changes that affect both hosts, and report any host you could not test.
 
+## Generated guides
+
+Some published guides are rendered from templates, so several guides can reuse the same wording. The pilot covers the check guides of `golang-practices` and `typescript-practices`, their `references/checks.md`.
+
+- A template's path under `templates/skills/` mirrors its guide's path under `plugins/company-skills/skills/`. Every Markdown file under `templates/skills/` is a template, and renders to that path.
+- Shared text lives in `templates/includes/`. A template pulls it in with `{% include "includes/<name>.md" %}` on a line of its own.
+- A template is Jinja2 source, rendered with every undefined name an error. To write a literal `{{`, `{%`, or `{#`, such as a GitHub Actions expression `${{ ... }}`, wrap it in `{% raw %}` and `{% endraw %}`.
+- Each rendered guide starts with an HTML comment naming its template and this repository. When the rendered text starts with YAML frontmatter, such as a `SKILL.md`, the comment is the first line after the frontmatter. Edit the template, never the guide.
+- Commit the rendered guides with their templates. Codex and Claude Code install the guides from Git as plain Markdown, and run no build. A change to shared text carries every guide it changes.
+
+The build needs the Jinja2 and MarkupSafe versions CI installs, which [Validation](#validation) pins. To render every guide, from the repository root:
+
+```sh
+python3 scripts/build_guides.py
+```
+
+It renders every template before it writes a guide, so when one fails it writes nothing. A missing include is reported with the template that includes it. To check without writing anything, as CI does before `scripts/validate.py`, run `python3 scripts/build_guides.py --check`. It names each guide that is missing, stale (it differs from what its template renders), or orphaned, and exits 1.
+
+A guide is orphaned when its comment names a template that no longer renders to it, such as after the template is deleted or moved. Both commands report it and leave it in place. Retire it by hand: delete it, or remove the comment to keep it as a hand-written guide.
+
+A file at a template's rendered path that has no such comment is hand-written. Both commands name it, exit 1, and write nothing, so a template never replaces a hand-written guide. Move the template, or delete the guide to generate it.
+
+### Shared check-suite trigger rules
+
+Both guides take their trigger wording from `templates/includes/check-suite-triggers.md`. They include it in their **When a check is in place** list. Their tools, pins, and examples stay in their own templates. [ADR 0001](docs/adr/0001-one-check-suite-policy-for-every-language.md) records the decision.
+
+To change the rule, edit the include, not a template or a guide. Then run `python3 scripts/build_guides.py`, and commit the include with every guide the build changes, in one pull request. Today that is both:
+
+- `plugins/company-skills/skills/golang-practices/references/checks.md`
+- `plugins/company-skills/skills/typescript-practices/references/checks.md`
+
+If the policy itself changes, also update the [shared rules](#shared-rules-for-every-language), the [glossary](GLOSSARY.md#language-skills), and any review guidance that states the rule. Record the change in an ADR. A wording change that keeps the same rule only needs the include and its rendered guides.
+
+Check the rendered diff before you open the pull request. It shows what each skill's users receive. `python3 scripts/build_guides.py --check` fails the pull request if a guide is left out.
+
 ## Content checks
 
-Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them, and [ADR 0022](docs/adr/0022-releases-are-made-by-release-please.md) adds the title and release version checks. Each check below names the tool that runs it.
+Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them, and [ADR 0022](docs/adr/0022-releases-are-made-by-release-please.md) adds the title and release version checks. [ADR 0023](docs/adr/0023-check-generated-guides-and-their-links.md) adds freshness and explains how links in templates are checked. Each check below names the tool that runs it.
 
-- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
+- **Generated guides**: each [generated guide](#generated-guides) matches what its template renders, and no generated guide is left without its template. `scripts/build_guides.py --check` runs it, before `scripts/validate.py`.
+- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves, except guide entry points under `templates/skills/` and the shared trigger include. The link check reads their rendered guides instead. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys. `scripts/validate.py` runs it.
 - **Pull request title**: a pull request title follows Conventional Commits, because release-please reads it from the squash-merge commit. `scripts/check_pr_title.py` runs it.
 - **Release version**: a pull request into `main` leaves the version in every plugin manifest at `main`'s, unless it is the Release PR, whose branch starts with `release-please--`. `scripts/check_release_version.py` runs it.
@@ -300,8 +340,10 @@ The link and anchor check runs remark-validate-links at the versions in `package
 
 ```sh
 npm ci
-git ls-files -z -- '*.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
+
+Keep ordinary Markdown and unused includes in the link check. If you add or retire a shared include, update the workflow path list and the command above so only includes used by rendered guides are excluded.
 
 Each problem is one line under the file's name, giving the line and column of the link, then the message. `Cannot find file` means the link's file does not exist. `Cannot find heading for` means no heading in that file makes the anchor. Anchors follow GitHub's rules: lowercase, punctuation dropped, spaces turned into hyphens, and `-1`, `-2` added to repeated headings. The tool calls each problem a `warning`, but `--frail` makes any warning fail the check. Fix the link. Do not rename a heading to suit the tool.
 

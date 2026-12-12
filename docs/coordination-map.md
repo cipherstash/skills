@@ -196,7 +196,7 @@ flowchart LR
 
 ## review-pr
 
-`review-pr` is planned in [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) and not built yet. [ADR 0025](adr/0025-in-a-workflow-the-script-starts-every-agent.md) amends that ADR so `review-pr` comes with a workflow script. Issue [#327](https://github.com/cipherstash/skills/issues/327) builds the script and runs it from implement-tickets. The diagram below is the planned workflow route. In a session, the session starts the same agents with the Agent tool.
+`review-pr` follows [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) and runs in a session: the session starts the scope agent, the reviewers and the verifiers with the Agent tool, then runs `review-cross-check` and `review-post`. Its workflow script is not built yet. [ADR 0025](adr/0025-in-a-workflow-the-script-starts-every-agent.md) amends that ADR so `review-pr` comes with a workflow script. Issue [#327](https://github.com/cipherstash/skills/issues/327) builds the script and runs it from implement-tickets. The diagram below is the planned workflow route.
 
 ```mermaid
 flowchart TD

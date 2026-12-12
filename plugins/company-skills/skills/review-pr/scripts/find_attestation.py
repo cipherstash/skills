@@ -14,14 +14,15 @@ A review is review-pr's own review of the pinned commit when all of these hold:
   - its `Reviewed `<sha>`` line names the pinned commit, by at least 7 characters of it. A summary-only
     attestation, posted when the head moved, names the pinned commit the same way;
   - its `Skills:` line names `review-pr`, which review-pr's handoff to review-post always lists. The name counts
-    bare or with a plugin prefix, such as `company-skills:review-pr`, in backticks or not.
+    bare or as `company-skills:review-pr`, in backticks or not. Another plugin's `review-pr` does not count.
 
 Output: JSON on stdout: {"found": false}, or {"found": true, "review": {id, html_url, login, commit_id, reviewed}}
 for the earliest match. `reviewed` is the pinned commit; `commit_id` is the commit GitHub anchored the review to,
 which is the head at posting time and differs from it for a summary-only attestation.
 
-Exit status: 0 on success; 2 with a message on stderr for input that is not those JSON arrays of reviews, a
---reviewed that is not a full sha, or an empty --login. Never prints "not found" for input it could not read.
+Exit status: 0 on success; 2 with a message on stderr for input that is not those JSON arrays of reviews or holds
+none of them, a --reviewed that is not a full sha, or an empty --login. A pull request with no
+reviews is the array `[]`. Never prints "not found" for input it could not read.
 Standard library only: no network, no Git.
 """
 
@@ -36,9 +37,9 @@ FULL_SHA = re.compile(r"[0-9a-f]{40}")
 HEADING = re.compile(r"^## Review attestation\s*$", re.MULTILINE)
 REVIEWED = re.compile(r"^Reviewed `([0-9a-f]{7,40})`", re.MULTILINE)
 SKILLS = re.compile(r"^Skills: (.*)$", re.MULTILINE)
-# review-pr as a whole name in the Skills line: bare or with a plugin prefix such as `company-skills:`, in backticks
-# or not, so `review-pr-lite` or `pre-review-pr` never count.
-REVIEW_PR = re.compile(r"(?:^|[\s,`])(?:[\w-]+:)?review-pr`?(?=$|[\s,`])")
+# review-pr as a whole name in the Skills line: bare or as `company-skills:review-pr`, in backticks or not, so
+# `review-pr-lite`, `pre-review-pr`, or another plugin's `review-pr` never count.
+REVIEW_PR = re.compile(r"(?:^|[\s,`])(?:company-skills:)?review-pr`?(?=$|[\s,`])")
 
 
 class InputError(Exception):
@@ -49,11 +50,14 @@ def read_reviews(text: str) -> list[dict]:
     """Read the JSON arrays `gh api --paginate` prints, one page after another, as one list."""
     decoder = json.JSONDecoder()
     reviews: list[dict] = []
+    pages = 0
     pos = 0
     while True:
         while pos < len(text) and text[pos].isspace():
             pos += 1
         if pos == len(text):
+            if not pages:
+                raise InputError("the input holds no page of reviews")
             return reviews
         try:
             page, pos = decoder.raw_decode(text, pos)
@@ -62,6 +66,7 @@ def read_reviews(text: str) -> list[dict]:
         if not isinstance(page, list) or not all(isinstance(r, dict) for r in page):
             raise InputError("each page of reviews must be a JSON array of review objects")
         reviews.extend(page)
+        pages += 1
 
 
 def author(review: dict) -> str:

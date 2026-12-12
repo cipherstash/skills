@@ -83,6 +83,9 @@ class FindsItsOwnReview(unittest.TestCase):
 
 
 class ReadsEveryPage(unittest.TestCase):
+    def test_an_empty_page_is_a_pull_request_with_no_reviews(self):
+        self.assertFalse(find([])["found"])
+
     def test_reads_the_arrays_gh_paginate_prints_one_page_after_another(self):
         pages = json.dumps([review(1, login="someone")]) + "\n" + json.dumps([review(2)])
         out = run(pages, "--reviewed", PINNED, "--login", "cipherstash-agent")
@@ -99,6 +102,11 @@ class RefusesWhatItCannotRead(unittest.TestCase):
 
     def test_input_that_is_not_json_is_refused(self):
         self.assertRefused("gh: Not Found (HTTP 404)", "--reviewed", PINNED, "--login", "a")
+
+    def test_input_that_holds_no_page_is_refused(self):
+        for stdin in ("", "\n", " \t\r\n"):
+            with self.subTest(stdin=stdin):
+                self.assertRefused(stdin, "--reviewed", PINNED, "--login", "a")
 
     def test_a_page_that_is_not_a_list_of_reviews_is_refused(self):
         self.assertRefused('{"message": "Bad credentials"}', "--reviewed", PINNED, "--login", "a")
@@ -131,6 +139,12 @@ class IgnoresOtherReviews(unittest.TestCase):
 
     def test_a_skill_whose_name_only_contains_review_pr_is_not_review_pr(self):
         for skills in ("`review-pr-lite`", "`pre-review-pr`", "`company-skills:review-prx`"):
+            with self.subTest(skills=skills):
+                self.assertFalse(find([review(11, body=attestation(skills=skills))])["found"])
+
+    def test_a_review_pr_from_another_plugin_is_not_review_pr(self):
+        for skills in ("`pr-review-toolkit:review-pr`", "pr-review-toolkit:review-pr", "`golang-review`, `other:review-pr`",
+                       "`my-company-skills:review-pr`", "`other:company-skills:review-pr`"):
             with self.subTest(skills=skills):
                 self.assertFalse(find([review(11, body=attestation(skills=skills))])["found"])
 

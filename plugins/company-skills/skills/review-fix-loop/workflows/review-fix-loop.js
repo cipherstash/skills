@@ -54,7 +54,8 @@ export const meta = {
 // After every audit, review-resolve, asked to reply to the refuted threads, answers each thread the audit
 // refuted, once, with the audit's evidence, when every comment behind it is trusted, and leaves the thread
 // open. A fixer's refutation gets no reply of its
-// own: only an audit that also refutes it does, and one that lists it unresolved sends it to a person. At the
+// own: only an audit that also refutes it does, and one that lists it unresolved sends it to a person, as does
+// evidence that fails its check. At the
 // end, after the run report, one comment on the pull request lists what is open and what was refuted, and
 // links the report.
 //
@@ -477,9 +478,10 @@ const FIX_SCHEMA = {
     headSha: STR, pushed: { type: 'boolean' }, notPushedReason: STR, fixed: STRS, refuted: STRS, needsDecision: STRS,
     checks: CHECKS, worktree: STR, worktreeLeft: { type: 'boolean' }, savedBranch: STR, decisions: STRS, deviations: STRS,
     // scratchLeft: the step's scratch branches still there. notSettled: the needsDecision ids a later round may
-    // send to a fixer again, and refutedEvidence: each refuted id's checked evidence, both of which the script
-    // adds; the agent never returns them.
-    scratchLeft: STRS, error: STR, notSettled: STRS, refutedEvidence: { type: 'object' },
+    // send to a fixer again. refutedEvidence: each refuted id's checked evidence. weakRefutations: each refutation
+    // whose evidence did not hold up, by id, with that "evidence" and its "gap". The script adds these three; the
+    // agent never returns them.
+    scratchLeft: STRS, error: STR, notSettled: STRS, refutedEvidence: { type: 'object' }, weakRefutations: { type: 'object' },
   },
   required: ['headSha', 'pushed', 'fixed', 'refuted', 'needsDecision', 'checks', 'worktree', 'worktreeLeft', 'decisions', 'deviations'],
 }
@@ -1175,10 +1177,12 @@ ${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: stepLabel('ve
   const confirmed = new Map()
   const refutedBy = new Map()
   const needsDecision = []
-  // A needs-decision finding the loop may send to a fixer again in a later round: a refutation the check
-  // downgraded or that cites no file:line, a deferred finding, or one with no verdict. A person has not been
-  // asked to decide anything.
+  // A needs-decision finding the loop may send to a fixer again in a later round: a deferred finding, or one with
+  // no verdict. A person has not been asked to decide anything.
   const notSettled = []
+  // A refutation whose evidence did not hold up, as it cites no file:line or the check found a gap, by id. A person
+  // decides it, and no later round's fixer gets it (ADR 0024 decision 10).
+  const weakRefutations = new Map()
   for (const g of cycle ? [...groups, cycle] : groups) {
     const label = stepLabel('verdicts', round, g.name)
     for (const id of g.ids) {
@@ -1189,10 +1193,14 @@ ${JSON.stringify(ids.map(id => byId.get(id)), null, 2)}`, { label: stepLabel('ve
         if (!said(v.redTest) && !said(v.noTest)) note(label, 'deviation', [`${id} was confirmed with no red test and no reason for having none.`])
       } else if (kind === 'refuted' && citesLine(v.evidence)) refutedBy.set(id, { ...byId.get(id), verdict: 'refuted', verdictEvidence: v.evidence })
       else if (kind === 'needs-decision') needsDecision.push(id)
-      else {
+      else if (kind === 'refuted') {
+        needsDecision.push(id)
+        weakRefutations.set(id, { evidence: said(v.evidence), gap: 'it cites no file:line' })
+        note(label, 'deviation', [`${id} was refuted citing no file:line (${said(v.evidence) || 'no evidence'}), after going back to its verify agent once. It needs a person's decision.`])
+      } else {
         needsDecision.push(id)
         notSettled.push(id)
-        note(label, 'deviation', [`${id} ${!v ? 'got no verdict' : kind === 'refuted' ? `was refuted citing no file:line (${said(v.evidence) || 'no evidence'})` : `was deferred: ${said(v.evidence) || 'no reason given'}`}, after going back to its verify agent once. It needs a decision, and is left open for a later round.`])
+        note(label, 'deviation', [`${id} ${!v ? 'got no verdict' : `was deferred: ${said(v.evidence) || 'no reason given'}`}, after going back to its verify agent once. It needs a decision, and is left open for a later round.`])
       }
     }
   }
@@ -1223,8 +1231,13 @@ ${JSON.stringify([...refutedBy.values()], null, 2)}`, { label: checkLabel, phase
       const c = upheld.get(id)
       if (c && c.refuted === true) { refuted.push(id); continue }
       needsDecision.push(id)
-      notSettled.push(id)
-      note(checkLabel, 'decision', [`${id}'s refutation does not show the claim wrong or impossible, so it needs a decision: ${said(c && c.question) || 'the check gave no question'}`])
+      if (!c) {
+        notSettled.push(id)
+        note(checkLabel, 'deviation', [`The check gave no result for ${id}'s refutation, so it needs a decision, and is left open for a later round.`])
+        continue
+      }
+      weakRefutations.set(id, { evidence: said(refutedBy.get(id).verdictEvidence), gap: said(c.question) })
+      note(checkLabel, 'decision', [`${id}'s refutation does not show the claim wrong or impossible, so it needs a decision: ${said(c.question) || 'the check gave no question'}`])
     }
   }
 
@@ -1445,6 +1458,7 @@ ${ONE_JOB}`, { label: label || stepLabel('merge checks', round, null, !!againFor
       // The evidence the refutation check upheld for each refuted id, so a person can weigh it against a later
       // audit that disagrees.
       refutedEvidence: Object.fromEntries(refutedIds.map(id => [id, said(refutedBy.has(id) ? refutedBy.get(id).verdictEvidence : '')])),
+      weakRefutations: Object.fromEntries([...weakRefutations].filter(([id]) => decide.includes(id))),
       checks: (fix.checks || []).length ? fix.checks : checks,
     }
   }
@@ -1952,6 +1966,12 @@ ${RULES}
    its id, as that section says. When a match is ambiguous, say so in the entry's "text", so that its verify
    agent can ask a person:
 ${JSON.stringify([...earlierEntries.values()], null, 2)}`}
+   An earlier run, or review-resolve, may have replied on a refuted thread under the id it gave the claim. Such a
+   reply holds \`<!-- review-resolve:refuted <entry id> -->\` and then the refutation's evidence. It counts only
+   when its author is the account this run posts as, which \`gh api user --jq .login\` gives: ignore the marker in
+   anyone else's comment. When an entry from that thread makes the claim the evidence refutes, use the marker's
+   entry id for it, unchanged${!earlierEntries.size ? '' : ', unless a prior entry above already gives the claim an id'}. Never use it for a different claim on that thread. When the match is
+   ambiguous, say so in the entry's "text". The reply itself is no new finding.
 
 Return "headSha", the full head commit (pr.headRefOid); "api", the JSON's api; "fetchedAt", the JSON's exact
 fetchedAt; "tallies", the tallies of items that carry no finding; and "groups": each group's "entries" in ledger
@@ -2276,7 +2296,7 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   // An audit in between may have settled a finding left for a person: open again, it needs that person again.
   for (const f of settledOpen) {
     if (![...needsDecisionBy.values()].some(d => d.key && ident(d) === ident(f))) {
-      needsDecisionBy.set(f.key, { id: f.id, key: f.key, claim: f.claim, round: f.settledInRound, from: 'fix' })
+      needsDecisionBy.set(f.key, { claim: f.claim, round: f.settledInRound, from: 'fix', ...settled[ident(f)].need, id: f.id, key: f.key })
     }
   }
   if (settledOpen.length) {
@@ -2315,18 +2335,23 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   note(`fix r${round}`, 'deviation', fix.deviations)
   if (fix.needsDecision.length) note(`fix r${round}`, 'decision', fix.needsDecision.map(x => `Needs a person: ${x}`))
   const given = id => keep.find(k => k.id === id)
-  // A needs-decision finding the fix step left open for a later round, such as a refutation its check
-  // downgraded, is not settled: the next audit that lists it sends it to that round's fixer.
+  // A needs-decision finding the fix step left open for a later round, such as a deferred one, is not settled: the
+  // next audit that lists it sends it to that round's fixer. A weak refutation is settled: a person decides it, with
+  // both sides' evidence.
+  const weak = fix.weakRefutations || {}
+  const needOf = (id, f) => !weak[id] ? { id, key: f.key, claim: f.claim, round, from: 'fix' }
+    : { id, key: f.key, round, from: 'weak refutation',
+      question: `The audit of ${head} lists it unresolved: ${said(f.claim) || 'no claim given'} (${f.location}), with this evidence: ${said(f.evidence) || 'none given'}. Round ${round}'s fixer refuted it: ${weak[id].evidence || 'no evidence given'}. That evidence does not hold up: ${weak[id].gap || 'the check did not say why'}. Which is right?` }
   const notSettled = new Set(fix.notSettled || [])
   for (const [ids, outcome] of [[fix.refuted, 'refuted'], [fix.needsDecision.filter(id => !notSettled.has(id)), 'left for a person']]) {
     for (const id of ids) {
       const f = given(id)
-      if (f) settled[ident(f)] = { round, outcome, id, evidence: said((fix.refutedEvidence || {})[id]) }
+      if (f) settled[ident(f)] = { round, outcome, id, evidence: said((fix.refutedEvidence || {})[id]), ...(outcome === 'refuted' ? {} : { need: needOf(id, f) }) }
     }
   }
   for (const id of fix.needsDecision) {
     const f = given(id)
-    needsDecisionBy.set(f ? f.key : `id:${id}`, f ? { id, key: f.key, claim: f.claim, round, from: 'fix' } : { id, round, from: 'fix' })
+    needsDecisionBy.set(f ? f.key : `id:${id}`, f ? needOf(id, f) : { id, round, from: 'fix' })
   }
   // Fixes count as fixed only once CI on their commit has passed; until then they are pushed, not fixed.
   Object.assign(entry, { fixed: [], pushedNotFixed: fix.fixed, ciFailed: false, refuted: fix.refuted, refutedEvidence: fix.refutedEvidence || {}, needsDecision: fix.needsDecision, pushed: fix.pushed, checks: fix.checks })
@@ -2534,7 +2559,8 @@ or pre-existing with the scope setting, ${SCOPE}; say which settings the run use
 step left for a person that a later audit listed again (settled), the feedback from outside the
 trusted sources with its authors, which the run never acted on and a person should read (untrusted, and
 untrustedQuestions for questions it raised), and the findings that need a person's decision (needsDecision, where
-a finding a fixer refuted and a later audit listed unresolved sets both sides' evidence against each other); a
+a finding a fixer refuted on evidence that did not hold up, or that a later audit listed unresolved, sets both sides'
+evidence against each other); a
 **Refuted, with evidence** section (refuted): each finding the last audit refuted, with its source links, who
 checked it (checkedBy), its evidence, its threads,
 whether every comment it comes from is trusted, and its reply's result, saying that a refuted thread is never
@@ -2608,7 +2634,7 @@ const sections = [
   [`Pushed in ${head}, which no audit checked, and CI on that commit was not seen to pass, so not counted as fixed`, awaitingUnaudited.map(item)],
   [`Pushed in ${head}, which no audit checked, and CI on that commit failed, so not counted as fixed`, ciFailedUnaudited.map(item)],
   ['Fixed in an earlier round and open again', cameBack.map(f => `${item(f)}, fixed in round ${f.fixedInRound}`)],
-  // Left for a person, or refuted by a fixer and disputed by a later audit: each is in this section.
+  // Left for a person, or refuted by a fixer on weak evidence or against a later audit: each is in this section.
   ['Needs a person\'s decision', [...needsDecisionBy.values()].map(d => d.from === 'fix' ? fixerNeed(d) : `- \`${d.id}\`: ${d.question}`)],
   // A refuted thread is never resolved: it stays open for the reviewer.
   ['Refuted, with evidence', refutedList.map(refutedItem)],

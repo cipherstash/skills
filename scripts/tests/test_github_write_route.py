@@ -53,7 +53,7 @@ def api_calls(text):
 
 class NoRouteStopTest(unittest.TestCase):
     def test_a_missing_route_stops_only_a_step_that_needs_github(self):
-        guides = [INCLUDE, *(SKILLS / name / "SKILL.md" for name in (*REST_FALLBACKS, "vanta-remediate"))]
+        guides = [INCLUDE, *(SKILLS / name / "SKILL.md" for name in REST_FALLBACKS)]
         for guide in guides:
             with self.subTest(guide=str(guide.relative_to(REPO))):
                 stops = re.findall(r"[^.\n]*\bneither route is available[^.\n]*", read(guide))

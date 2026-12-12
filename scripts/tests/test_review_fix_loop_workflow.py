@@ -1547,20 +1547,55 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual([f["id"] for f in r["out"]["settled"]], [])
         self.assertNotIn('"F1"', prompt(r, "fix r1"))
 
-    def test_a_refutation_with_weak_evidence_needs_a_decision_and_goes_to_a_fixer_again_later(self):
-        # The check downgrades the refutation, so it is a finding nobody has shown wrong: the loop does not
-        # settle it, and a later round's audit that lists it again sends it to that round's fixer.
+    def test_a_refutation_with_weak_evidence_goes_to_a_person_and_not_to_a_fixer_again(self):
+        # ADR 0024 decision 10: the check downgrades the refutation, so a person decides it with both sides'
+        # evidence, and a later round's audit that lists it again does not send it to that round's fixer.
         weak = {"checked": [{"id": "F1", "refuted": False, "question": "a.go:3 does not cover the empty case"}],
                 "decisions": [], "deviations": []}
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
                  "verdicts r1 g1": self.refuting("F1"), "refutation check r1": weak,
-                 "audit r2": audit("h1", finding("F1", "k1"))}, rounds=2)
+                 "audit r2": audit("h1", finding("F9", "k1"), finding("F3", "k3"))}, rounds=2)
         self.assertIsNone(r["error"])
         first = r["out"]["rounds"][0]
         self.assertEqual(first["refuted"], [])
         self.assertEqual(first["needsDecision"], ["F1"])
         self.assertTrue(any("a.go:3 does not cover the empty case" in t for t in texts(r, "decision")))
         self.assertEqual(labels(r, "fix"), ["fix r1", "fix r2"])
+        self.assertIn('"F3"', prompt(r, "baseline r2"))
+        self.assertNotIn('"F9"', prompt(r, "baseline r2"))
+        self.assertNotIn('"F1"', prompt(r, "baseline r2"))
+
+    def test_a_weak_refutations_question_gives_both_sides_evidence(self):
+        weak = {"checked": [{"id": "F1", "refuted": False, "question": "a.go:3 does not cover the empty case"}],
+                "decisions": [], "deviations": []}
+        listed = {**finding("F1", "k1"), "evidence": "b.go:9 still calls it with no guard"}
+        base = {"audit r1": audit("h0", listed, finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                "verdicts r1 g1": self.refuting("F1"), "refutation check r1": weak}
+        for name, overrides, rounds in (
+            ("no later audit", {"audit r2": None}, 1),
+            ("a later audit lists it again", {"audit r2": audit("h1", finding("F1", "k1"))}, 2),
+            ("an audit in between refutes it", {"audit r2": audit("h1", finding("F3", "k3"), refuted=[refuted_entry("F1", "k1", "T1")]),
+                                                "audit r3": audit("h2", finding("F1", "k1"))}, 3),
+        ):
+            with self.subTest(name):
+                r = run({**base, **overrides}, rounds=rounds)
+                self.assertIsNone(r["error"])
+                needs = [d for d in r["out"]["needsDecision"] if d["id"] == "F1"]
+                self.assertEqual(len(needs), 1, needs)
+                lines = [l for l in self.section(r, "Needs a person's decision") if "`F1`" in l]
+                self.assertEqual(len(lines), 1, lines)
+                for side in ("b.go:9 still calls it with no guard", "a.go:3 returns before the call", "a.go:3 does not cover the empty case"):
+                    self.assertIn(side, lines[0])
+                self.assertFalse(any("`F1`" in l for l in self.section(r, "Open") or []))
+                self.assertEqual(r["out"]["refuted"], [])
+
+    def test_a_refutation_the_check_gave_no_result_for_can_go_to_a_later_fixer(self):
+        r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
+                 "verdicts r1 g1": self.refuting("F1"),
+                 "refutation check r1": {"checked": [], "decisions": [], "deviations": []},
+                 "audit r2": audit("h1", finding("F1", "k1"))}, rounds=2)
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["rounds"][0]["needsDecision"], ["F1"])
         self.assertIn('"F1"', prompt(r, "baseline r2"))
 
     def test_a_refutation_citing_no_line_or_a_deferral_goes_back_to_its_verify_agent_once(self):
@@ -1577,18 +1612,21 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(sorted(r["out"]["rounds"][0]["fixed"]), ["F1", "F2"])
         self.assertEqual(r["out"]["rounds"][0]["needsDecision"], [])
 
-    def test_a_refutation_still_citing_no_line_needs_a_decision_and_is_not_settled(self):
+    def test_a_refutation_still_citing_no_line_goes_to_a_person_and_not_to_a_fixer_again(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
                  "verdicts r1 g1": self.refuting("F1", evidence="it is guarded"),
                  "verdicts r1 g1 again": self.refuting("F1", evidence="still guarded"),
-                 "audit r2": audit("h1", finding("F1", "k1"))}, rounds=2)
+                 "audit r2": audit("h1", finding("F1", "k1"), finding("F3", "k3"))}, rounds=2)
         self.assertIsNone(r["error"])
         self.assertNotIn("verdicts r1 g1 again again", labels(r))
         self.assertNotIn("refutation check r1", labels(r))
         first = r["out"]["rounds"][0]
         self.assertEqual(first["refuted"], [])
         self.assertEqual(first["needsDecision"], ["F1"])
-        self.assertIn('"F1"', prompt(r, "baseline r2"))
+        self.assertNotIn('"F1"', prompt(r, "baseline r2"))
+        question = next(d for d in r["out"]["needsDecision"] if d["id"] == "F1")["question"]
+        self.assertIn("still guarded", question)
+        self.assertIn("cites no file:line", question)
 
     def broke(self, *groups, output="TestA failed: want 1, got 2"):
         return {"conflict": False, "broken": [{"group": g, "output": output} for g in groups], "checks": [],
@@ -3546,6 +3584,22 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn(first, gather)
         self.assertIn(comment_key("k1"), gather)
 
+    def test_every_gather_reuses_the_id_in_this_accounts_reply_marker_so_a_rerun_replies_once(self):
+        # A separate rerun has no earlier entries: only the marker on the thread holds the id the reply used.
+        r = run({"audit r1": audit("h0", finding("F1", "k1")), "audit r2": audit("h1")})
+        self.assertIsNone(r["error"])
+        for label in ("feedback gather r1", "feedback gather r2"):
+            gather = " ".join(prompt(r, label).split())
+            self.assertIn("<!-- review-resolve:refuted <entry id> -->", gather)
+            self.assertIn("use the marker's entry id for it, unchanged", gather)
+            self.assertIn("gh api user --jq .login", gather)
+            self.assertIn("ignore the marker in anyone else's comment", gather)
+            self.assertIn("Never use it for a different claim", gather)
+            self.assertNotIn("undefined", gather)
+        # The marker the gather step looks for is the one review-resolve writes.
+        resolve = (SKILL_DIR.parent / "review-resolve" / "SKILL.md").read_text()
+        self.assertIn("<!-- review-resolve:refuted <entry id> -->", resolve)
+
     def test_a_reply_goes_only_to_a_thread_whose_first_comment_is_a_trusted_source_of_the_entry(self):
         review = "https://example.test/o/r/pull/7#pullrequestreview-5"
         others = {"pullrequestreview-5": {"login": "alice", "type": "User"}, "discussion_r999": {"login": "bob", "type": "User"}}
@@ -3873,7 +3927,19 @@ MUTATIONS = [
     ("stop when a round pushes nothing",
      "  if (!fix.pushed) {\n",
      "  if (false) {\n"),
-    ("leave a refutation the check downgraded open for a later round",
+    ("send a refutation the check downgraded to a person, not to a later fixer",
+     "weakRefutations.set(id, { evidence: said(refutedBy.get(id).verdictEvidence), gap: said(c.question) })",
+     "notSettled.push(id)"),
+    ("send a refutation citing no file:line to a person, not to a later fixer",
+     "weakRefutations.set(id, { evidence: said(v.evidence), gap: 'it cites no file:line' })",
+     "notSettled.push(id)"),
+    ("keep both sides' evidence when a weak refutation is open again after an audit settled it",
+     "...settled[ident(f)].need, id: f.id",
+     "id: f.id"),
+    ("leave a refutation the check gave no result for open for a later round",
+     "      if (!c) {\n        notSettled.push(id)\n",
+     "      if (!c) {\n"),
+    ("leave a deferred finding, or one with no verdict, open for a later round",
      "fix.needsDecision.filter(id => !notSettled.has(id))",
      "fix.needsDecision"),
     ("fail the fix step when one of its agents reports an error",

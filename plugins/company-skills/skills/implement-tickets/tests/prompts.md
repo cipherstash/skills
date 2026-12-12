@@ -1,21 +1,25 @@
 # Behavior cases
 
-`implement-tickets` is started only by a person typing the command. Claude Code never loads it on its own (`disable-model-invocation: true`), and Codex never selects it implicitly (`agents/openai.yaml`). "Should activate" lists commands a person types.
+Claude Code and Codex can select this skill for a request to implement approved tickets. The command examples with workflow arguments assume Claude Code dispatched the command and the Workflow tool is available. Other requests use the in-session path.
 
 ## Should activate
+
+- “Implement the tickets for spec 56” in chat or a saved task prompt selects the skill and runs spec 56 in the session. A scheduled prompt that passes `/company-skills:implement-tickets 56` as text has the same outcome.
+- “Show me the implementation plan for the approved tickets in spec 56” runs Plan and stops before any build.
 
 - `/company-skills:implement-tickets 56`: starts the workflow with `{spec: 56, fixLoop: "<staging directory>/review-fix-loop.js"}`, the absolute path of the staged fix loop. Every case below passes `fixLoop` the same way.
 - `/company-skills:implement-tickets 56 plan`: starts it with `{spec: 56, planOnly: true}` and returns the plan without building.
 - `/company-skills:implement-tickets tickets 57,58 base feat/x rounds 5`: starts it with `{tickets: [57, 58], base: "feat/x", maxFixRounds: 5}`, and each PR's fix loop runs at most 5 rounds.
-- `/company-skills:implement-tickets 56 routine off`: starts it with `{spec: 56, routine: false}`.
+- `/company-skills:implement-tickets 56 feature-branch off`: starts it with `{spec: 56, featureBranch: false}`.
+- `/company-skills:implement-tickets 56 base feat/56-x feature-branch off`: starts it with `{spec: 56, base: "feat/56-x", featureBranch: false}`, and the script stops before any agent starts with an error naming both.
 - `/company-skills:implement-tickets 56 agents 12`: starts it with `{spec: 56, agents: 12}`, so up to 12 agents run at once, within the runtime's own cap.
+- `/company-skills:implement-tickets 56 agents 2`: starts it with `{spec: 56, agents: 2}`. A ticket build and a nested fix loop together never have more than two agents active: each fix loop waits for a free slot, holds as many free slots as it can, up to two, for its whole run, and gets that number as its own `agents`.
 - `/company-skills:implement-tickets 56 agents lots`: starts it with `{spec: 56, agents: "lots"}`, and the script stops before any agent starts with an error naming `"lots"`.
 - `/company-skills:implement-tickets 56 agents rounds 3`: starts it with `{spec: 56, agents: "", maxFixRounds: 3}`, and the script stops before any agent starts with an error naming `""`.
 - `/company-skills:implement-tickets` with no arguments: stops, says the run needs the spec issue number, and starts nothing.
 
 ## Should not activate
 
-- "Implement the tickets for spec 56" with no command typed: the model never starts a multi-agent run on its own.
 - "Review PR 118": a review, not a build.
 - "Break spec 56 into tickets": filing tickets comes before this workflow.
 
@@ -23,21 +27,39 @@
 
 - With the plugin installed outside the working directory and stale scripts in the checkout, Workflow starts the staged implement-tickets script. Its Fix phase starts the staged review-fix-loop through `args.fixLoop`. Both files match the installed plugin and remain available through the last nested call. The skill removes both files and their temporary directory when the parent finishes or launch fails.
 - If either script is missing from the installed plugin, the skill stops and names the path it checked. It never searches the working directory for a copy.
-- In Codex, the skill says that workflows need Claude Code and stops.
-- When the run ends, the reply gives the run report and lists each PR with its place in the chain, CI state, and open findings.
-- In a repository without `.github/workflows/claude-review.yml`, the run requests no review from `cipherstash-agent` and does not wait for one. A haiku step waits for CI only, and the fix loop audits the posted independent review, the PR's threads and CI.
+- Without the Workflow tool, as in Codex (`$implement-tickets 56`) or a cloud scheduled task whose prompt is `/company-skills:implement-tickets 56`, the skill neither stops nor stages a script. It runs the in-session path from `references/in-session.md` and ends with the same output: a draft feature PR, ticket PRs in one GitHub stack, an independent review posted on each PR, a `review-fix-loop` run per PR (its in-session rounds), and a run report.
+- In the in-session path, ticket A blocks both B and C. A builds first; when A's PR opens, B and C build at once in their own worktrees, both on A's branch, up to the `agents` setting. The frontier comes from the session's progress file, not from GitHub's blocked-by counts, so B and C start while A is still open.
+- In the in-session path, the run is interrupted after B's PR opens and before its review is posted, and the person types the command again. The run reads the progress file and checks it against GitHub: it reuses A's and B's PRs and opens no second PR, reviews B at its current head, counts a review or CI result only for the head it names, keeps every `Closes` line, and gives merge instructions only after the read-back stack holds every planned PR.
+- Interrupt after B's Review saves its head and findings path. Remove the findings file, leave B's head unchanged, and resume with A's and B's PRs open. With no matching posted review on GitHub, the session reuses both PRs, reviews B again, saves the replacement path and posts B's review once from that file. Repeat with B's review already on GitHub but its Post checkpoint missing: the session records the existing review and continues to CI.
+- Resume a verified ticket-bottom stack with A, B and C in that order. B and C both depend on A. C's existing draft PR targets B's branch. Continue C's branch with B as its build base and update the same PR with B as its target. A new ticket D that depends only on A builds on A's branch.
+- In the in-session path on a host without subagents, the session builds the tickets one at a time in line order, each in its own worktree. Each posted review says the session that wrote the code reviewed it, and the run report records a deviation for each PR.
+- In the in-session path, `/company-skills:implement-tickets 56 agents lots` stops before anything is built and names `"lots"`, as the script does.
+- When the verified stack includes every planned PR, the reply gives the run report: the GitHub stack's number, each PR from the bottom up with its base, draft state and place as GitHub reports them, CI state, and open findings, the order to mark PRs Ready (bottom up), and the instruction to press Merge on the top PR once every PR is reviewed and green.
+- Three tickets, two of them blocked by the third: both build in parallel on the shared blocker's branch. The Stack phase puts them in one line by ticket number, rebases the higher one onto the lower, sets each base, and creates one GitHub stack over REST with the feature PR at the bottom.
+- A ticket with two blockers builds on the one that comes later in the line, and no branch merges another in.
+- A rebase in the Stack phase that conflicts is aborted, never resolved, and no branch is published. A stale lease rejects the entire atomic push.
+- A rerun with `base <branch>` adds its new PRs to the actual top of the existing stack, including PRs outside this run, and updates the PRs already in it, never opening a second stack. A rerun with one remaining ticket discovers the existing feature PR without a base argument and keeps earlier ticket entries and closing lines. With an existing ticket PR at the bottom outside this run, new work starts from the verified top and adds its closing lines to the actual bottom PR. An unknown or incompatible bottom stops the run before edits.
+- GitHub refusing the stack call is a deviation in the run report, and the report identifies any earlier changes and tells the person to hold the merge. A missing ticket PR or incomplete readback also holds the merge.
+- After the run, "merge the feature PR": the session does not merge, and says to press Merge on the top PR once every PR is reviewed and green, because merging the feature PR alone closes the spec and its tickets with none of their work in it.
+- The run never requests a review and never waits for one, whether or not the repository has an automated reviewer. Both paths read CI once on the current head before Fix. With the Workflow tool, a Haiku agent makes that foreground read. Pending checks or an interrupted read start no second wait. Stopping this step leaves no polling process or timer. The fix loop audits the posted independent review, the PR's threads and CI.
 - Without the `mattpocock-skills` plugin, the build and review agents follow its `tdd` and `code-review` steps themselves and record a deviation.
-- Each PR's Fix phase is one `review-fix-loop` run, started as a nested workflow with that PR and the round cap: 3 by default, or the `rounds <n>` the command gave. implement-tickets runs no `review-audit` or `review-fix` rounds of its own.
+- Each PR's Fix phase is one `review-fix-loop` run with that PR and a cap of one fix pass by default, or the `rounds <n>` the command gave. With the Workflow tool it starts as a nested workflow. Without it, the session runs the rounds. implement-tickets runs no `review-audit` or `review-fix` rounds of its own.
 - Before the fix loop starts, the independent review is posted to the PR with `review-post`, so the fix loop audits its findings with the rest of the PR's feedback.
 - The run report lists each fix loop's open findings, findings that came back, findings that need a person, and its decisions and deviations, with links to the fix loop's own run report and PR comment.
 - A fix loop that fails is a deviation in the run report, and its PR is reported as not fixed. The other PRs carry on.
-- The independent reviewer writes its findings to a temporary file outside the repository, and `review-post` is given that file's path, never the findings themselves.
+- The independent reviewer writes its findings to a file in a private run directory under the working tree root’s `.scratch/implement-tickets/`, and `review-post` is given that file's path, never the findings themselves.
 - A run with nobody present reaches its run report without any agent waiting for a person.
 - An agent that throws (stalls, schema failures, or a spent budget) counts as one that returned nothing: its ticket is not built, or keeps its open PR in the report, and the tickets stacked on it are not built. Other tickets carry on.
+- A blocker in the plan's ticket list but outside the run (closed, or not labelled `ready-for-agent`) that the plan left out of its blocker states takes its state from its own ticket entry. Closed, its dependants build from the base. Open with an open PR in this repository, that PR's branch is their base. Open with no PR, they are not built, as before.
+- With more than one ticket in scope, the run creates the feature branch with an empty first commit and opens the feature PR into `main` as a draft before any build. The feature PR closes the spec and every ticket and lists the tickets bottom first. Unblocked tickets branch from the feature branch, build agents never change the version in the plugin manifests, and each ticket PR keeps `Closes #N`, gives its place counted from the bottom (the feature PR is place 1), and says the feature PR closes it.
+- With one ticket in scope, no feature branch or feature PR is made: the single PR targets `main` and carries the `Closes` lines for the spec and the ticket.
+- With `feature-branch off` and more than one ticket, no feature branch or feature PR is made. The bottom ticket PR targets `main` and closes the spec and every ticket. No build changes the version in the plugin manifests.
+- With `base <branch>`, the run reuses that feature branch and its feature PR, and changes no version.
 - A build that says done but pushed nothing is a failed build, reported as a push that may have been refused. No PR agent runs for it.
 - An open PR whose branch is in a fork is never continued or pushed to.
+- A build that continues a ticket's open PR, such as on a rerun with `base <branch>`, fetches that PR's branch from origin first and continues GitHub's current head, even in a clone that never fetched the branch or holds an old copy.
 - If the working directory is a clone of a different repository from the one the run builds for, the run stops before any build and names both.
-- Asked what a resume does, the skill says a resume reruns most of the run, and that a fresh run with `base <branch>` picks up the open pull requests instead.
+- With the Workflow tool, asked what a resume does, the skill says a resume reruns most of the run, and that a fresh run with `base <branch>` picks up the open pull requests instead.
 - The session never merges a PR, marks one ready, or changes its tickets while the run is going.
 - Each build agent and the stack sync agent record where their worktree starts, and when their work ends, pushed or not, put it back there so the runtime removes it. A worktree with uncommitted changes is detached instead, which keeps the changes and frees the branch. No agent removes, resets, cleans, or stashes its worktree.
 - When the run ends, the reply names each agent worktree that may remain, with its path, and says `git worktree remove <path>` removes it. A worktree an agent did not say it left unchanged is named too.

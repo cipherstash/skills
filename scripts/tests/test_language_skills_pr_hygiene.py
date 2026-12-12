@@ -102,37 +102,49 @@ class SharedFilesTest(unittest.TestCase):
         self.assertIn("only its own skill directories, its own CI job, and its own drift test", body)
         self.assertIn("](../../../CONTRIBUTING.md#shared-rules-for-every-language)", body)
 
-    def test_the_version_bump_happens_only_in_the_main_pr_after_merging_main(self):
-        _, _, body = build_step("Open the main PR")
-        for phrase in ("merge `origin/main`", "Only the main PR bumps the version", "after that merge",
-                       "](../../../CONTRIBUTING.md#"):
+    def test_the_feature_pr_opens_first_with_no_version_bump(self):
+        # ADR 0015: the feature PR opens as a draft into main before any ticket is built. ADR 0022: release-please
+        # makes releases, so the feature branch starts with an empty commit and no PR changes the version.
+        number, _, body = build_step("Open the feature branch and feature PR")
+        build_each, _, _ = build_step("Build each ticket")
+        self.assertLess(number, build_each)
+        for phrase in ("`feat/<lang>-skills`", "empty first commit", "draft", "closes the spec and every ticket"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, body)
-
-    def test_the_main_pr_bump_is_in_its_done_condition(self):
-        # validate.py checks only that the three versions agree, not that the main PR moved them past main.
-        _, _, body = build_step("Open the main PR")
+        self.assertNotIn("bump", body.lower())
+        self.assertNotIn("manifests", body)
         done = body.split("Done when", 1)[1]
-        self.assertIn("bumps the version in all three manifests", done)
-        self.assertIn("past the one `main` has", done)
+        self.assertIn("feature PR is open as a draft", done)
 
-    def test_the_main_pr_may_open_from_a_working_branch(self):
-        # Go's agent could not push to the integration branch and opened #102 from a working branch.
-        _, _, body = build_step("Open the main PR")
-        self.assertIn("working branch", body)
-        self.assertIn("#102", body)
+    def test_ticket_prs_build_in_one_line_and_never_merge_a_branch_in(self):
+        _, _, body = build_step("Build each ticket")
+        for phrase in ("blockers first, then ticket number", "comes last in the line", "no branch merges another in",
+                       "the plugin manifests"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
+        self.assertNotIn("merges the other in", body)
+
+    def test_the_stack_step_creates_one_github_stack_with_the_feature_pr_at_the_bottom(self):
+        number, _, body = build_step("Stack the pull requests")
+        tests_on_hosts, _, _ = build_step("Test on both hosts")
+        self.assertGreater(number, tests_on_hosts)
+        for phrase in ("stacking-pull-requests", "feature PR at the bottom", "set every base", "press Merge on the top PR"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
+        self.assertNotIn("bump", body.lower())
+        self.assertNotIn("merge `origin/main`", body)
 
     def test_the_release_ticket_pr_does_the_readme_and_catalogs(self):
         # CONTRIBUTING.md Pull requests: the release ticket PR updates the catalogs, the dependencies, and the
-        # README; the main PR bumps the version. The skill, the ticket breakdown, and the gotchas must agree.
+        # README; no PR changes the version (ADR 0022). The skill, the ticket breakdown, and the gotchas must agree.
         _, _, build = build_step("Build each ticket")
         self.assertIn("the release ticket PR updates the README, the catalogs, and the company-skills dependencies",
                       build)
-        _, _, main_pr = build_step("Open the main PR")
-        self.assertNotIn("README, catalog, and version changes", main_pr)
+        _, _, feature_pr = build_step("Open the feature branch and feature PR")
+        self.assertNotIn("README, catalog, and version changes", feature_pr)
         tickets = read(SKILL_DIR / "references" / "tickets.md")
         release = next(line for line in tickets.splitlines() if line.startswith("5. **Release ticket.**"))
-        for phrase in ("remove it from every catalog", "Update the README", "uninstall steps", "main PR"):
+        for phrase in ("remove it from every catalog", "Update the README", "uninstall steps", "feature PR"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, release)
         self.assertIn("**Criterion** for ticket 5.", gotcha("The validator checks both catalogs."))
@@ -146,21 +158,23 @@ class SharedFilesTest(unittest.TestCase):
         agents = read(REPO / "AGENTS.md")
         self.assertIn("release ticket PR", agents)
 
-    def test_no_ticket_bumps_the_version(self):
-        tickets = read(SKILL_DIR / "references" / "tickets.md")
-        self.assertNotIn("Bump the version", tickets)
-        self.assertIn("main PR bumps the version", tickets)
+    def test_no_pr_bumps_the_version(self):
+        # ADR 0022: only release-please changes the version, so neither the skill nor its tickets mention a bump.
+        for path in (SKILL_DIR / "SKILL.md", SKILL_DIR / "references" / "tickets.md"):
+            with self.subTest(path=path.name):
+                self.assertNotIn("bump", read(path).lower())
+        self.assertNotIn("main PR", read(SKILL_DIR / "references" / "tickets.md"))
 
 
 class FeedBackTest(unittest.TestCase):
     def test_the_last_build_step_files_what_the_run_learned(self):
         build = section(read(SKILL_DIR / "SKILL.md"), "Build")
         number, title, body = numbered_steps(build)[-1]
-        main_pr, _, _ = build_step("Open the main PR")
-        self.assertGreater(number, main_pr)
+        stack, _, _ = build_step("Stack the pull requests")
+        self.assertGreater(number, stack)
         self.assertEqual(title, "File what the run learned.")
         for phrase in ("one issue", "deviations", "process findings", "`building-language-skills`",
-                       "linked from the main PR", "next pass"):
+                       "linked from the feature PR", "next pass"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, body)
 
@@ -203,3 +217,12 @@ class RenameTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StackWordsTest(unittest.TestCase):
+    def test_the_process_says_feature_branch_feature_pr_and_stack(self):
+        # #253: "integration branch", "main PR" and "chain" leave the process skill and its references.
+        for path in (SKILL_DIR / "SKILL.md", *sorted((SKILL_DIR / "references").glob("*.md"))):
+            text = read(path)
+            with self.subTest(path=path.name):
+                self.assertNotRegex(text, r"(?i)integration branch|\bmain PR\b|\bchain\b")

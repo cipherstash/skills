@@ -8,6 +8,7 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 
 - **Pull request:** [URL]
 - **Head commit:** [sha]
+- **Merge base:** [the sha of `git merge-base <base branch> <head commit>`]
 - **Tree:** [absolute path to a checkout of the head commit]
 - **Entries, verbatim and in ledger order:** [id, source URLs, author, where the reviewer looked — path:line, originalLine at originalCommit, side, review commit, or none — the thread's diffHunk where originalCommit could not be fetched, claim, replies that bear on it, severity — for each entry]
 
@@ -27,11 +28,12 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
    - `refuted` — the claim was never correct: trace exactly why the failure cannot happen, at the code the reviewer saw where known, and at head.
    - `needs-decision` — the claim turns on a product or design choice, or the thread's discussion ended without agreement; state the question.
 4. **Partial fixes are unresolved.** A change that handles some of the claim's cases but not all is `unresolved`, naming what remains.
+5. **Scope**, for every verdict but `addressed`: `change` when the failure is in code the pull request adds or changes, or that its change makes reachable (`git -C <tree> diff <merge base>..HEAD`), and `pre-existing` when the same failure happens at the merge base.
 
 ## Return format
 
 Per entry:
 
-- `id` and verdict.
+- `id`, verdict, and scope (`change` or `pre-existing`; none for `addressed`).
 - Evidence: head file:line, the fixing commit for `addressed`, the reproduction or trace for `unresolved` and `refuted`, the question for `needs-decision`.
 - For `unresolved`: the claim restated in one line as it stands at head.

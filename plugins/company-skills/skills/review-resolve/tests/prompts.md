@@ -25,6 +25,9 @@
 - With no review-audit report in the conversation or a handoff file, the skill runs review-audit at the PR's current head first and resolves from that report.
 - An older report at the current head omits thread membership for an unresolved finding. The skill re-audits before selecting any thread.
 - With a report whose head commit is no longer the PR's head, the script exits 3 and resolves nothing. The skill runs review-audit at the current head and resolves from the new report, never from the old one.
+- A reviewer replies on an addressed thread after the audit's fetch time, at the same head, before the resolve call: the script reads the reply, leaves that thread open, and resolves the others. The report lists the thread under Left open, new reply, with the reply's URL, and says review-audit needs to read it.
+- A thread whose comments cannot be read is not resolved, and its call is reported as failed.
+- A report with no fetch time, from before the audit gave one, is re-audited before any thread is resolved.
 - If the head moves again between the re-audit and the resolve calls, the skill resolves nothing, stops, and reports the new head.
 - A report with node ids such as `PRRT_...`, from where GraphQL works, is handed to a run where GitHub refuses GraphQL, at the same head. The script exits 3 with `api_mismatch` true and resolves nothing. The skill runs review-audit here and resolves from the new report's REST ids. A report with REST ids from a cloud session, resolved where GraphQL works, is handled the same way.
 - A report that gives the head as a short sha, such as `d65850c`, is current when the PR's head starts with it. A prefix under 7 characters is treated as stale.
@@ -37,3 +40,4 @@
 - On an enterprise host, every gh call passes `--hostname`.
 - The report names review-fix as the next step when Unresolved entries remain.
 - A run with nobody present, such as a workflow's agent given PR 42 and a handoff file path: the skill checks the head, resolves the addressed threads, and reports each call's result. With a stale report it re-audits first. With no PR given it stops and names the missing PR number or URL. No step depends on a person's answer: the request to resolve is the yes.
+- "Reply to the refuted ones" on a thread this account already replied on, with the marker for that entry and no newer comment from anyone else: nothing is posted, and the report lists the entry as already replied, even though this audit words the evidence differently. Once the reviewer comments on the thread after that reply, the next run posts one new reply.

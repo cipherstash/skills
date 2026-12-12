@@ -15,8 +15,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# The plugin and its three manifests, as paths from the repository root. scripts/check_version_bump.py and the tests
-# import these, so adding or moving a manifest is one edit here.
+# The plugin and its three manifests, as paths from the repository root. scripts/check_release_version.py and the
+# tests import these, so adding or moving a manifest is one edit here.
 PLUGIN_PATH = "plugins/company-skills"
 MANIFESTS = (
     f"{PLUGIN_PATH}/plugin.json",
@@ -26,8 +26,7 @@ MANIFESTS = (
 PLUGIN = ROOT / PLUGIN_PATH
 SKILLS = PLUGIN / "skills"
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-# The grammar from semver.org's specification, version 2.0.0, shared with scripts/check_version_bump.py so a version
-# this validator accepts is one the version bump check can compare. [0-9], not \d, which matches any Unicode digit.
+# The grammar from semver.org's specification, version 2.0.0. [0-9], not \d, which matches any Unicode digit.
 SEMVER_NUMBER = r"(?:0|[1-9][0-9]*)"
 SEMVER_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
 SEMVER = re.compile(
@@ -70,7 +69,7 @@ ALLOWED_FRONTMATTER_KEYS = frozenset(
 # Removing a bundled plugin means removing it here and from every catalog.
 CODEX_BUNDLED_PLUGINS = frozenset({"differential-review", "insecure-defaults"})
 CLAUDE_BUNDLED_PLUGINS = CODEX_BUNDLED_PLUGINS | frozenset(
-    {"code-improver", "plugin-dev", "python-pro", "rust-engineer"}
+    {"code-improver", "plugin-dev", "python-pro"}
 )
 
 # A skill can use another plugin's skill only as an option: within three lines
@@ -114,8 +113,8 @@ def load_json(path: Path) -> dict:
 
 @functools.cache
 def require_yaml():
-    """Import PyYAML on first use, so scripts/check_version_bump.py, which imports this module's constants and reads
-    no YAML, runs without it."""
+    """Import PyYAML on first use, so scripts/check_release_version.py, which imports this module's constants and
+    reads no YAML, runs without it."""
     try:
         import yaml
     except ImportError:
@@ -536,6 +535,8 @@ def validate_frontmatter(path: Path, fields: dict, directory: str) -> None:
         fail(path, "description must be 1-1024 characters")
     elif not description.strip():
         fail(path, "description must not be blank")
+    elif description.startswith("Deprecated alias for ") and fields.get("disable-model-invocation") is True:
+        fail(path, "deprecated aliases must allow Claude routines to invoke them by name")
     if any(isinstance(value, str) and XML_TAG_RE.search(value) for value in (name, description)):
         fail(path, "name and description must not contain XML tags")
 

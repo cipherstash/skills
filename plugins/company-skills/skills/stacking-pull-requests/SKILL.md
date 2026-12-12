@@ -35,7 +35,7 @@ A spec's ticket PRs form one stack, in one of two ways:
 - **With a feature branch:** `<default branch> ← feature PR ← PR 1 ← PR 2`. The feature PR is the bottom pull request, from the feature branch into the default branch.
 
 Either way, the person presses Merge on the top pull request, and everything lands in the default branch.
-Merge a spec's stack only from the top. Its bottom pull request has the spec's version bump and `Closes` lines, so it must not merge without the rest.
+Merge a spec's stack only from the top. Its bottom pull request has the spec's `Closes` lines, so it must not merge without the rest.
 The workflow that builds the spec, such as implement-tickets, puts them there.
 
 When pull requests are in a stack, GitHub:
@@ -164,7 +164,7 @@ The [command and exit code reference](references/commands.md) lists the commands
 
 ### Record the starting tips once
 
-Before any edit or rewrite, run `git fetch origin`. Run the bundled [push guard](scripts/guard_push.py) from the target repository with Python 3. Its installed path is `<skill dir>/scripts/guard_push.py`. Here and below, substitute the installed skill directory’s literal absolute path for `<skill dir>`. Create a private scratch directory for this run with `mktemp -d`. Use a new file in that directory for `<lease file>` and use its literal absolute path in every shell call:
+Before any edit or rewrite, run `git fetch origin`. Run the bundled [push guard](scripts/guard_push.py) from the target repository with Python 3. Its installed path is `<skill dir>/scripts/guard_push.py`. Here and below, substitute the installed skill directory’s literal absolute path for `<skill dir>`. Create a private run directory under `.scratch/stacking-pull-requests/` at the working tree root and put `*` in that run directory’s `.gitignore`. Remove the run directory after the operation ends. Use a new file in that directory for `<lease file>` and use its literal absolute path in every shell call:
 
 ```bash
 python3 "<skill dir>/scripts/guard_push.py" record <bottom branch> <next branch> <top branch> > "<lease file>"

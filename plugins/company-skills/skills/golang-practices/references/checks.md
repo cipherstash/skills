@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/golang-practices/references/checks.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Go check suite
 
 The Go check suite is the set of checks that gate every pull request in a Go repository. They run in CI, and CI is the gate. Run any of these tools locally when it helps you get a change right, but do not treat a local run as the gate.
@@ -32,7 +34,7 @@ Profiling, with `-bench` or pprof, is not part of the suite. [performance.md](pe
 
 A check is in place when it is a GitHub Actions step that:
 
-- runs on `pull_request`;
+- runs on `pull_request`. A path-filtered trigger counts only alongside a changes job that fails closed;
 - blocks: it has no `continue-on-error`, no `|| true`, and no other way of ignoring the tool's exit status, such as a shell set without `-e` (`shell: bash {0}`), which lets a failing line pass when a later line passes, or a pipe such as `govulncheck ./... | tee out.txt` under the default shell, which sets no `pipefail`, so the step takes the exit status of `tee`;
 - covers every Go module, except test fixtures that contain planted defects;
 - pins an exact tool version. `@latest` does not count. Which version to pin is the pinned versions table's job; a step pinned at another exact version is still in place. In a module whose `go` line is 1.24 or later, a `tool` directive in `go.mod`, run with `go tool <name>`, also counts as pinned, because `go.mod` fixes its version.

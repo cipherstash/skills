@@ -13,14 +13,14 @@ Read this at step 4, to check which reviewers can run on this host, and at step 
 | `go` | the `golang-review` skill | the `golang-review` skill |
 | `typescript` | the `typescript-review` skill | the `typescript-review` skill |
 | `python` | `python-review` (not yet shipped) | `python-review` (not yet shipped) |
-| `rust` | `rust-review` (not yet shipped) | `rust-review` (not yet shipped) |
+| `rust` | the `rust-review` skill | the `rust-review` skill |
 | `security` | the built-in `/security-review` command | a second, separate `$review-agent` at medium reasoning effort, with the security assignment below |
 
 The security paths, listed in the script, are paths whose words name authentication, sessions, secrets, tokens, keys, permissions, or cryptography; `.github/workflows/` and `.github/actions/`; Dockerfiles and `.env` files; and dependency manifests and lockfiles. The scope agent can add a reviewer the paths did not pick, with a reason.
 
 `spec` uses the `mattpocock-skills:code-review` skill, which reviews against the repository's standards and the linked issue; when `mattpocock-skills:code-review` cannot be loaded on the host, the `spec` reviewer is unavailable and the report names it as a limit of the review. With no linked issue, the reviewer still checks the standards, and the report says no spec was checked.
 
-A language reviewer whose skill is not installed is unavailable in the same way. `python-review` and `rust-review` are planned and do not ship yet, so today a Python or Rust change always lists its language reviewer as unavailable. Check that a skill is listed in the host's skills, or a command among its commands, before starting its reviewer.
+A language reviewer whose skill is not installed is unavailable in the same way. `python-review` is planned and does not ship yet, so today a Python change always lists its language reviewer as unavailable. Check that a skill is listed in the host's skills, or a command among its commands, before starting its reviewer.
 
 ## Assignments
 

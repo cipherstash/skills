@@ -181,7 +181,7 @@ class PackagingTests(RepositoryTreeTestCase):
                 self.check_result(1, "skills must be ./skills/")
 
     def test_version_must_follow_the_semver_grammar(self):
-        # The version bump check rejects these, so a main that holds one would stop every later plugin pull request.
+        # release-please raises the version from main's, so main must never hold one that is not semantic versioning.
         for version in ("01.0.0", "1.0.0-rc.01", "0.2\u0662.0", "1.0.0-\u0662"):
             with self.subTest(version=version):
                 self.change_json("plugins/company-skills/plugin.json", lambda data: data.update(version=version))
@@ -545,6 +545,12 @@ class FrontmatterTests(RepositoryTreeTestCase):
             with self.subTest(frontmatter=frontmatter):
                 self.write_frontmatter(frontmatter)
                 self.check_result(1, f"{self.SKILL}: frontmatter {key} is missing")
+
+    def test_deprecated_alias_can_be_loaded_by_a_routine(self):
+        self.write_frontmatter(
+            "name: plain-language\ndescription: Deprecated alias for replacement.\ndisable-model-invocation: true\n"
+        )
+        self.check_result(1, "deprecated aliases must allow Claude routines to invoke them by name")
 
     def test_optional_keys_must_have_their_types(self):
         for line, diagnostic in (

@@ -1,0 +1,65 @@
+# Publishing the result and recovering a run in the session
+
+Read this before the run ends, at any stop, and whenever a write to GitHub gives no clear answer: what the session's run returns, how it keeps one current summary on the pull request, and how it checks a write before it tries it again (ADR 0024).
+
+## The run's result
+
+The run returns to its caller, and gives in the run report:
+
+- `complete` or `partial`, decided as [completion.md](completion.md#complete-or-partial) says, and the stop;
+- the final head: the full sha of the last head an audit checked, and the last sha the run pushed when no audit checked it;
+- every finding's outcome, under its stable id, with its source links: resolved, fixed, refuted, needs a decision with the question, blocked, open below the severity setting, pre-existing, or from an untrusted or unverified author;
+- the CI and review outcomes, apart from the feedback, as [completion.md](completion.md#complete-or-partial) gives them;
+- the publication results: each push with the sha read back, each thread resolved, each reply posted, and the summary comment, each with its result: done, already there, or failed with gh's or git's error;
+- the recoverable unpublished work: each local branch that keeps commits the run could not push, such as `review-fix-loop/pr-<number>-r<round>`, and each worktree the run left, with its path.
+
+A required publication that failed makes the run `partial`, even when the feedback, CI and the review are done. Every publication above is required: a push of a round's fixes, a thread resolution, a reply the run owes, and the summary comment.
+
+## The summary comment
+
+The pull request has one current summary comment from the run, which every run updates, so a reader never has to compare several of them. It is the last comment the run posts, at any stop, after the run report.
+
+Its body starts with the marker `<!-- review-fix-loop:summary -->` on its own line. Below the marker, it says when it was last updated and links the run report of the run that updated it, or says that run has no link. Then it gives the run's result, as above, with the open items first, each finding in one list only.
+
+Last, under a **History** heading, it gives what a later run needs to go on: for each finding that a round tried to fix or that waits for a decision, its id, each fix commit that did not hold, how many `review-fix` attempts it had, and each decision request with its question, both sides' evidence and the head it was made at.
+
+To publish it:
+
+1. Read the account this run posts as, with `gh api user --jq .login`, and the pull request's conversation comments, with `gh api repos/<owner>/<name>/issues/<number>/comments --paginate`.
+2. Take the newest comment from that account whose body starts with the marker. With one, update it in place: write the body to `.scratch/review-fix-loop/pr-<number>/summary.md` and run `gh api --method PATCH repos/<owner>/<name>/issues/comments/<comment id> -F body=@<that file>`. With none, post it once: `gh api --method POST repos/<owner>/<name>/issues/<number>/comments -F body=@<that file>`. Leave older marked comments, and comments the run posted before it used the marker, as they are.
+3. Read it back with `gh api repos/<owner>/<name>/issues/comments/<comment id>`, and check its body is the one the run wrote. Give its URL in the run's result.
+
+When the update fails, or its read-back does not show the new body, the summary is a failed publication: the run's result says so, with gh's error, and is `partial`. A later run finds the same marked comment and updates it, so the summary is current again without a second comment.
+
+## A write with no clear answer
+
+A write can fail in a way that does not show whether it went through: the call times out, the connection drops, GitHub answers with a 5xx status, or the session stops before it reads the answer. Never repeat such a write straight away. Read it back first, and send it again only when the read-back shows it did not land:
+
+- a push: read the branch with `git ls-remote <remote> refs/heads/<branch>`. When it holds the round's commit, the push went through;
+- a thread resolution: run `company-skills:review-resolve` again on the same audit. It rechecks the head, and resolving a thread that is already resolved changes nothing;
+- a reply under a thread: read the thread's comments, as `review-resolve` does, for a reply from this account with the reply's marker, below. When it is there, the reply landed;
+- the summary comment: after an update, read it back by its id, as step 3 above says. A post with no answer has no comment id to read, so list the pull request's conversation comments again, as step 1 says, and look for this account's comment with the marker and the body the run wrote. When it is there, the post landed: take its id and URL from that list.
+
+Each write is sent again at most once. When it fails again, it is a failed publication, as above.
+
+## Markers that make a rerun send only what is outstanding
+
+Every write the run makes to a thread or the conversation carries a marker, so a rerun, or a read-back, can tell it was made even when the run never read the answer:
+
+- the reply under a thread the run resolved starts with `<!-- review-fix-loop:resolved <finding id> -->`, one line, then the fixing commit or that the audit found none;
+- the reply on a refuted thread carries `review-resolve`'s own marker, `<!-- review-resolve:refuted <finding id> -->`;
+- the summary comment carries `<!-- review-fix-loop:summary -->`.
+
+Before it posts a reply, the run looks for one from this account with the same marker on that thread, and posts nothing when it is there and no one else has commented since. So a rerun sends only the replies and updates still owed, and never a second copy of one that landed.
+
+## Restarting a run
+
+A run can be started again after an earlier one stopped part way, even after it pushed: a session ended, a host restarted, or a caller ran the loop a second time. The new run keeps no state of its own from the earlier one, so it rebuilds what it needs from GitHub and the working tree:
+
+1. Recover the history the earlier runs left: the newest summary comment's **History**, the run's marked replies on each thread, the handoff files under `.scratch/review-fix-loop/pr-<number>/` in the working tree, when they are still there, and the local branches `review-fix-loop/pr-<number>-r<round>`. Read the earlier audits before writing this run's first audit in its own run directory.
+2. Audit the pull request's current head, as step 1 of the round says, never a head an earlier run recorded. Pass the prior audit records to review-audit to preserve finding ids. A fix an earlier run pushed is on the branch, so the audit finds its findings addressed or still open like any other. The run never pushes a round again from an earlier run's records.
+3. Disclose the missing history. When a record is gone or cannot be read, such as a summary comment someone deleted, a summary with no **History**, or an earlier run's handoff files removed with its worktree, the run report and the summary comment say which history is missing and for which findings. A finding with missing history starts its attempts again from none, and the report says so.
+4. Carry each finding's attempts and fix commits and each decision request forward under its stable id: the decision stands, and the finding is not sent to `review-fix`, until a trusted person answers on its thread after the decision was recorded, a trusted comment brings new evidence about its claim, or the code it cites changes since the head the decision was made at. The run then works the finding again from its next audit, and the report says which of the three reopened it.
+5. Name each local branch an earlier run kept, with its commits, as recoverable unpublished work. The run does not push it: a later round's fixes start from the audited head, and the report says the branch can be removed once a person has checked it.
+
+Then the rounds go on as usual, and every write the run makes uses the markers above, so the run sends only the replies and updates still owed, and the summary comment it updates is the one the earlier run posted.

@@ -144,22 +144,27 @@ def ssh_host(alias: str) -> str:
 def origin() -> tuple[Repo, str]:
     """The repository at `origin`, and the URL that names it."""
     urls = []
-    # `get-url` applies insteadOf, which can shorten a GitHub URL or point one at a local mirror. Try both.
-    for command in (("remote", "get-url", "origin"), ("config", "--get", "remote.origin.url")):
+    # `get-url` applies insteadOf, which can shorten a GitHub URL or point one at a mirror. Try both.
+    for command in (("remote", "get-url", "origin"), ("config", "--get-all", "remote.origin.url")):
         try:
-            urls.append(git(*command))
-        except (OSError, ValueError):
+            urls.append(git(*command).splitlines()[0])
+        except (OSError, ValueError, IndexError):
             continue
+    found = []
     for url in urls:
         match = PROXY_RE.match(url)
         if match:
-            return Repo("github.com", match["owner"], match["name"]), url
+            found.append((Repo("github.com", match["owner"], match["name"]), url))
+            continue
         match = REMOTE_RE.match(url)
         if match:
             host = match["host"] or match["scp"]
             if match["scp"] or match["scheme"] == "ssh":
                 host = ssh_host(host)
-            return Repo(host, match["owner"], match["name"]), url
+            found.append((Repo(host, match["owner"], match["name"]), url))
+    if found:
+        # A github.com URL names the repository, and the other one only says where Git fetches it from.
+        return next((pair for pair in found if pair[0].host == "github.com"), found[0])
     raise GhError("a bare pull request number means the repository at `origin`, and "
                   + ("`origin`'s URL names no host, owner and repository" if urls else "there is no `origin` remote here")
                   + "; pass the pull request's URL")

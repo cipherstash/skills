@@ -205,6 +205,51 @@ class ReadListsTest(unittest.TestCase):
                 self.assertEqual(call[call.index("--hostname") + 1], host)
                 self.assertIn(PR, call)
 
+    def test_a_number_means_the_github_repository_origin_names_where_insteadof_rewrites_it(self) -> None:
+        (self.root / "ssh").write_text('#!/bin/sh\n[ "$2" = work ] && echo "hostname ssh.github.com" || echo "hostname $2"\n')
+        (self.root / "ssh").chmod(0o755)
+        hub, proxy = "https://github.com/", "http://local_proxy@127.0.0.1:41729/git/"
+        # What origin's URL is in the config, the prefix insteadOf replaces and what it puts there, and the host to call.
+        rows = {
+            "https, not rewritten": (f"{hub}o/r", None, None, "github.com"),
+            "https to a mirror": (f"{hub}o/r", hub, "https://mirror.corp/", "github.com"),
+            "https to a mirror over ssh": (f"{hub}o/r.git", hub, "git@mirror.corp:", "github.com"),
+            "https to github.com over ssh": (f"{hub}o/r", hub, "git@github.com:", "github.com"),
+            "https to a local path": (f"{hub}o/r", hub, "/srv/hub/", "github.com"),
+            "https to the proxy": (f"{hub}o/r", hub, proxy, "github.com"),
+            "a shorthand to https": ("gh:o/r", "gh:", hub, "github.com"),
+            "a shorthand to ssh": ("gh:o/r", "gh:", "git@github.com:", "github.com"),
+            "a shorthand to an enterprise host": ("corp:o/r", "corp:", "https://git.example.com/", "git.example.com"),
+            "scp, not rewritten": ("git@github.com:o/r.git", None, None, "github.com"),
+            "scp to a mirror": ("git@github.com:o/r.git", "git@github.com:", "https://mirror.corp/", "github.com"),
+            "an ssh alias, not rewritten": ("work:o/r.git", None, None, "github.com"),
+            "ssh, not rewritten": ("ssh://git@github.com/o/r.git", None, None, "github.com"),
+            "ssh to a mirror": ("ssh://git@github.com/o/r.git", "ssh://git@github.com/", "https://mirror.corp/", "github.com"),
+            "the proxy, not rewritten": (f"{proxy}o/r", None, None, "github.com"),
+            "the proxy to a local path": (f"{proxy}o/r", proxy, "/srv/hub/", "github.com"),
+            "another host to github.com": ("https://old.corp/o/r", "https://old.corp/", hub, "github.com"),
+            "an enterprise host, not rewritten": ("https://git.example.com/o/r", None, None, "git.example.com"),
+        }
+        for number, (name, (url, prefix, replacement, host)) in enumerate(rows.items()):
+            with self.subTest(name):
+                self.clone = self.root / f"clone{number}"
+                subprocess.run(["git", "init", "-q", str(self.clone)], check=True)
+                self.set_origin(url)
+                if prefix:
+                    subprocess.run(["git", "config", f"url.{replacement}.insteadOf", prefix], cwd=self.clone, check=True)
+                self.data("pr", "7")
+                call = self.calls()[0]
+                self.assertEqual(call[call.index("--hostname") + 1], host)
+                self.assertIn(PR, call)
+
+    def test_a_number_means_the_first_of_the_urls_origin_has(self) -> None:
+        self.set_origin("https://git.example.com/o/r")
+        subprocess.run(["git", "remote", "set-url", "--add", "origin", "https://github.com/backup/r"], cwd=self.clone, check=True)
+        self.data("pr", "7")
+        call = self.calls()[0]
+        self.assertEqual(call[call.index("--hostname") + 1], "git.example.com")
+        self.assertIn(PR, call)
+
     def test_a_url_overrides_origin(self) -> None:
         self.set_origin("git@github.com:someone/else.git")
         self.data("pr", "https://git.example.com/o/r/pull/7/files")

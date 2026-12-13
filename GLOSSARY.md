@@ -204,6 +204,14 @@ _Avoid_: Confirmation step, go-ahead, check-in
 The way a skill ends early instead of asking. It takes no further action and reports what it found, what it had already done, and what would let it go on. A skill stops on a required input that is missing, and on something unexpected that it cannot settle without losing work, such as commits someone else pushed. Where an action loses nothing, such as putting local commits on top of those commits, the skill takes it and reports it instead.
 _Avoid_: Pause, ask, wait
 
+**Access refusal**:
+GitHub turning down a call because the login in use lacks the access, such as a 403 or an expired token. The skill stops and reports GitHub's error. It never tries another route, account, or token (ADR 0026).
+_Avoid_: Denied, blocked (alone)
+
+**Denied action**:
+An action that a person, or a permission rule on the host, has said no to. The skill stops and never reaches the same result another way (ADR 0026). It differs from an access refusal, where nobody decided against the action.
+_Avoid_: Refusal, failed call
+
 **Handoff file**:
 A file that carries one step's output, such as review findings, to the next skill when the two run in separate agents. The request names its path. An input counts as given when it is in the request, in the conversation from an earlier skill, or in a handoff file. Arguments carry only short values: ids, numbers and paths.
 _Avoid_: Pasted findings, asset

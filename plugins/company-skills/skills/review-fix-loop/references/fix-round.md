@@ -19,7 +19,7 @@ Make one git worktree for the round, outside the person's checkout, detached at 
 
 Have the separate fix agent run `company-skills:review-fix` once in that worktree with the file's path. It owns the round's fix workers: it groups the findings, verifies each one, writes the regression tests, starts and checks its delegates, and recovers an entry a delegate dropped. The run starts no other fixer beside it.
 
-When it returns, check that its report gives every assigned id exactly one outcome: `fixed`, `refuted`, `needs-decision` or `blocked`. An id with none is `blocked` in the run report, with "review-fix returned no outcome", and the run's result is `partial`. Carry each outcome, under its id, into the run report and the summary comment. A `needs-decision` entry names the decision and the guarantee or question behind it. A `fixed` entry whose fix differs from the one the comment suggested says how.
+When it returns, check that its report gives every assigned id exactly one outcome: `fixed`, `refuted`, `needs-decision` or `blocked`. An id with none is `blocked` in the run report, with "review-fix returned no outcome", and the run's result is `partial`. Carry each outcome, under its id, into the run report and the summary comment. In the run report, a `needs-decision` entry names the decision and the guarantee or question behind it. A `fixed` entry whose fix differs from the one the comment suggested says how.
 
 ## Publishing the round
 

@@ -179,7 +179,7 @@ flowchart LR
 
 `review-pr` follows [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) and has only the in-session route. The session starts every agent below with the Agent tool, or as a subagent in Codex, then runs `review-cross-check` and `review-post` itself. A session that cannot start agents stops before it reviews or posts.
 
-At most `agents` of them are active at once (4 by default), and the verify delegates that `review-cross-check` starts count too. A caller such as implement-tickets passes the number of its own slots that it keeps for the review. A built-in review command, such as `/code-review`, can start agents of its own beyond that number, and the report says so.
+At most `agents` of them are active at once (4 by default), and the verify delegates that `review-cross-check` starts count too. A caller such as implement-tickets passes the number of its own slots that it keeps for the review. A built-in review skill or command, such as `/code-review`, can start agents of its own beyond that number, and the report says so.
 
 ```mermaid
 flowchart TD

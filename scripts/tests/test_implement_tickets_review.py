@@ -25,6 +25,13 @@ def section(heading):
     return REFERENCE.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
 
 
+def states(text, *parts):
+    """Say whether two neighbouring sentences of the text match every pattern in parts, in any order."""
+    sentences = re.split(r"(?<=\.)\s+", flat(text))
+    pairs = [" ".join(sentences[i:i + 2]) for i in range(len(sentences))]
+    return any(all(re.search(part, pair, re.IGNORECASE) for part in parts) for pair in pairs)
+
+
 def review_step():
     """Return step 4's first sub-step, the review."""
     return flat(re.search(r"^   1\. .*?(?=^   2\. )", section("Steps"), re.MULTILINE | re.DOTALL).group(0))
@@ -65,6 +72,23 @@ class RecordTest(unittest.TestCase):
         report = flat(section("Steps")).split("6. Report.", 1)[1]
         self.assertRegex(report, r"give each ticket's review: its status[^.]*what was missing")
 
+    def test_without_the_plugin_of_the_spec_reviewer_the_review_is_partial(self):
+        # review-pr's spec reviewer is unavailable without mattpocock-skills, and no other reviewer takes its place.
+        documents = {
+            "in-session.md": REFERENCE,
+            "tests/prompts.md": (SKILLS / "implement-tickets/tests/prompts.md").read_text(encoding="utf-8"),
+            "README.md": next(line for line in (REPO / "README.md").read_text(encoding="utf-8").splitlines()
+                              if line.startswith("`implement-tickets` runs")),
+        }
+        for name, text in documents.items():
+            with self.subTest(file=name):
+                self.assertTrue(
+                    states(text, r"\bmattpocock-skills\b|\b(that|the) plugin\b|\bwithout it\b", r"\breview",
+                           r"\bpartial\b"),
+                    f"{name} does not say that the review is partial without the plugin",
+                )
+        self.assertNotIn("needs nothing from that plugin", flat(REFERENCE))
+
     def test_a_retry_after_the_post_reuses_the_review_on_github(self):
         resuming = flat(section("Resuming"))
         self.assertIn("check GitHub for this run's posted review of the current head first", resuming)
@@ -89,6 +113,9 @@ class BudgetTest(unittest.TestCase):
 
     def test_every_agent_the_review_starts_counts(self):
         self.assertIn("scope agent, reviewers, verifiers and cross-check delegates all run in them", self.budget)
+
+    def test_agents_beyond_the_cap_are_copied_for_a_skill_as_for_a_command(self):
+        self.assertRegex(self.budget, r"\bskill\b[^.]*\bstarts? agents of its own\b")
 
     def test_a_host_that_cannot_start_agents_records_no_review(self):
         agents = flat(section("Agents"))

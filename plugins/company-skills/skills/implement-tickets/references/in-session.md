@@ -2,7 +2,7 @@
 
 Read this when the model selects the skill from a request or the host has no Workflow tool. This session is the orchestrator. It builds the same thing the workflow builds: one GitHub stack of draft PRs, each reviewed independently and worked through with `review-fix-loop`, and a run report. The workflow script `workflows/implement-tickets.js` is the reference for every prompt below: where this file says "as the workflow's Build step", read that step's prompt in the script and give it to the agent with this run's values. The review is the exception: `review-pr` runs it, and this path takes nothing from the script's Review and Post prompts.
 
-The orchestration follows the implement-spec skill from Matt Pocock's skills: the tickets are a task graph, a frontier of ready tickets builds at once, and agents get pointers, not pasted summaries. This path does not invoke that skill, and needs nothing from that plugin.
+The orchestration follows the implement-spec skill from Matt Pocock's skills: the tickets are a task graph, a frontier of ready tickets builds at once, and agents get pointers, not pasted summaries. This path does not invoke that skill, and its builds can run without that plugin. Each review needs the plugin for `review-pr`'s `spec` reviewer: without it, no reviewer checks the change against its ticket, and the review is `partial`.
 
 ## Contents
 
@@ -65,7 +65,7 @@ Follow run-report step 2 throughout the run. Append each deviation when it happe
 - Run one review at a time. Start a ready build before a waiting review, since other tickets can be waiting for that build.
 - With `agents 2` and one build running, the review gets `agents 1`, and its reviewers and verifiers run one after another. Each is still a separate agent, so the review stays independent.
 - A fix loop starts once every build and review has returned, so it gets the whole `agents` number.
-- A built-in review command can start agents of its own, which no cap reaches. `review-pr` reports them. Copy that into this ticket's results.
+- A built-in review skill or command can start agents of its own, which no cap reaches. `review-pr` reports them. Copy that into this ticket's results.
 
 ## Agents
 

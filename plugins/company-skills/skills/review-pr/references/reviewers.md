@@ -22,13 +22,15 @@ The security paths, listed in the script, are paths whose words name authenticat
 
 A language reviewer whose skill is not installed is unavailable in the same way. `python-review` is planned and does not ship yet, so today a Python change always lists its language reviewer as unavailable. Check that a skill is listed in the host's skills, or a command among its commands, before starting its reviewer.
 
+On Claude Code, `correctness` is also unavailable when the pinned head is not the pull request's current head. Its command takes the pull request's URL, so it would review the current head instead. Do not start it. List it as a limit of the review, with that reason.
+
 ## Assignments
 
 Each assignment names the reviewer, what it runs, and its focus. Fill `<base>`, `<head>`, `<PR URL>`, and `<issue URLs>` (the linked issues, or "none linked") from step 2.
 
 - **correctness, Claude Code**: Run the built-in `/code-review` command as `/code-review medium <PR URL>`, from your worktree at `<head>`. Always pass `<PR URL>`: your worktree has no uncommitted changes, so without a target the command reviews an empty diff. Check that it reviewed `<head>`; a review of any other commit is a failed assignment. The command may start review agents of its own. If it cannot, because you cannot start agents, or it ends without a review, return a failed assignment saying why in `limits`, never an empty `findings` list. Report its findings as it gave them, with its severities. The command may compare with another base, such as the default branch, so check each finding against `git diff <base>...<head>`: drop one about lines the comparison does not change or make reachable, and list each dropped finding under `limits`.
 - **correctness, Codex**: Run the built-in `$review-agent` skill at medium reasoning effort on the change from `<base>` to `<head>`, in your worktree at `<head>`. Report its findings as it gave them, with its priorities.
-- **spec**: Run `mattpocock-skills:code-review` on the change from `<base>` to `<head>`; if `mattpocock-skills:code-review` cannot be loaded, return no findings and a limit saying so. Its spec is the linked issues, `<issue URLs>`; read each with `gh`. Report both its standards and its spec findings.
+- **spec**: Run `mattpocock-skills:code-review` on the change from `<base>` to `<head>`; if `mattpocock-skills:code-review` cannot be loaded, return no findings and a limit saying so. Its spec is the linked issues, `<issue URLs>`; read each with `gh`. The skill tells you to start a sub-agent for each of its two axes, standards and spec. Work both axes yourself, one after the other, and start no agents. Report both its standards and its spec findings.
 - **go**, **typescript**, **python**, **rust**: Run the `<lang>-review` skill on the change from `<base>` to `<head>`. Report its findings with its severities. Its verdict stays in its own report; quote it, but it approves or blocks nothing.
 - **security, Claude Code**: Run the built-in `/security-review` command on `<PR URL>`, from your worktree at `<head>`, and check that it reviewed `<head>`. If it cannot run its review, for the same reasons as the correctness reviewer's command, return a failed assignment saying why in `limits`, never an empty `findings` list. Report its findings with its severities. The command may compare with another base, such as the default branch, so check each finding against `git diff <base>...<head>`: drop one about lines the comparison does not change or make reachable, and list each dropped finding under `limits`.
 - **security, Codex**: Run the built-in `$review-agent` skill at medium reasoning effort on the change from `<base>` to `<head>`, with these instructions: review only for security. Look for injection, broken authentication or authorization, secrets in code or logs, unsafe cryptography, unsafe deserialization, path traversal, server-side request forgery, and changes to CI workflows or dependencies that widen what untrusted code can reach. Report each with a trigger an attacker controls. This is a separate agent from the correctness reviewer.
@@ -44,6 +46,8 @@ Paste these into the **Areas** field of the brief. The run reports how far each 
 | `spec` | `standards`, and `spec` (the linked issues) |
 | `go`, `typescript`, `python`, `rust` | each row of the **Areas** table in that `<lang>-review` skill's `SKILL.md` |
 | `security` | `security` |
+
+An unavailable reviewer gets one entry in the coverage, not one for each area: its name, `none`, and the reason, such as `python: none, python-review is not installed`.
 
 ## Severities
 

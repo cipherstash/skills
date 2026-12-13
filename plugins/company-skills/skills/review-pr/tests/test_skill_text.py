@@ -38,6 +38,14 @@ def settings() -> str:
     return re.sub(r"\s+", " ", found.group(1).replace("**", "")).strip()
 
 
+def assignment(reviewer: str) -> str:
+    """Return a reviewer's entry in the Assignments list of references/reviewers.md, without its bold marks."""
+    found = re.search(rf"^- \*\*{re.escape(reviewer)}\*\*: .*$", reference("reviewers.md"), re.MULTILINE)
+    if not found:
+        raise ValueError(f"references/reviewers.md has no assignment for {reviewer}")
+    return found.group(0).replace("**", "")
+
+
 def states(text: str, *parts: str) -> bool:
     """Say whether two neighbouring sentences of the text match every pattern in parts, in any order."""
     sentences = re.split(r"(?<=\.)\s+", text)
@@ -91,6 +99,14 @@ class WhatToPostTest(unittest.TestCase):
         self.assertRegex(step(9), r"- the skills used, [^;]*`Skills:` line: `review-pr` first")
         self.assertRegex(step(9), r"- the deviations from step 8, [^.]*never counts as findings")
 
+    def test_the_attestation_names_the_reviewers_that_only_left_out(self):
+        # A later run or a caller's resume reads a posted review with no Deviations section as a complete one.
+        self.assertTrue(
+            states(f"{step(8)} {step(9)}", r"`only`", r"\breviewers?\b", r"\b(left|leaves?|leaving) out\b|\bexclud\w+",
+                   r"\bdeviations?\b"),
+            "a review narrowed by `only` is posted with nothing that tells it from a whole one",
+        )
+
 
 class CrossCheckAtAnotherHeadTest(unittest.TestCase):
     def test_a_refutation_at_another_head_does_not_replace_the_verdict_at_the_pinned_head(self):
@@ -121,6 +137,17 @@ class CallerPinsTheCommitsTest(unittest.TestCase):
             "step 2 does not keep the caller's head when the pull request's head is already another commit",
         )
 
+    def test_correctness_can_review_a_pinned_head_that_is_no_longer_the_current_one(self):
+        # The pull request's URL gives `/code-review` the current head, so both tries would review the wrong commit.
+        names_the_commit = re.search(r"`/code-review medium [^`]*<head>", assignment("correctness, Claude Code"))
+        moved = r"\b(moved|no longer|current head|not the pull request's head)\b"
+        handles_the_move = states(assignment("correctness, Claude Code"), moved) or any(
+            states(step(n), moved, r"\bcorrectness\b|/code-review") for n in (2, 4, 5))
+        self.assertTrue(
+            names_the_commit or handles_the_move,
+            "the correctness reviewer is sent to the pull request's URL even when its head is not the pinned head",
+        )
+
 
 class SharedBudgetTest(unittest.TestCase):
     """The agents a run starts itself never exceed the number its caller set aside for it."""
@@ -133,6 +160,19 @@ class SharedBudgetTest(unittest.TestCase):
             states(step(7), r"\breview-cross-check\b", r"\bagent limit\b", r"`agents`"),
             "step 7 starts cross-check without telling it how many delegates it may run",
         )
+
+    def test_the_spec_reviewer_starts_no_agents(self):
+        # mattpocock-skills:code-review starts one sub-agent for each of its two axes unless it is told not to.
+        self.assertTrue(
+            states(assignment("spec"), r"\b(no|never|not|without)\b[^.]*\b(sub-?)?agents?\b"),
+            "the spec reviewer can start two agents beyond the cap",
+        )
+
+    def test_agents_started_beyond_the_cap_are_reported_for_a_skill_as_for_a_command(self):
+        # Codex's built-in review is a skill, and Claude Code's is a command.
+        for name, text in (("SKILL.md", settings()), ("report.md", reference("report.md"))):
+            with self.subTest(file=name):
+                self.assertRegex(text, r"\bskill\b[^.]*\bstart(s|ed)? agents of its own\b")
 
 
 class CoverageTest(unittest.TestCase):
@@ -155,6 +195,14 @@ class CoverageTest(unittest.TestCase):
                 self.assertRegex(skill, r"(?m)^## Areas$")
                 self.assertRegex(skill, r"(?m)^\| Order \| Area \|")
 
+    def test_a_reviewer_that_is_not_installed_has_an_entry_for_its_coverage(self):
+        # A language's areas are listed in its skill's own SKILL.md, which a host without that skill cannot read.
+        areas = reference("reviewers.md").split("## Checklist areas", 1)[1].split("## ", 1)[0]
+        self.assertTrue(
+            states(areas, r"\b(unavailable|not installed)\b", r"\b(one|single) (entry|area|row|line)\b|\bnone\b"),
+            "the coordinator has to invent the areas of a reviewer whose skill is not installed",
+        )
+
     def test_a_gap_goes_to_another_reviewer_before_the_post(self):
         self.assertTrue(
             states(step(5), r"`part` or `none`", r"\bgap reviewer\b", r"\bonce\b"),
@@ -164,6 +212,16 @@ class CoverageTest(unittest.TestCase):
     def test_the_final_message_lists_each_areas_coverage(self):
         self.assertTrue(states(step(10), r"\beach area\b", r"\bcoverage\b", r"\bfinal message\b"),
                         "a caller cannot tell which areas the review covered")
+
+
+class RunLogTest(unittest.TestCase):
+    def test_the_log_is_opened_before_the_reviewers_start(self):
+        # A deviation logged only in the session is lost when a compaction comes before step 10.
+        before = re.sub(r"\s+", " ", SKILL.split("\n### 5. ", 1)[0].split("\n## Settings\n", 1)[1].replace("**", ""))
+        self.assertTrue(
+            states(before, r"`company-skills:run-report`", r"\b(loads?|opens?|first step|step 1)\b", r"\blog\b"),
+            "no step opens the run's log before the review, so its deviations have no file to go to",
+        )
 
 
 class StatusTest(unittest.TestCase):
@@ -180,6 +238,14 @@ class StatusTest(unittest.TestCase):
         self.assertTrue(
             states(step(9), r"\bdeviations\b", r"\breason\b", r"`partial`"),
             "the posted review hides that it is partial",
+        )
+
+    def test_a_reply_that_was_not_posted_makes_the_run_partial(self):
+        # review-post posts its replies after the review, so a posted review does not mean every finding was published.
+        self.assertTrue(
+            states(f"{step(9)} {step(10)}", r"\brepl(y|ies)\b", r"\b(fail\w*|not posted|never posted|stop\w*)\b",
+                   r"`partial`"),
+            "a run is `complete` although a finding's reply never reached the pull request",
         )
 
     def test_a_failure_after_the_post_keeps_what_identifies_the_review(self):

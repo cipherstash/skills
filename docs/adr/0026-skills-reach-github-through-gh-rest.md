@@ -32,7 +32,7 @@ Published skills disagreed about how to reach GitHub. Some used the GitHub MCP s
    - calls GraphQL outside item 2
    - uses a bare `--force-with-lease`
 
-   The check starts with a list of the skills not yet moved, and each pull request that moves one removes its entry.
+   The check covers every published skill from the day it is added. It lands in the pull request that moves the last of them.
 
 ## Considered options
 

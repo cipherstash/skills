@@ -28,7 +28,7 @@ Immediately save the current log’s absolute path and start time in the progres
 
 ## The progress file
 
-The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Store a spec run at `<git common dir>/implement-tickets/spec-<number>.json`. For a tickets-only run, sort the unique ticket numbers numerically and join them with hyphens. For example, `tickets 13,12` uses `tickets-12-13.json` and `tickets 12,14` uses `tickets-12-14.json` in the same directory. When the request, a permission rule or a sandbox puts the shared git directory off limits, or a write there fails, a run with an adopted worktree keeps the file at `<adopted worktree>/.scratch/implement-tickets/<the same file name>`. Put `*` in `.scratch/implement-tickets/.gitignore` there, so the worktree stays clean. This is not a deviation. To look for an earlier run, read that path in the worktree the request assigns, or else in the working directory's worktree, then the shared git directory where it can be read. If both hold a file for this run, use the one in the worktree.
+The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Store a spec run at `<git common dir>/implement-tickets/spec-<number>.json`. For a tickets-only run, sort the unique ticket numbers numerically and join them with hyphens. For example, `tickets 13,12` uses `tickets-12-13.json` and `tickets 12,14` uses `tickets-12-14.json` in the same directory. When the request, a permission rule or a sandbox puts the shared git directory off limits, or a write there fails, a run with an adopted worktree keeps the file at `<adopted worktree>/.scratch/implement-tickets/<the same file name>`. Put `*` in `.scratch/implement-tickets/.gitignore` there, so the worktree stays clean. This is not a deviation. To look for an earlier run, read that path in the worktree the request assigns, or else in the working directory's worktree, then the shared git directory where it can be read. If both hold a file for this run, read the one written last. When the adopted worktree holds one, keep writing there.
 
 Write the file after every step that changes GitHub or a branch. It holds:
 
@@ -57,18 +57,20 @@ Run `git fetch origin` first. `<base>` below is the base the Build step chooses 
    - `git status --porcelain` prints anything there.
    - It has no branch checked out, or has the default branch checked out.
    - The ticket already has an open PR, or a branch that an earlier try pushed, under another branch name.
+   - Origin has a branch of the same name that is not the head of the ticket's open PR, and `git merge-base --is-ancestor origin/<branch> origin/<base>` fails. It holds commits the build would not include, so the push would be refused. Name the worktree's HEAD and the tip of `origin/<branch>`.
 2. **The request assigns none.** Adopt the working directory's worktree when all of these are true. Otherwise create a worktree as [Agents](#agents) says, and record as a decision which condition failed.
    - The run's complete line is one PR.
    - None of the problems in item 1 applies to it.
-   - Its branch has no commits of its own. `git rev-list HEAD --not --exclude=origin/<branch> --remotes=origin` prints nothing, and origin has no branch of that name at another commit.
-3. **Check the base.** The branch starts from the right base when `git merge-base --is-ancestor HEAD origin/<base>` succeeds. Then run `git merge --ff-only origin/<base>`. If the check fails, stop before writing. Report both commits: the worktree's HEAD and the tip of `origin/<base>`. When the branch is the head of the ticket's own open PR, use `origin/<branch>` in place of `origin/<base>` in this item.
+   - Its branch is the head of the ticket's open PR, or has no commits of its own: `git rev-list HEAD --not --exclude=origin/<branch> --remotes=origin` prints nothing.
+3. **Check the base.** The branch starts from the right base when `git merge-base --is-ancestor HEAD origin/<base>` succeeds. Then run `git merge --ff-only --no-overwrite-ignore origin/<base>`, which keeps an ignored file such as `.env` that an incoming commit would replace. If the check fails or the merge is refused, stop before writing. Report both commits, the worktree's HEAD and the tip of `origin/<base>`, and any file Git names. When the branch is the head of the ticket's own open PR, use `origin/<branch>` in place of `origin/<base>` in this item.
 4. **Record it.** Save the worktree's path, its branch and the commit it started from in the progress file, marked as adopted.
 
 In an adopted worktree:
 
+- Run the review, CI and Fix steps from its root. The `.scratch/` files of `review-pr` and `review-fix-loop`, and any exploration notes, then go there, not in the directory the session started in.
 - Give a build agent the worktree's path, and start it without worktree isolation. Leave out the script's `START` and `RELEASE` rules and its instructions to create or switch branches. The branch keeps its name and stays checked out when the work ends. Push it with `git push origin HEAD:refs/heads/<branch>`, because it may track the base branch.
 - Never remove, reset, clean or stash the worktree. Never detach it or switch its branch. Keep it out of `worktreesLeft`, and never advise anyone to remove it.
-- When the fix loop returns, for whatever reason, bring the worktree up to the published head. Run `git fetch origin`. When `git status --porcelain` prints nothing and the recorded branch is checked out, run `git merge --ff-only origin/<branch>`. Then check that its HEAD is the PR's head on GitHub. When the worktree is not clean, is on another branch, or the merge is refused, change nothing there. Report its path, its HEAD and the published head, and say that it is behind.
+- When the fix loop returns, for whatever reason, or a resume keeps its completed Fix, bring the worktree up to the published head. Run `git fetch origin`. When `git status --porcelain` prints nothing and the recorded branch is checked out, run `git merge --ff-only --no-overwrite-ignore origin/<branch>`. Then check that its HEAD is the PR's head on GitHub. When the worktree is not clean, is on another branch, or the merge is refused, change nothing there. Report its path, its HEAD and the published head, and say that it is behind.
 - When the run's complete line has other PRs, stacking-pull-requests treats the adopted worktree as someone else's and stops the Stack step. Report that stop.
 
 ## Steps
@@ -102,7 +104,7 @@ In an adopted worktree:
 
 ## Agents
 
-Give each agent pointers: the ticket's URL, the spec's URL, the branch and base, the checks list, and the progress file's path. Never paste the spec or ticket text. When the tickets need exploring first, one exploration agent may write notes to a new run directory under `.scratch/implement-tickets/` at the root of this working tree, with `*` in that run directory’s `.gitignore`, and the build agents read them by path.
+Give each agent pointers: the ticket's URL, the spec's URL, the branch and base, the checks list, and the progress file's path. Never paste the spec or ticket text. When the tickets need exploring first, one exploration agent may write notes to a new run directory under `.scratch/implement-tickets/` at the root of the adopted worktree, or of this working tree when there is none, with `*` in that run directory’s `.gitignore`, and the build agents read them by path.
 
 - **With subagents that run in the background**, start each build in the background in its own git worktree, so builds run at once. Start each agent with the rules block the script calls `RULES`, its `START` and `RELEASE` worktree rules, and the step's own prompt.
 - **With subagents that run one at a time**, run the frontier in line order, and give each review `agents 1`.
@@ -129,7 +131,7 @@ A run that stops partway, from an interruption, a context limit, or a session th
 | Current head equals the verified head published by this run's Stack | Keep the completed Fix and report the rebase |
 | Any other head | Run Fix on the current head |
 
-- A recorded adopted worktree is used again, with its own commits, without repeating the checks in [Adopting a worktree](#adopting-a-worktree). If the request now assigns a different one, stop and name both. Until the ticket's build is recorded, uncommitted changes there are the interrupted build's: read them and continue from them. If the worktree is gone or has another branch checked out, leave it alone, report it, and continue from GitHub as a run that adopted none.
+- A recorded adopted worktree is used again, with its own commits, without repeating the checks in [Adopting a worktree](#adopting-a-worktree). If the request now assigns a different one, stop and name both. Until the ticket's build is recorded, uncommitted changes there are the interrupted build's: read them and continue from them. When a row above keeps the completed Fix, bring the worktree up to the published head, as that section says. If the worktree is gone or has another branch checked out, leave it alone, report it, and continue from GitHub as a run that adopted none.
 - The Feature PR and Stack steps already preserve existing tickets, closing lines and stack membership, so they run again as written.
 
 With `base <branch>`, the run reuses that feature branch as the workflow does.

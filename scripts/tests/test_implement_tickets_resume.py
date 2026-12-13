@@ -98,7 +98,17 @@ class AdoptedWorktreeTests(unittest.TestCase):
         return command.split()[1:]
 
     def starts_from_base(self, base="main"):
-        args = self.command("git merge-base", base=base)
+        args = self.command("git merge-base --is-ancestor HEAD", base=base)
+        return self.git(self.linked, *args, check=False).returncode == 0
+
+    def merge(self, name, value):
+        """Return the documented fast-forward from origin/<name>, whatever options it has."""
+        found = set(re.findall(rf"`git (merge --ff-only [^`]*origin/<{name}>)`", self.section))
+        self.assertEqual(len(found), 1, found)
+        return found.pop().replace(f"<{name}>", value).split()
+
+    def same_name_branch_is_harmless(self):
+        args = self.command("git merge-base --is-ancestor origin/<branch>", branch="ticket", base="main")
         return self.git(self.linked, *args, check=False).returncode == 0
 
     def own_commits(self):
@@ -116,7 +126,7 @@ class AdoptedWorktreeTests(unittest.TestCase):
         self.git(self.repo, "push", "-q", "origin", "main")
         self.assertEqual(self.own_commits(), [])
         self.assertTrue(self.starts_from_base())
-        self.git(self.linked, *self.command("git merge --ff-only origin/<base>", base="main"))
+        self.git(self.linked, *self.merge("base", "main"))
         self.assertEqual(self.git(self.linked, "rev-parse", "HEAD").stdout,
                          self.git(self.repo, "rev-parse", "main").stdout)
 
@@ -135,7 +145,7 @@ class AdoptedWorktreeTests(unittest.TestCase):
         self.assertEqual(len(self.own_commits()), 1)
 
     def test_published_head_reaches_a_clean_worktree_and_never_replaces_commits(self):
-        merge = self.command("git merge --ff-only origin/<branch>", branch="ticket")
+        merge = self.merge("branch", "ticket")
         self.git(self.linked, *self.command("git push", branch="ticket"))
         fix = self.root / "fix"
         self.git(self.repo, "worktree", "add", "-q", "--detach", str(fix), "origin/ticket")
@@ -150,6 +160,54 @@ class AdoptedWorktreeTests(unittest.TestCase):
         head = self.git(self.linked, "rev-parse", "HEAD").stdout
         self.assertNotEqual(self.git(self.linked, *merge, check=False).returncode, 0)
         self.assertEqual(self.git(self.linked, "rev-parse", "HEAD").stdout, head)
+
+    def test_pushed_build_of_the_open_pr_is_adopted_again(self):
+        self.commit(self.linked, "build")
+        self.git(self.linked, *self.command("git push", branch="ticket"))
+        self.assertEqual(len(self.own_commits()), 1)
+        self.assertTrue(self.starts_from_base("ticket"))
+        self.commit(self.linked, "never pushed")
+        self.assertFalse(self.starts_from_base("ticket"))
+        self.assertIn("Its branch is the head of the ticket's open PR, or has no commits of its own", self.section)
+
+    def test_same_name_branch_on_origin_with_commits_is_found_before_the_build(self):
+        self.git(self.linked, *self.command("git push", branch="ticket"))
+        self.commit(self.repo, "later")
+        self.git(self.repo, "push", "-q", "origin", "main")
+        self.assertTrue(self.same_name_branch_is_harmless())
+        earlier = self.root / "earlier"
+        self.git(self.repo, "worktree", "add", "-q", "--detach", str(earlier), "origin/ticket")
+        self.commit(earlier, "earlier try")
+        self.git(earlier, "push", "-q", "origin", "HEAD:refs/heads/ticket")
+        self.assertEqual(self.own_commits(), [])
+        self.assertTrue(self.starts_from_base())
+        self.assertFalse(self.same_name_branch_is_harmless())
+        self.commit(self.linked, "build")
+        push = self.git(self.linked, *self.command("git push", branch="ticket"), check=False)
+        self.assertNotEqual(push.returncode, 0)
+
+    def test_fast_forward_never_replaces_an_ignored_file(self):
+        (self.repo / ".git/info/exclude").write_text(".env\n")
+        (self.linked / ".env").write_text("mine\n")
+        (self.repo / ".env").write_text("theirs\n")
+        self.git(self.repo, "add", "-f", ".env")
+        self.commit(self.repo, "track .env")
+        self.git(self.repo, "push", "-q", "origin", "main", "main:ticket")
+        self.assertEqual(self.git(self.linked, "status", "--porcelain").stdout, "")
+        head = self.git(self.linked, "rev-parse", "HEAD").stdout
+        for name, value in (("base", "main"), ("branch", "ticket")):
+            with self.subTest(name):
+                self.assertNotEqual(self.git(self.linked, *self.merge(name, value), check=False).returncode, 0)
+                self.assertEqual((self.linked / ".env").read_text(), "mine\n")
+                self.assertEqual(self.git(self.linked, "rev-parse", "HEAD").stdout, head)
+
+    def test_resume_that_keeps_a_fix_still_updates_the_worktree(self):
+        self.assertIn("When the fix loop returns, for whatever reason, or a resume keeps its completed Fix", self.section)
+
+    def test_progress_and_handoff_files_stay_in_the_adopted_worktree(self):
+        self.assertIn("read the one written last", self.text)
+        self.assertIn("When the adopted worktree holds one, keep writing there", self.text)
+        self.assertIn("Run the review, CI and Fix steps from its root", self.section)
 
     def test_fallback_progress_file_leaves_the_worktree_clean(self):
         self.assertIn("`<adopted worktree>/.scratch/implement-tickets/<the same file name>`", self.text)

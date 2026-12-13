@@ -24,6 +24,7 @@ REPO = language_drift.REPO
 WORKFLOW = yaml.safe_load((REPO / ".github/workflows/validate.yml").read_text(encoding="utf-8"))
 JOB = "validate"
 PACKAGES = ("remark-cli", "remark-frontmatter", "remark-gfm", "remark-validate-links")
+INCLUDE = re.compile(r"""\{%-?\s*include\s+["'](includes/[^"']+)["']""")
 EXACT = re.compile(r"\d+\.\d+\.\d+")
 LINK_CHECK_STEP = re.compile(r"setup-node|\bnpm\b|\bnpx\b|\bremark\b|ls-files")
 # A repository that is not this one: remark-validate-links then reads no Git remote, and leaves every
@@ -261,6 +262,19 @@ class LinksBehaviorTests(unittest.TestCase):
         self.assertIn(guide, output)
         self.assertNotIn(template, output)
         self.assertNotIn(include, output)
+
+    def test_includes_used_by_rendered_guides_are_left_to_those_guides(self):
+        # An include's relative links resolve from each guide that renders it, not from templates/includes/.
+        includes = sorted({
+            f"templates/{name}"
+            for template in (REPO / "templates" / "skills").rglob("*.md")
+            for name in INCLUDE.findall(template.read_text(encoding="utf-8"))
+        })
+        self.assertTrue(includes, "no template uses a shared include")
+        for include in includes:
+            with self.subTest(include=include):
+                result = self.run_check("# Guide\n", {include: "[Tests](../tests/prompts.md)\n"})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

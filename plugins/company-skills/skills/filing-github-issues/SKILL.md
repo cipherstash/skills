@@ -3,6 +3,8 @@ name: filing-github-issues
 description: Files GitHub issues on CipherStash repositories, with a duplicate search, verified evidence, and a plain-language Background / Problem / Proposal body, and stops at a draft only when the request asks for one. Use when drafting or filing a GitHub issue on a CipherStash repository, or writing up a bug, gap, or proposal as one. Not for Linear issues or pull requests (authoring-pull-requests).
 ---
 
+<!-- Generated from templates/skills/filing-github-issues/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # filing-github-issues
 
 Turn a problem into a GitHub issue that a reader who joined yesterday can act on. The issue is a set of claims: each one is checked before it is written.
@@ -17,7 +19,17 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
-Needs the GitHub MCP server's tools: `search_issues`, `issue_read`, `get_label`, `issue_write`, and `add_issue_comment`. Use them for every GitHub step. Fall back to the `gh` CLI (`gh search issues`, `gh label list`, `gh issue create`, `gh issue comment`) only when the MCP server is unavailable, and say so in the report.
+Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when a step needs the GitHub API and neither route is available, or when the selected route refuses authentication or permission.
+
+Use `search_issues`, `issue_read`, `get_label`, `issue_write`, and `add_issue_comment`. With the CLI, use these REST commands, which also work where the host refuses GraphQL:
+
+- Search: `gh api --method GET search/issues -f 'q=repo:<owner>/<repo> is:issue <symptom>'`
+- Read an issue: `gh api repos/<owner>/<repo>/issues/<number>`
+- Read the labels: `gh api --paginate 'repos/<owner>/<repo>/labels?per_page=100' --jq '.[].name'`
+- File an issue: `gh api --method POST repos/<owner>/<repo>/issues -f 'title=<title>' -f 'labels[]=<label>' -F body=@-`, with one `-f 'labels[]=<label>'` for each label
+- Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@-`
+
+A body goes in on standard input, from a heredoc with a quoted delimiter (`<<'EOF'`), so the shell leaves its backticks alone.
 
 ## Steps
 

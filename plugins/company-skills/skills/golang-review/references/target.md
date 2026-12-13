@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/golang-review/references/target.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Resolving the target and preparing the tree
 
 Read this in steps 1 and 2: how each kind of target becomes a base and a head, what to do when there is none, and how to build and remove the temporary worktree the context tools run in.

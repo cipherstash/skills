@@ -57,7 +57,7 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 
 An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
 
-In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh pr create` only on a host without that server. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh api --method POST repos/{owner}/{repo}/pulls` when the host lacks a required MCP tool. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
 
 For the guarded submission rule in each host, replace `/absolute/path/to/stacking-pull-requests` with the literal directory of that host’s installed skill. Update the path when the installed location changes. The guard takes the operation name before the lease file, so the same submission rule applies to every stack.
 
@@ -290,7 +290,7 @@ The validator checks this repository's packaging contract, skill metadata, size 
 
 ## Generated guides
 
-Some published guides are rendered from templates, so several guides can reuse the same wording. The pilot covers the check guides of `golang-practices` and `typescript-practices`, their `references/checks.md`.
+Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup instructions. PR authoring, issue filing, and Vanta remediation share GitHub route selection. Each skill supplies its own commands.
 
 - A template's path under `templates/skills/` mirrors its guide's path under `plugins/company-skills/skills/`. Every Markdown file under `templates/skills/` is a template, and renders to that path.
 - Shared text lives in `templates/includes/`. A template pulls it in with `{% include "includes/<name>.md" %}` on a line of its own.
@@ -328,7 +328,7 @@ Check the rendered diff before you open the pull request. It shows what each ski
 Content checks are the CI checks over this repository's text and manifests (see [GLOSSARY.md](GLOSSARY.md#repository-checks)). CI runs them on every pull request, and they block on failure. [ADR 0012](docs/adr/0012-content-checks-gate-every-pull-request.md) decides them, and [ADR 0022](docs/adr/0022-releases-are-made-by-release-please.md) adds the title and release version checks. [ADR 0023](docs/adr/0023-check-generated-guides-and-their-links.md) adds freshness and explains how links in templates are checked. Each check below names the tool that runs it.
 
 - **Generated guides**: each [generated guide](#generated-guides) matches what its template renders, and no generated guide is left without its template. `scripts/build_guides.py --check` runs it, before `scripts/validate.py`.
-- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves, except guide entry points under `templates/skills/` and the shared trigger include. The link check reads their rendered guides instead. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
+- **Links and anchors**: every relative link, repository-root link, and `#anchor` in every tracked Markdown file resolves, except guide entry points under `templates/skills/` and the shared includes that rendered guides use. The link check reads their rendered guides instead. The remark-validate-links step in `.github/workflows/validate.yml` runs it.
 - **Frontmatter**: SKILL.md frontmatter parses as YAML, and uses only the allowed keys. `scripts/validate.py` runs it.
 - **Pull request title**: a pull request title follows Conventional Commits, because release-please reads it from the squash-merge commit. `scripts/check_pr_title.py` runs it.
 - **Release version**: a pull request into `main` leaves the version in every plugin manifest at `main`'s, unless it is the Release PR, whose branch starts with `release-please--`. `scripts/check_release_version.py` runs it.
@@ -340,7 +340,7 @@ The link and anchor check runs remark-validate-links at the versions in `package
 
 ```sh
 npm ci
-git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' ':(exclude)templates/includes/github-write-route.md' ':(exclude)templates/includes/review-pr-lookup.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
 
 Keep ordinary Markdown and unused includes in the link check. If you add or retire a shared include, update the workflow path list and the command above so only includes used by rendered guides are excluded.

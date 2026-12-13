@@ -10,6 +10,7 @@ Build every reviewer's prompt from this file at step 5. Fill the bracketed field
 - **Comparison:** `[pinned base]...[pinned head]`. Review exactly this: the changes on the head since it left the base. Changes already in the base, such as a lower pull request's in a stack, are not part of it.
 - **Worktree:** [absolute path to a worktree detached at the pinned head]
 - **Review:** [the reviewer's assignment from references/reviewers.md, filled in]
+- **Areas:** [the reviewer's checklist areas, from references/reviewers.md; for a gap reviewer, only the areas to close]
 - **Spec:** [the linked issue URLs, or "none linked"]
 - **CI for the head:** `gh api repos/[owner]/[repo]/commits/[pinned head]/check-runs`
 - **Repository rules:** `AGENTS.md`, `CLAUDE.md`, and `CONTRIBUTING.md` at the head, where they exist.
@@ -31,4 +32,8 @@ Build every reviewer's prompt from this file at step 5. Fill the bracketed field
   - `evidence`: the lines read, and any CI result, saying what is observed and what is inferred;
   - `severity`: exactly as the review gave it, or `none`;
   - `fix`: a short correction, where one is clear.
+- `coverage`: one entry for each area in **Areas**: `full`, `part`, or `none`, and for `part` or `none`, what was not read or checked and why. Report what you did, not what you found:
+  - `full`: you read the area's whole checklist reference, where the review has one, and checked every changed hunk it applies to. An area with nothing to check in this change is `full` when you read enough to say so.
+  - `part`: you read only some of the reference, or checked only some of the hunks.
+  - `none`: you did not review the area. An area judged from the diff alone, without its reference, is `none`; still report any finding you made in it.
 - `limits`: what the review could not do, such as a skill reference it could not read or a check it could not see.

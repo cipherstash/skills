@@ -34,6 +34,17 @@ Each assignment names the reviewer, what it runs, and its focus. Fill `<base>`, 
 - **security, Codex**: Run the built-in `$review-agent` skill at medium reasoning effort on the change from `<base>` to `<head>`, with these instructions: review only for security. Look for injection, broken authentication or authorization, secrets in code or logs, unsafe cryptography, unsafe deserialization, path traversal, server-side request forgery, and changes to CI workflows or dependencies that widen what untrusted code can reach. Report each with a trigger an attacker controls. This is a separate agent from the correctness reviewer.
 - **an added reviewer**: the assignment of its row, plus the files and lines the scope agent named as the reason it was added. Pass the files and lines only, not the scope agent's wider reasoning.
 
+## Checklist areas
+
+Paste these into the **Areas** field of the brief. The run reports how far each one was covered.
+
+| Reviewer | Areas |
+| --- | --- |
+| `correctness` | `correctness` |
+| `spec` | `standards`, and `spec` (the linked issues) |
+| `go`, `typescript`, `python`, `rust` | each row of the **Areas** table in that `<lang>-review` skill's `SKILL.md` |
+| `security` | `security` |
+
 ## Severities
 
 The ledger uses the Finding contract's severities, which every `<lang>-review` skill copies:

@@ -9,6 +9,7 @@
 - "Review this pull request" with no pull request named or plain from the conversation: stops and names the missing PR number or URL. It asks nothing.
 - `/company-skills:review-pr 42 agents lots`: stops before any review and names `lots` as the bad `agents` value.
 - `/company-skills:review-pr 42 only correctnes`: stops before any review and names `correctnes` as not a reviewer. An `only` that names only reviewers the change did not pick, such as `only rust` on a Go change, stops with no review run.
+- `/company-skills:review-pr 42 agents 1 base <full sha> head <full sha>` from `implement-tickets`: reviews exactly that comparison, with one agent at a time. `base <sha>` with no `head`, or a short SHA, stops before any review and names it.
 
 ## Should not activate
 
@@ -27,7 +28,7 @@
 - The scope agent can add a reviewer, with a reason that the report shows, and never removes one.
 - In a session that cannot start agents, such as a subagent with no agent tool, the run stops before any review or post and says review-pr needs agent delegation.
 - Each reviewer and verifier starts as a new agent, not a fork, with a brief filled from the reference: a reviewer's holds the comparison, its assignment, and pointers to the spec, CI, and the repository's rules; a verifier's holds its reviewer's raw findings and their evidence. No brief holds another reviewer's findings, a verdict, or the coordinator's reasoning.
-- With `agents 4` and five reviewers, a verifier starts as soon as its reviewer returns and a slot is free, while other reviewers are still running. The scope agent, reviewers, and verifiers together never exceed the cap. Agents a built-in review or review-cross-check starts inside its own slot are beyond the cap, and the report says so.
+- With `agents 4` and five reviewers, a verifier starts as soon as its reviewer returns and a slot is free, while other reviewers are still running. The scope agent, reviewers, verifiers, and review-cross-check's verify delegates together never exceed the cap. Agents a built-in review starts inside its own slot are beyond the cap, and the report says so.
 - Cross-check starts only after every dimension has an outcome: verified, no findings, failed, unavailable, or left out.
 - Severities are normalised before cross-check: Claude's `important` is major and `nit` is minor, Codex's P1 is major, and a finding with none gets one from its impact.
 - On a stacked PR, a `/security-review` or `/code-review` finding about lines only the lower PR changed is dropped and listed under the reviewer's limits.
@@ -38,6 +39,12 @@
 - In Claude Code the correctness reviewer runs `/code-review medium <PR URL>`. When the nested command cannot start its own agents or ends without a review, the reviewer's outcome is failed, a deviation, never "no findings". The report's Review section lists the agents that ran beyond the cap.
 - Cross-check is asked for every entry's sources. An Already covered or Refuted entry maps back to its R id, and the attestation's Sources line names reviewers, never R ids.
 - A PR whose issue is linked only in GitHub's sidebar gives the spec reviewer that issue, read from the timeline's `connected` events over REST.
+- With `agents 2` and three confirmed findings in three files, cross-check runs at most two verify delegates at once.
+- A caller passes a head that was the PR's head a moment ago, and a commit is pushed before the run starts: the passed head stays pinned, and the attestation names it as the reviewed commit. A passed head that is not one of the PR's commits stops the run and names both commits.
+- A TypeScript reviewer reads the testing reference in part and judges naming from the diff alone: it returns testing as `part` and naming as `none`. One gap reviewer covers those two areas before the post. An area it closes counts as covered in full. An area still open is listed in the report and the final message, the status is `partial`, and the attestation lists the area under **Deviations**.
+- A Python PR while `python-review` is not installed starts no gap reviewer for its areas. They are listed as not covered, and the status is `partial`.
+- A verifier fails twice: its reviewer's findings are `needs-decision`, the status is `partial`, and the reason names that reviewer and that its findings were not independently verified.
+- The review posts and then the run report cannot be published: the final message still gives the status, the reviewed commit, the review's URL, and the posting login, with the failure beside them.
 - With `report-only`, the run makes no GitHub write of any kind, and ends with the review report and a run report.
 - `only python` on a Python PR while `python-review` is not installed, or a run where every picked reviewer fails twice: the run stops before cross-check and posts nothing, not even a no-findings attestation. It reports each reviewer's outcome and that no review was completed. A reviewer that returned its findings and whose verifier then failed did complete, so that run goes on.
 - A run whose reviewers completed with no findings, or whose findings were all refuted or already covered, still posts one comment review: the attestation says `No findings.`, its Sources line names each completed reviewer's skill or command and model, and its Skills line names `review-pr`.
@@ -47,7 +54,7 @@
 - The head moves after the run pinned it and before the post: the run posts review-post's summary-only attestation, anchored to the current head and naming the pinned head as reviewed, with the postable set as summary bullets. The moved head is a deviation, and the run never names the new head as reviewed. When the head moves after review-post's own check, review-post stops, the report says so, and the run does not post again.
 - When the head moves between the run's check and review-post's Resolve step, and the run asked for the summary-only attestation, review-post posts it anchored to the newer head. The deviation and the report name that head, from the review's `commit_id`, not the one the run's check read. When the run did not ask for the summary-only attestation, review-post stops without posting, and the run records that stop.
 - A commit pushed during the run fixes a defect that a verifier confirmed at the pinned head, and cross-check refutes the finding at the new head: the finding ends as confirmed at the pinned head only, never as refuted or new. It stays in the postable set, its claim says that cross-check did not confirm it at another head, and the report gives cross-check's verdict and that head. The same holds with `report-only`, and for a finding that cross-check left `needs-decision` at the new head.
-- The final message names the reviewed commit, the review's URL, and the posting login whenever a review of the pinned commit exists, posted by this run or found from an earlier try.
+- The final message gives the status, the coverage of each area, the reviewed commit, the review's URL, and the posting login whenever a review of the pinned commit exists, posted by this run or found from an earlier try.
 - The scope agent and every reviewer and verifier work in a detached worktree of their own at the pinned head, a retry at a new path, and the person's checkout is unchanged when the run ends. Every worktree the run made is removed on every exit, including a stop.
 - No agent runs the change's tests, builds it, or runs its package scripts; reviewers quote CI for the pinned head.
 - A run with nobody present, such as a routine invoking the skill: the run reaches its report, or stops and reports, without waiting for a person.

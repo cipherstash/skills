@@ -1,7 +1,7 @@
 ---
 name: review-pr
 description: "Reviews one GitHub pull request with independent reviewers, each in its own agent: correctness (the host's built-in review at medium effort), standards and the linked spec, one per language the change touches, and security for mapped security paths. Pins the base and head, has a separate agent try to refute each reviewer's findings, cross-checks them against feedback already on the pull request, accounts for every finding, and ends with a run report. Posts one comment review by default; report-only posts nothing. Needs a host that can start subagents. Use when asked to review a pull request, give a PR a full or independent review, or review a PR without posting (report-only). Takes a PR number or URL. Not for one language's review alone (golang-review, typescript-review), posting findings already made (review-post), auditing existing feedback (review-audit), or fixing findings (review-fix, review-fix-loop)."
-argument-hint: "<PR number or URL> [report-only] [only <reviewer,...>] [agents <n>]"
+argument-hint: "<PR number or URL> [report-only] [only <reviewer,...>] [agents <n>] [base <sha> head <sha>]"
 ---
 
 # review-pr
@@ -12,8 +12,8 @@ Invoking the skill is the request for the review. It never waits for a person: a
 
 ## Invocation
 
-- Claude Code: `/company-skills:review-pr <PR> [report-only] [only <reviewer,...>] [agents <n>]`, or a request such as "review PR 42".
-- Codex: `$review-pr <PR> [report-only] [only <reviewer,...>] [agents <n>]`, or the same request.
+- Claude Code: `/company-skills:review-pr <PR> [report-only] [only <reviewer,...>] [agents <n>] [base <sha> head <sha>]`, or a request such as "review PR 42".
+- Codex: `$review-pr <PR> [report-only] [only <reviewer,...>] [agents <n>] [base <sha> head <sha>]`, or the same request.
 - An automated caller, such as the Review phase of `implement-tickets` or a review routine, invokes the same skill in a context that can start agents.
 
 ## Settings
@@ -23,7 +23,8 @@ Take each from the request. Arguments carry short values only.
 - **PR** (required): a number or URL. Without one, stop and name the missing PR number or URL.
 - **`report-only`**: run the full review and return the run report. Nothing is written to GitHub: no review, comment, reply, reaction, or resolved thread. Without it, the run posts one comment review (step 9).
 - **`only <reviewer,...>`**: keep only these reviewers, after the mapping and the scope agent have picked. Names are `correctness`, `spec`, `go`, `typescript`, `python`, `rust`, and `security`. The report lists every reviewer it left out, and any name it gave that nothing picked. Check the names against that list when reading the settings: `only` with no names after it, or with a name not in that list, is a stop before step 1 that names the setting and the bad name.
-- **`agents <n>`**: the most agents this run has running at once, counting the scope agent, reviewers, and verifiers together. The default is 4. A value that is not a whole number of 1 or more is a stop that names it. When fewer slots are free than assignments are waiting, the rest wait for a slot. A skill or command that starts agents of its own, such as a built-in review or `review-cross-check`'s verify delegates, runs them inside its one slot, beyond this cap; the report says so.
+- **`agents <n>`**: the most agents this run has running at once, counting the scope agent, reviewers, verifiers, and `review-cross-check`'s verify delegates together. The default is 4. A caller with other agents running passes the number of its own slots that it keeps for this run. A value that is not a whole number of 1 or more is a stop that names it. When fewer slots are free than assignments are waiting, the rest wait for a slot. A built-in review command that starts agents of its own runs them inside its one slot, beyond this cap, because it takes no limit; the report says so.
+- **`base <sha>`** and **`head <sha>`**: the two commits to compare, from a caller that has already read them, such as `implement-tickets`. Each is a full 40-character SHA. `base` without `head`, `head` without `base`, or a value that is not a full SHA is a stop before step 1 that names it. Without them, the run reads both from the pull request (step 2).
 
 ## Rules for every step
 
@@ -48,6 +49,8 @@ Resolve the pull request over REST, so the run works where GraphQL is refused: `
 - the **pinned base**, `base.sha`, and the **pinned head**, `head.sha`;
 - the base branch, `base.ref`, and the **linked issues**: those the body closes (`Closes #n`, `Fixes #n`, `Resolves #n`, and their other forms), and those linked in GitHub's sidebar, read from the pull request's timeline over REST: `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline`, each `connected` event's issue, less any with a later `disconnected` event. A timeline that cannot be read is a deviation; the body's issues stand.
 
+When the request gives `base` and `head`, they are the pinned base and head instead. The given head must be the pull request's `head.sha` or one of its commits, as `gh api --paginate repos/<owner>/<repo>/pulls/<number>/commits --jq '.[].sha'` lists them. Any other head is a stop that names both commits. When the given head is no longer `head.sha`, it stays the pinned head and is never replaced by the current head: the pull request moved, and step 9 posts as it says for a moved head. When the given base is not `base.sha`, use the given one and record both as a decision.
+
 The comparison is `<pinned base>...<pinned head>`: the changes on the head since it left the base. A stacked pull request's base is the head branch of the pull request below it, so the lower pull request's changes are already in the pinned base and stay out of the comparison. Every reviewer gets this same comparison, never `main...<head>`. Completion: both commits recorded.
 
 ### 3. Fetch and list the changed paths
@@ -70,14 +73,15 @@ Make a new detached worktree for each agent as it starts, at a path no other age
 
 - Start a **reviewer** per available reviewer, from [references/reviewer-brief.md](references/reviewer-brief.md), with its assignment from [references/reviewers.md](references/reviewers.md).
 - When a reviewer returns, record its raw findings in the ledger (step 6) and queue its **verifier**, from [references/verifier-brief.md](references/verifier-brief.md). The verifier gets that reviewer's raw findings and their source evidence, and nothing from any other reviewer. A reviewer with no findings needs no verifier.
-- Whenever a slot frees, start a waiting verifier first, then the next reviewer. So a verifier starts as soon as its reviewer is done and a slot is free, while other reviewers are still running.
+- When a reviewer returns an area as `part` or `none`, start one **gap reviewer**, once for that reviewer: a new agent with the same brief and assignment, asked for those areas only. Say nothing in its brief about the first reviewer. Its findings are raw findings like any other, with a verifier of their own. An area's coverage is the better of the two returns. An area missing from a return is `none`. Start no gap reviewer for a gap another agent would have too, such as a skill or reference that is not installed, or no linked issue.
+- Whenever a slot frees, start a waiting verifier first, then the next reviewer, then a gap reviewer. So a verifier starts as soon as its reviewer is done and a slot is free, while other reviewers are still running.
 - Remove each worktree when its agent returns.
 
 A reviewer or verifier that fails, or returns without its required fields, is started once more. A second failure records that reviewer's outcome as failed, a deviation; a failed verifier leaves its findings `needs-decision`.
 
 A reviewer **completed** when it ran its review and returned its required fields, with findings or with none, whatever its verifier did. When no reviewer completed, because every picked one failed or is unavailable, stop here: run no cross-check and post nothing, not even a no-findings attestation. Report each reviewer's outcome and that no review was completed.
 
-Completion: every review dimension has a recorded **outcome**: findings verified, no findings, failed, unavailable, or left out by `only`; and at least one reviewer completed, or the run stopped.
+Completion: every review dimension has a recorded **outcome**: findings verified, no findings, failed, unavailable, or left out by `only`; every one of its checklist areas has a recorded **coverage** of `full`, `part`, or `none`, where an area no reviewer reported on is `none`; and at least one reviewer completed, or the run stopped.
 
 ### 6. Keep the ledger
 
@@ -92,7 +96,7 @@ Record each verifier's verdict on each finding: `confirmed`, `refuted`, or `need
 
 ### 7. Cross-check
 
-Begin only when every dimension has a recorded outcome. Write the `confirmed` findings to a handoff file in the scratch directory, each with its file:line, claim, failure scenario, and normalised severity, and its R id as the first of its sources, then run `company-skills:review-cross-check` on the pull request with that file's path, and ask it to give every entry's sources in every section of its report, not only the postable set's. It merges duplicates across reviewers and matches each finding with the feedback already on the pull request. Map each of its entries back through the R ids in its sources: an entry that lists several R ids gives the first its outcome and makes each other a duplicate of it. An entry reported without its sources is mapped by its file:line and claim to the one confirmed finding that matches, and the mapping is a deviation; when none or several match, those findings are left with no outcome, for step 8. When the head it verified is not the pinned head, record that as a deviation. The verifier's `confirmed` verdict at the pinned head then stands, because a commit pushed during the run can fix a defect that the reviewed commit has: a finding that cross-check refuted or left `needs-decision` at the other head ends in step 8 as confirmed at the pinned head only. With no confirmed findings, skip it and say so. Completion: cross-check reported, or was skipped with no confirmed findings.
+Begin only when every dimension has a recorded outcome. Write the `confirmed` findings to a handoff file in the scratch directory, each with its file:line, claim, failure scenario, and normalised severity, and its R id as the first of its sources, then run `company-skills:review-cross-check` on the pull request with that file's path. Give it `agents` as its agent limit: every reviewer and verifier has returned, so all of the run's slots are free for its delegates. Ask it to give every entry's sources in every section of its report, not only the postable set's. It merges duplicates across reviewers and matches each finding with the feedback already on the pull request. Map each of its entries back through the R ids in its sources: an entry that lists several R ids gives the first its outcome and makes each other a duplicate of it. An entry reported without its sources is mapped by its file:line and claim to the one confirmed finding that matches, and the mapping is a deviation; when none or several match, those findings are left with no outcome, for step 8. When the head it verified is not the pinned head, record that as a deviation. The verifier's `confirmed` verdict at the pinned head then stands, because a commit pushed during the run can fix a defect that the reviewed commit has: a finding that cross-check refuted or left `needs-decision` at the other head ends in step 8 as confirmed at the pinned head only. With no confirmed findings, skip it and say so. Completion: cross-check reported, or was skipped with no confirmed findings.
 
 ### 8. Account for every finding
 
@@ -104,7 +108,14 @@ Give each raw finding exactly one final outcome:
 - **new**, **adds to existing** (with the comment it adds to), **already covered** (with the comment), or **refuted at cross-check**, from cross-check;
 - **confirmed at the pinned head only**, when cross-check refuted it or left it `needs-decision` at a head other than the pinned one. Record cross-check's verdict, its evidence, and that head. Cross-check matched it with no existing feedback, so never call it new.
 
-Count the raw findings and the outcomes. A finding with no outcome, or with two, is a **deviation**: list it by id in the report, and in the attestation when the run posts. The **postable set** is the new, adds-to-existing, and confirmed-at-the-pinned-head-only findings. To the claim of each confirmed-at-the-pinned-head-only finding, add that cross-check did not confirm it at another head. Leave that commit out of the claim: review-post stops when its findings name two reviewed commits. Completion: the counts reconcile, or each gap is a listed deviation.
+Count the raw findings and the outcomes. A finding with no outcome, or with two, is a **deviation**: list it by id in the report, and in the attestation when the run posts. The **postable set** is the new, adds-to-existing, and confirmed-at-the-pinned-head-only findings. To the claim of each confirmed-at-the-pinned-head-only finding, add that cross-check did not confirm it at another head. Leave that commit out of the claim: review-post stops when its findings name two reviewed commits.
+
+Then set the run's **status**, for the report, the attestation, and the caller:
+
+- **`complete`**: every picked reviewer that `only` did not leave out completed, its verifier returned a verdict on each of its findings, each of its areas was covered in full (a `spec` area with no linked issue does not count against it), cross-check ran or had nothing to check, and the counts reconcile.
+- **`partial`**: at least one reviewer completed, and any of those is missing. List each **reason**: the reviewer, verifier, area, or step, and what was missing, such as no reviewer for Python or no agent to verify a reviewer's findings.
+
+Completion: the counts reconcile, or each gap is a listed deviation; and the status is set, with every reason when it is `partial`.
 
 ### 9. Post, unless report-only
 
@@ -112,14 +123,14 @@ With `report-only`, skip this step: the run makes no GitHub write.
 
 Otherwise post one comment review with an attestation, even with no findings, and even when step 8's counts do not reconcile: then it posts the postable set, and the attestation lists each deviation. Use the host, owner, repo, and number from step 2 for every call, with `--hostname <host>` at the end of each `gh api` call when the host is not github.com.
 
-1. **Look for an earlier post.** Record the posting login, `gh api user --jq .login`. List the pull request's reviews to a file in the scratch directory with `gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews`, and run `python3 <skill dir>/scripts/find_attestation.py --reviewed <pinned head> --login <login> < <file>`. It looks for this skill's own attestation of the pinned head; its docstring says what counts. When such an attestation of the pinned head is already there, from an earlier try or a resume, post nothing more: record that review's URL and login as the run's, and the reuse as a decision, and go to step 10. A non-zero exit from any of these calls is a stop with its message, because the run cannot rule out posting twice.
+1. **Look for an earlier post.** Record the posting login, `gh api user --jq .login`. List the pull request's reviews to a file in the scratch directory with `gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews`, and run `python3 <skill dir>/scripts/find_attestation.py --reviewed <pinned head> --login <login> < <file>`. It looks for this skill's own attestation of the pinned head; its docstring says what counts. When such an attestation of the pinned head is already there, from an earlier try or a resume, post nothing more: record that review's URL and login as the run's, and the reuse as a decision, and go to step 10. When the posted review has a **Deviations** section, this run's status is `partial` too, with those reasons, because the people who read the pull request have only that review. A non-zero exit from any of these calls is a stop with its message, because the run cannot rule out posting twice.
 2. **Check the head.** Read the current head, `gh api repos/<owner>/<repo>/pulls/<number> --jq .head.sha`. A non-zero exit is a stop with gh's error.
 3. **Write the handoff file** for review-post in the scratch directory. It holds:
    - the reviewed commit, which is always the pinned head, even when the pull request's head has moved;
    - the postable set, or `No findings` when it is empty, with each finding's sources less the R ids (they are this run's ledger ids, not reviewers);
    - the **review's own sources**, listed apart from the findings: for each reviewer that completed, its skill or command and its model, `unknown` when it named none. An empty postable set carries no source, and review-post posts a no-findings attestation only with one;
    - the **skills used**, which review-post prints on the attestation's `Skills:` line: `review-pr` first, written exactly as `review-pr` or `company-skills:review-pr`, so that step 9.1 finds the attestation on a retry, then each completed reviewer's skill or command;
-   - the **deviations** from step 8, which review-post prints in a section of their own and never counts as findings. Each names the finding's id and reviewer, and says that it has no outcome or which two it has, never what the finding claims.
+   - the **deviations** from step 8, and each reason the status is `partial`, which review-post prints in a section of their own and never counts as findings. A finding's deviation names its id and reviewer, and says that it has no outcome or which two it has, never what the finding claims.
 4. **Run `company-skills:review-post`** on the pull request's URL with that file's path:
    - When the head is still the pinned head, it posts the findings inline and in its summary.
    - When the head moved, ask review-post explicitly for its **summary-only attestation** of the pinned head: anchored to the current head, it names the pinned head as reviewed and lists the postable set as summary bullets. The findings stay in the run report. Never re-pin, and never name the new head as reviewed. Record a moved head as a deviation in the run report that names both commits. Once the review is posted, the head it moved to is the review's `commit_id`, read with `gh api repos/<owner>/<repo>/pulls/<number>/reviews/<review id> --jq .commit_id`, because the head can move again after step 9.2. If that read fails, or review-post stops, use the head review-post reported.
@@ -131,8 +142,8 @@ Otherwise post one comment review with an attestation, even with no findings, an
 
    When review-post stops, record its stop and its reason in the report, and post nothing more: never run review-post a second time in the same run.
 
-Record the review's URL and the posting login. Completion: a review naming the pinned head as reviewed is posted or was already there, with its URL and login recorded, or the stop is recorded.
+Record the review's URL and the posting login. Completion: a review naming the pinned head as reviewed is posted or was already there, with its URL and login recorded, or the stop is recorded. A run that meant to post and has no posted review is `partial`, with that as a reason.
 
 ### 10. Report
 
-Write the report from [references/report.md](references/report.md) to the scratch directory, then run `company-skills:run-report` with it as the run's output, so the run's deviations are published with it. Remove every worktree the run made, and say which could not be removed, with its path. End with the report in the final message: the pinned base and head, the reviewers and their outcomes, the findings by outcome, the questions for a person, the deviations, and, when a review of the pinned commit exists, posted by this run or found at step 9.1, the reviewed commit, the review's URL, and the posting login. A caller reads these three to know which review is the run's. Completion: the final message carries the report and the run report's link or its publishing error.
+Write the report from [references/report.md](references/report.md) to the scratch directory, then run `company-skills:run-report` with it as the run's output, so the run's deviations are published with it. Remove every worktree the run made, and say which could not be removed, with its path. End with the report in the final message: the status, `complete` or `partial` with each reason, the pinned base and head, the reviewers and their outcomes, the coverage of each area, the findings by outcome, the questions for a person, the deviations, and, when a review of the pinned commit exists, posted by this run or found at step 9.1, the reviewed commit, the review's URL, and the posting login. A caller reads these three to know which review is the run's. When something fails after the post, such as the run report's publishing or a worktree's removal, the final message still gives the status, the reviewed commit, the URL, and the login, with the failure beside them. Completion: the final message carries the report and the run report's link or its publishing error.

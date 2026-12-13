@@ -1,4 +1,5 @@
-"""Tests that SKILL.md says when a run posts, what it hands to review-post, and which head a verdict is for.
+"""Tests that SKILL.md says what a run reviews and covers, when it posts, what it hands to review-post, which head a
+verdict is for, and what it returns to a caller.
 
 The coordinator is an agent that follows SKILL.md, so a rule the text leaves out is a step the run never takes. Each
 test looks for a rule's parts in two neighbouring sentences of the step that needs it, not for one exact wording.
@@ -12,7 +13,13 @@ import re
 import unittest
 from pathlib import Path
 
-SKILL = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+
+
+def reference(name: str) -> str:
+    """Return the text of a file in references/."""
+    return (ROOT / "references" / name).read_text(encoding="utf-8")
 
 
 def step(number: int) -> str:
@@ -20,6 +27,14 @@ def step(number: int) -> str:
     found = re.search(rf"^### {number}\. .*?\n(.*?)(?=^### |\Z)", SKILL, re.MULTILINE | re.DOTALL)
     if not found:
         raise ValueError(f"SKILL.md has no step {number}")
+    return re.sub(r"\s+", " ", found.group(1).replace("**", "")).strip()
+
+
+def settings() -> str:
+    """Return the body of the Settings section, without its bold marks, on one line."""
+    found = re.search(r"^## Settings\n(.*?)(?=^## )", SKILL, re.MULTILINE | re.DOTALL)
+    if not found:
+        raise ValueError("SKILL.md has no Settings section")
     return re.sub(r"\s+", " ", found.group(1).replace("**", "")).strip()
 
 
@@ -87,6 +102,90 @@ class CrossCheckAtAnotherHeadTest(unittest.TestCase):
                    r"\b(refut\w+|verdicts?)\b",
                    r"\b(keeps?|stands?|preserves?|never|(do|does) not|cannot)\b"),
             "a finding refuted at a head other than the pinned one ends as refuted at cross-check",
+        )
+
+
+class CallerPinsTheCommitsTest(unittest.TestCase):
+    """implement-tickets passes the ticket PR's base and head, so its report and the review name the same commits."""
+
+    def test_a_caller_can_pass_both_commits(self):
+        self.assertRegex(settings(), r"- `base <sha>` and `head <sha>`")
+        self.assertTrue(
+            states(settings(), r"\bbase\b", r"\bhead\b", r"\bwithout\b", r"\bstops?\b"),
+            "Settings accepts half a comparison",
+        )
+
+    def test_the_passed_head_stays_pinned_when_the_pull_request_moved_on(self):
+        self.assertTrue(
+            states(step(2), r"\bgiven\b", r"\bpinned head\b", r"\b(moved|current head)\b", r"\bnever\b"),
+            "step 2 does not keep the caller's head when the pull request's head is already another commit",
+        )
+
+
+class SharedBudgetTest(unittest.TestCase):
+    """The agents a run starts itself never exceed the number its caller set aside for it."""
+
+    def test_the_cap_counts_cross_check_delegates(self):
+        self.assertRegex(settings(), r"`agents <n>`: [^.]*\breviewers, verifiers, and [^.]*cross-check")
+
+    def test_cross_check_is_given_the_cap(self):
+        self.assertTrue(
+            states(step(7), r"\breview-cross-check\b", r"\bagent limit\b", r"`agents`"),
+            "step 7 starts cross-check without telling it how many delegates it may run",
+        )
+
+
+class CoverageTest(unittest.TestCase):
+    """A run that judged areas from the diff alone once read as a whole review (issue 327)."""
+
+    def test_a_reviewer_returns_how_far_it_covered_each_area(self):
+        returned = reference("reviewer-brief.md").split("## Return format", 1)[1]
+        self.assertRegex(returned, r"- `coverage`: [^.]*\beach area\b[^.]*`full`, `part`, or `none`")
+        self.assertTrue(
+            states(returned, r"\bfrom the diff alone\b", r"`none`"),
+            "an area judged without its checklist reference can be reported as covered",
+        )
+
+    def test_every_language_review_names_the_areas_the_brief_asks_about(self):
+        areas = reference("reviewers.md").split("## Checklist areas", 1)[1].split("## ", 1)[0]
+        self.assertIn("the **Areas** table", areas)
+        for language in ("golang", "typescript", "rust"):
+            with self.subTest(language=language):
+                skill = (ROOT.parent / f"{language}-review/SKILL.md").read_text(encoding="utf-8")
+                self.assertRegex(skill, r"(?m)^## Areas$")
+                self.assertRegex(skill, r"(?m)^\| Order \| Area \|")
+
+    def test_a_gap_goes_to_another_reviewer_before_the_post(self):
+        self.assertTrue(
+            states(step(5), r"`part` or `none`", r"\bgap reviewer\b", r"\bonce\b"),
+            "step 5 posts a review with a gap that another reviewer could have closed",
+        )
+
+    def test_the_final_message_lists_each_areas_coverage(self):
+        self.assertTrue(states(step(10), r"\beach area\b", r"\bcoverage\b", r"\bfinal message\b"),
+                        "a caller cannot tell which areas the review covered")
+
+
+class StatusTest(unittest.TestCase):
+    """The caller learns whether the review is whole, and the pull request's readers do too."""
+
+    def test_a_run_without_independent_verification_is_partial(self):
+        self.assertTrue(
+            states(step(8), r"`complete`", r"\bverifier\b", r"\bcovered? in full\b|`full`")
+            and states(step(8), r"`partial`", r"\breasons?\b"),
+            "step 8 can call a review complete when a verifier failed or an area was missed",
+        )
+
+    def test_the_attestation_gives_the_reasons_a_review_is_partial(self):
+        self.assertTrue(
+            states(step(9), r"\bdeviations\b", r"\breason\b", r"`partial`"),
+            "the posted review hides that it is partial",
+        )
+
+    def test_a_failure_after_the_post_keeps_what_identifies_the_review(self):
+        self.assertTrue(
+            states(step(10), r"\bfail\w*\b", r"\bafter the post\b", r"\bURL\b", r"\b(still|never)\b"),
+            "a failed run report can lose the posted review's URL",
         )
 
 

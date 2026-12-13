@@ -16,10 +16,18 @@ The orchestration follows the implement-spec skill from Matt Pocock's skills: th
 
 Take the settings from the request or typed command, as SKILL.md's step 2 parses them: `spec`, `plan`, `tickets`, `base`, `rounds`, `agents`, `feature-branch off`. There is no `fixLoop`: each Fix phase runs `review-fix-loop`'s in-session rounds. Check them as the script's argument checks do before anything else, and stop with the same message on a bad value.
 
+For `plan`, go straight to Plan, give the plan and stop without opening a log or publishing a run report. For every other valid request, load `company-skills:run-report` now. Before Plan, read the progress file and choose the log:
+
+- For unfinished work with matching settings, use the saved absolute path and start time to identify the existing log and append to it, including after context compaction. If the log is missing or cannot be identified, open a new one with run-report step 1 and record the loss as its first deviation.
+- For a fresh run or one whose previous report was published or delivered as a fallback Markdown file, open a new log with step 1. Completed delivery needs no loss entry.
+
+Immediately save the current log’s absolute path and start time in the progress file and mark report delivery as pending.
+
 ## The progress file
 
 The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Store a spec run at `<git common dir>/implement-tickets/spec-<number>.json`. For a tickets-only run, sort the unique ticket numbers numerically and join them with hyphens. For example, `tickets 13,12` uses `tickets-12-13.json` and `tickets 12,14` uses `tickets-12-14.json` in the same directory. Write the file after every step that changes GitHub or a branch. It holds:
 
+- the absolute log path, start time and the report’s delivery status (pending, published, or delivered as a fallback file);
 - the repository, spec number, sorted explicit ticket list and effective command settings, including the base and layout options;
 
 - the plan: repository, default branch, the line, the layout (feature PR, `feature-branch off`, or an existing ticket-bottom stack), and the feature PR's number and branch;
@@ -27,6 +35,8 @@ The progress file is saved state for resuming from any worktree. Use `git rev-pa
 - the ledger: every decision and deviation, with its ticket and step.
 
 The file is a working record for this session and for a resume. It never outranks GitHub: before acting on an entry, read the branch or PR it names.
+
+Follow run-report step 2 throughout the run. Append each deviation when it happens, including during read-only steps. Agents return their deviations to this session. Only this session writes the log, and it appends each agent’s deviations as soon as the agent returns, before acting on its result.
 
 ## Steps
 
@@ -37,11 +47,11 @@ The file is a working record for this session and for a resume. It never outrank
    1. Run the workflow's Review step in an agent that did not build that ticket. Write the findings to a new run directory under `.scratch/implement-tickets/` at the root of this working tree and put `*` in that run directory’s `.gitignore`. Keep the findings with the progress file for resuming. Before Post, record the reviewed head and the absolute findings file path together in the progress file.
    2. Post it with `company-skills:review-post`, as the workflow's Post step does, passing the findings file's path.
    3. Read CI once on the current head with foreground requests. Record the head and check results and proceed to Fix even if CI is pending. Start no polling process or timer. Request no review.
-   4. Before every call, mark Fix as started and clear its previous stop reason and `fixed` head. Run `company-skills:review-fix-loop` on the PR's URL with the round cap, which runs its rounds in this session, as its "Running the rounds in this session" section says. Run one fix loop at a time: the loops share the clone's refs. When the loop returns, save its stop reason and the head it finished on as `fixed`. Note whether the account the review was posted as is trusted, as the script does.
+   4. Before every call, mark Fix as started and clear its previous stop reason and `fixed` head. Run `company-skills:review-fix-loop` on the PR's URL with the round cap, which runs its rounds in this session, as its "Running the rounds in this session" section says. Run one fix loop at a time: the loops share the clone's refs. Each loop keeps its own run-report log. Record its outcome in the ticket run’s log with the published report link or the absolute path to the fallback Markdown file it returned. Include that link or path with the outcome in the parent report. Keep the loop’s individual entries in its own log. When the loop returns, save its stop reason and the head it finished on as `fixed`. Note whether the account the review was posted as is trusted, as the script does.
 
    Reviews and CI reads for one PR can run while other tickets build. Start the fix loops after every build has returned: this session runs each fix loop itself, and must stay free to start builds as the frontier opens.
 5. **Stack.** Wait until every ticket's fix loop has returned or failed and every ticket without a PR has a recorded outcome. Assemble the full line as the workflow does, including existing members and the feature PR when present. If any planned ticket lacks a branch or PR, or the number of distinct entries differs from the planned stack size, skip Stack and record the workflow's deviation: “A planned ticket has no pull request. The Stack phase cannot publish the complete line.” For a complete line of one PR, skip Stack and report the single PR. For a complete line of two or more PRs, run the workflow's Stack step: stacking-pull-requests' REST path, one atomic leased push, bases, then one GitHub stack, read back. Save the old and prepared tips before the atomic push. Verify each published tip against GitHub and record each head this run rebased. A rebase after Fix leaves the new commit without review or known CI.
-6. **Report.** Write the run report with `company-skills:run-report` from the ledger and the per-ticket results, with the merge instructions only when the read-back stack holds every planned PR, as the workflow's Report step says. Then give the person what SKILL.md's step 4 lists. Leave the progress file in place and name its path. In the run report, list each retained handoff directory by ticket, using the paths in the progress file.
+6. **Report.** Finish run-report steps 2 through 6 from the current log. During reconciliation, check it against the progress ledger and per-ticket results, and account for any missing entries. Record publication in the progress file when the report is published. If publication fails, give the person the fallback Markdown file’s absolute path and record delivery as complete in the progress file once the path is handed over. Give the ticket results, with the merge instructions only when the read-back stack holds every planned PR, as the workflow's Report step says. Then give the person what SKILL.md's step 4 lists. Leave the progress file in place and name its path. In the run report, list each retained handoff directory by ticket, using the paths in the progress file.
 
 ## Agents
 

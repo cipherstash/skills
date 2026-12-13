@@ -91,16 +91,17 @@ class WantedApprovalTest(unittest.TestCase):
         self.assertIn('prefix_rule( pattern = ["gh", "pr", "create"], decision = "prompt",', self.text)
 
     def test_the_claude_code_example_covers_every_route_the_skills_open_a_pull_request_by(self):
-        # authoring-pull-requests opens a pull request with the GitHub MCP server's create_pull_request tool, and falls
-        # back to gh pr create; stacking-pull-requests' gh stack submit --auto can open them too.
+        # authoring-pull-requests opens a pull request with gh api; stacking-pull-requests' gh stack submit --auto can
+        # open them too. No skill uses gh pr create, but a person's own request to an agent can.
         example = self.text.split("```json", 1)[1].split("```", 1)[0]
         for rule in ('"Bash(gh pr create *)"', '"Bash(gh stack submit *)"',
                      '"Bash(python3 /absolute/path/to/stacking-pull-requests/scripts/guard_push.py submit *)"',
-                     '"Bash(gh api --method POST repos/{owner}/{repo}/pulls *)"', '"mcp__github__create_pull_request"'):
+                     '"Bash(gh api --method POST repos/{owner}/{repo}/pulls *)"'):
             with self.subTest(rule=rule):
                 self.assertIn(rule, example)
+        self.assertNotRegex(self.text, r"mcp__|\bMCP\b")
         self.assertNotIn("before every pull request it opens", self.text)
-        self.assertIn("A rule matches only the commands and tools it names", self.text)
+        self.assertIn("A rule matches only the commands it names", self.text)
 
     def test_the_codex_example_says_it_covers_shell_commands_only(self):
         self.assertIn('prefix_rule( pattern = ["python3", "/absolute/path/to/stacking-pull-requests/scripts/guard_push.py", "submit"], decision = "prompt",', self.text)

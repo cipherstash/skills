@@ -22,20 +22,29 @@ Invoking this skill is the request to commit, push, and open or update the pull 
 
 ## Tools
 
-Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when a step needs the GitHub API and neither route is available, or when the selected route refuses authentication or permission.
+Reach GitHub only with `gh api`, GitHub's REST API through the `gh` command line tool (ADR 0026). `gh`, authenticated for the target repository, is a prerequisite. Use no other GitHub tool or connector, even when the host offers one, and no other `gh` command. Run no `gh auth status` check first: it can fail where `gh` works, so the first real call is the test.
 
-Use `list_pull_requests` to find the branch's open PR, `create_pull_request` to open one, `update_pull_request` to edit it, and `add_issue_comment` to comment. Use `git` for branches, commits, and pushes.
+Some calls do not go through. The first three cases below are stops: make no more GitHub calls, and report what was done and what was not. They stop only a step that calls GitHub, so a request that needs Git alone still finishes:
 
-With the CLI, use these REST commands, which also work where the host refuses GraphQL:
+- **`gh` is missing.** Stop and name `gh` as the missing tool.
+- **Access refusal.** GitHub turns the call down because the login lacks the access: a 401, a 403, or a 404 for a repository you know exists. Stop and report GitHub's error as it stands. Never try another route, account, or token.
+- **Denied action.** A person, or a permission rule on the host, says no to the command. Stop, and never reach the same result another way, such as with another tool, another spelling of the command, a script, or another agent.
+- **Temporary failure.** The call meets a 5xx or a network error. Retry a read once, then stop. Never repeat a write before you check whether the first one landed, with the read named below for that write.
 
-- Find the open PR: `gh api --method GET repos/<owner>/<repo>/pulls -f state=open -f 'head=<owner>:<branch>'`
-- Open a PR: `gh api --method POST repos/{owner}/{repo}/pulls -f 'title=<title>' -f 'head=<branch>' -f 'base=<base>' -F draft=true -F body=@-`
+Use `git` for branches, commits, and pushes, and these commands for GitHub:
+
+- Find the branch's open PR: `gh api --method GET repos/<owner>/<repo>/pulls -f state=open -f 'head=<owner>:<branch>'`
+- Open a PR: `export GH_REPO=<owner>/<repo> && gh api --method POST repos/{owner}/{repo}/pulls -f 'title=<title>' -f 'head=<branch>' -f 'base=<base>' -F draft=true -F body=@-`
 - Edit a PR: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -f 'title=<title>' -F body=@-`
+- Close a PR, only when the request asks: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -f state=closed`
 - Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@-`
+- Read the comments: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/comments?per_page=100'`
 
-In the command that opens a PR, keep `{owner}` and `{repo}` as written, so that host permission rules match it. `gh` fills them in from `GH_REPO`: export it first as the target `<owner>/<repo>`.
+In the command that opens a PR, keep `{owner}` and `{repo}` as written, so that host permission rules match it. `gh` fills them in from `GH_REPO`, which the same command sets to the target repository.
 
-A body goes in on standard input, from a heredoc with a quoted delimiter (`<<'EOF'`), so the shell leaves its backticks alone. REST cannot mark a draft ready: when the request asks for that, use `gh pr ready <number>`, and stop and report if the host refuses GraphQL.
+A body goes in on standard input, from a heredoc with a quoted delimiter (`<<'EOF'`), so the shell leaves its backticks alone.
+
+To check whether a write landed after a temporary failure, find the open PR again for one you opened or edited, and read the comments for one you posted.
 
 ## 1. Branch
 
@@ -98,10 +107,10 @@ The PR title follows the commit-subject convention.
 ## 5. Open or update
 
 1. Push the branch (`git push -u origin <branch>`) after the signature check passes.
-2. Check for an open PR from this branch with `list_pull_requests` (`head: <owner>:<branch>`, `state: open`).
-3. No PR: open one with `create_pull_request` — `title`, `head: <branch>`, `base: <base>`, `body`, and `draft: true`. Use `draft: false` only when the request explicitly said to open it ready.
-4. An open PR: update its `title` and `body` with `update_pull_request` (`pullNumber`) when the change alters what they describe.
-5. Force-pushing a branch with an open PR is fine (rebases, re-signing), except on the path in [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request), which never rewrites a branch. When the rewrite changes more than commit hashes, say what changed in a PR comment with `add_issue_comment`.
+2. Find the branch's open PR.
+3. No PR: open one with `draft=true`. Use `draft=false` only when the request explicitly said to open it ready.
+4. An open PR: edit its title and body when the change alters what they describe.
+5. Force-pushing a branch with an open PR is fine (rebases, re-signing), except on the path in [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request), which never rewrites a branch. When the rewrite changes more than commit hashes, say what changed in a PR comment.
 
 ## Adding commits to an existing pull request
 
@@ -114,11 +123,12 @@ Another skill's run, such as `review-fix-loop`'s integration step, can hand over
 
 ## Boundaries
 
-- Do not merge, close, or mark a PR ready for review unless the request asks. When it asks, mark it ready with `update_pull_request` (`draft: false`).
+- Do not merge or close a PR unless the request asks.
+- Do not mark an open draft ready for review. GitHub's REST API cannot do it. When the request asks, finish the rest and report that a person presses **Ready for review** on the pull request's page.
 - Do not fix review findings or reply to review comments here; fixing them is review-fix, and auditing them is review-audit.
 - Do not file issues here; that is filing-github-issues.
 - Pull requests that build on each other go in a GitHub stack. Follow stacking-pull-requests for those. It uses these rules for each pull request.
 
 ## Report
 
-Give the branch, the commit subjects with their signature status, the pushed commit read back or the local branch that keeps unpushed commits, the checks run and their results, and the PR link with its draft state. Name anything skipped, failed, or left for the user, any issue mentioned but not linked, and say if the `gh` fallback was used. After a stop, give the reason and what would let the skill go on.
+Give the branch, the commit subjects with their signature status, the pushed commit read back or the local branch that keeps unpushed commits, the checks run and their results, and the PR link with its draft state. Name anything skipped, failed, or left for the user, and any issue mentioned but not linked. After a stop, give the reason and what would let the skill go on.

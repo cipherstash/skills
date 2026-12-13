@@ -43,3 +43,5 @@ The run report and the summary comment have a **Refuted, with evidence** section
 - the last fix round's fixer refuted and no audit checked, with who checked it, or that the check was not independent.
 
 Decisions for a person from a weak refutation or a dispute are listed apart, with the question and both sides' evidence.
+
+The summary comment leaves out the claim, the question and the evidence of any of these that has an untrusted or unverified source, as [The summary comment](recovery-and-summary.md#the-summary-comment) says.

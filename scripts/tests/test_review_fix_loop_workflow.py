@@ -3778,7 +3778,29 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         rows = (
             ("a GitHub token", f"a.go:1 uses {token} here", token, "a.go:1 uses [redacted] here"),
             ("an AWS key id", "a.go:1 AKIA" + "ABCD" * 4, "AKIAABCD", "a.go:1 [redacted]"),
-            ("a URL's password", "a.go:1 https://u:hunter22@h.test/x", "hunter22", "a.go:1 https://[redacted]@ h.test/x"),
+            ("a URL's password", "a.go:1 https://u:hunter22@h.test/x", "hunter22", "a.go:1 [link removed]"),
+            ("a database URL's password with a slash and an @", "a.go:1 postgres://u:hun/t@er22@db.test/x", "er22", "a.go:1 [link removed]"),
+            ("a URL's password beside a backtick", "a.go:1 postgres://u:hun`ter22@db.test/x", "ter22", "a.go:1 [link removed]"),
+            ("an AWS secret key", "a.go:1 AWS_SECRET_ACCESS_KEY=abc/def+ghi ok", "abc/def", "a.go:1 AWS_SECRET_ACCESS_KEY=[redacted] ok"),
+            ("a client access key", "a.go:1 `CS_CLIENT_ACCESS_KEY=abcdef` ok", "abcdef", "a.go:1 `CS_CLIENT_ACCESS_KEY=[redacted]` ok"),
+            ("a client key", "a.go:1 CS_CLIENT_KEY: abcdef", "abcdef", "a.go:1 CS_CLIENT_KEY: [redacted]"),
+            ("a password", "a.go:1 password=hunter22", "hunter22", "a.go:1 password=[redacted]"),
+            ("a quoted password with spaces", 'a.go:1 {"password": "correct horse"} ok', "horse", "[redacted]} ok"),
+            ("a compared password", "a.go:1 if pwd == 'hunter22' {", "hunter22", "a.go:1 if pwd == [redacted] {"),
+            ("a camel case key", "a.go:1 apiKey := hunter22", "hunter22", "a.go:1 apiKey := [redacted]"),
+            ("a password flag", "a.go:1 psql --password hunter22", "hunter22", "a.go:1 psql --password [redacted]"),
+            ("a basic credential", "a.go:1 Authorization: Basic dTpw ok", "dTpw", "a.go:1 Authorization: [redacted] ok"),
+            ("a Stripe key", "a.go:1 sk_" + "live_" + "a1B2" * 6, "a1B2", "a.go:1 [redacted]"),
+            ("a token after an underscore", f"a.go:1 X_{token}", token, "a.go:1 X_[redacted]"),
+            ("a link", "a.go:1 [fix](https://evil.test/x) it", "evil.test", "a.go:1 [fix] ([link removed] it"),
+            ("an image with no scheme", "a.go:1 ![x](//evil.test/x.png)", "](", "a.go:1 ![x] (//evil"),
+            ("a link with its scheme as an entity", "a.go:1 [x](https&#58;//evil.test)", "](", "a.go:1 [x] (https"),
+            ("a link definition", "a.go:1 [x]: //evil.test", "]:", "a.go:1 [x] : //evil"),
+            ("an HTML image", "a.go:1 <img src=//evil.test/x>", "<img", "a.go:1 &lt;img src"),
+            ("a bare www link", "a.go:1 see www.evil.test/x", "evil.test", "a.go:1 see [link removed]"),
+            ("a link to this repository", "a.go:1 https://github.com/o/r/blob/h0/a.go#L1", None, "https://github.com/o/r/blob/h0/a.go#L1"),
+            ("a link to a look-alike repository", "a.go:1 https://github.com/o/rogue/x", "rogue", "a.go:1 [link removed]"),
+            ("a file and line whose name has a secret word", "src/token.go:12 and secrets.yaml:3", None, "src/token.go:12 and secrets.yaml:3"),
             ("a mention", "a.go:1 ask @octocat", "@octocat", "a.go:1 ask @ octocat"),
             ("a mention as an entity", "a.go:1 ask &#64;octocat", "&#64;octocat", "a.go:1 ask @ octocat"),
             ("an email address", "a.go:1 a@b.test", None, "a.go:1 a@b.test"),
@@ -3792,7 +3814,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                 verdict = {**verified(("F1", "refuted")), "verdicts": [{"id": "F1", "verdict": "refuted", "evidence": evidence}]}
                 r = run({"audit r1": audit("h0", refuted=[refuted_entry("F1", "k1", "T1")]), "feedback verify r1 g1": verdict})
                 self.assertIsNone(r["error"])
-                posted = prompt(r, "reply r1").split("Refuted threads to reply on:")[1]
+                posted = json.loads(prompt(r, "reply r1").split("Refuted threads to reply on:")[1])[0]["evidence"]
                 line = next(l for l in self.section(r, "Refuted, with evidence") if "`F1`" in l)
                 for text in (posted, line):
                     self.assertIn(shown, text)
@@ -3834,6 +3856,38 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         for text in ("untrusted claim text", "untrusted evidence text", "untrusted question text"):
             self.assertNotIn(text, body)
             self.assertIn(text, report)
+
+    def test_the_closing_comment_leaves_out_the_text_of_a_finding_with_any_untrusted_source(self):
+        claim = {**finding("F1", "k1"), "claim": "mixed text"}
+        asked = [{"id": "F3", "key": comment_key("k3"), "question": "mixed text"}]
+        two = {"audit r1": audit("h0", claim, finding("F2", "k2")), "baseline r1": self.TWO_GROUPS, "audit r2": None}
+        left = {"headSha": "h1", "pushed": True, "fixed": ["F2"], "refuted": [], "needsDecision": ["F1"], "checks": [],
+                "decisions": [], "deviations": []}
+        for name, id, title, ids, overrides in (
+            ("an open finding", "F1", "Open", ["F1"], {"audit r1": audit("h0", claim), "fix r1": None}),
+            ("a finding the fixer refuted", "F1", "Refuted, with evidence", ["F1", "F2"],
+             {**two, "verdicts r1 g1": self.refuting("F1", evidence="a.go:3 mixed text")}),
+            ("a finding the fixer left", "F1", "Needs a person", ["F1", "F2"], {**two, "fix r1": left}),
+            ("an audit's question", "F3", "Needs a person", ["F3"], {"audit r1": audit("h0", needs_decision=asked)}),
+        ):
+            for other, shown in (("bob", False), ("alice", True)):
+                with self.subTest(name, second_author=other):
+                    found = gathered("h0", ids)
+                    for e in found["groups"][0]["entries"]:
+                        e["sources"] = [comment_key("k" + e["id"][1:])] + ([comment_key("k9")] if e["id"] == id else [])
+                    if id == "F3":
+                        overrides = {**overrides, "feedback verify r1 g1": {**verified(), "verdicts": [
+                            {"id": "F3", "verdict": "needs-decision", "evidence": "a.go:1", "question": "mixed text"}]}}
+                    r = run({"feedback gather r1": found, **overrides}, rounds=1,
+                            comment_authors={ref_of("k9"): {"login": other, "type": "User"}})
+                    self.assertIsNone(r["error"])
+                    line = next(l for l in self.section(r, title) if f"`{id}`" in l)
+                    self.assertEqual("mixed text" in self.raw_closing(r), shown, line)
+                    self.assertIn("mixed text", prompt(r, "run report"))
+                    if not shown:
+                        self.assertIn(comment_key("k9"), line)
+                        self.assertIn("`bob`", line)
+                        self.assertIn("not trusted", line)
 
     def test_a_refutation_only_the_push_agent_names_is_not_called_checked(self):
         r = run({"audit r1": audit("h0", finding("F1", "k1"), finding("F2", "k2")), "baseline r1": self.TWO_GROUPS,
@@ -4182,6 +4236,15 @@ MUTATIONS = [
     ("keep untrusted evidence out of the closing comment",
      "const outside = r.trusted === false",
      "const outside = false"),
+    ("keep a finding's text out of the closing comment when any comment it comes from is untrusted",
+     "const fromOutside = d => {",
+     "const fromOutside = d => { return false"),
+    ("redact a value given to a name that says it is a secret",
+     "SECRET_VALUES.reduce(",
+     "[].reduce("),
+    ("take links out of posted free text",
+     "withoutLinks(redacted(said(text)))",
+     "redacted(said(text))"),
     ("count a refutation only the push agent names as no refutation",
      "const refutedIds = uniq(refuted)",
      "const refutedIds = uniq([...(fix.refuted || []), ...refuted])"),

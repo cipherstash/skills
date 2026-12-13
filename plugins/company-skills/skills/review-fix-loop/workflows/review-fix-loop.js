@@ -56,8 +56,8 @@ export const meta = {
 // open. A fixer's refutation gets no reply of its own: only an audit that also refutes it does, and one that
 // lists it unresolved sends it to a person, as does evidence that fails its check. At the end, after the run
 // report, one comment on the pull request lists what is open and what was refuted, and links the report. Agents
-// write most of its text, so publicText() cleans what the run posts, and feedback from outside the trusted
-// sources is listed there by id, link and author only.
+// write most of its text, so publicText() cleans what the run posts. Feedback from outside the trusted sources,
+// and a trusted finding that an untrusted comment also raised, are listed there by id, link and author only.
 //
 // The run acts only on trusted feedback (ADR 0014): comments from people with write access to the
 // repository (admin or write, as GitHub's collaborator permission API reports it), comments from
@@ -662,6 +662,7 @@ const needPerson = (k, d, carried = []) => {
   for (const [oldKey, old] of needsDecisionBy) {
     if (!d.key || !old.key || ident(old) !== ident(d) || (d.from === 'audit' && old.from === 'audit')) continue
     needsDecisionBy.delete(oldKey)
+    addSources(d.id, entrySources.get(old.id) || [])
     also.push(...(old.also || []), ...(old.question ? [{ from: old.from, question: old.question }] : []))
   }
   const rest = also.filter(a => a.from !== d.from)
@@ -966,22 +967,50 @@ const settled = {}
 const uniq = xs => [...new Set(xs)]
 const said = x => String(x || '').trim()
 // Agent-written text the run posts on the pull request. An agent that reads every comment can repeat what an
-// untrusted one says, so the text has no secrets, mentions no one, holds no reply marker, and has a limit. A
-// mention gets a space after its @, which a code span around it could not promise.
+// untrusted one says, so the text loses the secrets below, its links and images, its mentions and any reply
+// marker, and has a limit. The patterns know common token formats, credentials in a URL, and a value given to a
+// name that says it is a secret. They can redact harmless code, and they cannot see a secret with no known format
+// and no such name, so they are a safeguard and not a promise.
 const SECRETS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|npm_[A-Za-z0-9]{30,}|sk-[\w-]{20,}|xox[a-z]-[\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{35}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*)/g,
+  /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|npm_[A-Za-z0-9]{30,}|[sr]k_(?:live|test)_[A-Za-z0-9]{10,}|whsec_[\w+/=-]{16,}|sk-[\w-]{20,}|xox[a-z]-[\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{35}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*)/g,
   /(?<=\bBearer\s+)[\w.~+/-]{20,}=*/gi,
-  /(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]*:[^\s/@]+(?=@)/gi,
+  /(?<=\bBasic\s+)(?=\S*[\d=])[A-Za-z0-9+/]{8,}=*/g,
+  // Everything between a URL's "://" and its last "@", as a password may itself hold "/" or "@".
+  /(?<=:\/\/)(?:[^\s/@:]*:\S+|[^\s/@:]+)(?=@)/g,
 ]
+// Each keeps the name, its first group, and redacts the value after it, a quoted one whole. Text can be cleaned
+// twice, so a value already redacted stays as it is.
+const SECRET_NAME = 'pass(?:word|wd|phrase)|pwd|secret|token|credential|(?:api|access|private|client|encryption|signing|master|session|auth)key|[a-z0-9][_-]key'
+const SECRET_VALUE = '(?:\\[redacted\\]|\\\\"(?:(?!\\\\")[^\\n])*\\\\"|"(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\'|`[^`\\n]+`|[^\\s`]+)'
+const SECRET_VALUES = [
+  new RegExp(`(authorization[\\\\"'\`]{0,2}[ \\t]{0,3}[:=][ \\t]{0,3}["'\`]?)(?:(?:basic|bearer|digest|token|negotiate)[ \\t]+)?[^\\s"'\`]+`, 'gi'),
+  new RegExp(`((?:${SECRET_NAME})[\\w-]{0,40}[\\\\\\])"'\`]{0,3}[ \\t]{0,3}(?:=>|[:!]?={1,3}|:(?!:))[ \\t]{0,3})${SECRET_VALUE}`, 'gi'),
+  new RegExp(`(--[\\w-]{0,40}(?:${SECRET_NAME})[ \\t]+)(?!-)${SECRET_VALUE}`, 'gi'),
+]
+const redacted = text => SECRET_VALUES.reduce((t, named) => t.replace(named, '$1[redacted]'),
+  SECRETS.reduce((t, secret) => t.replace(secret, '[redacted]'), text))
+// Only a link into this pull request's own repository stays. Markdown link, image and definition syntax and HTML
+// tags are broken apart too, since their target can leave out the scheme or spell it with entities.
+const withoutLinks = text => text
+  .replace(/[a-z][a-z0-9+.-]{0,30}:\/\/[^\s<>`]*/gi, url =>
+    url.toLowerCase().startsWith(`https://github.com/${pr.repo}/`.toLowerCase()) && !/\.\.|%/.test(url) ? url : '[link removed]')
+  .replace(/(?<![a-z0-9])www\.[^\s<>`]+/gi, '[link removed]')
+  .replace(/\](?=\()/g, '] ')
+  .replace(/\](?=:)/g, '] ')
+  .replace(/<(?=[a-z][\w-]*[\s/])/gi, '&lt;')
+// A mention gets a space after its @, which a code span around it could not promise.
+const inert = text => text
+  .replace(/&(?:#0*64|#x0*40|commat);/gi, '@')
+  .replace(/(?<![A-Za-z0-9])@(?=\S)/g, '@ ')
+  .replace(/<!--/g, '&lt;!--')
 const PUBLIC_TEXT_LIMIT = 1500
 const publicText = (text, limit = PUBLIC_TEXT_LIMIT) => {
-  const safe = SECRETS.reduce((t, secret) => t.replace(secret, '[redacted]'), said(text))
-    .replace(/&(?:#0*64|#x0*40|commat);/gi, '@')
-    .replace(/(?<![A-Za-z0-9])@(?=\S)/g, '@ ')
-    .replace(/<!--/g, '&lt;!--')
+  const safe = inert(withoutLinks(redacted(said(text))))
   return safe.length <= limit ? safe : `${safe.slice(0, limit).trimEnd()}… (cut short)`
 }
+// A whole line the run built, which keeps the links the run put in it.
+const publicLine = text => inert(redacted(text))
 // Every entry a gather agent returned, across its groups, and the sources of each by entry id.
 const gatheredEntries = gather => gather.groups.flatMap(g => g.entries || [])
 const sourcesById = gather => new Map(gatheredEntries(gather).map(e => [e.id, (e.sources || []).map(said).filter(Boolean)]))
@@ -1932,6 +1961,18 @@ const trustedSources = sources => sources.length > 0 && sources.every(s => {
   return !!author && trustedAuthor(author)
 })
 
+// Every comment each gathered entry comes from, by entry id, over the whole run.
+const entrySources = new Map()
+const addSources = (id, sources) => entrySources.set(id, uniq([...(entrySources.get(id) || []), ...sources]))
+// Every comment a finding or question comes from: the one its key names, and those its entry was gathered from.
+const commentsOf = d => uniq([d.key, ...(entrySources.get(d.id) || [])].filter(Boolean))
+// Whether any comment a finding or question comes from is not trusted: an agent's words about it can then repeat
+// that comment. A failing check's other sources are not comments, so only those that name one count.
+const fromOutside = d => {
+  const from = isCi(d) ? commentsOf(d).filter(refOf) : commentsOf(d)
+  return from.length > 0 && !trustedSources(from)
+}
+
 // Reply on each thread the audit refuted, with the audit's evidence, through review-resolve, asked to reply to
 // the refuted threads. Only an entry whose every source is trusted gets replies, and only on its threads that
 // GitHub places one of those sources on, as the first comment or a reply: the tally lists the threads, so any
@@ -2147,6 +2188,7 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   dropRepeats(round, audit)
   holdVerdicts(round, audit, verdicts, gather)
   const sourcesOf = sourcesById(gather)
+  for (const [id, sources] of sourcesOf) addSources(id, sources)
   const ambiguous = new Set(gatheredEntries(gather).filter(isAmbiguous).map(e => e.id))
   for (const v of verdicts.filter(x => !ambiguous.has(x.id))) {
     earlierEntries.set(v.id, { id: v.id, sources: sourcesOf.get(v.id) || [], ...(said(v.claim) ? { claim: said(v.claim) } : {}), evidence: said(v.evidence) })
@@ -2179,10 +2221,12 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   // checks fail on the head. Trust rests on this read, never on what the audit, which reads every comment,
   // reports.
   // Addressed threads are read too: only a trusted one is resolved. So is every comment a refuted entry comes
-  // from: only an entry whose every source is trusted gets a reply, and the report gives each one's trust.
+  // from: only an entry whose every source is trusted gets a reply, and the report gives each one's trust. So is
+  // every comment an open finding or a question comes from: the closing comment leaves out the text of one with an
+  // untrusted source.
   const addressedThreads = (audit.addressed || []).filter(a => a.thread)
   const commentRefs = uniq([...[...found.filter(f => !isCi(f)), ...(audit.needsDecision || []), ...addressedThreads].map(f => refOf(f.key)),
-    ...audit.refuted.flatMap(r => sourcesOf.get(r.id) || []).map(refOf)].filter(Boolean))
+    ...[...found, ...(audit.needsDecision || []), ...audit.refuted].flatMap(r => sourcesOf.get(r.id) || []).map(refOf)].filter(Boolean))
   const refs = commentRefs.filter(r => !commentAuthor.has(r))
   const unparsed = found.filter(f => !isCi(f) && !refOf(f.key))
   if (unparsed.length) {
@@ -2348,14 +2392,16 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   const carried = new Map()
   for (const [k, d] of needsDecisionBy) {
     if (d.key && listedNow.has(ident(d)) && d.also) {
-      if (d.from === 'audit' && askedNow.has(ident(d))) carried.set(ident(d), d.also)
+      if (d.from === 'audit' && askedNow.has(ident(d))) carried.set(ident(d), d)
       else d.also = d.also.filter(a => a.from !== 'audit')
     }
     if (d.key && (d.from === 'audit' ? listedNow : settledNow).has(ident(d))) needsDecisionBy.delete(k)
   }
   for (const k of addressedNow) delete settled[k]
   for (const d of askedByTrusted) {
-    needPerson(`q:${d.question}`, { ...d, round, from: 'audit' }, carried.get(ident(d)))
+    const earlier = carried.get(ident(d))
+    if (earlier) addSources(d.id, entrySources.get(earlier.id) || [])
+    needPerson(`q:${d.question}`, { ...d, round, from: 'audit' }, earlier?.also)
     carried.delete(ident(d))
   }
   if (askedByTrusted.length) {
@@ -2370,6 +2416,7 @@ ${unread.map(r => `- ${r}: \`gh api ${commentApi(r)} --jq .body\``).join('\n')}`
   const disputed = listedAgain.filter(f => settled[ident(f)].outcome === 'refuted')
   for (const f of disputed) {
     const was = settled[ident(f)]
+    addSources(f.id, entrySources.get(was.id) || [])
     needPerson(f.key, { id: f.id, key: f.key, round, from: 'dispute',
       question: sidesQuestion(head, f, was.round, `${was.id !== f.id ? ` as ${was.id}` : ''}, and another agent upheld that refutation: ${was.evidence || 'no evidence recorded'}.`) })
   }
@@ -2552,11 +2599,11 @@ const commenters = new Set([...commentAuthor.values()].map(loginOf))
 const refutedUnaudited = unaudited ? open.filter(f => (unaudited.refuted || []).includes(f.id)) : []
 // One record shape: "by" says who refuted it, "checkedBy" who checked the evidence behind it, and
 // "checkedByAudit" whether an audit found it refuted. A fixer's record has the finding's own severity, location
-// and claim, and no threads or trust, which only an audit gives for a refuted entry.
+// and claim, and no threads, which only an audit gives for a refuted entry.
 const refutedList = [
   ...lastRefuted.map(r => ({ ...r, by: `the audit of ${r.head}`, checkedBy: 'another agent', checkedByAudit: true })),
   ...refutedUnaudited.map(f => ({ ...brief(f), by: `round ${unaudited.round}'s fixer`, checkedBy: 'another agent', checkedByAudit: false,
-    sources: (earlierEntries.get(f.id) || {}).sources || [],
+    sources: (earlierEntries.get(f.id) || {}).sources || [], ...(isCi(f) && !fromOutside(f) ? {} : { trusted: !fromOutside(f) }),
     evidence: said((unaudited.refutedEvidence || {})[f.id]), reply: 'none, as no audit checked this refutation' })),
 ]
 const summary = {
@@ -2671,13 +2718,18 @@ ${JSON.stringify(ledger, null, 2)}`, { label: 'run report', phase: 'Report', mod
 // ---------------------------------------------------------------------------
 const reportUrl = report && report.reportUrl
 if (!reportUrl) note('closing comment', 'deviation', ['The run report came back with no link, so the closing comment says it has none.'])
-const item = f => `- \`${f.id}\` ${f.severity}${f.preExisting ? ', pre-existing' : ''}, ${f.location}: ${publicText(f.claim)}${f.source ? ` (${f.source})` : ''}`
+const item = f => fromOutside(f) ? mixedItem(f) : `- \`${f.id}\` ${f.severity}${f.preExisting ? ', pre-existing' : ''}, ${f.location}: ${publicText(f.claim)}${f.source ? ` (${f.source})` : ''}`
 // Feedback from outside the trusted sources: its id, links and authors, never text an agent wrote from it. The
 // authors are as GitHub reports them, in code spans, so the comment notifies no one.
 const commentLinks = urls => uniq(urls.map(u => (String(u || '').match(/^https:\/\/[^\s#]+#[\w-]+/) || [])[0]).filter(Boolean)).join(', ')
 const fromWhom = urls => uniq(urls.map(u => loginOf(commentAuthor.get(refOf(u)) || '')).filter(Boolean)).map(l => `\`${l}\``).join(', ') || 'an unknown author'
-const outsideItem = d => isCi(d) ? `- \`${d.id}\`, from a check the run does not trust`
-  : `- \`${d.id}\`${commentLinks([d.key]) ? ` (${commentLinks([d.key])})` : ''}, from ${fromWhom([d.key])}`
+const outsideItem = d => {
+  const links = commentLinks(commentsOf(d))
+  return isCi(d) && !links ? `- \`${d.id}\`, from a check the run does not trust`
+    : `- \`${d.id}\`${links ? ` (${links})` : ''}, from ${fromWhom(commentsOf(d))}`
+}
+// A trusted finding or question that also comes from an untrusted comment stays in its own section, without its text.
+const mixedItem = d => `${outsideItem(d)}. A comment it comes from is not trusted, so its text is only in the run report`
 // The comment's opening sentence, written to the person reading the pull request. `why` is for the report agent.
 const lead = {
   'nothing open': why,
@@ -2696,7 +2748,7 @@ const lead = {
 const refutedItem = r => {
   const links = [r.key, ...r.sources.filter(x => refOf(x) !== refOf(r.key))].join(', ')
   const outside = r.trusted === false
-  const what = r.claim ? ` ${r.severity}${r.preExisting ? ', pre-existing' : ''}, ${r.location}: ${publicText(r.claim)}` : ''
+  const what = r.claim && !outside ? ` ${r.severity}${r.preExisting ? ', pre-existing' : ''}, ${r.location}: ${publicText(r.claim)}` : ''
   return [`- \`${r.id}\`${what} (${outside ? commentLinks([r.key, ...r.sources]) : links})${outside ? `, from ${fromWhom([r.key, ...r.sources])}` : ''}, refuted by ${r.by} and checked by ${r.checkedBy}${r.checkedByAudit ? '' : ', which no audit checked'}${outside ? '' : `: ${publicText(r.evidence) || 'no evidence recorded'}`}.`,
     ...(r.threads ? [r.threads.length ? `Threads: ${r.threads.join(', ')}.` : 'It has no thread.'] : []),
     ...(r.trusted === undefined ? [] : [r.trusted ? 'Every comment it comes from is trusted.' : 'A comment it comes from is not trusted.']),
@@ -2715,6 +2767,7 @@ const openShown = open.filter(f => !cameKeys.has(ident(f)) && !fixedUnaudited.in
   && !ciFailedUnaudited.includes(f) && !refutedUnaudited.includes(f) && !fixerNeeds.includes(f.id))
 // A finding a fixer left for a person, from any round.
 const fixerNeed = d => {
+  if (fromOutside(d)) return `${mixedItem(d)}; left for a person by round ${d.round}'s fixer`
   const f = open.find(x => x.id === d.id && (!d.key || x.key === d.key))
   return `- \`${d.id}\`: left for a person by round ${d.round}'s fixer${f ? `: ${f.location}: ${publicText(f.claim)}` : d.claim ? `: ${publicText(d.claim)}` : ''}`
 }
@@ -2729,8 +2782,8 @@ const sections = [
   [`Pushed in ${head}, which no audit checked, and CI on that commit failed, so not counted as fixed`, ciFailedUnaudited.map(item)],
   ['Fixed in an earlier round and open again', cameBack.map(f => `${item(f)}, fixed in round ${f.fixedInRound}`)],
   // Left for a person, or refuted by a fixer on weak evidence or against a later audit: each is in this section.
-  ['Needs a person\'s decision', [...needsDecisionBy.values()].map(d => [d.from === 'fix' ? fixerNeed(d) : `- \`${d.id}\`: ${publicText(d.question, QUESTION_LIMIT)}`,
-    ...(d.also || []).map(a => `Also asked: ${publicText(a.question, QUESTION_LIMIT)}`)].join(' '))],
+  ['Needs a person\'s decision', [...needsDecisionBy.values()].map(d => [d.from === 'fix' ? fixerNeed(d) : fromOutside(d) ? mixedItem(d) : `- \`${d.id}\`: ${publicText(d.question, QUESTION_LIMIT)}`,
+    ...(fromOutside(d) ? [] : d.also || []).map(a => `Also asked: ${publicText(a.question, QUESTION_LIMIT)}`)].join(' '))],
   // A refuted thread is never resolved: it stays open for the reviewer.
   ['Refuted, with evidence', refutedList.map(refutedItem)],
   [`${SEVERITY_TEXT.unfixed}, reported and not fixed`,
@@ -2739,7 +2792,7 @@ const sections = [
   ['From outside the trusted sources, never acted on: a person should read these', [...untrusted, ...untrustedQuestions].map(outsideItem)],
 ].filter(([, lines]) => lines.length)
   // One line each, so no text can start a heading or a section, and cleaned whole: ids and locations are an agent's too.
-  .map(([title, lines]) => [title, lines.map(l => publicText(l.replace(/\s+/g, ' '), Infinity))])
+  .map(([title, lines]) => [title, lines.map(l => publicLine(l.replace(/\s+/g, ' ')))])
 const body = [
   '## Review fix loop',
   '',

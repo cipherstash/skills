@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Read candidate path:line citations on stdin and print up to eight verified at a commit."""
+"""Run inside the audited Git repository with git on PATH and a 7–64 digit hex commit SHA.
+
+Read one repository-relative path:line candidate per stdin line. Print up to eight distinct
+locations present in tracked regular text files at that commit, one per line. Silently skip
+malformed and out-of-range locations, symlinks, binary files and untracked files.
+Exit 1 on bad usage, an invalid commit or a Git error, with a diagnostic on stderr.
+"""
 
 import re
 import subprocess
@@ -21,7 +27,7 @@ def validated_citations(commit, candidates):
     seen = set()
     for candidate in candidates:
         citation = candidate.rstrip("\r\n")
-        match = re.fullmatch(r"([A-Za-z0-9_./-]{1,240}):([1-9][0-9]{0,8})", citation)
+        match = re.fullmatch(r"([A-Za-z0-9_@.\[\]/-]{1,240}):([1-9][0-9]{0,8})", citation)
         if not match or citation in seen:
             continue
         path, line = match.groups()

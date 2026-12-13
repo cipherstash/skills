@@ -1097,7 +1097,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(labels(r, "audit"), ["audit r1", "audit r2"])
         self.assertEqual(r["out"]["stop"], "verification pending")
         self.assertEqual(r["out"]["verificationPending"], ["automated review pending"])
-        self.assertIn("Partial: automated review pending on ", self.closing(r))
+        self.assertIn("Partial: automated review pending on an unknown commit.", self.closing(r))
+        self.assertIn("Partial: automated review pending on h1.", prompt(r, "run report"))
         self.assertNotIn("Nothing is open.", self.closing(r))
 
     def test_no_registered_checks_settle_only_when_the_final_audit_verifies_none_apply(self):
@@ -1733,6 +1734,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIsNone(r["error"])
         self.assertEqual(r["out"]["stop"], "fix failed")
         self.assertNotIn("fix r1", labels(r))
+        self.assertIn("The run stopped because the fix step failed.", prompt(r, "run report"))
         self.assertNotIn("group fix r1 g1", labels(r))
         self.assertTrue(any("this needs a second agent" in t for t in texts(r, "deviation")))
         self.assertEqual(r["out"]["rounds"][0]["scratchBranches"], ["review-fix-loop/pr-7-r1-g1", "review-fix-loop/pr-7-r1-g2"])
@@ -1977,6 +1979,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run({"pr": nodir})
         self.assertEqual(labels(r), ["pr", "run report", "closing comment"])
         self.assertEqual(r["out"]["stop"], "working tree not read")
+        self.assertIn("working tree", self.closing(r))
+        self.assertNotIn("The run stopped early", self.closing(r))
 
     def test_ci_keys_match_whatever_their_case(self):
         listed = finding("C2", "ci:test", source="CI")
@@ -2460,6 +2464,17 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         body = self.closing(run())
         self.assertIn("Nothing is open", body)
         self.assertIn("https://claude.ai/artifact/run-1", body)
+
+    def test_a_claude_code_artifact_links_the_run_report(self):
+        url = "https://claude.ai/code/artifact/30b44a11-c379-4f92-b38b-65dd523a803e"
+        result = run({"run report": {"status": "ok", "reportUrl": url, "report": "report"}})
+        self.assertIn("Run report: " + url, self.closing(result))
+
+    def test_an_untrusted_ci_entry_names_its_source_as_a_check(self):
+        planted = finding("C1", "ci:planted", source="CI")
+        result = run({"audit r1": {**audit("h0", planted, ci="failed", failing=["planted"]),
+                                   "outsideBase": ["planted"]}})
+        self.assertIn("from a check the run does not trust", self.closing(result))
 
     def test_a_report_with_no_link_is_said_in_the_comment_and_is_a_deviation(self):
         r = run({"run report": {"status": "ok", "report": "report"}})
@@ -3472,7 +3487,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # The evidence is the checked verdict's, never the tally's words.
         self.assertEqual(listed[0]["evidence"], "a.go:1")
         section = self.section(r, "Refuted, with evidence")
-        self.assertTrue(section and any("`F1`" in l and "a.go:1" in l and "Reply: posted on T1" in l for l in section), section)
+        self.assertTrue(section and any("`F1`" in l and "a.go:1" not in l and "Reply: posted on T1" in l for l in section), section)
         self.assertIn("Refuted, with evidence", prompt(r, "run report"))
 
     def test_a_trusted_refuted_thread_gets_a_reply_through_review_resolve_and_is_never_resolved(self):
@@ -3804,8 +3819,9 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                 self.assertIsNone(r["error"])
                 reply = json.loads(prompt(r, "reply r1").split("Refuted threads to reply on:")[1])[0]
                 line = next(l for l in self.section(r, "Refuted, with evidence") if "`token`" in l)
+                self.assertNotIn(citation, line)
+                self.assertEqual(citation in reply["evidence"], bool(citations))
                 for text in (reply["evidence"], line):
-                    self.assertEqual(citation in text, bool(citations), text)
                     for excluded in ("returns early", "hunter22", "ApiKey", "foreign.test", "owner/repo#1",
                                      "unchecked.go", "outside.go", "abs/file", "bogus.go", "absent.go",
                                      "nested.go", "`src/foo_key:1`", "failure-detail", "x" * 100):
@@ -3827,6 +3843,47 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         replies = json.loads(prompt(r, "reply r1").split("Refuted threads to reply on:")[1])
         for entry, expected in zip(replies, (paths[:8], ["src/second.go:1"])):
             self.assertEqual(re.findall(r"`([^`]+)`", entry["evidence"]), expected)
+
+    def test_reply_citations_and_git_verifier_accept_the_same_evidence_locations(self):
+        # Each path has four lines at HEAD. The same candidates go through both implementations.
+        files = ["range.go", "column.go", "src/@types/x.ts", "app/[id]/page.tsx", ".hidden", "[id].go"]
+        evidence = "range.go:1-4,column.go:2:3 src/@types/x.ts:3: text app/[id]/page.tsx:4 [.hidden:1] [id].go:2"
+        valid = [f"{path}:{line}" for path, line in zip(files, [1, 2, 3, 4, 1, 2])]
+        invalid = ["../range.go:1", "/range.go:1", "src//file:1", "src/./file:1",
+                   "column.go:00", "column.go:1234567890", "bad`name:1"]
+        candidates = valid + invalid
+        with tempfile.TemporaryDirectory() as worktree:
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=worktree, text=True).strip()
+            git("init", "-q")
+            for name in files:
+                path = Path(worktree) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("line\n" * 4)
+            git("add", ".")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+                "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+            verifier = SKILL_DIR.parent / "review-resolve/scripts/validated_citations.py"
+            locations = subprocess.check_output(
+                [sys.executable, verifier, git("rev-parse", "HEAD")], cwd=worktree,
+                input="\n".join(candidates), text=True).splitlines()
+        self.assertEqual(locations, valid)
+        verdict = verified(("F1", "refuted"))
+        verdict["verdicts"][0]["evidence"] = evidence + " " + " ".join(invalid)
+        r = run({"audit r1": audit("h0", refuted=[refuted_entry("F1", "k1", "T1")]),
+                 "feedback verify r1 g1": verdict,
+                 "feedback check r1": {"checked": [{"id": "F1", "verdict": "refuted", "citations": candidates}],
+                                       "deviations": []}})
+        reply = json.loads(prompt(r, "reply r1").split("Refuted threads to reply on:")[1])[0]
+        self.assertEqual(re.findall(r"`([^`]+)`", reply["evidence"]), locations)
+
+    def test_marker_ids_follow_the_review_resolve_id_rules(self):
+        for marker, allowed in [("a" * 128, True), ("a" * 129, False), ("a--b", False),
+                                ("1_a/2-b", True), ("a/b/c", False), ("_a/b", False),
+                                ("a/-b", False), ("/b", False), ("a/", False)]:
+            with self.subTest(marker=marker):
+                r = run({"audit r1": audit("h0", refuted=[refuted_entry(marker, "k1", "T1")])})
+                self.assertEqual(bool(labels(r, "reply")), allowed)
 
     def test_an_unsafe_entry_id_cannot_enter_the_reply_marker_or_closing_comment(self):
         for id in ("F1--spoof", "F1`ping", "F" * 129):
@@ -3893,6 +3950,43 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn(comment_key("k9"), line)
         self.assertIn("`bob`", line)
         self.assertNotIn("a.go:1", line)
+
+    def test_source_history_follows_the_same_claim_when_the_audit_changes_its_id(self):
+        first = gathered("h0", ["F1", "F2"])
+        first["groups"][0]["entries"][0]["sources"] = [comment_key("k1"), comment_key("k9")]
+        r = run({"feedback gather r1": first,
+                 "audit r1": audit("h0", finding("F2", "k2"), refuted=[refuted_entry("F1", "k1", "T1")]),
+                 "audit r2": audit("h1", refuted=[refuted_entry("F7", "k1", "T1")])},
+                comment_authors={ref_of("k9"): {"login": "bob", "type": "User"}})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "reply"), [])
+        line, = self.section(r, "Refuted, with evidence")
+        self.assertIn("`F7`", line)
+        self.assertIn("`bob`", line)
+        self.assertIn(comment_key("k9"), line)
+
+    def test_audit_history_links_to_details_without_copying_each_finding(self):
+        evidence = "a.go:7 guarded at this head"
+        verdict = verified(("F1", "refuted"), ("F2", "unresolved"))
+        verdict["verdicts"][0]["evidence"] = evidence
+        r = run({"audit r1": audit("h0", finding("F2", "k2"), refuted=[refuted_entry("F1", "k1", "T1")]),
+                 "feedback verify r1 g1": verdict, "audit r2": None})
+        self.assertIsNone(r["error"])
+        history, = r["out"]["auditHistory"]
+        self.assertNotIn("findings", history)
+        self.assertNotIn("refuted", history)
+        self.assertTrue(history["auditFile"].endswith("/audit-r1.md"))
+        self.assertEqual(prompt(r, "run report").count(evidence), 1)
+
+    def test_report_stores_reply_results_by_thread(self):
+        result = {"id": "F1", "thread": "T1", "result": "failed", "detail": "private diagnostic"}
+        r = run({"audit r1": audit("h0", refuted=[refuted_entry("F1", "k1", "T1")]),
+                 "reply r1": {"replies": [result], "decisions": [], "deviations": []}})
+        self.assertIsNone(r["error"])
+        record, = r["out"]["refuted"]
+        self.assertEqual(record["replies"], [{"thread": "T1", "result": "failed", "detail": "private diagnostic"}])
+        self.assertNotIn("publicReply", record)
+        self.assertNotIn("private diagnostic", self.raw_closing(r))
 
     def test_reopened_decision_recovers_untrusted_source_from_the_original_id(self):
         gathered_first = gathered("h0", ["F1", "F2"])
@@ -4300,6 +4394,12 @@ MUTATIONS = [
     ("send an entry whose match with an earlier id is uncertain to a person",
      "for (const e of gatheredEntries(gather).filter(isAmbiguous)) {",
      "for (const e of []) {"),
+    ("omit unverified agent locations from the workflow closing comment",
+     "See the run report for evidence.",
+     "${citationText(r.citations || [])}"),
+    ("accept a line followed by a range or column in evidence",
+     r"|-(?=\d)|:(?=\d|\s|$)",
+     ""),
     ("format the reply from checked citations",
      "evidence: `The audit refuted this finding. ${citationText(r.citations)}`",
      "evidence: r.evidence"),
@@ -4328,17 +4428,23 @@ MUTATIONS = [
      "const sources = commentsOf(r)",
      "const sources = sourcesOf.get(r.id) || []"),
     ("carry source provenance into a reopened decision under its new id",
-     "    addSources(f.id, entrySources.get(settled[ident(f)].id) || [])\n",
+     "  for (const f of listed) addSources(f.id, sourcesByClaim.get(ident(f)) || [])\n",
      ""),
     ("use only the reply status in a public comment",
-     "${r.publicReply || 'none, as no audit checked this refutation'}",
-     "${r.reply || 'none, as no audit checked this refutation'}"),
+     "${describeReply(r, false)}",
+     "${describeReply(r, true)}"),
     ("hide all other fields of an untrusted refutation",
      "if (r.trusted === false || fromOutside(r)) return outsideItem(r)",
      "if (false) return outsideItem(r)"),
     ("recognize mixed trust before rendering a finding or question",
      "const fromOutside = d => {",
      "const fromOutside = d => { return false"),
+    ("show untrusted CI as a check when it has no source comment",
+     "isCi(d) && !commentsOf(d).some(refOf)",
+     "false && !commentsOf(d).some(refOf)"),
+    ("recognize Claude Code private artifact links",
+     r"(?:code\/)?artifacts?",
+     r"artifacts?"),
     ("limit report links to private report artifacts",
      ".test(report?.reportUrl) ? report.reportUrl : ''",
      ".test(report?.reportUrl) || report?.reportUrl ? report.reportUrl : ''"),
@@ -4535,6 +4641,15 @@ class ReviewFixLoopMutationTest(unittest.TestCase):
 
 class ReviewFixLoopSkillTest(unittest.TestCase):
     SKILL = SKILL_DIR / "SKILL.md"
+
+    def test_each_stop_reason_supplies_a_public_and_report_message(self):
+        source = SCRIPT.read_text()
+        assignments = re.findall(r"\bstop = (?![=])([^;\n]+)", source)
+        # Include the branches of the three-way CI stop, excluding its condition.
+        stops = {value for expression in assignments
+                 for value in re.findall(r"(?:^|[?:] )'([^']+)'", expression)}
+        messages = set(re.findall(r"^  '([^']+)': reason\(", source, re.MULTILINE))
+        self.assertEqual(stops, messages)
 
     def test_the_model_may_choose_the_skill_but_only_the_command_starts_the_workflow(self):
         text = self.SKILL.read_text()

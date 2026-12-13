@@ -48,7 +48,7 @@ Use `git` for branches, commits, and pushes, and these commands for GitHub:
 
 Write the target repository's own names in each command, never `gh`'s `{owner}` and `{repo}` placeholders: `gh` can fill those in from another remote, such as `upstream`. When the branch is pushed to a fork of the target, find and open the PR with `head=<fork owner>:<branch>`.
 
-Write each body to `<run directory>/body.md` first, and each title to `<run directory>/title.txt`, with no newline at its end. `<run directory>` is a new directory under `.scratch/authoring-pull-requests/` at the working tree root, with `*` in its `.gitignore`, or one from `mktemp -d` outside a working tree. Use its absolute path, and remove the directory when the run ends.
+Write each body to `<run directory>/body.md` first, and each title to `<run directory>/title.txt`, with no newline at its end. `<run directory>` is a new directory under `.scratch/authoring-pull-requests/` at the working tree root, with `*` in its `.gitignore`, or one from `mktemp -d` outside a working tree. Use its absolute path, and remove the directory when the run ends, even when it ends in a stop.
 
 To check whether a write landed after a temporary failure, find the open PR again for one you opened or edited, and read the comments for one you posted.
 

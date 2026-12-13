@@ -140,6 +140,17 @@ class OneRouteTest(unittest.TestCase):
                 self.assertIn(f"`.scratch/{skill}/`", text)
                 self.assertRegex(flat(text), r"`\*` in (?:its|the run directory's) `\.gitignore`.*`mktemp -d`.*[Rr]emove")
 
+    def test_the_run_directory_is_removed_on_a_stop_too(self):
+        # "A stop takes no further action" would otherwise leave the directory behind, hidden by its `.gitignore`.
+        for skill in REST_COMMANDS:
+            sentences = re.split(r"(?<=\.)\s+", flat(read(SKILLS / skill / "SKILL.md")))
+            removals = [sentence for sentence in sentences if re.search(r"(?i)\bremov\w+ (?:the|its) (?:run )?directory\b", sentence)]
+            with self.subTest(skill=skill):
+                self.assertTrue(
+                    any(re.search(r"(?i)\bstop(?:s|ped)?\b", sentence) for sentence in removals),
+                    f"no sentence says that a stop removes the run directory: {removals}",
+                )
+
     def test_a_title_comes_from_a_file(self):
         # A quoted title breaks on an apostrophe.
         for skill, count in (("authoring-pull-requests", 2), ("filing-github-issues", 1)):
@@ -193,6 +204,17 @@ class StopsTest(unittest.TestCase):
     def test_a_read_is_retried_once_and_a_write_is_checked_first(self):
         self.assert_each_guide_says(r"\*\*Temporary failure\.\*\*[^*]*[Rr]etry a read once")
         self.assert_each_guide_says(r"Never repeat a write before you check whether the first one landed")
+
+    def test_the_check_for_a_filed_issue_finds_it_among_newer_items(self):
+        # The issues endpoint lists pull requests too, so a batch of either can push a new issue off a short page.
+        text = read(SKILLS / "filing-github-issues" / "SKILL.md")
+        reads = [command for method, command in api_calls(text)
+                 if method == "GET" and re.search(ISSUES + END + r".*sort=created", command)]
+        self.assertEqual(len(reads), 1)
+        with self.subTest("the read takes a full page"):
+            self.assertRegex(reads[0], r"[?&]per_page=100\b")
+        with self.subTest("the check matches the title"):
+            self.assertRegex(flat(text), r"To check whether a write landed[^.]*newest issues[^.]*\btitle\b")
 
     def test_no_login_check_runs_first(self):
         self.assert_each_guide_says(r"Run no `gh auth status` check first")

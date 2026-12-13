@@ -7,6 +7,7 @@ Claude Code and Codex can select this skill for a request to implement approved 
 - “Implement the tickets for spec 56” in chat or a saved task prompt selects the skill and runs spec 56 in the session. A scheduled prompt that passes `/company-skills:implement-tickets 56` as text has the same outcome.
 - “Show me the implementation plan for the approved tickets in spec 56” runs Plan and stops before any build.
 
+- “Implement ticket 57 in the worktree at `/work/57`” runs ticket 57 in the session and builds in that worktree.
 - `/company-skills:implement-tickets 56`: starts the workflow with `{spec: 56, fixLoop: "<staging directory>/review-fix-loop.js"}`, the absolute path of the staged fix loop. Every case below passes `fixLoop` the same way.
 - `/company-skills:implement-tickets 56 plan`: starts it with `{spec: 56, planOnly: true}` and returns the plan without building.
 - `/company-skills:implement-tickets tickets 57,58 base feat/x rounds 5`: starts it with `{tickets: [57, 58], base: "feat/x", maxFixRounds: 5}`, and each PR's fix loop runs at most 5 rounds.
@@ -81,3 +82,21 @@ Claude Code and Codex can select this skill for a request to implement approved 
 - After the run, in the same session: "Sync the stack." A returned build agent's `worktreesLeft` entry names the path that still has `feat/3` checked out. stacking-pull-requests treats it as this session's own worktree: it detaches it, reports the path, and syncs the stack in the same clone. With a missing path, it reports the unidentified worktree and leaves it alone.
 
 - In a Claude Code proxy clone or a normal clone, Plan resolves the repository at origin and uses the shared default-branch command. The review reads the PR head in its own detached worktree and verifies the planned commit before reviewing it.
+
+### Adopted worktrees, in-session path
+
+- “Implement ticket 57”, started in a clean linked worktree on `tickets-57`, which sits on `main`'s tip: the run builds there on `tickets-57`, opens the PR from that branch, and adds no second build worktree. The branch is still checked out there at the end.
+- The same request, started in a worktree whose branch is three commits behind `main` with no commits of its own: the run fast-forwards the branch to `main`'s tip, then builds.
+- “Implement ticket 57 in the worktree at `/work/57`”, started in the main checkout: the run builds in `/work/57` and changes nothing in the main checkout.
+- “Implement ticket 57”, started in the main checkout: the run creates a worktree as it did before. “Implement ticket 57 in `<the main checkout>`”: the run stops before writing and says it never adopts the main checkout.
+- Started in a linked worktree with uncommitted changes, in one on the default branch or on no branch, or in one whose branch has commits of its own: the run creates a worktree as it did before and leaves the first one unchanged. The report's decisions name the condition that failed.
+- The request assigns a worktree with uncommitted changes: the run stops, names the path and the changes, and builds nowhere else.
+- The worktree's branch starts from `feat/other`, which is on origin, and the ticket's base is `main`: the run stops before any commit, push or PR, and the report gives the worktree's HEAD and the tip of `origin/main`.
+- Two tickets to build, started in a clean linked worktree: the run creates a worktree for each ticket, as it did before.
+- The fix loop pushes two commits. The adopted worktree is clean: it ends on its branch at the PR's head. A file there was edited meanwhile: the edit and the HEAD are unchanged, and the report gives the path, its HEAD, the published head, and says it is behind.
+- No step removes, resets, cleans, stashes or detaches an adopted worktree. The report lists it apart from the worktrees that may remain, and never says to remove it.
+- The session writes the one ticket's code and a separate agent reviews it: the report has no deviation for either. On a host with no subagents, the same run posts no review, reports the ticket as not reviewed, and records one deviation for it.
+- The request says not to touch the main checkout, which holds the shared git directory: the progress file is at `.scratch/implement-tickets/tickets-57.json` in the adopted worktree, `git status --porcelain` there prints nothing for it, and no deviation is recorded. The run is interrupted after the PR opens. The same request in that worktree reads the file, reuses the worktree and the PR, and opens no second PR.
+- The run log exists before Plan makes its first request to GitHub, and each deviation is in it before the next step starts.
+- mise refuses the fix loop's new worktree because it does not trust `mise.toml` there: the checks run with the versions `mise.toml` pins, the output names them, and `mise trust` is never run. A pinned version that is not installed makes its check `not run`, with no other version in its place.
+- A scheduled run for one ticket with nobody present, started in a clean linked worktree, adopts it and reaches its run report without waiting for a person.

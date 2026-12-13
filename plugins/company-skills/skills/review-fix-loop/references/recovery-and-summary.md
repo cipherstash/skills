@@ -21,6 +21,8 @@ The pull request has one current summary comment from the run, which every run u
 
 Its body starts with the marker `<!-- review-fix-loop:summary -->` on its own line. Below the marker, it says when it was last updated and links the run report of the run that updated it, or says that run has no link. Then it gives the run's result, as above, with the open items first, each finding in one list only.
 
+For a finding or a question with any untrusted or unverified source, even when a trusted comment raised it too, the summary comment gives only its id, its outcome, the links to its source comments and their authors, each login in a code span so it notifies no one. Its claim, question and evidence can repeat what the untrusted comment says, so they go in the run report only. This holds in every section, **Refuted, with evidence** and **History** included.
+
 Last, under a **History** heading, it gives what a later run needs to go on: for each finding that a round tried to fix or that waits for a decision, its id, each fix commit that did not hold, how many `review-fix` attempts it had, and each decision request with its question, both sides' evidence and the head it was made at.
 
 To publish it:
@@ -50,7 +52,7 @@ Every write the run makes to a thread or the conversation carries a marker, so a
 - the reply on a refuted thread carries `review-resolve`'s own marker, `<!-- review-resolve:refuted <finding id> -->`;
 - the summary comment carries `<!-- review-fix-loop:summary -->`.
 
-Before it posts a reply, the run looks for one from this account with the same marker on that thread, and posts nothing when it is there and no one else has commented since. So a rerun sends only the replies and updates still owed, and never a second copy of one that landed.
+Before it posts a reply, the run looks for one from this account with the same marker on that thread, and posts nothing when it is there and neither the reviewer nor anyone with write access has commented since. So a rerun sends only the replies and updates still owed, and never a second copy of one that landed.
 
 ## Restarting a run
 

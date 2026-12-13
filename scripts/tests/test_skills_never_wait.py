@@ -96,7 +96,7 @@ class WantedApprovalTest(unittest.TestCase):
         example = self.text.split("```json", 1)[1].split("```", 1)[0]
         for rule in ('"Bash(gh pr create *)"', '"Bash(gh stack submit *)"',
                      '"Bash(python3 /absolute/path/to/stacking-pull-requests/scripts/guard_push.py submit *)"',
-                     '"Bash(gh api --method POST repos/{owner}/{repo}/pulls *)"'):
+                     '"Bash(gh api --method POST repos/*/pulls *)"'):
             with self.subTest(rule=rule):
                 self.assertIn(rule, example)
         self.assertNotRegex(self.text, r"mcp__|\bMCP\b")
@@ -106,8 +106,14 @@ class WantedApprovalTest(unittest.TestCase):
     def test_the_codex_example_says_it_covers_shell_commands_only(self):
         self.assertIn('prefix_rule( pattern = ["python3", "/absolute/path/to/stacking-pull-requests/scripts/guard_push.py", "submit"], decision = "prompt",', self.text)
         self.assertIn('prefix_rule( pattern = ["gh", "stack", "submit"], decision = "prompt",', self.text)
-        self.assertIn('prefix_rule( pattern = ["gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls"],', self.text)
+        self.assertIn('prefix_rule( pattern = ["gh", "api", "--method", "POST", ["repos/{owner}/{repo}/pulls", "repos/<owner>/<repo>/pulls"]],', self.text)
         self.assertIn("covers shell commands only", self.text)
+
+    def test_says_what_each_hosts_rules_do_not_match(self):
+        self.assertRegex(self.text, r"Codex [^#]*redirection[^#]*variable[^#]*one `bash -lc` call[^#]*no rule")
+        self.assertRegex(self.text, r"Codex rules[^.]*do not (?:cover|match)[^.]*stacking-pull-requests")
+        self.assertIn("with the method or endpoint written another way", self.text)
+        self.assertNotIn("after it sets `GH_REPO` in the same command", self.text)
 
 
 class BehaviorCasesTest(unittest.TestCase):

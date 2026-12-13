@@ -175,8 +175,11 @@ class AuthoringPullRequestsTest(StopAndReportCases, unittest.TestCase):
     def test_never_merges_or_closes_unless_the_request_asks(self):
         self.case("never merges or closes", "unless the request asks")
 
-    def test_an_open_draft_is_left_for_a_person_to_mark_ready(self):
-        self.case("mark pr 42 ready", "leaves the draft as it is", "a person presses")
+    def test_an_open_draft_is_marked_ready_when_the_request_asks(self):
+        self.case("mark pr 42 ready", "`gh api graphql`", "reads")
+
+    def test_a_host_that_refuses_graphql_leaves_the_draft_and_says_so(self):
+        self.case("refuses graphql", "stops", "still a draft")
 
     def test_readme_says_draft_is_the_default_and_names_the_stops(self):
         row = flat(readme_row(self.skill))

@@ -1,7 +1,7 @@
 """Tests for the GitHub route that authoring-pull-requests and filing-github-issues share (ADR 0026, issue #422).
 
-`gh` is the only route, and every GitHub step is a `gh api` REST command. A missing `gh`, an access refusal and a denied
-action are separate stops. Work that only needs Git, such as pushing commits to an open pull request's branch, must not
+`gh` is the only route, and every GitHub step is a `gh api` REST command, except marking a draft ready, which only GraphQL
+can do. A missing `gh`, an access refusal and a denied action are separate stops. Work that only needs Git, such as pushing commits to an open pull request's branch, must not
 stop for want of `gh`.
 """
 
@@ -72,6 +72,11 @@ def api_calls(text):
     return calls
 
 
+def command_spans(text):
+    """Return each code span that runs `gh api` with arguments, whole, with anything that comes before `gh`."""
+    return [span for span in re.findall(r"`([^`\n]+)`", text) if re.search(r"\bgh api [^\s]", span)]
+
+
 def guides():
     return [INCLUDE, *(SKILLS / name / "SKILL.md" for name in REST_COMMANDS)]
 
@@ -90,7 +95,18 @@ class OneRouteTest(unittest.TestCase):
                 # `gh auth status` is named only as the check that the skill never runs.
                 used = set(re.findall(r"\bgh ([a-z]+)\b(?! command line tool)", text)) - {"api"}
                 self.assertLessEqual(used, {"auth"})
-                self.assertNotRegex(text, r"gh api graphql")
+
+    def test_the_only_graphql_call_marks_a_draft_ready(self):
+        for path in guides():
+            calls = [command for _, command in api_calls(read(path)) if command.startswith("gh api graphql")]
+            with self.subTest(path=str(path.relative_to(REPO))):
+                self.assertEqual(len(calls), 1 if path.parent.name == "authoring-pull-requests" else 0)
+                for command in calls:
+                    self.assertIn("markPullRequestReadyForReview(", command)
+
+    def test_a_refused_graphql_call_is_a_stop_that_reports_the_draft(self):
+        text = flat(read(SKILLS / "authoring-pull-requests" / "SKILL.md"))
+        self.assertRegex(text, r"refuses GraphQL[^*]*[Ss]top[^*]*still a draft")
 
     def test_every_operation_has_a_rest_command(self):
         for skill, operations in REST_COMMANDS.items():
@@ -102,11 +118,35 @@ class OneRouteTest(unittest.TestCase):
                         f"no `gh api` {method} command to {operation}",
                     )
 
-    def test_the_command_that_opens_a_pull_request_sets_its_repository_itself(self):
-        # An export does not last from one tool call to the next, so the same command has to set GH_REPO. The placeholders
-        # stay as written, because CONTRIBUTING.md's permission rules match on them.
-        text = read(SKILLS / "authoring-pull-requests" / "SKILL.md")
-        self.assertIn("export GH_REPO=<owner>/<repo> && gh api --method POST repos/{owner}/{repo}/pulls ", text)
+    def test_every_command_is_one_plain_command(self):
+        # Codex matches a rule only against a script made of plain words. A heredoc, a redirection or an assignment turns
+        # the whole script into one `bash -lc` call, which no rule that starts with `gh` matches.
+        for path in guides():
+            text = read(path)
+            for span in command_spans(text):
+                with self.subTest(path=str(path.relative_to(REPO)), span=span):
+                    self.assertTrue(span.startswith("gh api "), "something comes before `gh`")
+                    self.assertNotRegex(span, r"&&|\|\||;|<<|\$\(|=@-")
+            with self.subTest(path=str(path.relative_to(REPO))):
+                self.assertNotIn("<<", text)
+                self.assertRegex(flat(text), r"each write as one plain command")
+
+    def test_a_body_comes_from_a_file_in_the_skills_own_run_directory(self):
+        for skill in REST_COMMANDS:
+            text = read(SKILLS / skill / "SKILL.md")
+            with self.subTest(skill=skill):
+                bodies = re.findall(r"-F body=([^`\n]+)`", text)
+                self.assertTrue(bodies)
+                self.assertEqual(set(bodies), {"@<run directory>/body.md"})
+                self.assertIn(f"`.scratch/{skill}/`", text)
+                self.assertRegex(flat(text), r"`\*` in (?:its|the run directory's) `\.gitignore`.*`mktemp -d`.*[Rr]emove")
+
+    def test_the_placeholders_are_checked_before_a_pull_request_opens(self):
+        # `gh` fills them in from the clone, which can have another repository's remote.
+        text = flat(read(SKILLS / "authoring-pull-requests" / "SKILL.md"))
+        self.assertRegex(text, r"`gh api repos/\{owner\}/\{repo\} --jq \.full_name`.*"
+                               r"`gh api --method POST repos/\{owner\}/\{repo\}/pulls ")
+        self.assertRegex(text, r"another repository, or `gh` cannot fill them in, write the target's own names")
 
 
 class StopsTest(unittest.TestCase):
@@ -120,6 +160,21 @@ class StopsTest(unittest.TestCase):
 
     def test_an_access_refusal_is_a_stop_that_changes_no_route_account_or_token(self):
         self.assert_each_guide_says(r"\*\*Access refusal\.\*\*[^*]*[Ss]top[^*]*GitHub's error[^*]*route, account, or token")
+
+    def test_only_a_404_for_the_target_repository_is_an_access_refusal(self):
+        self.assert_each_guide_says(r"a 404 for the target repository itself")
+        for path in guides():
+            with self.subTest(path=str(path.relative_to(REPO))):
+                self.assertNotIn("a 404 for a repository you know exists", read(path))
+
+    def test_the_ordinary_404s_say_what_they_mean(self):
+        text = flat(read(SKILLS / "filing-github-issues" / "SKILL.md"))
+        self.assertRegex(text, r"Confirm one label: [^*]*?A 404 means that the label does not exist")
+        self.assertRegex(text, r"--jq \.private`\)\. A 404 means that you cannot check")
+
+    def test_a_search_that_cannot_see_the_repository_is_an_access_refusal(self):
+        text = flat(read(SKILLS / "filing-github-issues" / "SKILL.md"))
+        self.assertRegex(text, r"- Search: [^*]*?422[^*]*?`cannot be searched`[^*]*?access refusal")
 
     def test_a_denied_action_is_a_stop_that_is_never_worked_around(self):
         self.assert_each_guide_says(r"\*\*Denied action\.\*\*[^*]*[Ss]top[^*]*never reach the same result another way")
@@ -144,6 +199,17 @@ class BehaviorCasesTest(unittest.TestCase):
                     self.assertRegex(text, rf"(?im)^- .*{re.escape(stop)}.*\bstops\b")
 
 
+    def test_filing_has_a_case_for_each_answer_that_looks_like_something_else(self):
+        text = read(SKILLS / "filing-github-issues" / "tests" / "prompts.md")
+        self.assertRegex(text, r"(?im)^- .*\b404\b.*label.*goes on")
+        self.assertRegex(text, r"(?im)^- .*\b404\b.*visibility.*leaves the name out")
+        self.assertRegex(text, r"(?im)^- .*\b422\b.*cannot be searched.*access refusal.*stops")
+
+    def test_authoring_has_a_case_for_placeholders_that_name_another_repository(self):
+        text = read(SKILLS / "authoring-pull-requests" / "tests" / "prompts.md")
+        self.assertRegex(text, r"(?im)^- .*placeholders.*another repository.*own names")
+
+
 class RequirementsTest(unittest.TestCase):
     def test_the_readme_says_both_skills_need_gh_alone(self):
         lines = [line for line in read(REPO / "README.md").splitlines()
@@ -151,6 +217,7 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertIn("`gh` authenticated for the target repository", lines[0])
         self.assertIn("do not use the GitHub MCP server", lines[0])
+        self.assertRegex(lines[0], r"GraphQL.*still a draft")
 
 
 if __name__ == "__main__":

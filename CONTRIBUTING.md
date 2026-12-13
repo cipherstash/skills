@@ -57,7 +57,7 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 
 An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
 
-In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with `gh api --method POST repos/{owner}/{repo}/pulls`, after it sets `GH_REPO` in the same command. Claude Code checks each part of a command joined by `&&`, so the rule below still matches. The filing-github-issues skill files an issue with `gh api --method POST repos/<owner>/<repo>/issues`, with the target repository's own name, so to be asked first add `Bash(gh api --method POST repos/*/issues *)`. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with `gh api --method POST repos/{owner}/{repo}/pulls`, with the braces as written. Where the clone does not stand for the target repository, it writes that repository's own name instead, and the `*` in the rule below covers both. The filing-github-issues skill files an issue with `gh api --method POST repos/<owner>/<repo>/issues`, with the target repository's own name, so to be asked first add `Bash(gh api --method POST repos/*/issues *)`. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
 
 For the guarded submission rule in each host, replace `/absolute/path/to/stacking-pull-requests` with the literal directory of that host’s installed skill. Update the path when the installed location changes. The guard takes the operation name before the lease file, so the same submission rule applies to every stack.
 
@@ -70,13 +70,17 @@ A route the rules do not name, such as `gh api` with the method or endpoint writ
       "Bash(gh pr create *)",
       "Bash(gh stack submit *)",
       "Bash(python3 /absolute/path/to/stacking-pull-requests/scripts/guard_push.py submit *)",
-      "Bash(gh api --method POST repos/{owner}/{repo}/pulls *)"
+      "Bash(gh api --method POST repos/*/pulls *)"
     ]
   }
 }
 ```
 
 In Codex, add `prompt` rules to a `.rules` file, such as `~/.codex/rules/default.rules`, or `.codex/rules/` in a trusted project. Use `decision = "forbidden"` to block the command instead. A `.rules` file covers shell commands only.
+
+Codex compares a rule with a command's arguments one by one, from the first, and [its rules](https://developers.openai.com/codex/rules) take no wildcard inside an argument. In the last rule below, replace `<owner>/<repo>` with a repository's own name, and add one entry for each repository. To be asked before an issue is filed, add the same rule with `repos/<owner>/<repo>/issues`.
+
+Codex checks the commands in a script one by one only when the script is made of plain words. With a redirection, such as a heredoc, or a variable, it treats the whole script as one `bash -lc` call, which no rule below matches. The authoring-pull-requests and filing-github-issues skills therefore write each body to a file first, and run each write as one plain command. These Codex rules do not cover stacking-pull-requests when it sets variables in the same command, as its steps say to. This comes from each host's documentation. Nobody has run these rules against the skills' commands.
 
 ```python
 prefix_rule(
@@ -98,7 +102,7 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls"],
+    pattern = ["gh", "api", "--method", "POST", ["repos/{owner}/{repo}/pulls", "repos/<owner>/<repo>/pulls"]],
     decision = "prompt",
     justification = "A person approves each pull request before it opens.",
 )

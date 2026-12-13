@@ -1,7 +1,12 @@
 """Tests that the GitHub scripts have one shared copy, in using-github, and that every skill runs it (ticket #423)."""
 
+from fnmatch import fnmatchcase
+import json
 from pathlib import Path
 import re
+import shlex
+import subprocess
+import sys
 import unittest
 
 
@@ -9,6 +14,7 @@ REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "plugins" / "company-skills" / "skills"
 SHARED = SKILLS / "using-github" / "scripts"
 SCRIPTS = ("read.py", "checkout.py", "resolve_threads.py", "guard_push.py")
+INSTALLED = "/home/me/plugins/company-skills/skills"
 CALLERS = {
     "review-audit": "read.py feedback",
     "review-cross-check": "read.py feedback",
@@ -31,6 +37,12 @@ class OneSharedCopyTest(unittest.TestCase):
             with self.subTest(skill=skill):
                 text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
                 self.assertRegex(text, r"/\.\./using-github/scripts/" + re.escape(command))
+
+    def test_each_skill_given_a_pull_request_number_runs_the_script_from_the_persons_clone(self):
+        for skill in ("review-audit", "review-cross-check", "review-resolve"):
+            with self.subTest(skill=skill):
+                text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+                self.assertRegex(text, r"`origin`.*from the person's clone, never from a skill's directory")
 
     def test_every_sibling_path_names_a_script_that_exists(self):
         for path in sorted(SKILLS.rglob("*")):
@@ -59,6 +71,19 @@ class SupportingSkillTest(unittest.TestCase):
         for name in SCRIPTS:
             self.assertIn(f"`{name}`", self.text)
 
+    def test_the_gh_version_resolve_threads_needs_is_stated_wherever_its_needs_are(self):
+        row, = [line for line in self.text.splitlines() if line.startswith("| `resolve_threads.py`")]
+        usage = subprocess.run([sys.executable, SHARED / "resolve_threads.py", "--help"], capture_output=True, text=True)
+        caller = (SKILLS / "review-resolve" / "SKILL.md").read_text(encoding="utf-8")
+        for place, text in (("table", row), ("--help", usage.stdout), ("review-resolve", caller)):
+            with self.subTest(place=place):
+                self.assertIn("2.48", text)
+
+    def test_cleanup_checks_for_ignored_files_before_it_removes_a_worktree(self):
+        check = self.text.find("status --porcelain --ignored")
+        self.assertNotEqual(check, -1)
+        self.assertLess(check, self.text.find("worktree remove"))
+
 
 class ContributingTest(unittest.TestCase):
     def setUp(self):
@@ -67,12 +92,51 @@ class ContributingTest(unittest.TestCase):
     def test_it_allows_the_sibling_path(self):
         self.assertIn("`<skill dir>/../using-github/scripts/<script>`", self.text)
 
-    def test_it_gives_a_permission_rule_for_each_script(self):
-        for command in ("read.py", "checkout.py", "resolve_threads.py", "guard_push.py push-branch",
-                        "guard_push.py push", "guard_push.py submit", "guard_push.py sync"):
-            with self.subTest(command=command):
-                self.assertIn(f"`python3 /absolute/path/to/using-github/scripts/{command} *`", self.text)
+    def commands(self):
+        """Each shared script's command as a skill runs it, with and without quotes round the path."""
+        for operation in ("read.py feedback 42", "checkout.py read 42 --path /tmp/tree", "resolve_threads.py 42 --head abc",
+                          "guard_push.py push-branch lease", "guard_push.py push lease", "guard_push.py submit lease",
+                          "guard_push.py sync lease"):
+            script, _, rest = operation.partition(" ")
+            path = f"{INSTALLED}/stacking-pull-requests/../using-github/scripts/{script}"
+            yield operation, f"python3 {path} {rest}", f'python3 "{path}" {rest}'
+
+    def test_one_permission_pattern_in_the_table_matches_each_command_as_a_skill_runs_it(self):
+        patterns = re.findall(r"^\| `(python3 .*?)` \|", self.text, re.M)
+        for operation, *commands in self.commands():
+            for command in commands:
+                with self.subTest(command=command):
+                    matches = [pattern for pattern in patterns if fnmatchcase(command, pattern)]
+                    self.assertEqual(len(matches), 1, matches)
+                    self.assertIn(operation.split()[0], matches[0])
         self.assertNotIn("stacking-pull-requests/scripts", self.text)
+
+    def test_the_claude_code_example_asks_before_the_guarded_submit(self):
+        example = json.loads(re.search(r"```json\n(.*?)```", self.text, re.S)[1])
+        rules = [rule[len("Bash("):-1] for rule in example["permissions"]["ask"] if rule.startswith("Bash(")]
+        for command in self.submit_commands():
+            with self.subTest(command=command):
+                self.assertTrue(any(fnmatchcase(command, rule) for rule in rules))
+
+    def test_the_codex_example_prompts_before_the_guarded_submit(self):
+        rules = []
+        exec(re.search(r"```python\n(prefix_rule.*?)```", self.text, re.S)[1],  # The example is a list of calls.
+             {"prefix_rule": lambda **rule: rules.append(rule)})
+        for command in self.submit_commands():
+            with self.subTest(command=command):
+                tokens = shlex.split(command.replace(INSTALLED, "/absolute/path/to/skills"))
+                self.assertTrue(any(
+                    len(tokens) >= len(rule["pattern"]) and all(
+                        token in ([expected] if isinstance(expected, str) else expected)
+                        for token, expected in zip(tokens, rule["pattern"]))
+                    for rule in rules if rule["decision"] == "prompt"))
+
+    def submit_commands(self):
+        """Every guarded submission in stacking-pull-requests, as its SKILL.md writes it."""
+        text = (SKILLS / "stacking-pull-requests" / "SKILL.md").read_text(encoding="utf-8")
+        found = re.findall(r'python3 "<skill dir>/[^"]*guard_push\.py" submit "<lease file>"', text)
+        self.assertTrue(found)
+        return [command.replace("<skill dir>", f"{INSTALLED}/stacking-pull-requests") for command in found]
 
 
 if __name__ == "__main__":

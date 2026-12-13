@@ -16,15 +16,18 @@ merge-base      {mergeBase, base, baseCommit, head}. Fetches the base branch fir
                 are the pull request's. Without one, --head defaults to HEAD and --base to the default branch.
 read            {path, head, created}. Fetches refs/pull/<n>/head from the pull request's own repository, so a fork's
                 pull request works, even after the fork is deleted.
-change          {path, head, created, branch, pushRemote, pushBranch, fork, maintainerCanModify}. Publish with
-                `git push <pushRemote> HEAD:refs/heads/<pushBranch>`. branch is the local branch: the head branch's own
-                name, or <owner>/<name> for a fork, so that it never takes the name of a local branch. A local branch
-                that already exists is brought forward to the head. One with commits the head lacks is a stop.
+change          {path, head, created, branch, branchCreated, pushRemote, pushBranch, fork, maintainerCanModify}.
+                Publish with `git push <pushRemote> HEAD:refs/heads/<pushBranch>`. branch is the local branch: the head
+                branch's own name, or pr-<number>/<owner>/<name> for a fork, whose branch can share a name with one of
+                the person's own. A local branch that already exists is brought forward to the head, and branchCreated
+                is false. One with commits the head lacks is a stop.
 
 The caller chooses --path, and the script assumes nothing about who owns it. When DIR does not exist, the script
 creates the worktree and `created` is true. When DIR is already a worktree of this clone in the state asked for, with
 no uncommitted changes, the script leaves it as it is, and `created` is false. Any other DIR is a stop. When
-another worktree has the head branch checked out, `change` stops and Git's message names that worktree.
+another worktree has the head branch checked out, `change` stops and names that worktree. When Git fails after it
+made something, such as when a hook fails, the script removes nothing, and the error names the worktree and the local
+branch this run created.
 
 JSON goes to stdout on success. Exits 0 on success, 1 on a stop or a failed call, with the reason on stderr and
 nothing on stdout, and 2 on bad usage.
@@ -109,14 +112,46 @@ def fetch_head(pull, node: dict) -> str:
     return head
 
 
+def worktrees() -> dict[str, str | None]:
+    """The path of each worktree of this clone, and the branch checked out there, or None."""
+    found, path = {}, ""
+    for line in git("worktree", "list", "--porcelain").splitlines():
+        if line.startswith("worktree "):
+            path = line[len("worktree "):]
+            found[path] = None
+        elif line.startswith("branch refs/heads/"):
+            found[path] = line[len("branch refs/heads/"):]
+    return found
+
+
+def local_commit(branch: str) -> str:
+    """The commit a local branch is at, or an empty string when there is no such branch."""
+    return subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
+                          capture_output=True, text=True).stdout.strip()
+
+
+def add_worktree(path: Path, *args: str, new_branch: str | None = None, forward_to: str | None = None) -> None:
+    """Make a worktree at path, where nothing is yet. An error says what was made before it, so that nothing this run
+    made looks like someone else's."""
+    try:
+        git("worktree", "add", "--quiet", *args)
+        if forward_to:
+            git("merge", "--quiet", "--ff-only", forward_to, cwd=str(path))
+    except ValueError as exc:
+        made = [f"the worktree {path}"] if os.path.lexists(path) else []
+        if new_branch and local_commit(new_branch):
+            made.append(f"the local branch {new_branch}")
+        if not made:
+            raise
+        raise ValueError(f"{exc}\nThis run created {' and '.join(made)} before that failure, and removed nothing") from exc
+
+
 def existing_worktree(path: Path, head: str, branch: str | None) -> bool:
     """False when nothing is at path. True when it is a worktree of this clone, clean, at head, and on branch when
     one is named. Anything else raises. Looking changes nothing."""
     if not os.path.lexists(path):
         return False
-    listed = [line[len("worktree "):] for line in git("worktree", "list", "--porcelain").splitlines()
-              if line.startswith("worktree ")]
-    if path.resolve() not in [Path(entry).resolve() for entry in listed]:
+    if path.resolve() not in [Path(entry).resolve() for entry in worktrees()]:
         raise ValueError(f"{path} exists and is not a worktree of this clone; choose a path that does not exist")
     at = git("rev-parse", "HEAD", cwd=str(path))
     on = git("rev-parse", "--abbrev-ref", "HEAD", cwd=str(path))
@@ -133,7 +168,7 @@ def read(args: argparse.Namespace) -> dict:
     head = fetch_head(pull, node)
     exists = existing_worktree(args.path, head, None)
     if not exists:
-        git("worktree", "add", "--quiet", "--detach", str(args.path), head)
+        add_worktree(args.path, "--detach", str(args.path), head)
     return {"path": str(args.path), "head": head, "created": not exists}
 
 
@@ -145,28 +180,30 @@ def change(args: argparse.Namespace) -> dict:
         raise ValueError("the fork this pull request came from was deleted, so there is no head branch to change")
     head_repo = Repo(pull.repo.host, *full_name.split("/"))
     fork = not head_repo.same(pull.repo)
-    branch = f"{head_repo.owner}/{name}" if fork else name
+    branch = f"pr-{pull.number}/{head_repo.owner}/{name}" if fork else name
     remote = remote_for(head_repo)
     fetched = fetch(remote, f"refs/heads/{name}")
     if fetched != head:
         raise ValueError(f"the head branch moved while it was fetched: GitHub said {head}, the fetch got {fetched}. "
                          "Run this again")
-    exists = existing_worktree(args.path, head, branch)
+    exists, branch_created = existing_worktree(args.path, head, branch), False
     if not exists:
-        local = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
-                               capture_output=True, text=True).stdout.strip()
+        held = next((path for path, on in worktrees().items() if on == branch), None)
+        if held:
+            raise ValueError(f"the worktree {held} has the branch {branch} checked out. It was left as it is")
+        local = local_commit(branch)
         if not local:
-            git("worktree", "add", "--quiet", "--no-track", "-b", branch, str(args.path), head)
+            add_worktree(args.path, "--no-track", "-b", branch, str(args.path), head, new_branch=branch)
+            branch_created = True
         elif not is_ancestor(local, head):
             commits = git("log", "--oneline", f"{head}..{local}")
             raise ValueError(f"the local branch {branch} has commits the pull request lacks. It was left as it is:\n"
                              f"{commits}")
         else:
-            # Git refuses this when another worktree has the branch, and names that worktree.
-            git("worktree", "add", "--quiet", str(args.path), branch)
-            git("merge", "--quiet", "--ff-only", head, cwd=str(args.path))
-    return {"path": str(args.path), "head": head, "created": not exists, "branch": branch, "pushRemote": remote,
-            "pushBranch": name, "fork": fork, "maintainerCanModify": bool(node.get("maintainer_can_modify"))}
+            add_worktree(args.path, str(args.path), branch, forward_to=head)
+    return {"path": str(args.path), "head": head, "created": not exists, "branch": branch,
+            "branchCreated": branch_created, "pushRemote": remote, "pushBranch": name, "fork": fork,
+            "maintainerCanModify": bool(node.get("maintainer_can_modify"))}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -4,7 +4,7 @@
 Usage: resolve_threads.py <PR number | PR URL> --head <audited commit> --api <graphql | rest>
                           [--since <UTC time>] [thread id ...]
 
-Requires the GitHub CLI (`gh`), authenticated for the PR's host. A bare
+Requires the GitHub CLI (`gh`) 2.48 or later, authenticated for the PR's host. A bare
 number means the repository at the clone's `origin` remote; a URL overrides
 it. Every call names its host.
 

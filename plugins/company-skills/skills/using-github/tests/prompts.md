@@ -29,5 +29,8 @@ Script tests, run with `python3 -m unittest discover -s tests` from the skill di
 - GraphQL is refused: `read.py feedback` still returns every thread, over REST with `api: rest`.
 - A fork contributor's clone, with `origin` their fork: "42" means the fork's pull request 42, and the upstream pull request's URL means upstream. The report gives the URL either way.
 - A worktree from an earlier session holds the pull request's head branch: `checkout.py change` stops and names its path. The agent detaches, removes, and cleans nothing, and reports the path.
+- A post-checkout hook fails while `checkout.py` makes a worktree: the script stops and names the worktree, and the branch, that this run created. The agent cleans them up, or reports them as its own.
+- The person puts a `.env` file that Git ignores in a worktree this run made: the agent leaves the worktree, and reports its path.
+- A run finishes with a pull request's worktree and has pushed its commits: it removes the worktree, then the local branch that `change` created. When the branch has a commit the remote branch lacks, the agent leaves the branch and reports its name.
 - A collaborator pushes between the record and the force-push: the push is refused and their commit stays. The agent stops and reports both commits. It does not record again.
 - A run with nobody present, such as a scheduled routine, behaves the same. It finishes the calling skill's step or stops and reports. It never waits for an answer.

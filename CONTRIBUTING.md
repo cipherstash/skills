@@ -60,21 +60,23 @@ An approval a team wants goes in the request, such as "draft the issue and show 
 
 In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh api --method POST repos/{owner}/{repo}/pulls` when the host lacks a required MCP tool. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
 
-The shared GitHub scripts live in the `using-github` skill, and each kind of access has its own command to match:
+The shared GitHub scripts live in the `using-github` skill, and each kind of access has its own pattern to match in Claude Code:
 
-| Command | What it can do |
+| Pattern | What it can do |
 | --- | --- |
-| `python3 /absolute/path/to/using-github/scripts/read.py *` | Reads GitHub only, so it is safe to allow |
-| `python3 /absolute/path/to/using-github/scripts/checkout.py *` | Reads GitHub, and makes local worktrees and branches |
-| `python3 /absolute/path/to/using-github/scripts/resolve_threads.py *` | Resolves review threads |
-| `python3 /absolute/path/to/using-github/scripts/guard_push.py push-branch *` | Force-pushes one branch |
-| `python3 /absolute/path/to/using-github/scripts/guard_push.py push *` | Pushes a stack's branches |
-| `python3 /absolute/path/to/using-github/scripts/guard_push.py submit *` | Pushes a stack's branches, and opens its pull requests |
-| `python3 /absolute/path/to/using-github/scripts/guard_push.py sync *` | Rebases and pushes a stack's branches |
+| `python3 *using-github/scripts/read.py*` | Reads GitHub only, so it is safe to allow by its exact path |
+| `python3 *using-github/scripts/checkout.py*` | Reads GitHub, and makes local worktrees and branches |
+| `python3 *using-github/scripts/resolve_threads.py*` | Resolves review threads |
+| `python3 *using-github/scripts/guard_push.py* push-branch *` | Force-pushes one branch |
+| `python3 *using-github/scripts/guard_push.py* push *` | Pushes a stack's branches |
+| `python3 *using-github/scripts/guard_push.py* submit *` | Pushes a stack's branches, and opens its pull requests |
+| `python3 *using-github/scripts/guard_push.py* sync *` | Rebases and pushes a stack's branches |
 
-In Claude Code, write one as `Bash(<command>)`, under `allow`, `ask`, or `deny`. A skill reaches the scripts through its own directory, as `<skill dir>/../using-github/scripts/`, so a rule with the literal path can miss the command. `Bash(python3 *using-github/scripts/resolve_threads.py*)` matches both forms.
+In Claude Code, write one as `Bash(<pattern>)`, under `ask` or `deny`. A skill reaches the scripts through its own directory, as `<skill dir>/../using-github/scripts/`, and can put quotes round the path. A rule with using-github's own path misses that command. These patterns match it, with or without the quotes, wherever the plugin is installed. The first `*` also matches any other text, so never use these patterns under `allow`. There, write the path exactly as the skill runs it, quotes included, such as `Bash(python3 /absolute/path/to/skills/review-audit/../using-github/scripts/read.py *)`, with one rule for each skill.
 
-For the guarded submission rule in each host, replace `/absolute/path/to/using-github` with the literal directory of that host’s installed skill. Update the path when the installed location changes. The guard takes the operation name before the lease file, so the same submission rule applies to every stack.
+A Codex rule takes no `*`. It compares each word of the command exactly, after the shell removes the quotes, so give it the path as the skill runs it. In the guarded submission rule below, replace `/absolute/path/to/skills` with the literal directory that holds the installed skills, and keep the `..`. Update the path when the installed location changes.
+
+The guard takes the operation name before the lease file, so the same submission rule applies to every stack.
 
 The MCP tool's name contains the name your settings give the GitHub server, `github` in the example below. A route the rules do not name, such as `gh api` with the method or endpoint written another way, still opens a pull request with no question. A `permissions.deny` rule blocks the command or tool instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
 
@@ -84,7 +86,7 @@ The MCP tool's name contains the name your settings give the GitHub server, `git
     "ask": [
       "Bash(gh pr create *)",
       "Bash(gh stack submit *)",
-      "Bash(python3 /absolute/path/to/using-github/scripts/guard_push.py submit *)",
+      "Bash(python3 *using-github/scripts/guard_push.py* submit *)",
       "Bash(gh api --method POST repos/{owner}/{repo}/pulls *)",
       "mcp__github__create_pull_request"
     ]
@@ -108,7 +110,7 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["python3", "/absolute/path/to/using-github/scripts/guard_push.py", "submit"],
+    pattern = ["python3", "/absolute/path/to/skills/stacking-pull-requests/../using-github/scripts/guard_push.py", "submit"],
     decision = "prompt",
     justification = "A person approves each pull request before it opens.",
 )

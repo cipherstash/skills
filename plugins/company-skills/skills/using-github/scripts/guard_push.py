@@ -27,7 +27,8 @@ the original input to the repository's hook. Other Git hooks run with the
 original hook configuration as well.
 
 A successful operation exits 0. push-branch then reads the branch back and
-prints its new branch=oid line, the lease for the next push. Invalid input, a
+prints its new branch=oid line, the lease for the next push, and nothing else on
+stdout: Git's and the hooks' own output goes to stderr. Invalid input, a
 missing dependency, or a refused push exits 1 with a diagnostic. Otherwise the
 script passes through the command's output and exit status. Check sync output and
 published tips as stacking-pull-requests directs, even when sync exits 0.
@@ -160,7 +161,9 @@ def push_branch(args):
     (ref, oid), = expected.items()
     new = subprocess.check_output(
         ["git", "rev-parse", "--verify", f"{source or ref}^{{commit}}"], text=True).strip()
-    status = subprocess.run(["git", "push", f"--force-with-lease={ref}:{oid}", remote, f"{new}:{ref}"]).returncode
+    # A pre-push hook can print to stdout, which holds only the next lease.
+    status = subprocess.run(["git", "push", f"--force-with-lease={ref}:{oid}", remote, f"{new}:{ref}"],
+                            stdout=sys.stderr).returncode
     if status:
         return status
     if remote_tips(remote, [ref]).get(ref) != new:

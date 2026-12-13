@@ -41,7 +41,7 @@ Each needs Python 3.9 or later. `--help` prints the full contract: every field, 
 | --- | --- | --- |
 | `read.py` | Reads a pull request (`pr`), a repository's pull requests (`prs`), review feedback (`feedback`), reviews (`reviews`), comments (`comments`), and check runs (`checks`), to the last page. Needs `gh` 2.48 or later | No |
 | `checkout.py` | Finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`) | No |
-| `resolve_threads.py` | Resolves review threads, after checking the pull request's head and any new replies | Yes |
+| `resolve_threads.py` | Resolves review threads, after checking the pull request's head and any new replies. Needs `gh` 2.48 or later | Yes |
 | `guard_push.py` | Force-pushes one branch (`push-branch`) or a stack (`push`, `submit`, `sync`) over recorded commits only | Yes |
 
 For example:
@@ -54,7 +54,17 @@ python3 "<skill dir>/scripts/checkout.py" read https://github.com/cipherstash/sk
 ## Worktrees
 
 - Never check out, stash, reset, or clean the person's working tree. Read or change a pull request's code in a worktree from `checkout.py`.
-- `checkout.py` reports `created`. When it is true, this run made the worktree. Once nothing in it is needed, remove it with `git worktree remove <path>`, without `--force`. If Git refuses, leave the worktree and report its path.
+- `checkout.py` reports `created`. When it is true, this run made the worktree. When `checkout.py` fails and its error says that this run created a worktree or a branch, those are this run's too.
+- Once nothing in a worktree this run made is needed, run `git -C "<path>" status --porcelain --ignored`. If it lists a file this run did not make, such as an ignored `.env`, leave the worktree and report its path: removal deletes ignored files without a warning. Otherwise run `git worktree remove "<path>"`, without `--force`. If Git refuses, leave the worktree and report its path.
+- `checkout.py change` also reports `branchCreated`. When it is true, this run made the local branch. After you remove the worktree, delete that branch, or a later `change` stops on its old commits once the author rewrites the pull request. This deletes it only when the remote branch has all its commits:
+
+  ```bash
+  git fetch --quiet --no-tags "<pushRemote>" "refs/heads/<pushBranch>" &&
+    git merge-base --is-ancestor "refs/heads/<branch>" FETCH_HEAD &&
+    git branch -D "<branch>"
+  ```
+
+  If it fails, leave the branch and report its name.
 - When `created` is false, the worktree was there before. Leave it as you found it, unless the calling skill says that it is this run's to use.
 - When `checkout.py` stops because another worktree has the branch, report that worktree's path. Never get past it with another clone.
 

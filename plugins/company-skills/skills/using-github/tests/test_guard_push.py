@@ -201,6 +201,18 @@ class StackPushGuardTest(unittest.TestCase):
         self.assertNotEqual(self.guarded("push-branch", lease).returncode, 0)
         self.assertEqual(self.remote_tip(), self.base)
 
+    def test_hook_output_stays_out_of_the_next_lease(self):
+        lease = self.record("topic")
+        self.install_hook("pre-push", "echo running checks\n")
+        for message in ("first rewrite", "second rewrite"):
+            new = self.rewrite(message)
+            result = self.guarded("push-branch", lease)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lease = result.stdout.splitlines()
+            self.assertEqual(lease, ["topic=" + new])
+            self.assertIn("running checks", result.stderr)
+        self.assertEqual(self.remote_tip(), new)
+
     def test_push_branch_takes_exactly_one_lease(self):
         self.git("branch", "other")
         result = self.guarded("push-branch", ["topic=" + self.base, "other="])

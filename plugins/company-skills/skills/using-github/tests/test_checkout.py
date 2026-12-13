@@ -6,13 +6,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "checkout.py"
+SKILL = Path(__file__).resolve().parents[1]
+SCRIPT = SKILL / "scripts" / "checkout.py"
 FAKE_GH = f"""#!{sys.executable}
 import os, sys
 root = os.path.dirname(os.path.abspath(__file__))
@@ -154,7 +156,7 @@ class CheckoutTest(unittest.TestCase):
         head = self.pull()
         data = self.data("change", "7", "--path", str(self.path))
         self.assertEqual(data, {"path": str(self.path), "head": head, "created": True, "branch": "feat",
-                                "pushRemote": "origin", "pushBranch": "feat", "fork": False, "maintainerCanModify": True})
+                                "branchCreated": True, "pushRemote": "origin", "pushBranch": "feat", "fork": False, "maintainerCanModify": True})
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.path), "feat")
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD"), "trunk")
 
@@ -164,7 +166,7 @@ class CheckoutTest(unittest.TestCase):
         self.pull("contributor/r", branch="trunk")
         data = self.data("change", "7", "--path", str(self.path))
         self.assertEqual((data["branch"], data["pushRemote"], data["pushBranch"], data["fork"]),
-                         ("contributor/trunk", "https://github.com/contributor/r.git", "trunk", True))
+                         ("pr-7/contributor/trunk", "https://github.com/contributor/r.git", "trunk", True))
         self.git("commit", "-q", "--allow-empty", "-m", "fix", cwd=self.path)
         fixed = self.git("rev-parse", "HEAD", cwd=self.path)
         self.git("push", "-q", data["pushRemote"], f"HEAD:refs/heads/{data['pushBranch']}", cwd=self.path)
@@ -176,8 +178,17 @@ class CheckoutTest(unittest.TestCase):
         self.git("branch", "feat")
         self.commit("change")
         head = self.pull()
-        self.data("change", "7", "--path", str(self.path))
+        data = self.data("change", "7", "--path", str(self.path))
         self.assertEqual(self.git("rev-parse", "feat"), head)
+        self.assertEqual((data["created"], data["branchCreated"]), (True, False))
+
+    def test_change_on_a_fork_never_moves_a_local_branch_named_after_the_owner(self) -> None:
+        self.git("branch", "contributor/trunk")
+        self.commit("change")
+        head = self.pull("contributor/r", branch="trunk")
+        data = self.data("change", "7", "--path", str(self.path))
+        self.assertEqual(self.git("rev-parse", "contributor/trunk"), self.base)
+        self.assertEqual(self.git("rev-parse", data["branch"]), head)
 
     def test_change_never_moves_a_local_branch_with_commits_of_its_own(self) -> None:
         self.git("switch", "-q", "-c", "feat")
@@ -201,10 +212,89 @@ class CheckoutTest(unittest.TestCase):
         self.assertEqual(self.worktrees(), before)
         self.assertTrue((held / "work.txt").exists())
 
+    def test_change_names_the_worktree_that_holds_the_branch_with_unpushed_commits(self) -> None:
+        self.commit("change")
+        self.pull()
+        held = self.root / "held"
+        self.git("worktree", "add", "-q", "-b", "feat", str(held))
+        self.git("commit", "-q", "--allow-empty", "-m", "unpushed", cwd=held)
+        before = self.worktrees()
+        self.assert_stops(self.run_script("change", "7", "--path", str(self.path)), str(held))
+        self.assertEqual(self.worktrees(), before)
+
     def test_change_stops_when_the_fork_was_deleted(self) -> None:
         self.commit("change")
         self.pull(None)
         self.assert_stops(self.run_script("change", "7", "--path", str(self.path)), "deleted")
+
+    # A failure after Git made something
+
+    def install_hook(self, name: str, script: str) -> None:
+        hook = self.clone / ".git" / "hooks" / name
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\n{script}\n")
+        hook.chmod(0o755)
+
+    def test_a_failed_hook_is_a_stop_that_names_what_this_run_made(self) -> None:
+        self.commit("change")
+        self.pull()
+        self.install_hook("post-checkout", "echo hook says no >&2; exit 2")
+        for command, branch in (("read", False), ("change", True)):
+            with self.subTest(command=command):
+                path = self.root / command
+                result = self.run_script(command, "7", "--path", str(path))
+                self.assert_stops(result, "hook says no")
+                self.assertIn(f"This run created the worktree {path}", result.stderr)
+                self.assertEqual("the local branch feat" in result.stderr, branch)
+                self.assertTrue(path.is_dir())
+
+    def test_a_failed_fast_forward_is_a_stop_that_names_the_worktree(self) -> None:
+        self.git("branch", "feat")
+        self.commit("change")
+        head = self.pull()
+        # Refuse only the move of the branch, after the worktree is made.
+        self.install_hook("reference-transaction", f'if [ "$1" = prepared ] && grep -q " {head} refs/heads/feat$"; then exit 1; fi')
+        result = self.run_script("change", "7", "--path", str(self.path))
+        self.assert_stops(result, f"This run created the worktree {self.path}")
+        self.assertNotIn("the local branch feat", result.stderr)
+
+    def test_a_failure_that_made_nothing_claims_nothing(self) -> None:
+        self.commit("change")
+        self.pull()
+        (self.root / "file").write_text("")
+        result = self.run_script("read", "7", "--path", str(self.root / "file" / "tree"))
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("This run created", result.stderr)
+
+    # Cleanup, with the commands SKILL.md gives
+
+    def delete_branch(self, data: dict) -> subprocess.CompletedProcess:
+        block, = [block for block in re.findall(r"```bash\n(.*?)```", (SKILL / "SKILL.md").read_text(encoding="utf-8"), re.S)
+                  if "branch -D" in block]
+        for name in ("pushRemote", "pushBranch", "branch"):
+            block = block.replace(f"<{name}>", data[name])
+        return subprocess.run(["sh", "-c", block], cwd=self.clone, env=self.env, capture_output=True, text=True)
+
+    def test_after_cleanup_the_author_can_rewrite_the_branch_and_a_later_change_works(self) -> None:
+        self.commit("change")
+        self.pull("contributor/r")
+        data = self.data("change", "7", "--path", str(self.path))
+        self.git("worktree", "remove", str(self.path))
+        result = self.delete_branch(data)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.git("commit", "-q", "--amend", "--allow-empty", "-m", "rewritten", cwd=self.author)
+        head = self.pull("contributor/r")
+        self.assertEqual(self.data("change", "7", "--path", str(self.path))["head"], head)
+
+    def test_cleanup_keeps_a_branch_with_a_commit_the_remote_lacks(self) -> None:
+        self.commit("change")
+        self.pull("contributor/r")
+        data = self.data("change", "7", "--path", str(self.path))
+        self.git("commit", "-q", "--allow-empty", "-m", "unpushed", cwd=self.path)
+        mine = self.git("rev-parse", "HEAD", cwd=self.path)
+        self.git("worktree", "remove", str(self.path))
+        self.assertNotEqual(self.delete_branch(data).returncode, 0)
+        self.assertEqual(self.git("rev-parse", data["branch"]), mine)
 
     # A path that already exists
 
@@ -216,7 +306,8 @@ class CheckoutTest(unittest.TestCase):
                 path = self.root / command
                 first = self.data(command, "7", "--path", str(path))
                 before = self.worktrees()
-                self.assertEqual(self.data(command, "7", "--path", str(path)), {**first, "created": False})
+                self.assertEqual(self.data(command, "7", "--path", str(path)), {
+                    **first, "created": False, **({"branchCreated": False} if command == "change" else {})})
                 self.assertEqual(self.worktrees(), before)
 
     def test_an_existing_worktree_in_any_other_state_is_a_stop_and_is_left_as_it_is(self) -> None:

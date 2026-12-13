@@ -15,7 +15,7 @@ Resolve the review threads that an audit showed the code at the PR's head now ad
 - **Filtered report mode**, when the caller says it has filtered the report by trust, CI, or any other policy. If a report is missing, stale or incomplete, stop without resolving or replying. Do not replace it with a fresh audit. Return the reason to the caller so it can reapply its filters.
 - **Replies**, only when the request asks for replies to refuted threads, such as "and reply to the refuted ones". Without that, this skill posts nothing.
 
-Requires `gh` authenticated for the PR's host, and Python 3.
+Requires `gh` 2.48 or later, authenticated for the PR's host, and Python 3. A bare number means the repository at the current directory's `origin`, so run the script from the person's clone, never from a skill's directory.
 
 ## Steps
 

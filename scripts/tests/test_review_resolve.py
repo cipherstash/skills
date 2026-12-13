@@ -130,6 +130,13 @@ class ReviewResolveTest(unittest.TestCase):
         report = skill[skill.index("5. **Report.**"):]
         self.assertIn("already replied", report)
 
+    def test_public_refutation_replies_use_fixed_wording_and_checked_citations(self):
+        skill = flat((RESOLVE / "SKILL.md").read_text(encoding="utf-8"))
+        replies = skill[skill.index("4. **Reply"):skill.index("5. **Report.**")]
+        self.assertIn("The audit refuted this finding.", replies)
+        self.assertIn("No verified citation is available.", replies)
+        self.assertNotIn("in the audit's words", replies)
+
     def test_readme_has_ask_rules_for_resolving(self):
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         self.assertIn("Bash(python3 *resolve_threads.py*)", readme)

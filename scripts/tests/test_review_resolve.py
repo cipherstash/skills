@@ -14,6 +14,7 @@ REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "plugins" / "company-skills" / "skills"
 AUDIT = SKILLS / "review-audit"
 RESOLVE = SKILLS / "review-resolve"
+SHARED = SKILLS / "using-github"
 
 # Commands that change a pull request: resolving a thread, replying, commenting, or reviewing.
 PR_WRITES = (
@@ -54,25 +55,24 @@ class ReviewResolveTest(unittest.TestCase):
     def test_the_skill_ships_its_script_and_behaviour_cases(self):
         skill = (RESOLVE / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(skill.startswith("---\nname: review-resolve\n"))
-        self.assertIn("scripts/resolve_threads.py", skill)
+        self.assertIn("<skill dir>/../using-github/scripts/resolve_threads.py", skill)
         self.assertIn("review-audit", skill)
-        self.assertTrue((RESOLVE / "scripts" / "resolve_threads.py").is_file())
-        self.assertTrue((RESOLVE / "tests" / "test_resolve_threads.py").is_file())
+        self.assertTrue((SHARED / "scripts" / "resolve_threads.py").is_file())
+        self.assertTrue((SHARED / "tests" / "test_resolve_threads.py").is_file())
 
     def test_behaviour_cases_include_a_run_with_nobody_present(self):
         cases = flat((RESOLVE / "tests" / "prompts.md").read_text(encoding="utf-8"))
         self.assertIn("nobody present", cases)
         self.assertNotRegex(cases, r"(?i)waits? for|asks? (the user|for)")
 
-    def test_every_script_run_passes_the_reports_head_and_api(self):
-        # The thread ids only work on the API that produced them (F1 on PR #209).
+    def test_every_script_run_passes_the_reports_head_and_no_route(self):
         skill = (RESOLVE / "SKILL.md").read_text(encoding="utf-8")
         runs = re.findall(r"`python3 [^`]*resolve_threads\.py[^`]*`", skill)
         self.assertEqual(len(runs), 2, runs)
         for run in runs:
             with self.subTest(run=run):
                 self.assertIn("--head", run)
-                self.assertIn("--api", run)
+                self.assertNotIn("--api", run)
 
     def test_every_script_run_passes_the_audits_fetch_time(self):
         # Ticket #384: a reply posted after the audit read a thread keeps the thread open.
@@ -146,15 +146,6 @@ class ReviewResolveTest(unittest.TestCase):
             with self.subTest(skill=name):
                 skill = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
                 self.assertIn('argument-hint: "<PR number or URL> [handoff file path]"', skill)
-
-    def test_the_graphql_refusal_match_and_url_pattern_match_across_scripts(self):
-        # The three scripts are self-contained copies; a change to one must reach the others.
-        scripts = [AUDIT / "scripts" / "pr_feedback.py", SKILLS / "review-cross-check" / "scripts" / "pr_feedback.py",
-                   RESOLVE / "scripts" / "resolve_threads.py"]
-        for name in ("URL_RE", "GRAPHQL_REFUSED"):
-            lines = {re.search(rf"^{name} = .*$", p.read_text(encoding="utf-8"), re.M)[0] for p in scripts}
-            with self.subTest(name=name):
-                self.assertEqual(len(lines), 1, lines)
 
     def test_review_audit_reports_the_full_head_sha(self):
         # resolve_threads.py compares the report's head with the PR's (F2 on PR #209).

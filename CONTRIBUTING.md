@@ -37,6 +37,7 @@ Write the instructions the agent should follow.
 - Write imperative steps with explicit inputs, outputs, decision points, and stopping conditions. Preserve explicit user instructions and authorization boundaries.
 - Keep `SKILL.md` concise—preferably below 500 lines—and move branch-specific detail into focused files under `references/`. Link each reference directly from `SKILL.md`, keep references one level deep, and state when to read each one. Start any reference longer than 100 lines with a table of contents. Use forward-slash relative paths.
 - Add `scripts/` only for deterministic or repeated mechanics. Document inputs, outputs, dependencies, and failure behavior, then execute tests for every changed script.
+- Run a shared GitHub script from its one copy, in the `using-github` skill, by sibling path: `<skill dir>/../using-github/scripts/<script>` (ADR 0027). This exception covers those scripts only. Name any other skill instead of reading its files. Write the path as code, not as a Markdown link. Never copy one of these scripts into another skill. Load `using-github` by name for its rules.
 - Put generated-output templates and other copied resources in `assets/`.
 - Add `agents/openai.yaml` only when the skill needs Codex UI metadata, explicit-only invocation, or declared tool dependencies.
 - Never have a skill wait for a person. The next section says what to write instead.
@@ -59,7 +60,23 @@ An approval a team wants goes in the request, such as "draft the issue and show 
 
 In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh api --method POST repos/{owner}/{repo}/pulls` when the host lacks a required MCP tool. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
 
-For the guarded submission rule in each host, replace `/absolute/path/to/stacking-pull-requests` with the literal directory of that host’s installed skill. Update the path when the installed location changes. The guard takes the operation name before the lease file, so the same submission rule applies to every stack.
+The shared GitHub scripts live in the `using-github` skill, and each kind of access has its own pattern to match in Claude Code:
+
+| Pattern | What it can do |
+| --- | --- |
+| `python3 *using-github/scripts/read.py*` | Reads GitHub only, so it is safe to allow by its exact path |
+| `python3 *using-github/scripts/checkout.py*` | Reads GitHub, and makes local worktrees and branches |
+| `python3 *using-github/scripts/resolve_threads.py*` | Resolves review threads |
+| `python3 *using-github/scripts/guard_push.py* push-branch *` | Force-pushes one branch |
+| `python3 *using-github/scripts/guard_push.py* push *` | Pushes a stack's branches |
+| `python3 *using-github/scripts/guard_push.py* submit *` | Pushes a stack's branches, and opens its pull requests |
+| `python3 *using-github/scripts/guard_push.py* sync *` | Rebases and pushes a stack's branches |
+
+In Claude Code, write one as `Bash(<pattern>)`, under `ask` or `deny`. A skill reaches the scripts through its own directory, as `<skill dir>/../using-github/scripts/`, and can put quotes round the path. A rule with using-github's own path misses that command. These patterns match it, with or without the quotes, wherever the plugin is installed. The first `*` also matches any other text, so never use these patterns under `allow`. There, write the path exactly as the skill runs it, quotes included, such as `Bash(python3 /absolute/path/to/skills/review-audit/../using-github/scripts/read.py *)`, with one rule for each skill.
+
+A Codex rule takes no `*`. It compares each word of the command exactly, after the shell removes the quotes, so give it the path as the skill runs it. In the guarded submission rule below, replace `/absolute/path/to/skills` with the literal directory that holds the installed skills, and keep the `..`. Update the path when the installed location changes.
+
+The guard takes the operation name before the lease file, so the same submission rule applies to every stack.
 
 The MCP tool's name contains the name your settings give the GitHub server, `github` in the example below. A route the rules do not name, such as `gh api` with the method or endpoint written another way, still opens a pull request with no question. A `permissions.deny` rule blocks the command or tool instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
 
@@ -69,7 +86,7 @@ The MCP tool's name contains the name your settings give the GitHub server, `git
     "ask": [
       "Bash(gh pr create *)",
       "Bash(gh stack submit *)",
-      "Bash(python3 /absolute/path/to/stacking-pull-requests/scripts/guard_push.py submit *)",
+      "Bash(python3 *using-github/scripts/guard_push.py* submit *)",
       "Bash(gh api --method POST repos/{owner}/{repo}/pulls *)",
       "mcp__github__create_pull_request"
     ]
@@ -93,7 +110,7 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["python3", "/absolute/path/to/stacking-pull-requests/scripts/guard_push.py", "submit"],
+    pattern = ["python3", "/absolute/path/to/skills/stacking-pull-requests/../using-github/scripts/guard_push.py", "submit"],
     decision = "prompt",
     justification = "A person approves each pull request before it opens.",
 )
@@ -132,7 +149,7 @@ A language that already has convention skills needs a grill decision on what hap
 - Name the review skill `<lang>-review`, not `review-<lang>`. This guide groups skills by what they are about. A language review is about the language. The `review-` prefix stays reserved for skills that work on a review's findings, such as `review-fix` and `review-post`.
 - Put all knowledge about the language in the practices skill. The practices skill is a convention skill, so the rules above apply to it.
 - Put only the review procedure in the review skill: its steps, the tools it runs, what counts as a finding, and the report format. Where both skills cover a topic, the practices skill states the rule. The review skill names the practices reference to read. The review skill may restate a rule that decides what is a finding, such as a minimum language version. Keep that copy the same as the practices reference.
-- In the review skill, invoke the practices skill by name to read its references. Loading it gives its directory, and its reference paths resolve from there. No file the review skill reads during a review may link to or read `../<lang>-practices/`. Its tests may read the practices skill, to check that the two skills agree. The validator rejects a Markdown link in `SKILL.md` that leaves the skill directory. The validator does not check other files or plain-text paths, so check those by hand.
+- In the review skill, invoke the practices skill by name to read its references. Loading it gives its directory, and its reference paths resolve from there. No file the review skill reads during a review may link to or read `../<lang>-practices/`. The exception for [using-github's scripts](#authoring-contract) does not change that. Its tests may read the practices skill, to check that the two skills agree. The validator rejects a Markdown link in `SKILL.md` that leaves the skill directory. The validator does not check other files or plain-text paths, so check those by hand.
 - If the practices skill cannot be loaded, the review carries on with its own steps. The report lists each reference it could not read as a limit of the review.
 - Keep the practices skill's `SKILL.md` safe to load during a review. Give it a short rule list and a table saying when to read each reference. Leave out any authoring workflow, output template, or persona.
 - Every language's skills define a check suite (see [GLOSSARY.md](GLOSSARY.md)): the checks that gate every pull request, run in CI. Define it in one practices reference, with every tool version pinned. Other references and both skills link to it instead of repeating its commands. The Go skills' is `golang-practices`' [checks.md](plugins/company-skills/skills/golang-practices/references/checks.md).

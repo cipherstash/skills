@@ -1,0 +1,384 @@
+"""Tests for scripts/checkout.py through its command line, with a stand-in gh and real temporary git repositories.
+
+Run: python3 -m unittest discover -s tests (from the skill directory)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SKILL = Path(__file__).resolve().parents[1]
+SCRIPT = SKILL / "scripts" / "checkout.py"
+FAKE_GH = f"""#!{sys.executable}
+import os, sys
+root = os.path.dirname(os.path.abspath(__file__))
+path = next((a for a in sys.argv if a.startswith("repos/")), "")
+if path != "repos/o/r/pulls/7":
+    sys.exit("gh: Not Found (HTTP 404)")
+print(open(os.path.join(root, "pull.json")).read())
+"""
+
+
+class CheckoutTest(unittest.TestCase):
+    """o/r is the repository at origin, and contributor/r is a fork of it. Both are bare repositories on disk that
+    git reaches through https://github.com/ URLs."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        (self.root / "gh").write_text(FAKE_GH)
+        (self.root / "gh").chmod(0o755)
+        (self.root / "gitconfig").write_text(f'[url "{self.root}/hub/"]\n\tinsteadOf = https://github.com/\n')
+        self.env = {**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": str(self.root / "gitconfig"), "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@e.x",
+                    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@e.x"}
+        for repo in ("o/r", "contributor/r"):
+            subprocess.run(["git", "init", "-q", "--bare", "-b", "trunk", str(self.root / "hub" / f"{repo}.git")],
+                           check=True, env=self.env)
+        self.author = self.root / "author"
+        self.git("init", "-q", "-b", "trunk", str(self.author), cwd=self.root)
+        self.base = self.commit("base")
+        self.push("o/r", "HEAD:refs/heads/trunk")
+        self.clone = self.root / "clone"
+        self.git("clone", "-q", "https://github.com/o/r.git", str(self.clone), cwd=self.root)
+        self.path = self.root / "tree"
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        result = subprocess.run(["git", *args], cwd=cwd or self.clone, env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def commit(self, message: str) -> str:
+        self.git("commit", "-q", "--allow-empty", "-m", message, cwd=self.author)
+        return self.git("rev-parse", "HEAD", cwd=self.author)
+
+    def push(self, repo: str, refspec: str) -> None:
+        self.git("push", "-q", f"https://github.com/{repo}.git", refspec, cwd=self.author)
+
+    def pull(self, head_repo: str | None = "o/r", branch: str = "feat", head: str | None = None) -> str:
+        """Publish the author's HEAD as pull request 7's head, and describe it as GitHub would."""
+        sha = self.git("rev-parse", "HEAD", cwd=self.author)
+        if head_repo:
+            self.push(head_repo, f"+HEAD:refs/heads/{branch}")
+        self.push("o/r", "+HEAD:refs/pull/7/head")
+        (self.root / "pull.json").write_text(json.dumps({
+            "number": 7, "html_url": "https://github.com/o/r/pull/7", "maintainer_can_modify": True,
+            "head": {"ref": branch, "sha": head or sha, "repo": {"full_name": head_repo} if head_repo else None},
+            "base": {"ref": "trunk"}}))
+        return sha
+
+    def run_script(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], cwd=cwd or self.clone, env=self.env,
+                              capture_output=True, text=True)
+
+    def data(self, *args: str) -> dict:
+        result = self.run_script(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def assert_stops(self, result: subprocess.CompletedProcess, message: str) -> None:
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn(message, result.stderr)
+
+    def worktrees(self) -> str:
+        return self.git("worktree", "list", "--porcelain")
+
+    # Default branch and merge base
+
+    def test_default_branch_comes_from_the_remote_when_origin_head_is_unset_or_old(self) -> None:
+        self.git("remote", "set-head", "origin", "--delete")
+        self.assertEqual(self.data("default-branch"), {"branch": "trunk", "commit": self.base})
+        self.push("o/r", "HEAD:refs/heads/next")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        self.git("symbolic-ref", "HEAD", "refs/heads/next", cwd=self.root / "hub" / "o" / "r.git")
+        self.assertEqual(self.data("default-branch")["branch"], "next")
+
+    def test_merge_base_of_a_pull_request_uses_the_remote_base_branch(self) -> None:
+        self.commit("change")
+        head = self.pull("contributor/r")
+        self.assertEqual(self.data("merge-base", "7"), {"mergeBase": self.base, "base": "trunk", "baseCommit": self.base,
+                                                        "head": head})
+
+    def test_merge_base_of_a_local_commit_fetches_the_default_branch(self) -> None:
+        moved = self.commit("trunk moved")
+        self.push("o/r", "HEAD:refs/heads/trunk")
+        self.git("fetch", "-q", "origin", "trunk")
+        self.git("reset", "-q", "--hard", moved)
+        self.git("update-ref", "refs/remotes/origin/trunk", self.base)
+        self.assertEqual(self.data("merge-base", "--head", "HEAD")["mergeBase"], moved)
+
+    # Reading
+
+    def test_read_makes_a_detached_worktree_at_the_head_and_leaves_the_checkout_alone(self) -> None:
+        for head_repo in ("o/r", "contributor/r"):
+            with self.subTest(head_repo=head_repo):
+                self.commit("change")
+                head = self.pull(head_repo)
+                (self.clone / "mine.txt").write_text("uncommitted")
+                path = self.root / f"read-{head_repo.replace('/', '-')}"
+                data = self.data("read", "7", "--path", str(path))
+                self.assertEqual(data, {"path": str(path), "head": head, "created": True})
+                self.assertEqual(self.git("rev-parse", "HEAD", cwd=path), head)
+                self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=path), "HEAD")
+                self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD"), "trunk")
+                self.assertEqual(self.git("status", "--porcelain"), "?? mine.txt")
+
+    def test_read_works_after_the_fork_was_deleted(self) -> None:
+        self.commit("change")
+        head = self.pull(None)
+        self.assertEqual(self.data("read", "7", "--path", str(self.path))["head"], head)
+
+    def test_read_fetches_from_the_pull_requests_own_repository_when_origin_is_a_fork(self) -> None:
+        self.commit("change")
+        head = self.pull("contributor/r")
+        self.git("remote", "set-url", "origin", "https://github.com/contributor/r.git")
+        data = self.data("read", "https://github.com/o/r/pull/7", "--path", str(self.path))
+        self.assertEqual(data["head"], head)
+
+    def test_read_stops_when_the_head_moved_during_the_fetch(self) -> None:
+        self.commit("change")
+        self.pull(head="0" * 40)
+        before = self.worktrees()
+        self.assert_stops(self.run_script("read", "7", "--path", str(self.path)), "moved")
+        self.assertEqual(self.worktrees(), before)
+
+    # Changing
+
+    def test_change_checks_out_the_real_head_branch(self) -> None:
+        self.commit("change")
+        head = self.pull()
+        data = self.data("change", "7", "--path", str(self.path))
+        self.assertEqual(data, {"path": str(self.path), "head": head, "created": True, "branch": "feat",
+                                "branchCreated": True, "pushRemote": "origin", "pushBranch": "feat", "fork": False, "maintainerCanModify": True})
+        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.path), "feat")
+        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD"), "trunk")
+
+    def test_change_on_a_fork_gives_what_pushes_to_the_fork(self) -> None:
+        # The fork's branch has the name of origin's default branch, which must not move.
+        self.commit("change")
+        self.pull("contributor/r", branch="trunk")
+        data = self.data("change", "7", "--path", str(self.path))
+        self.assertEqual((data["branch"], data["pushRemote"], data["pushBranch"], data["fork"]),
+                         ("fork-pr/7", "https://github.com/contributor/r.git", "trunk", True))
+        self.git("commit", "-q", "--allow-empty", "-m", "fix", cwd=self.path)
+        fixed = self.git("rev-parse", "HEAD", cwd=self.path)
+        self.git("push", "-q", data["pushRemote"], f"HEAD:refs/heads/{data['pushBranch']}", cwd=self.path)
+        self.assertEqual(self.git("ls-remote", data["pushRemote"], "refs/heads/trunk").split()[0], fixed)
+        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/trunk").split()[0], self.base)
+        self.assertEqual(self.git("rev-parse", "trunk"), self.base)
+
+    def test_change_brings_an_existing_local_branch_up_to_date(self) -> None:
+        self.git("branch", "feat")
+        self.commit("change")
+        head = self.pull()
+        data = self.data("change", "7", "--path", str(self.path))
+        self.assertEqual(self.git("rev-parse", "feat"), head)
+        self.assertEqual((data["created"], data["branchCreated"]), (True, False))
+
+    def test_change_on_a_fork_is_not_stopped_by_a_local_branch_with_a_like_name(self) -> None:
+        self.git("branch", "contributor/trunk")
+        self.git("branch", "pr-7")
+        self.commit("change")
+        head = self.pull("contributor/r", branch="trunk")
+        data = self.data("change", "7", "--path", str(self.path))
+        self.assertEqual(self.git("rev-parse", "contributor/trunk"), self.base)
+        self.assertEqual(self.git("rev-parse", data["branch"]), head)
+
+    def test_change_never_moves_a_local_branch_with_commits_of_its_own(self) -> None:
+        self.git("switch", "-q", "-c", "feat")
+        self.git("commit", "-q", "--allow-empty", "-m", "unpushed")
+        mine = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "trunk")
+        self.commit("change")
+        self.pull()
+        self.assert_stops(self.run_script("change", "7", "--path", str(self.path)), "unpushed")
+        self.assertEqual(self.git("rev-parse", "feat"), mine)
+        self.assertFalse(self.path.exists())
+
+    def test_change_stops_when_another_worktree_holds_the_branch_and_names_it(self) -> None:
+        self.commit("change")
+        self.pull()
+        held = self.root / "held"
+        self.git("worktree", "add", "-q", "-b", "feat", str(held))
+        (held / "work.txt").write_text("in progress")
+        before = self.worktrees()
+        self.assert_stops(self.run_script("change", "7", "--path", str(self.path)), str(held))
+        self.assertEqual(self.worktrees(), before)
+        self.assertTrue((held / "work.txt").exists())
+
+    def test_change_names_the_worktree_that_holds_the_branch_with_unpushed_commits(self) -> None:
+        self.commit("change")
+        self.pull()
+        held = self.root / "held"
+        self.git("worktree", "add", "-q", "-b", "feat", str(held))
+        self.git("commit", "-q", "--allow-empty", "-m", "unpushed", cwd=held)
+        before = self.worktrees()
+        self.assert_stops(self.run_script("change", "7", "--path", str(self.path)), str(held))
+        self.assertEqual(self.worktrees(), before)
+
+    def test_change_stops_when_the_fork_was_deleted(self) -> None:
+        self.commit("change")
+        self.pull(None)
+        self.assert_stops(self.run_script("change", "7", "--path", str(self.path)), "deleted")
+
+    # A failure after Git made something
+
+    def install_hook(self, name: str, script: str) -> None:
+        hook = self.clone / ".git" / "hooks" / name
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\n{script}\n")
+        hook.chmod(0o755)
+
+    def test_a_failed_hook_is_a_stop_that_names_what_this_run_made(self) -> None:
+        self.commit("change")
+        self.pull()
+        self.install_hook("post-checkout", "echo hook says no >&2; exit 2")
+        for command, branch in (("read", False), ("change", True)):
+            with self.subTest(command=command):
+                path = self.root / command
+                result = self.run_script(command, "7", "--path", str(path))
+                self.assert_stops(result, "hook says no")
+                self.assertIn(f"This run created the worktree {path}", result.stderr)
+                self.assertEqual("the local branch feat" in result.stderr, branch)
+                self.assertTrue(path.is_dir())
+
+    def test_a_failed_fast_forward_is_a_stop_that_names_the_worktree(self) -> None:
+        self.git("branch", "feat")
+        self.commit("change")
+        head = self.pull()
+        # Refuse only the move of the branch, after the worktree is made.
+        self.install_hook("reference-transaction", f'if [ "$1" = prepared ] && grep -q " {head} refs/heads/feat$"; then exit 1; fi')
+        result = self.run_script("change", "7", "--path", str(self.path))
+        self.assert_stops(result, f"This run created the worktree {self.path}")
+        self.assertNotIn("the local branch feat", result.stderr)
+
+    def test_a_failure_that_made_nothing_claims_nothing(self) -> None:
+        self.commit("change")
+        self.pull()
+        (self.root / "file").write_text("")
+        result = self.run_script("read", "7", "--path", str(self.root / "file" / "tree"))
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("This run created", result.stderr)
+
+    # Cleanup, with the commands SKILL.md gives
+
+    def cleanup(self, command: str, data: dict) -> subprocess.CompletedProcess:
+        block, = [block for block in re.findall(r"```bash\n(.*?)```", (SKILL / "SKILL.md").read_text(encoding="utf-8"), re.S)
+                  if command in block]
+        for name in ("path", "pushRemote", "pushBranch", "branch"):
+            block = block.replace(f"<{name}>", data[name])
+        return subprocess.run(["sh", "-c", block], cwd=self.clone, env=self.env, capture_output=True, text=True)
+
+    def test_cleanup_removes_only_a_worktree_with_no_file_left_in_it(self) -> None:
+        self.commit("change")
+        self.pull()
+        (self.clone / ".git" / "info" / "exclude").write_text("config.local\n")
+        data = self.data("change", "7", "--path", str(self.path))
+        for name in ("config.local", "notes.txt"):
+            with self.subTest(ignored=name == "config.local"):
+                (self.path / name).write_text("theirs\n")
+                self.assertNotEqual(self.cleanup("worktree remove", data).returncode, 0)
+                self.assertEqual((self.path / name).read_text(), "theirs\n")
+                (self.path / name).unlink()
+        self.assertEqual(self.cleanup("worktree remove", data).returncode, 0)
+        self.assertFalse(self.path.exists())
+
+    def test_after_cleanup_the_author_can_rewrite_the_branch_and_a_later_change_works(self) -> None:
+        self.commit("change")
+        self.pull("contributor/r")
+        data = self.data("change", "7", "--path", str(self.path))
+        self.git("worktree", "remove", str(self.path))
+        result = self.cleanup("branch -D", data)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.git("commit", "-q", "--amend", "--allow-empty", "-m", "rewritten", cwd=self.author)
+        head = self.pull("contributor/r")
+        self.assertEqual(self.data("change", "7", "--path", str(self.path))["head"], head)
+
+    def test_cleanup_keeps_a_branch_with_a_commit_the_remote_lacks(self) -> None:
+        self.commit("change")
+        self.pull("contributor/r")
+        data = self.data("change", "7", "--path", str(self.path))
+        self.git("commit", "-q", "--allow-empty", "-m", "unpushed", cwd=self.path)
+        mine = self.git("rev-parse", "HEAD", cwd=self.path)
+        self.git("worktree", "remove", str(self.path))
+        self.assertNotEqual(self.cleanup("branch -D", data).returncode, 0)
+        self.assertEqual(self.git("rev-parse", data["branch"]), mine)
+
+    # Claude Code's proxy as origin
+
+    def test_every_step_works_where_origin_is_claude_codes_proxy(self) -> None:
+        proxy = "http://local_proxy@127.0.0.1:41729/git/"
+        with (self.root / "gitconfig").open("a") as config:
+            config.write(f"\tinsteadOf = {proxy}\n")
+        self.git("config", "remote.origin.url", f"{proxy}o/r")
+        self.commit("change")
+        head = self.pull()
+        self.assertEqual(self.data("merge-base", "7")["mergeBase"], self.base)
+        self.assertEqual(self.data("read", "7", "--path", str(self.root / "reading"))["head"], head)
+        data = self.data("change", "7", "--path", str(self.path))
+        self.assertEqual((data["pushRemote"], data["fork"]), ("origin", False))
+
+    # A path that already exists
+
+    def test_read_does_not_take_a_worktree_that_is_on_a_branch(self) -> None:
+        self.commit("change")
+        self.pull()
+        self.data("change", "7", "--path", str(self.path))
+        self.assert_stops(self.run_script("read", "7", "--path", str(self.path)), "on feat at")
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.path), "feat")
+
+    def test_an_existing_worktree_in_the_right_state_is_reported_and_left_as_it_is(self) -> None:
+        self.commit("change")
+        self.pull()
+        for command in ("read", "change"):
+            with self.subTest(command=command):
+                path = self.root / command
+                first = self.data(command, "7", "--path", str(path))
+                before = self.worktrees()
+                self.assertEqual(self.data(command, "7", "--path", str(path)), {
+                    **first, "created": False, **({"branchCreated": False} if command == "change" else {})})
+                self.assertEqual(self.worktrees(), before)
+
+    def test_an_existing_worktree_in_any_other_state_is_a_stop_and_is_left_as_it_is(self) -> None:
+        self.commit("change")
+        head = self.pull()
+        self.git("worktree", "add", "-q", "--detach", str(self.path), self.base)
+        for dirty in (False, True):
+            if dirty:
+                self.git("fetch", "-q", "origin", "refs/pull/7/head")
+                self.git("checkout", "-q", head, cwd=self.path)
+                (self.path / "work.txt").write_text("in progress")
+            before = (self.worktrees(), self.git("status", "--porcelain", cwd=self.path))
+            for command in ("read", "change"):
+                with self.subTest(command=command, dirty=dirty):
+                    self.assert_stops(self.run_script(command, "7", "--path", str(self.path)), str(self.path))
+                    self.assertEqual((self.worktrees(), self.git("status", "--porcelain", cwd=self.path)), before)
+
+    def test_a_directory_that_is_no_worktree_of_this_clone_is_a_stop(self) -> None:
+        self.commit("change")
+        self.pull()
+        self.path.mkdir()
+        (self.path / "keep.txt").write_text("mine")
+        for command in ("read", "change"):
+            self.assert_stops(self.run_script(command, "7", "--path", str(self.path)), "not a worktree")
+        self.assertEqual([p.name for p in self.path.iterdir()], ["keep.txt"])
+
+    def test_outside_a_clone_it_stops(self) -> None:
+        self.commit("change")
+        self.pull()
+        self.assert_stops(self.run_script("read", "https://github.com/o/r/pull/7", "--path", str(self.path), cwd=self.root),
+                          "not a git repository")
+
+    def test_bad_usage(self) -> None:
+        self.assertEqual(self.run_script("read", "7").returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

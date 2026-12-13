@@ -115,7 +115,7 @@ function canned(label, prompt) {
   // agent keeps every verdict it is given.
   if (label.startsWith('feedback gather')) {
     const entries = tallied(round(label)).map(([f]) => ({ id: f.id, sources: [f.key], text: 'claim ' + f.id }));
-    return { headSha: 'h' + (round(label) - 1), api: 'graphql', fetchedAt: '2026-12-10T04:05:06Z', groups: entries.length ? [{ entries }] : [], tallies: 'none', reviews: [],
+    return { headSha: 'h' + (round(label) - 1), fetchedAt: '2026-12-10T04:05:06Z', groups: entries.length ? [{ entries }] : [], tallies: 'none', reviews: [],
              decisions: [], deviations: [] };
   }
   if (label.startsWith('feedback verify')) {
@@ -350,7 +350,7 @@ def refuted_entry(id, key, *threads, evidence="the tally's words", author="alice
 
 def gathered(head, *groups):
     """The audit's gather agent's result: each group a list of entry ids, each entry from comment k<id>."""
-    return {"headSha": head, "api": "graphql", "fetchedAt": "2026-12-10T04:05:06Z", "tallies": "none", "reviews": [], "decisions": [], "deviations": [],
+    return {"headSha": head, "fetchedAt": "2026-12-10T04:05:06Z", "tallies": "none", "reviews": [], "decisions": [], "deviations": [],
             "groups": [{"entries": [{"id": id, "sources": [comment_key("k" + id)], "text": "claim " + id}
                                     for id in group]} for group in groups]}
 
@@ -2201,7 +2201,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "feedback verify r1 g1": verified(("F1", "refuted"), worktree="/w/t wo", left=True)},
                 skillsDir="/plugin/s kills")
         gather_command = re.search(r"Run `(python3 [^`]+)`", prompt(r, "feedback gather r1")).group(1)
-        self.assertEqual(shlex.split(gather_command)[1], "/plugin/s kills/review-audit/scripts/pr_feedback.py")
+        self.assertEqual(shlex.split(gather_command)[1], "/plugin/s kills/using-github/scripts/read.py")
         hint = next(t for t in texts(r) if "git worktree remove" in t and "/w/t wo" in t)
         self.assertEqual(shlex.split(re.search(r"`(git worktree remove [^`]+)`", hint).group(1))[-1], "/w/t wo")
 
@@ -2303,7 +2303,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "feedback verify r1 g1": verified(("F1", "refuted"))})
         self.assertIn(f"{SKILLS}/review-audit/references/verify-brief.md", prompt(r, "feedback verify r1 g1"))
         gather = prompt(r, "feedback gather r1")
-        self.assertIn(f"{SKILLS}/review-audit/scripts/pr_feedback.py", gather)
+        self.assertIn(f"{SKILLS}/using-github/scripts/read.py", gather)
         self.assertIn(f"{SKILLS}/review-audit/references/collate.md", gather)
         self.assertIn(f"{SKILLS}/review-audit/references/check-verdicts.md", prompt(r, "feedback check r1"))
         self.assertIn(f"{SKILLS}/review-audit/references/sections.md", prompt(r, "audit r1"))

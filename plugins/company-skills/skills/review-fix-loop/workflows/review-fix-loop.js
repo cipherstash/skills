@@ -417,7 +417,7 @@ const REVIEWS = {
 const GATHER_SCHEMA = {
   type: 'object',
   properties: {
-    headSha: STR, api: STR, fetchedAt: STR, tallies: STR, reviews: REVIEWS,
+    headSha: STR, fetchedAt: STR, tallies: STR, reviews: REVIEWS,
     groups: {
       type: 'array',
       items: {
@@ -430,7 +430,7 @@ const GATHER_SCHEMA = {
     },
     error: STR, decisions: STRS, deviations: STRS,
   },
-  required: ['headSha', 'api', 'fetchedAt', 'tallies', 'reviews', 'groups', 'decisions', 'deviations'],
+  required: ['headSha', 'fetchedAt', 'tallies', 'reviews', 'groups', 'decisions', 'deviations'],
 }
 const VERIFY_SCHEMA = {
   type: 'object',
@@ -2004,7 +2004,7 @@ ${RULES}
    **Addressed, can resolve** emptied and only the entries listed at the end of this prompt under **Refuted**,
    each with only the threads and first comment ids listed there, and with its evidence replaced by the
    "evidence" listed there, exactly: it is fixed wording and checked citations for posting. Leave every other part of the report as it is,
-   its head commit, fetched at time and api included. Run \`${MAKE_SCRATCH(pr.workTree, pr.number)}\` first.
+   its head commit and fetched at time included. Run \`${MAKE_SCRATCH(pr.workTree, pr.number)}\` first.
 2. Run \`company-skills:review-resolve\` on PR #${pr.number} with the handoff file \`${replyFile}\`, in filtered-report
    mode: the run filtered this report by trust. Ask it to reply to the refuted ones. Its reply marker
    (\`review-resolve:refuted\`) keeps a rerun of this step, or a later round, from replying twice. If review-resolve
@@ -2057,7 +2057,7 @@ for (let round = 1; !stop; round++) {
   const gather = await ask(`Gather the review feedback on pull request #${pr.number} of ${pr.repo} and split it into verify groups.
 ${RULES}
 
-1. Run \`python3 ${shellArg(SKILLS_DIR + '/review-audit/scripts/pr_feedback.py')} ${shellArg(pr.url)}\` and save its JSON to a scratch file
+1. Run \`python3 ${shellArg(SKILLS_DIR + '/using-github/scripts/read.py')} feedback ${shellArg(pr.url)}\` and save its JSON to a scratch file
    outside the working tree; the script documents its fields. If it exits non-zero, stop and return "error" with
    gh's error. Record the head commit, pr.headRefOid.
 2. So that other agents can check them out, fetch the head commit and each thread's originalCommit into this
@@ -2080,7 +2080,7 @@ ${JSON.stringify([...earlierEntries.values()], null, 2)}`}
    and return the question for a person as its "ambiguousMatch", naming both. A person decides it: no agent
    verifies the entry. Leave "ambiguousMatch" out of every other entry.
 
-Return "headSha", the full head commit (pr.headRefOid); "api", the JSON's api; "fetchedAt", the JSON's exact
+Return "headSha", the full head commit (pr.headRefOid); "fetchedAt", the JSON's exact
 fetchedAt; "tallies", the tallies of items that carry no finding; and "groups": each group's "entries" in ledger
 order. From the same fetched reviews, return "reviews" from the account ${REVIEWER}, using submitted reviews only: each review's URL,
 author login, first body line as "heading", and "reviewedCommit" from its Reviewed commit line or its fetched commit field.
@@ -2112,7 +2112,7 @@ refuted: list it under "refuted". Any other id means a failed tally, except a fa
 Write the report in the sections, and with the opening, that the Sections part of
 ${REVIEW_AUDIT_FILE('references/sections.md')} gives, and end it with the steps its Next steps part names.
 Copy the fetch time exactly into the report's "fetched at" field: ${JSON.stringify(gather.fetchedAt)}.
-Use these entries, verdicts and tallies (the JSON's api was ${JSON.stringify(gather.api)}):
+Use these entries, verdicts and tallies:
 Tallies: ${gather.tallies}
 Entries:
 ${JSON.stringify(gatheredEntries(gather), null, 2)}

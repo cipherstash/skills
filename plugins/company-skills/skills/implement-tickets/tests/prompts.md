@@ -25,6 +25,11 @@ Claude Code and Codex can select this skill for a request to implement approved 
 
 ## Expected behavior
 
+- In a session run, a GitHub read fails during Plan and succeeds on retry. Context compacts before the first branch change. The progress file already identifies the log by absolute path and start time, and the final report includes the failure and retry. With the same request in plan mode, the session opens no log and publishes no run report.
+- A build agent returns a pushed head and a deviation. The session appends the deviation before it opens the draft PR. The agent never writes the ticket run’s log.
+- Repeat an interrupted session run with matching settings. With the saved log present, later entries follow the earlier entries in that file. With it gone, the session records the loss in a new log and saves its path and start time. Repeat after the previous report was published and the session starts a new log without reporting a loss.
+- A nested fix loop retries a command and publishes its report. Its log contains the retry. The ticket log records only the loop’s outcome and report link.
+
 - With the plugin installed outside the working directory and stale scripts in the checkout, Workflow starts the staged implement-tickets script. Its Fix phase starts the staged review-fix-loop through `args.fixLoop`. Both files match the installed plugin and remain available through the last nested call. The skill removes both files and their temporary directory when the parent finishes or launch fails.
 - If either script is missing from the installed plugin, the skill stops and names the path it checked. It never searches the working directory for a copy.
 - Without the Workflow tool, as in Codex (`$implement-tickets 56`) or a cloud scheduled task whose prompt is `/company-skills:implement-tickets 56`, the skill neither stops nor stages a script. It runs the in-session path from `references/in-session.md` and ends with the same output: a draft feature PR, ticket PRs in one GitHub stack, an independent review posted on each PR, a `review-fix-loop` run per PR (its in-session rounds), and a run report.

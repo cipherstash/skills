@@ -25,4 +25,4 @@ Copying a single skill's folder out of the plugin does not work for a skill that
 
 Callers use plain-text paths for the shared scripts in `SKILL.md`. The validator rejects Markdown links in that file that point outside the skill directory.
 
-The two copies of `pr_feedback.py` become part of `read.py`, with `review-audit`'s extra fields. So does `vanta-remediate`'s `prs.py`. #415 added the includes `github-write-route.md` and `review-pr-lookup.md`. Each one goes when the last skill that uses it moves. The template build stays for the check guides.
+The two copies of `pr_feedback.py` become part of `read.py`, with `review-audit`'s extra fields, except whether a comment is hidden (ADR 0026). So does `vanta-remediate`'s `prs.py`. #415 added the includes `github-write-route.md` and `review-pr-lookup.md`. Each one goes when the last skill that uses it moves. The template build stays for the check guides.

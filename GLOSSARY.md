@@ -205,11 +205,11 @@ The way a skill ends early instead of asking. It takes no further action and rep
 _Avoid_: Pause, ask, wait
 
 **Access refusal**:
-GitHub turning down a call because the login in use lacks permission or its token has expired. A 403 can also signal a route refusal, which the skill recognizes by the error text below. The skill stops and reports GitHub's error. It never tries another route, account, or token (ADR 0026).
+GitHub turning down a call because the login in use lacks permission or its token has expired. A route refusal can also come as a 403, and its error text tells the two apart. The skill stops and reports GitHub's error. It never tries another route, account, or token (ADR 0026).
 _Avoid_: Denied, blocked (alone)
 
 **Route refusal**:
-The host reporting that a GitHub API route is unavailable in this session, for example “GitHub GraphQL is not available”. The skill follows the operation's documented fallback or stops and reports the limitation (ADR 0026).
+The host reporting that a GitHub API route is unavailable in this session, for example “GitHub GraphQL is not available”. Only the shared thread scripts meet one, and they move to the Claude Code proxy's endpoints (ADR 0026).
 _Avoid_: Access refusal, denied action
 
 **Denied action**:

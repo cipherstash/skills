@@ -166,7 +166,7 @@ class CheckoutTest(unittest.TestCase):
         self.pull("contributor/r", branch="trunk")
         data = self.data("change", "7", "--path", str(self.path))
         self.assertEqual((data["branch"], data["pushRemote"], data["pushBranch"], data["fork"]),
-                         ("pr-7/contributor/trunk", "https://github.com/contributor/r.git", "trunk", True))
+                         ("fork-pr/7", "https://github.com/contributor/r.git", "trunk", True))
         self.git("commit", "-q", "--allow-empty", "-m", "fix", cwd=self.path)
         fixed = self.git("rev-parse", "HEAD", cwd=self.path)
         self.git("push", "-q", data["pushRemote"], f"HEAD:refs/heads/{data['pushBranch']}", cwd=self.path)
@@ -182,8 +182,9 @@ class CheckoutTest(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "feat"), head)
         self.assertEqual((data["created"], data["branchCreated"]), (True, False))
 
-    def test_change_on_a_fork_never_moves_a_local_branch_named_after_the_owner(self) -> None:
+    def test_change_on_a_fork_is_not_stopped_by_a_local_branch_with_a_like_name(self) -> None:
         self.git("branch", "contributor/trunk")
+        self.git("branch", "pr-7")
         self.commit("change")
         head = self.pull("contributor/r", branch="trunk")
         data = self.data("change", "7", "--path", str(self.path))
@@ -268,19 +269,33 @@ class CheckoutTest(unittest.TestCase):
 
     # Cleanup, with the commands SKILL.md gives
 
-    def delete_branch(self, data: dict) -> subprocess.CompletedProcess:
+    def cleanup(self, command: str, data: dict) -> subprocess.CompletedProcess:
         block, = [block for block in re.findall(r"```bash\n(.*?)```", (SKILL / "SKILL.md").read_text(encoding="utf-8"), re.S)
-                  if "branch -D" in block]
-        for name in ("pushRemote", "pushBranch", "branch"):
+                  if command in block]
+        for name in ("path", "pushRemote", "pushBranch", "branch"):
             block = block.replace(f"<{name}>", data[name])
         return subprocess.run(["sh", "-c", block], cwd=self.clone, env=self.env, capture_output=True, text=True)
+
+    def test_cleanup_removes_only_a_worktree_with_no_file_left_in_it(self) -> None:
+        self.commit("change")
+        self.pull()
+        (self.clone / ".git" / "info" / "exclude").write_text("config.local\n")
+        data = self.data("change", "7", "--path", str(self.path))
+        for name in ("config.local", "notes.txt"):
+            with self.subTest(ignored=name == "config.local"):
+                (self.path / name).write_text("theirs\n")
+                self.assertNotEqual(self.cleanup("worktree remove", data).returncode, 0)
+                self.assertEqual((self.path / name).read_text(), "theirs\n")
+                (self.path / name).unlink()
+        self.assertEqual(self.cleanup("worktree remove", data).returncode, 0)
+        self.assertFalse(self.path.exists())
 
     def test_after_cleanup_the_author_can_rewrite_the_branch_and_a_later_change_works(self) -> None:
         self.commit("change")
         self.pull("contributor/r")
         data = self.data("change", "7", "--path", str(self.path))
         self.git("worktree", "remove", str(self.path))
-        result = self.delete_branch(data)
+        result = self.cleanup("branch -D", data)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.git("commit", "-q", "--amend", "--allow-empty", "-m", "rewritten", cwd=self.author)
         head = self.pull("contributor/r")
@@ -293,7 +308,7 @@ class CheckoutTest(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", "unpushed", cwd=self.path)
         mine = self.git("rev-parse", "HEAD", cwd=self.path)
         self.git("worktree", "remove", str(self.path))
-        self.assertNotEqual(self.delete_branch(data).returncode, 0)
+        self.assertNotEqual(self.cleanup("branch -D", data).returncode, 0)
         self.assertEqual(self.git("rev-parse", data["branch"]), mine)
 
     # A path that already exists

@@ -115,7 +115,7 @@ function canned(label, prompt) {
   // agent keeps every verdict it is given.
   if (label.startsWith('feedback gather')) {
     const entries = tallied(round(label)).map(([f]) => ({ id: f.id, sources: [f.key], text: 'claim ' + f.id }));
-    return { headSha: 'h' + (round(label) - 1), api: 'graphql', fetchedAt: '2026-12-10T04:05:06Z', groups: entries.length ? [{ entries }] : [], tallies: 'none', reviews: [],
+    return { headSha: 'h' + (round(label) - 1), fetchedAt: '2026-12-10T04:05:06Z', groups: entries.length ? [{ entries }] : [], tallies: 'none', reviews: [],
              decisions: [], deviations: [] };
   }
   if (label.startsWith('feedback verify')) {
@@ -330,7 +330,7 @@ def audit(head, *unresolved, ci="passed", failing=None, addressed=(), needs_deci
 
 def gathered(head, *groups):
     """The audit's gather agent's result: each group a list of entry ids, each entry from comment k<id>."""
-    return {"headSha": head, "api": "graphql", "fetchedAt": "2026-12-10T04:05:06Z", "tallies": "none", "reviews": [], "decisions": [], "deviations": [],
+    return {"headSha": head, "fetchedAt": "2026-12-10T04:05:06Z", "tallies": "none", "reviews": [], "decisions": [], "deviations": [],
             "groups": [{"entries": [{"id": id, "sources": [comment_key("k" + id)], "text": "claim " + id}
                                     for id in group]} for group in groups]}
 

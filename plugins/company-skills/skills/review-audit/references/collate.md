@@ -6,7 +6,7 @@ Read this for step 3 of review-audit, which builds the ledger from the JSON that
 
 Build one ledger of findings from the JSON:
 
-- In scope: unresolved threads, review bodies, conversation comments. A thread whose `resolved` is null had no resolution reported (the REST fallback); audit it as unresolved. Tally, without entering, resolved threads and minimized comments.
+- In scope: unresolved threads, review bodies, conversation comments. Tally, without entering, resolved threads.
 - One item can carry several findings — a bot review body listing nitpicks, a comment with numbered points: split them. Items carrying none — approvals, praise, answered questions, walkthroughs and summaries, CI or bot status — are tallied by kind.
 - Each entry: an id, source URLs, every source thread's id exactly as the JSON gives it, each source's author (with its `permission` and `bot` from the JSON's `authors`, when the fetch read them), where the reviewer looked, the claim, the replies that bear on it (the author's "fixed in abc123", "won't fix", a reviewer's follow-up), and severity normalised to critical/major/minor — P0, blocker, or critical → critical; P1, major, or high → major; P2 and below, minor, nit, or nitpick → minor; unstated → minor — with the original wording kept.
 - Where the reviewer looked: for a thread, `path:line`, or `originalLine` at `originalCommit` once outdated (`line` is null); a `FILE` subject has no line; `side: LEFT` is a line the PR deleted, read in the base. For a review body, the review's `commit`. A conversation comment has none.

@@ -19,6 +19,14 @@ REMOTE_RE = re.compile(
     r"^(?:(?P<scheme>https?|ssh|git)://(?:[^@/]+@)?(?P<host>[^/:]+)(?::\d+)?/|(?:[^@/:]+@)?(?P<scp>[^/:]+):)"
     r"(?P<owner>[^/]+)/(?P<name>[^/]+?)(?:\.git)?/?$")
 GRAPHQL_REFUSED = "GraphQL is not available"
+THREADS = """query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    reviewThreads(first: 100, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id isResolved resolvedBy { login } comments(first: 1) { nodes { databaseId } } }
+    }
+  } }
+}"""
 # A gateway or network failure, which a second try can get past. A refusal or a missing page is not one.
 TEMPORARY_RE = re.compile(
     r"HTTP 5\d\d|error connecting to|dial tcp|no such host|i/o timeout|TLS handshake|context deadline exceeded"
@@ -175,3 +183,36 @@ def read_pull(target: str) -> tuple[Pull, dict]:
     if not isinstance(node, dict) or "head" not in node:
         raise GhError(f"GitHub returned no pull request for {asked.path}")
     return pull_from_url(node.get("html_url")), node
+
+
+def group_threads(comments: list[dict]) -> dict[int, list[dict]]:
+    """A pull request's inline comments over REST, as threads. A thread's id is the REST id of its first comment."""
+    by_id = {c["id"]: c for c in comments}
+
+    def root(comment: dict) -> int:
+        while comment.get("in_reply_to_id") in by_id:
+            comment = by_id[comment["in_reply_to_id"]]
+        return comment.get("in_reply_to_id") or comment["id"]
+
+    groups: dict[int, list[dict]] = {}
+    for comment in sorted(comments, key=lambda c: c["id"]):
+        groups.setdefault(root(comment), []).append(comment)
+    return {group[0]["id"]: group for group in groups.values()}
+
+
+def graphql_threads(pull: Pull) -> dict[int, dict]:
+    """Every review thread's GraphQL node, by thread id. Raises GraphQLRefused where the host refuses GraphQL."""
+    threads: dict[int, dict] = {}
+    cursor = None
+    while True:
+        answer = graphql(pull.repo.host, THREADS, owner=pull.repo.owner, name=pull.repo.name, number=pull.number,
+                         cursor=cursor)
+        try:
+            page = answer["data"]["repository"]["pullRequest"]["reviewThreads"]
+            threads.update({node["comments"]["nodes"][0]["databaseId"]: node
+                            for node in page["nodes"] if node["comments"]["nodes"]})
+            more, cursor = page["pageInfo"]["hasNextPage"], page["pageInfo"]["endCursor"]
+        except (KeyError, TypeError) as exc:
+            raise GhError("unexpected GraphQL response for the review threads") from exc
+        if not more:
+            return threads

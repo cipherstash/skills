@@ -403,7 +403,7 @@ const REVIEWS = {
 const GATHER_SCHEMA = {
   type: 'object',
   properties: {
-    headSha: STR, api: STR, fetchedAt: STR, tallies: STR, reviews: REVIEWS,
+    headSha: STR, fetchedAt: STR, tallies: STR, reviews: REVIEWS,
     groups: {
       type: 'array',
       items: {
@@ -416,7 +416,7 @@ const GATHER_SCHEMA = {
     },
     error: STR, decisions: STRS, deviations: STRS,
   },
-  required: ['headSha', 'api', 'fetchedAt', 'tallies', 'reviews', 'groups', 'decisions', 'deviations'],
+  required: ['headSha', 'fetchedAt', 'tallies', 'reviews', 'groups', 'decisions', 'deviations'],
 }
 const VERIFY_SCHEMA = {
   type: 'object',
@@ -1793,7 +1793,7 @@ ${RULES}
    run last saw it). Then group its entries as the Group section of that file says. Verify nothing: other agents
    verify each group. ${ONE_JOB}
 
-Return "headSha", the full head commit (pr.headRefOid); "api", the JSON's api; "fetchedAt", the JSON's exact
+Return "headSha", the full head commit (pr.headRefOid); "fetchedAt", the JSON's exact
 fetchedAt; "tallies", the tallies of items that carry no finding; and "groups": each group's "entries" in ledger
 order. From the same fetched reviews, return "reviews" from the account ${REVIEWER}, using submitted reviews only: each review's URL,
 author login, first body line as "heading", and "reviewedCommit" from its Reviewed commit line or its fetched commit field.
@@ -1825,7 +1825,7 @@ refuted. Any other id means a failed tally, except a failing check you add. ${ON
 Write the report in the sections, and with the opening, that the Sections part of
 ${REVIEW_AUDIT_FILE('references/sections.md')} gives, and end it with the steps its Next steps part names.
 Copy the fetch time exactly into the report's "fetched at" field: ${JSON.stringify(gather.fetchedAt)}.
-Use these entries, verdicts and tallies (the JSON's api was ${JSON.stringify(gather.api)}):
+Use these entries, verdicts and tallies:
 Tallies: ${gather.tallies}
 Entries:
 ${JSON.stringify(gather.groups.flatMap(g => g.entries || []), null, 2)}

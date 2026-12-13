@@ -15,7 +15,7 @@ Give each entry's source authors, with the permission the fetch read for each wh
 
 When the fetch read permissions, end the sections with **Unverified authors**: each login in the JSON's `unverified`, gh's error for it, and the ids of the entries it wrote a source of. Say none when the list is empty. A caller decides trust from these, so never leave an unread author out or report it as having no access.
 
-Start with the PR URL, the head commit audited as the full `pr.headRefOid`, not a short sha, the fetch time as the JSON's `fetchedAt`, labelled "fetched at", and the JSON's `api`, since the thread ids depend on it. Then the tallies from collating.
+Start with the PR URL, the head commit audited as the full `pr.headRefOid`, not a short sha, and the fetch time as the JSON's `fetchedAt`, labelled "fetched at". Then the tallies from collating.
 
 ## Next steps
 

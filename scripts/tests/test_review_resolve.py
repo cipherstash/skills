@@ -65,15 +65,14 @@ class ReviewResolveTest(unittest.TestCase):
         self.assertIn("nobody present", cases)
         self.assertNotRegex(cases, r"(?i)waits? for|asks? (the user|for)")
 
-    def test_every_script_run_passes_the_reports_head_and_api(self):
-        # The thread ids only work on the API that produced them (F1 on PR #209).
+    def test_every_script_run_passes_the_reports_head_and_no_route(self):
         skill = (RESOLVE / "SKILL.md").read_text(encoding="utf-8")
         runs = re.findall(r"`python3 [^`]*resolve_threads\.py[^`]*`", skill)
         self.assertEqual(len(runs), 2, runs)
         for run in runs:
             with self.subTest(run=run):
                 self.assertIn("--head", run)
-                self.assertIn("--api", run)
+                self.assertNotIn("--api", run)
 
     def test_every_script_run_passes_the_audits_fetch_time(self):
         # Ticket #384: a reply posted after the audit read a thread keeps the thread open.

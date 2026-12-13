@@ -18,8 +18,8 @@ read            {path, head, created}. Fetches refs/pull/<n>/head from the pull 
                 pull request works, even after the fork is deleted.
 change          {path, head, created, branch, branchCreated, pushRemote, pushBranch, fork, maintainerCanModify}.
                 Publish with `git push <pushRemote> HEAD:refs/heads/<pushBranch>`. branch is the local branch: the head
-                branch's own name, or pr-<number>/<owner>/<name> for a fork, whose branch can share a name with one of
-                the person's own. A local branch that already exists is brought forward to the head, and branchCreated
+                branch's own name, or fork-pr/<number> for a fork, whose branch can share a name with one of the
+                person's own. A local branch that already exists is brought forward to the head, and branchCreated
                 is false. One with commits the head lacks is a stop.
 
 The caller chooses --path, and the script assumes nothing about who owns it. When DIR does not exist, the script
@@ -180,7 +180,7 @@ def change(args: argparse.Namespace) -> dict:
         raise ValueError("the fork this pull request came from was deleted, so there is no head branch to change")
     head_repo = Repo(pull.repo.host, *full_name.split("/"))
     fork = not head_repo.same(pull.repo)
-    branch = f"pr-{pull.number}/{head_repo.owner}/{name}" if fork else name
+    branch = f"fork-pr/{pull.number}" if fork else name
     remote = remote_for(head_repo)
     fetched = fetch(remote, f"refs/heads/{name}")
     if fetched != head:

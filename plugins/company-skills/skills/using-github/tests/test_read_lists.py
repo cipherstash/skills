@@ -14,8 +14,8 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "read.py"
-# state.json: rest maps a path to its object or its list of pages; graphql maps a connection to its list of pages;
-# fail is {at: "<path or connection>:<page>", error, times}. As gh does, pages read before a failure are printed.
+# state.json: rest maps a path to its object or its list of pages; threads is GraphQL's pages of review threads;
+# fail is {at: "<path, or reviewThreads>:<page>", error, times}. As gh does, pages read before a failure are printed.
 FAKE_GH = f"""#!{sys.executable}
 import json, os, sys
 args = sys.argv[1:]
@@ -35,15 +35,11 @@ def fail_at(where):
 if args[:2] == ["api", "graphql"]:
     if state.get("refuse"):
         sys.exit("gh: GitHub GraphQL is not available from Claude Code sessions (HTTP 403)")
-    query = next(a for a in args if a.startswith("query="))
     cursor = int(next((a[7:] for a in args if a.startswith("cursor=")), 1))
-    name = ("replies" if "node(id:" in query else "reviewThreads" if "reviewThreads(" in query
-            else "reviews" if "reviews(" in query else "comments")
-    fail_at(f"{{name}}:{{cursor}}")
-    pages = state["graphql"].get(name) or [[]]
-    conn = {{"nodes": pages[cursor - 1], "pageInfo": {{"hasNextPage": cursor < len(pages), "endCursor": str(cursor + 1)}}}}
-    print(json.dumps({{"data": {{"node": {{"comments": conn}}}} if name == "replies"
-                      else {{"repository": {{"pullRequest": {{name: conn}}}}}}}}))
+    fail_at(f"reviewThreads:{{cursor}}")
+    pages = state["threads"]
+    print(json.dumps({{"data": {{"repository": {{"pullRequest": {{"reviewThreads": {{"nodes": pages[cursor - 1],
+        "pageInfo": {{"hasNextPage": cursor < len(pages), "endCursor": str(cursor + 1)}}}}}}}}}}}}))
     sys.exit()
 assert args[args.index("--method") + 1] == "GET", args
 path = next(a for a in args if a.startswith("repos/")).partition("?")[0]
@@ -88,18 +84,6 @@ def run(number, total=2):
             "started_at": WHEN, "completed_at": WHEN}]}
 
 
-def node(number):
-    return {"databaseId": number, "author": {"login": "alice", "__typename": "User"}, "body": "hi", "url": f"u{number}",
-            "createdAt": WHEN, "submittedAt": WHEN, "isMinimized": False, "state": "COMMENTED", "commit": {"oid": "abc123"},
-            "originalCommit": {"oid": "abc000"}, "diffHunk": "@@", "pullRequestReview": {"state": "COMMENTED"}}
-
-
-def thread(number, more=False):
-    return {"id": f"T{number}", "path": "a.py", "line": 5, "originalLine": 5, "startLine": None, "diffSide": "RIGHT",
-            "subjectType": "LINE", "isResolved": False, "isOutdated": False, "resolvedBy": None,
-            "comments": {"nodes": [node(number)], "pageInfo": {"hasNextPage": more, "endCursor": "1"}}}
-
-
 REST = {
     PR: {"number": 7, "html_url": "https://github.com/o/r/pull/7", "title": "T", "body": "why", "user": USER,
          "state": "closed", "merged_at": WHEN, "draft": False,
@@ -110,8 +94,7 @@ REST = {
     CHECKS: [run(31), run(32)],
     CCR: [{"review_threads": []}, {"review_threads": [{"is_resolved": True, "comments": [{"id": 11}]}]}],
 }
-GRAPHQL = {"reviewThreads": [[thread(1, more=True)], [thread(2)]], "replies": [[node(101)], [node(102)]],
-           "reviews": [[node(41)], [node(42)]], "comments": [[node(51)], [node(52)]]}
+THREADS = [[], [{"id": "T11", "isResolved": True, "resolvedBy": None, "comments": {"nodes": [{"databaseId": 11}]}}]]
 
 
 class ReadListsTest(unittest.TestCase):
@@ -131,7 +114,7 @@ class ReadListsTest(unittest.TestCase):
     def read(self, *args: str, rest: dict | None = None, **state) -> subprocess.CompletedProcess:
         (self.root / "failures").unlink(missing_ok=True)
         (self.root / "log").write_text("")
-        (self.root / "state.json").write_text(json.dumps({"rest": {**REST, **(rest or {})}, "graphql": GRAPHQL, **state}))
+        (self.root / "state.json").write_text(json.dumps({"rest": {**REST, **(rest or {})}, "threads": THREADS, **state}))
         return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, cwd=self.clone,
                               env={**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}"})
 
@@ -172,23 +155,20 @@ class ReadListsTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertIn("1 of 5", result.stderr)
 
-    def test_feedback_over_graphql_reaches_the_last_page_of_every_list(self) -> None:
-        data = self.data("feedback", "7")
-        self.assertEqual([[c["id"] for c in t["comments"]] for t in data["threads"]], [[1, 101, 102], [2]])
-        self.assertEqual([r["id"] for r in data["reviews"]], [41, 42])
-        self.assertEqual([c["id"] for c in data["comments"]], [51, 52])
-
-    def test_feedback_over_rest_reaches_the_last_page_of_every_list(self) -> None:
-        data = self.data("feedback", "7", refuse=True)
-        self.assertEqual([([c["id"] for c in t["comments"]], t["resolved"]) for t in data["threads"]], [([11, 12], True)])
-        self.assertEqual([r["id"] for r in data["reviews"]], [1])
-        self.assertEqual([c["id"] for c in data["comments"]], [21, 22])
+    def test_feedback_reaches_the_last_page_of_every_list(self) -> None:
+        for refuse in (False, True):
+            with self.subTest(graphql_refused=refuse):
+                data = self.data("feedback", "7", refuse=refuse)
+                self.assertEqual([([c["id"] for c in t["comments"]], t["resolved"]) for t in data["threads"]],
+                                 [([11, 12], True)])
+                self.assertEqual([r["id"] for r in data["reviews"]], [1])
+                self.assertEqual([c["id"] for c in data["comments"]], [21, 22])
 
     def test_a_failure_part_way_prints_no_result(self) -> None:
         reads = [("reviews", f"{PR}/reviews", {}), ("comments", f"{PR}/comments", {}), ("comments", TALK, {}),
                  ("checks", CHECKS, {})]
-        reads += [("feedback", name, {}) for name in GRAPHQL]
-        reads += [("feedback", path, {"refuse": True}) for path in (f"{PR}/reviews", f"{PR}/comments", TALK, CCR)]
+        reads += [("feedback", where, {}) for where in (f"{PR}/reviews", f"{PR}/comments", TALK, "reviewThreads")]
+        reads += [("feedback", CCR, {"refuse": True})]
         for command, where, state in reads:
             for error in ("Bad Gateway (HTTP 502)", "Resource not accessible by integration (HTTP 403)"):
                 with self.subTest(command=command, where=where, error=error):

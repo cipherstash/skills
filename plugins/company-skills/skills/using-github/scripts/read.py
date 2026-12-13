@@ -30,23 +30,18 @@ comments  {pr, conversation, inline}. An inline comment also has path, line, ori
 checks    {pr, commit, checkRuns}. A check run is {id, name, status, conclusion, app, url, startedAt, completedAt}.
           It covers check runs alone, not the older commit statuses.
 
-pr, reviews, comments and checks use REST. feedback reads over GraphQL, because REST gives no thread resolution and
-no minimized reviews. Where GraphQL is refused, as Claude Code cloud sessions and scheduled tasks do, it reads over
-REST, with the proxy's route pulls/<n>/ccr/review_threads for thread resolution.
+Everything comes from REST except whether a review thread is resolved, which REST does not give. For that, feedback
+tries GraphQL, and where the host refuses it, as Claude Code cloud sessions and routines do, the endpoint that Claude
+Code's GitHub proxy adds. The output is the same either way. When neither gives every thread's state, it fails.
 
 feedback writes:
   fetchedAt when the fetch started, in UTC on this machine's clock, to the
             second (2026-12-10T04:05:06Z): a comment created after it may
             be one this fetch did not read
-  api       "graphql", or "rest" after the fallback; it decides how a
-            thread is resolved (see id)
   pr        as under pr, without body
-  threads   inline review threads: id (for resolving: under graphql the
-            thread's node id, for the resolveReviewThread mutation; under
-            rest the first comment's REST id, for POST
-            pulls/<n>/ccr/comments/<id>/resolve),
-            path, line (null once outdated), originalLine and
-            originalCommit (where the first comment was written), startLine,
+  threads   inline review threads: id (the REST id of the thread's first
+            comment, which resolve_threads.py takes), path, line (null once
+            outdated), originalLine and originalCommit (where the first comment was written), startLine,
             side (RIGHT: the PR's version; LEFT: a line the PR deleted, in
             the base), subject (LINE, or FILE for a whole-file comment with
             no line), diffHunk (the diff the first comment was written on,
@@ -54,9 +49,8 @@ feedback writes:
             outdated, truncated (always false, since every comment is read),
             comments
   reviews   submitted reviews with a non-empty body: id, author, bot,
-            state, body, url, submittedAt, commit, minimized
-  comments  conversation comments: id, author, bot, body, url, createdAt,
-            minimized
+            state, body, url, submittedAt, commit
+  comments  conversation comments: id, author, bot, body, url, createdAt
   pendingReview  true when the viewer has an unsubmitted review; its
             body and comments are excluded everywhere above
 
@@ -65,14 +59,14 @@ With --permissions, also:
             read or none, from REST repos/<owner>/<name>/collaborators/
             <login>/permission; a 404 is none; null when the lookup
             failed), bot, and error (gh's error for a failed lookup, or
-            null). A GitHub App (bot) is never looked up and has none,
-            since under graphql its login has no [bot] suffix and could
-            name a user account. A deleted account ("ghost") is left out.
+            null). A GitHub App (bot) is not a collaborator, so it is
+            never looked up and has none. A deleted account ("ghost") is
+            left out.
   unverified the logins whose permission is null
 
 Each thread comment carries id (REST id, for replies), author, bot (true
-for a GitHub App account), body, url, createdAt, minimized. A deleted
-account appears as author "ghost". minimized is null over REST.
+for a GitHub App account), body, url, createdAt. A deleted account
+appears as author "ghost".
 """
 
 from __future__ import annotations
@@ -87,83 +81,13 @@ from urllib.parse import quote, urlencode
 
 sys.dont_write_bytecode = True  # The installed plugin's directory is not this script's to write in.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _github import (GhError, GraphQLRefused, Pull, Repo, get, get_list, get_pages, graphql, origin,  # noqa: E402
-                     read_pull)
-
-COMMENT = "databaseId author { login __typename } body url createdAt isMinimized"
-THREAD_COMMENT = f"{COMMENT} originalCommit {{ oid }} diffHunk pullRequestReview {{ state }}"
-THREAD_REPLIES = f"""query($id: ID!, $cursor: String) {{ node(id: $id) {{ ... on PullRequestReviewThread {{
-  comments(first: 100, after: $cursor) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ {THREAD_COMMENT} }} }}
-}} }} }}"""
-QUERIES = {
-    "reviewThreads": f"""query($owner: String!, $name: String!, $number: Int!, $cursor: String) {{
-  repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{
-    reviewThreads(first: 50, after: $cursor) {{
-      pageInfo {{ hasNextPage endCursor }}
-      nodes {{
-        id path line originalLine startLine diffSide subjectType isResolved isOutdated resolvedBy {{ login }}
-        comments(first: 100) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ {THREAD_COMMENT} }} }}
-      }}
-    }}
-  }} }}
-}}""",
-    "reviews": """query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    reviews(first: 100, after: $cursor) {
-      pageInfo { hasNextPage endCursor }
-      nodes { databaseId author { login __typename } state body url submittedAt isMinimized commit { oid } }
-    }
-  } }
-}""",
-    "comments": f"""query($owner: String!, $name: String!, $number: Int!, $cursor: String) {{
-  repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{
-    comments(first: 100, after: $cursor) {{
-      pageInfo {{ hasNextPage endCursor }}
-      nodes {{ {COMMENT} }}
-    }}
-  }} }}
-}}""",
-}
-
-
-def paged(pull: Pull, connection: str) -> list[dict]:
-    """Every node of one of the pull request's GraphQL connections."""
-    nodes: list[dict] = []
-    cursor = None
-    while True:
-        answer = graphql(pull.repo.host, QUERIES[connection], owner=pull.repo.owner, name=pull.repo.name,
-                         number=pull.number, cursor=cursor)
-        try:
-            page = answer["data"]["repository"]["pullRequest"][connection]
-            nodes += page["nodes"]
-            more, cursor = page["pageInfo"]["hasNextPage"], page["pageInfo"]["endCursor"]
-        except (KeyError, TypeError) as exc:
-            raise GhError(f"unexpected GraphQL response for {connection}") from exc
-        if not more:
-            return nodes
-
-
-def complete(pull: Pull, node: dict) -> dict:
-    """A review thread with every comment, past the 100 that came with it."""
-    comments = list(node["comments"]["nodes"])
-    info = node["comments"]["pageInfo"]
-    while info["hasNextPage"]:
-        answer = graphql(pull.repo.host, THREAD_REPLIES, id=node["id"], cursor=info["endCursor"])
-        try:
-            page = answer["data"]["node"]["comments"]
-            comments += page["nodes"]
-            info = page["pageInfo"]
-        except (KeyError, TypeError) as exc:
-            raise GhError(f"unexpected GraphQL response for the comments of thread {node['id']}") from exc
-    return {**node, "comments": {"nodes": comments}}
+from _github import (GhError, GraphQLRefused, Pull, Repo, get, get_list, get_pages, graphql_threads,  # noqa: E402
+                     group_threads, origin, read_pull)
 
 
 def is_bot(actor: dict | None) -> bool:
-    """True for a GitHub App account: GraphQL's Bot type, REST's type Bot, or a [bot] login."""
-    if not actor:
-        return False
-    return (actor.get("__typename") == "Bot" or actor.get("type") == "Bot"
-            or str(actor.get("login", "")).endswith("[bot]"))
+    """True for a GitHub App account: type Bot, or a [bot] login."""
+    return bool(actor) and (actor.get("type") == "Bot" or str(actor.get("login", "")).endswith("[bot]"))
 
 
 def login(actor: dict | None) -> str:
@@ -174,65 +98,17 @@ def pending(review: dict | None) -> bool:
     return bool(review) and review.get("state") == "PENDING"
 
 
-def comment(node: dict) -> dict:
-    return {
-        "id": node["databaseId"],
-        "author": login(node["author"]),
-        "bot": is_bot(node["author"]),
-        "body": node["body"],
-        "url": node["url"],
-        "createdAt": node["createdAt"],
-        "minimized": node["isMinimized"],
-    }
-
-
-def thread(node: dict) -> dict:
-    comments = node["comments"]
-    first = comments["nodes"][0] if comments["nodes"] else None
-    submitted = [c for c in comments["nodes"] if not pending(c.get("pullRequestReview"))]
-    return {
-        "id": node["id"],
-        "path": node["path"],
-        "line": node["line"],
-        "originalLine": node["originalLine"],
-        "startLine": node["startLine"],
-        "side": node["diffSide"],
-        "subject": node["subjectType"],
-        "diffHunk": first["diffHunk"] if first else None,
-        "resolved": node["isResolved"],
-        "resolvedBy": login(node["resolvedBy"]) if node["resolvedBy"] else None,
-        "outdated": node["isOutdated"],
-        "originalCommit": first["originalCommit"]["oid"] if first and first["originalCommit"] else None,
-        "truncated": False,
-        "comments": [comment(c) for c in submitted],
-    }
-
-
-def review(node: dict) -> dict:
-    return {
-        "id": node["databaseId"],
-        "author": login(node["author"]),
-        "bot": is_bot(node["author"]),
-        "state": node["state"],
-        "body": node["body"],
-        "url": node["url"],
-        "submittedAt": node["submittedAt"],
-        "commit": node["commit"]["oid"] if node["commit"] else None,
-        "minimized": node["isMinimized"],
-    }
-
-
 def first_key(obj: dict, *keys: str):
     return next((obj[k] for k in keys if k in obj), None)
 
 
 def ccr_resolution(data) -> dict[int, tuple[bool, str | None]]:
-    """Map every comment id the CCR review_threads response names to its
-    thread's (resolved, resolvedBy)."""
+    """Map every comment id the proxy's review_threads response names to its thread's (resolved, resolvedBy). Nothing
+    documents that response, so this takes the likely field names. feedback fails on a thread it does not find."""
     if isinstance(data, dict):
         data = first_key(data, "review_threads", "reviewThreads", "threads", "nodes") or []
     if not isinstance(data, list):
-        raise GhError("unexpected CCR review_threads response")
+        raise GhError("unexpected response from the proxy's review_threads endpoint")
     status: dict[int, tuple[bool, str | None]] = {}
     for t in data:
         resolved = first_key(t, "is_resolved", "isResolved", "resolved")
@@ -252,7 +128,7 @@ def ccr_resolution(data) -> dict[int, tuple[bool, str | None]]:
     return status
 
 
-def rest_comment(node: dict) -> dict:
+def comment(node: dict) -> dict:
     return {
         "id": node["id"],
         "author": login(node.get("user")),
@@ -260,55 +136,51 @@ def rest_comment(node: dict) -> dict:
         "body": node.get("body") or "",
         "url": node.get("html_url"),
         "createdAt": node.get("created_at"),
-        "minimized": None,
     }
 
 
-def rest_threads(pull: Pull, pending_ids: set[int]) -> list[dict]:
-    raw = [c for c in get_list(pull.repo.host, f"{pull.path}/comments")
-           if c.get("pull_request_review_id") not in pending_ids]
-    status: dict[int, tuple[bool, str | None]] = {}
-    for page in get_pages(pull.repo.host, f"{pull.path}/ccr/review_threads"):
-        status.update(ccr_resolution(page))
-    by_id = {c["id"]: c for c in raw}
-
-    def root(c: dict) -> int:
-        seen = set()
-        while c.get("in_reply_to_id") in by_id and c["id"] not in seen:
-            seen.add(c["id"])
-            c = by_id[c["in_reply_to_id"]]
-        return c.get("in_reply_to_id") or c["id"]
-
-    groups: dict[int, list[dict]] = {}
-    for c in raw:
-        groups.setdefault(root(c), []).append(c)
-    threads = []
-    for root_id, comments in groups.items():
-        comments.sort(key=lambda c: (c.get("created_at") or "", c["id"]))
-        first = by_id.get(root_id, comments[0])
-        subject = (first.get("subject_type") or "line").upper()
-        resolved, by = next((status[c["id"]] for c in [first, *comments] if c["id"] in status),
-                            (None, None))
-        threads.append({
-            "id": root_id,
-            "path": first.get("path"),
-            "line": first.get("line"),
-            "originalLine": first.get("original_line"),
-            "startLine": first.get("start_line"),
-            "side": first.get("side"),
-            "subject": subject,
-            "diffHunk": first.get("diff_hunk"),
-            "resolved": resolved,
-            "resolvedBy": by if resolved else None,
-            "outdated": first.get("line") is None and subject != "FILE",
-            "originalCommit": first.get("original_commit_id"),
-            "truncated": False,
-            "comments": [rest_comment(c) for c in comments],
-        })
-    return threads
+def thread_states(pull: Pull) -> dict[int, tuple[bool, str | None]]:
+    """Each review thread's (resolved, resolvedBy), by the id of a comment in it."""
+    try:
+        return {key: (node["isResolved"], login(node["resolvedBy"]) if node["resolvedBy"] else None)
+                for key, node in graphql_threads(pull).items()}
+    except GraphQLRefused:
+        states: dict[int, tuple[bool, str | None]] = {}
+        try:
+            for page in get_pages(pull.repo.host, f"{pull.path}/ccr/review_threads"):
+                states.update(ccr_resolution(page))
+        except GhError as exc:
+            raise GhError("cannot read whether the review threads are resolved. GraphQL is refused here, and the "
+                          f"endpoint that Claude Code's GitHub proxy adds failed: {exc}") from exc
+        return states
 
 
-def rest_review(node: dict) -> dict:
+def thread(thread_id: int, comments: list[dict], states: dict[int, tuple[bool, str | None]]) -> dict:
+    first = comments[0]
+    subject = (first.get("subject_type") or "line").upper()
+    state = next((states[c["id"]] for c in comments if c["id"] in states), None)
+    if state is None:
+        raise GhError(f"GitHub did not say whether the review thread {first.get('html_url')} is resolved")
+    resolved, by = state
+    return {
+        "id": thread_id,
+        "path": first.get("path"),
+        "line": first.get("line"),
+        "originalLine": first.get("original_line"),
+        "startLine": first.get("start_line"),
+        "side": first.get("side"),
+        "subject": subject,
+        "diffHunk": first.get("diff_hunk"),
+        "resolved": resolved,
+        "resolvedBy": by if resolved else None,
+        "outdated": first.get("line") is None and subject != "FILE",
+        "originalCommit": first.get("original_commit_id"),
+        "truncated": False,
+        "comments": [comment(c) for c in comments],
+    }
+
+
+def review(node: dict) -> dict:
     return {
         "id": node["id"],
         "author": login(node.get("user")),
@@ -318,7 +190,6 @@ def rest_review(node: dict) -> dict:
         "url": node.get("html_url"),
         "submittedAt": node.get("submitted_at"),
         "commit": node.get("commit_id"),
-        "minimized": None,
     }
 
 
@@ -349,9 +220,8 @@ def pr_record(node: dict) -> dict:
 
 def permission(repo: Repo, login: str, bot: bool) -> dict:
     """One author's permission, as GitHub's collaborator permission API gives it. A 404 means no
-    access. A lookup that fails has permission None and the error. A GitHub App is not a collaborator
-    and is never looked up: GraphQL drops its [bot] suffix, so the lookup could read a user account of
-    the same name."""
+    access. A lookup that fails has permission None and the error. A GitHub App is not a collaborator,
+    so it is never looked up."""
     if bot:
         return {"permission": "none", "bot": True, "error": None}
     try:
@@ -372,30 +242,13 @@ def submitted(pull: Pull) -> tuple[list[dict], set[int]]:
 
 
 def conversation(pull: Pull) -> list[dict]:
-    return [rest_comment(n) for n in get_list(pull.repo.host, f"{pull.repo.path}/issues/{pull.number}/comments")]
+    return [comment(n) for n in get_list(pull.repo.host, f"{pull.repo.path}/issues/{pull.number}/comments")]
 
 
-def feedback_rest(pull: Pull) -> dict:
-    reviews, pending_ids = submitted(pull)
-    return {
-        "api": "rest",
-        "threads": rest_threads(pull, pending_ids),
-        "reviews": [rest_review(n) for n in reviews if (n.get("body") or "").strip()],
-        "pendingReview": bool(pending_ids),
-        "comments": conversation(pull),
-    }
-
-
-def feedback_graphql(pull: Pull) -> dict:
-    reviews = paged(pull, "reviews")
-    threads = [thread(complete(pull, n)) for n in paged(pull, "reviewThreads")]
-    return {
-        "api": "graphql",
-        "threads": [t for t in threads if t["comments"]],
-        "reviews": [review(n) for n in reviews if n["body"].strip() and not pending(n)],
-        "pendingReview": any(pending(n) for n in reviews),
-        "comments": [comment(n) for n in paged(pull, "comments")],
-    }
+def inline_comments(pull: Pull, pending_ids: set[int]) -> list[dict]:
+    """Every inline comment but those in the viewer's pending review."""
+    return [c for c in get_list(pull.repo.host, f"{pull.path}/comments")
+            if c.get("pull_request_review_id") not in pending_ids]
 
 
 def read_pr(args: argparse.Namespace) -> dict:
@@ -407,11 +260,18 @@ def read_feedback(args: argparse.Namespace) -> dict:
     # Taken before the first read, so a comment created later is never counted as read.
     fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     pull, node = read_pull(args.pr)
-    try:
-        found = feedback_graphql(pull)
-    except GraphQLRefused:
-        found = feedback_rest(pull)
-    data = {"fetchedAt": fetched_at, "api": found.pop("api"), "pr": pr_record(node), **found}
+    reviews, pending_ids = submitted(pull)
+    # The states come after the comments, so that every thread the comments name has one.
+    groups = group_threads(inline_comments(pull, pending_ids))
+    states = thread_states(pull)
+    data = {
+        "fetchedAt": fetched_at,
+        "pr": pr_record(node),
+        "threads": [thread(key, comments, states) for key, comments in groups.items()],
+        "reviews": [review(n) for n in reviews if (n.get("body") or "").strip()],
+        "pendingReview": bool(pending_ids),
+        "comments": conversation(pull),
+    }
     if args.permissions:
         data["authors"] = {name: permission(pull.repo, name, bot) for name, bot in sorted(authors_of(data).items())}
         data["unverified"] = [name for name, got in data["authors"].items() if got["permission"] is None]
@@ -421,17 +281,16 @@ def read_feedback(args: argparse.Namespace) -> dict:
 def read_reviews(args: argparse.Namespace) -> dict:
     pull, node = read_pull(args.pr)
     reviews, pending_ids = submitted(pull)
-    return {"pr": pr_record(node), "reviews": [rest_review(n) for n in reviews], "pendingReview": bool(pending_ids)}
+    return {"pr": pr_record(node), "reviews": [review(n) for n in reviews], "pendingReview": bool(pending_ids)}
 
 
 def read_comments(args: argparse.Namespace) -> dict:
     pull, node = read_pull(args.pr)
     _, pending_ids = submitted(pull)
-    inline = [{**rest_comment(c), "path": c.get("path"), "line": c.get("line"),
+    inline = [{**comment(c), "path": c.get("path"), "line": c.get("line"),
                "originalLine": c.get("original_line"), "side": c.get("side"), "commit": c.get("commit_id"),
                "inReplyTo": c.get("in_reply_to_id")}
-              for c in get_list(pull.repo.host, f"{pull.path}/comments")
-              if c.get("pull_request_review_id") not in pending_ids]
+              for c in inline_comments(pull, pending_ids)]
     return {"pr": pr_record(node), "conversation": conversation(pull), "inline": inline}
 
 

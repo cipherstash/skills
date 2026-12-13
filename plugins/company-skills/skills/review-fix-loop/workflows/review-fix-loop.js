@@ -1781,7 +1781,7 @@ for (let round = 1; !stop; round++) {
   const gather = await ask(`Gather the review feedback on pull request #${pr.number} of ${pr.repo} and split it into verify groups.
 ${RULES}
 
-1. Run \`python3 ${shellArg(SKILLS_DIR + '/review-audit/scripts/pr_feedback.py')} ${shellArg(pr.url)}\` and save its JSON to a scratch file
+1. Run \`python3 ${shellArg(SKILLS_DIR + '/using-github/scripts/read.py')} feedback ${shellArg(pr.url)}\` and save its JSON to a scratch file
    outside the working tree; the script documents its fields. If it exits non-zero, stop and return "error" with
    gh's error. Record the head commit, pr.headRefOid.
 2. So that other agents can check them out, fetch the head commit and each thread's originalCommit into this

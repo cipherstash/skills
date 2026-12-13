@@ -1,6 +1,6 @@
 # Behavior cases
 
-`test_resolve_threads.py` covers `scripts/resolve_threads.py` against a fake `gh`: `python3 -m unittest discover -s tests` from the skill directory.
+The threads are resolved by using-github's `resolve_threads.py`. Its script tests are in that skill's `tests/`.
 
 ## Should activate
 

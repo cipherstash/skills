@@ -2133,7 +2133,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "feedback verify r1 g1": verified(("F1", "refuted"), worktree="/w/t wo", left=True)},
                 skillsDir="/plugin/s kills")
         gather_command = re.search(r"Run `(python3 [^`]+)`", prompt(r, "feedback gather r1")).group(1)
-        self.assertEqual(shlex.split(gather_command)[1], "/plugin/s kills/review-audit/scripts/pr_feedback.py")
+        self.assertEqual(shlex.split(gather_command)[1], "/plugin/s kills/using-github/scripts/read.py")
         hint = next(t for t in texts(r) if "git worktree remove" in t and "/w/t wo" in t)
         self.assertEqual(shlex.split(re.search(r"`(git worktree remove [^`]+)`", hint).group(1))[-1], "/w/t wo")
 
@@ -2235,7 +2235,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                  "feedback verify r1 g1": verified(("F1", "refuted"))})
         self.assertIn(f"{SKILLS}/review-audit/references/verify-brief.md", prompt(r, "feedback verify r1 g1"))
         gather = prompt(r, "feedback gather r1")
-        self.assertIn(f"{SKILLS}/review-audit/scripts/pr_feedback.py", gather)
+        self.assertIn(f"{SKILLS}/using-github/scripts/read.py", gather)
         self.assertIn(f"{SKILLS}/review-audit/references/collate.md", gather)
         self.assertIn(f"{SKILLS}/review-audit/references/check-verdicts.md", prompt(r, "feedback check r1"))
         self.assertIn(f"{SKILLS}/review-audit/references/sections.md", prompt(r, "audit r1"))

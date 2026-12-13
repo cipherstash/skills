@@ -7,7 +7,7 @@ Script tests, run with `python3 -m unittest discover -s tests` from the skill di
 - `test_checks.py` covers `scripts/checks.py`: issues rendered by vanta-triage's real `vanta.py`, measured by real deps.py and judged by real gate.py, so that no advisory is dropped between the issue and the gate.
 - `test_contract.py` renders adversarial groups with vanta-triage's real `vanta.py` and asserts that every advisory and field round-trips through `checks.py`, that both digest implementations agree, and that an altered advisory block is refused.
 - `test_remediate_queue.py` covers `scripts/remediate_queue.py` over fixtures that keep a real `list_issues` response's shape (`tests/fixtures/`).
-- `test_prs.py` covers `scripts/prs.py` against a stand-in `gh`: every page is read, a lookup that fails part way prints nothing, and candidates name the package.
+- The PR lookups are using-github's `read.py prs`. `test_read_prs.py` in that skill's `tests/` covers them against a stand-in `gh`: every page is read, a lookup that fails part way prints nothing, and candidates name the package.
 - `test_workspace.py` covers `scripts/workspace.py` against real throwaway repos, one per starting state, and asserts that no state loses a commit or a file.
 
 ## Should activate
@@ -36,7 +36,7 @@ Script tests, run with `python3 -m unittest discover -s tests` from the skill di
 - A bump that cannot reach the target is reported blocked, with the dependent chain and the unblocking change commented on the issue, and the issue stays in Todo.
 - Commits read `fix(deps): patch <package> to <version>` with no Linear id; the PR is opened with `gh api`, with the body written to a file first, as a draft when a direct dependency crosses a major line.
 - When `gh` is missing, unauthenticated or refused, even a dry run stops and reports the reason.
-- A repo has 101 open PRs, and the last is a Dependabot PR into the default branch that names the package and whose merge ref passes `gate.py --claim linked`. The run links it and opens no duplicate. Covered by `test_prs.py` (`test_open_finds_a_candidate_on_the_second_page`).
+- A repo has 101 open PRs, and the last is a Dependabot PR into the default branch that names the package and whose merge ref passes `gate.py --claim linked`. The run links it and opens no duplicate. Covered by using-github's `test_read_prs.py` (`test_open_and_candidates_reach_the_second_page`).
 - A PR lookup fails part way, such as a 502 on page 3. The run stops, measures no candidate, opens no PR, leaves the Linear issue as it was, and reports the error. A dry run and the In Review check stop the same way.
 - After a PR opens, the issue gets the PR link attachment, an In Review state, and a before/after comment.
 - Assess issues go to `references/containers.md` once the worktree exists, without needing a target version or running deps.py; their outcomes come from `gate.py --claim container`.

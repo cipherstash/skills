@@ -1,6 +1,6 @@
-"""Tests for scripts/prs.py against a stand-in gh that pages as the real one does.
+"""Tests for `read.py prs` against a stand-in gh that pages as the real one does.
 
-Run: python3 -m unittest discover -s tests -p 'test_prs.py' (from the skill directory)."""
+Run: python3 -m unittest discover -s tests -p 'test_read_prs.py' (from the skill directory)."""
 
 import json
 import os
@@ -10,10 +10,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "prs.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "read.py"
 REPO = "cipherstash/stack"
 FAKE_GH = f"""#!{sys.executable}
 import json, os, sys
+from urllib.parse import parse_qsl
 args = sys.argv[1:]
 root = os.path.dirname(os.path.abspath(__file__))
 json.dump(args, open(os.path.join(root, "args.json"), "w"))
@@ -22,9 +23,11 @@ if "--slurp" in args and {{"--jq", "-q", "--template", "-t"}} & set(args):
     sys.exit("the `--slurp` option is not supported with `--jq` or `--template`")
 if state.get("stdout") is not None:
     print(state["stdout"]); sys.exit()
-query = dict(a.split("=", 1) for f, a in zip(args, args[1:]) if f in ("-f", "-F"))
+path = next(a for a in args if a.startswith("repos/"))
+assert path.startswith("repos/cipherstash/stack/pulls?"), path
+query = dict(parse_qsl(path.partition("?")[2]))
 prs = [p for p in state["prs"] if query["state"] in ("all", p["state"])
-       and query.get("head") in (None, "cipherstash:" + p["head"]["ref"])]
+       and query.get("base") in (None, p["base"]["ref"]) and query.get("head") in (None, "cipherstash:" + p["head"]["ref"])]
 size = int(query.get("per_page", 30))
 pages = [prs[i:i + size] for i in range(0, len(prs), size)] or [[]]
 if "--paginate" not in args:
@@ -38,7 +41,7 @@ print("]")
 
 
 def pr(number, title="docs: notes", head="docs/notes", base="main", state="open", merged_at=None):
-    return {"number": number, "title": title, "state": state, "merged_at": merged_at, "head": {"ref": head},
+    return {"number": number, "title": title, "state": state, "merged_at": merged_at, "head": {"ref": head, "repo": {"full_name": REPO}}, "draft": False,
             "base": {"ref": base}, "user": {"login": "dev"}, "html_url": f"https://github.com/{REPO}/pull/{number}"}
 
 
@@ -56,35 +59,39 @@ class PrsTest(unittest.TestCase):
         return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
                               env={**os.environ, "PATH": str(self.bin)})
 
-    def open(self, prs, package="lodash", **state):
-        return self.run_script("open", "--repo", REPO, "--package", package, "--default", "main", prs=prs, **state)
+    def open(self, prs, **state):
+        return self.run_script("prs", "--repo", REPO, prs=prs, **state)
+
+    def candidates(self, prs, package="lodash", **state):
+        return self.run_script("prs", "--repo", REPO, "--base", "main", "--mentions", package, prs=prs, **state)
 
     def history(self, prs, **state):
-        return self.run_script("history", "--repo", REPO, "--branch", "fix/cip-1-lodash", prs=prs, **state)
+        return self.run_script("prs", "--repo", REPO, "--state", "all", "--head", "fix/cip-1-lodash", prs=prs, **state)
 
-    def candidates(self, prs, package="lodash"):
-        proc = self.open(prs, package)
+    def numbers(self, proc):
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        return [c["number"] for c in json.loads(proc.stdout)["candidates"]]
+        return [p["number"] for p in json.loads(proc.stdout)]
 
-    def assert_failed(self, proc, message):
-        self.assertEqual((proc.returncode, proc.stdout), (2, ""))
+    def assert_failed(self, proc, message, status=1):
+        self.assertEqual((proc.returncode, proc.stdout), (status, ""))
         self.assertIn(message, proc.stderr)
 
-    def test_open_finds_a_candidate_on_the_second_page(self):
+    def test_open_and_candidates_reach_the_second_page(self):
         bump = pr(101, "build(deps): bump lodash from 4.17.20 to 4.17.21", "dependabot/npm_and_yarn/lodash-4.17.21")
-        proc = self.open([*(pr(n) for n in range(1, 101)), bump])
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(json.loads(proc.stdout), {"open": list(range(1, 102)), "candidates": [
-            {"number": 101, "title": bump["title"], "head": bump["head"]["ref"], "user": "dev",
-             "url": f"https://github.com/{REPO}/pull/101"}]})
+        prs = [*(pr(n) for n in range(1, 101)), bump]
+        self.assertEqual(self.numbers(self.open(prs)), list(range(1, 102)))
+        self.assertEqual(json.loads(self.candidates(prs).stdout), [
+            {"number": 101, "state": "open", "merged_at": None, "title": bump["title"], "head": bump["head"]["ref"],
+             "headRepo": REPO, "base": "main", "user": "dev", "draft": False,
+             "url": f"https://github.com/{REPO}/pull/101"}])
 
-    def test_open_with_no_prs(self):
-        self.assertEqual(json.loads(self.open([]).stdout), {"open": [], "candidates": []})
+    def test_no_prs(self):
+        for lookup in (self.open, self.candidates, self.history):
+            self.assertEqual(self.numbers(lookup([])), [])
 
     def test_a_pr_into_another_branch_is_open_but_not_a_candidate(self):
-        proc = self.open([pr(1, "bump lodash", base="release/1.x")])
-        self.assertEqual(json.loads(proc.stdout), {"open": [1], "candidates": []})
+        prs = [pr(1, "bump lodash", base="release/1.x")]
+        self.assertEqual((self.numbers(self.open(prs)), self.numbers(self.candidates(prs))), ([1], []))
 
     def test_candidates_name_the_package_in_the_title_or_head(self):
         for package, title, head in (
@@ -95,10 +102,10 @@ class PrsTest(unittest.TestCase):
                 ("@babel/traverse", "x", "fix/cip-1-babel-traverse"),
                 ("github.com/jackc/pgx/v5", "x", "dependabot/go_modules/github.com/jackc/pgx/v5-5.5.4")):
             with self.subTest(package=package, title=title, head=head):
-                self.assertEqual(self.candidates([pr(1, title, head)], package), [1])
+                self.assertEqual(self.numbers(self.candidates([pr(1, title, head)], package)), [1])
 
     def test_a_package_name_inside_another_word_is_not_a_match(self):
-        self.assertEqual(self.candidates([pr(1, "docs: news page", "docs/news")], "ws"), [])
+        self.assertEqual(self.numbers(self.candidates([pr(1, "docs: news page", "docs/news")], "ws")), [])
 
     def test_history_keeps_a_merged_pr_on_the_second_page(self):
         mine = [pr(n, head="fix/cip-1-lodash", state="closed") for n in range(1, 101)]
@@ -107,11 +114,13 @@ class PrsTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         listed = json.loads(proc.stdout)
         self.assertEqual([p["number"] for p in listed], list(range(1, 102)))
-        self.assertEqual(listed[-1], {"number": 101, "state": "closed", "merged_at": "2026-10-01T00:00:00Z"})
+        # The fields vanta-remediate's workspace.py --pr-json reads.
+        self.assertEqual({k: listed[-1][k] for k in ("number", "state", "merged_at")},
+                         {"number": 101, "state": "closed", "merged_at": "2026-10-01T00:00:00Z"})
 
     def test_a_failure_part_way_prints_none_of_the_pages_read(self):
         prs = [pr(n, "bump lodash", "fix/cip-1-lodash") for n in range(1, 251)]
-        for lookup in (self.open, self.history):
+        for lookup in (self.open, self.candidates, self.history):
             with self.subTest(lookup=lookup.__name__):
                 self.assert_failed(lookup(prs, fail_page=3, error="Bad Gateway (HTTP 502)"), "HTTP 502")
 
@@ -121,10 +130,10 @@ class PrsTest(unittest.TestCase):
     def test_output_that_is_not_pages_of_prs_fails(self):
         for stdout in ("", "not json", "3"):
             with self.subTest(stdout=stdout):
-                self.assert_failed(self.open([], stdout=stdout), "did not return pages")
+                self.assert_failed(self.open([], stdout=stdout), "gh ")
 
     def test_gh_missing(self):
-        self.assert_failed(self.run_script("history", "--repo", REPO, "--branch", "b", gh=False), "cannot run gh")
+        self.assert_failed(self.run_script("prs", "--repo", REPO, gh=False), "gh (GitHub CLI) is not installed")
 
     def test_lookups_are_explicit_gets(self):
         """gh turns a call with fields into a POST unless the method is given."""
@@ -133,8 +142,14 @@ class PrsTest(unittest.TestCase):
         self.assertEqual(args[args.index("--method") + 1], "GET")
 
     def test_bad_repo_is_usage(self):
-        proc = self.run_script("history", "--repo", "stack", "--branch", "b", prs=[])
-        self.assertEqual((proc.returncode, proc.stdout), (2, ""))
+        self.assert_failed(self.run_script("prs", "--repo", "stack", prs=[]), "OWNER/NAME", status=2)
+
+    def test_the_host_is_named_and_github_com_when_the_repo_gives_none(self):
+        for repo, host in ((REPO, "github.com"), ("git.example.com/" + REPO, "git.example.com")):
+            with self.subTest(repo=repo):
+                self.assertEqual(self.numbers(self.run_script("prs", "--repo", repo, prs=[pr(1)])), [1])
+                args = json.loads((self.bin / "args.json").read_text())
+                self.assertEqual(args[args.index("--hostname") + 1], host)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Tests for scripts/pr_feedback.py against a fake `gh` on PATH.
+"""Tests for `read.py feedback` against a fake `gh` on PATH.
 
 Run: python3 -m unittest discover -s <skill>/tests
 """
@@ -15,7 +15,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "pr_feedback.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "read.py"
 
 FAKE_GH = textwrap.dedent(
     r'''
@@ -44,13 +44,13 @@ FAKE_GH = textwrap.dedent(
             sys.exit(1)
         print(json.dumps({"permission": perm, "user": {"login": login}}))
         sys.exit(0)
-    if os.environ.get("FAKE_GH_PROXY"):
-        if args[:2] in (["pr", "view"], ["api", "graphql"]):
-            sys.stderr.write("HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API\n")
-            sys.exit(1)
-        path = next(a for a in args[1:] if not a.startswith("-") and a != os.environ.get("FAKE_GH_HOST"))
-        route, _, qs = path.partition("?")
-        page = int(dict(p.split("=") for p in qs.split("&")).get("page", 1)) if qs else 1
+    if args[:2] == ["api", "graphql"] and os.environ.get("FAKE_GH_PROXY"):
+        sys.stderr.write("HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API\n")
+        sys.exit(1)
+    if args[:2] != ["api", "graphql"]:
+        path = next(a for a in args if a.startswith("repos/"))
+        route = path.partition("?")[0]
+        more = []
         def u(login):
             return {"login": login} if login else None
         def rc(i, reply_to=None, review=100, line=5, login="alice"):
@@ -64,9 +64,8 @@ FAKE_GH = textwrap.dedent(
                    "state": "open", "draft": True, "merged_at": None,
                    "head": {"ref": "feat", "sha": "abc123"}, "base": {"ref": "main"}}
         elif route.endswith("/pulls/7/comments"):
-            full = [rc(1000 + i, review=101) for i in range(100)]
-            out = full if page == 1 else [rc(1), rc(2, reply_to=1, login=None), rc(3, line=None),
-                                          rc(4, review=999), rc(5, reply_to=2)]
+            out = [rc(1000 + i, review=101) for i in range(100)]
+            more = [[rc(1), rc(2, reply_to=1, login=None), rc(3, line=None), rc(4, review=999), rc(5, reply_to=2)]]
         elif route.endswith("/pulls/7/ccr/review_threads"):
             out = {"review_threads": [
                 {"id": "PRRT_1", "is_resolved": True, "resolved_by": {"login": "bob"},
@@ -85,12 +84,7 @@ FAKE_GH = textwrap.dedent(
         else:
             sys.stderr.write(f"HTTP 404: Not Found ({route})\n")
             sys.exit(1)
-        print(json.dumps(out))
-        sys.exit(0)
-    if args[:2] == ["pr", "view"]:
-        print(json.dumps({"number": 7, "url": os.environ["FAKE_GH_URL"], "title": "T",
-                          "author": None, "state": "OPEN", "isDraft": False,
-                          "headRefName": "feat", "headRefOid": "abc123", "baseRefName": "main"}))
+        print(json.dumps([out, *more] if "--slurp" in args else out))
         sys.exit(0)
     query = next(a[6:] for a in args if a.startswith("query="))
     cursor = next((a[7:] for a in args if a.startswith("cursor=")), None)
@@ -100,15 +94,18 @@ FAKE_GH = textwrap.dedent(
     def c(i, login="alice"):
         return {"databaseId": i, "author": {"login": login} if login else None, "body": f"c{i}",
                 "url": f"u{i}", "createdAt": "2026-01-01T00:00:00Z", "isMinimized": False}
-    def t(i, total=1):
+    def t(i, more=None):
         return {"id": f"T{i}", "path": "a.py", "line": i, "originalLine": i, "startLine": None,
                 "diffSide": "RIGHT", "subjectType": "LINE",
                 "isResolved": i == 2, "isOutdated": False,
                 "resolvedBy": {"login": "bob"} if i == 2 else None,
-                "comments": {"totalCount": total, "nodes": [{**c(i), "originalCommit": {"oid": f"orig{i}"}, "diffHunk": "@@ -1 +1 @@",
+                "comments": {"pageInfo": {"hasNextPage": more is not None, "endCursor": more}, "nodes": [{**c(i), "originalCommit": {"oid": f"orig{i}"}, "diffHunk": "@@ -1 +1 @@",
                                                     "pullRequestReview": {"state": "PENDING" if i == 3 else "COMMENTED"}}]}}
-    if "reviewThreads(" in query:
-        out = page("reviewThreads", [t(1, total=3)], "CUR1") if cursor is None else page("reviewThreads", [t(2), t(3)])
+    if "node(id:" in query:
+        out = {"data": {"node": {"comments": {"pageInfo": {"hasNextPage": cursor == "REPLIES1", "endCursor": "REPLIES2"},
+                                              "nodes": [{**c(101 if cursor == "REPLIES1" else 102)}]}}}}
+    elif "reviewThreads(" in query:
+        out = page("reviewThreads", [t(1, more="REPLIES1")], "CUR1") if cursor is None else page("reviewThreads", [t(2), t(3)])
     elif "reviews(" in query:
         out = page("reviews", [
             {"databaseId": 10, "author": {"login": "coderabbitai", "__typename": "Bot"}, "state": "COMMENTED", "body": "Nitpicks",
@@ -134,13 +131,20 @@ class PrFeedbackTest(unittest.TestCase):
         self.log = bin_dir / "log"
         self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
                     "FAKE_GH_LOG": str(self.log), "FAKE_GH_URL": "https://github.com/o/r/pull/7"}
+        # A bare number means the repository at origin.
+        self.clone = bin_dir / "clone"
+        subprocess.run(["git", "init", "-q", str(self.clone)], check=True)
+        self.set_origin("https://github.com/o/r.git")
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
     def run_script(self, *args: str, **env: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True,
-                              text=True, env={**self.env, **env})
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), "feedback", *args], capture_output=True,
+                              text=True, env={**self.env, **env}, cwd=self.clone)
+
+    def set_origin(self, url: str) -> None:
+        subprocess.run(["git", "config", "remote.origin.url", url], cwd=self.clone, check=True)
 
     def calls(self) -> list[list[str]]:
         return [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -153,7 +157,8 @@ class PrFeedbackTest(unittest.TestCase):
         self.assertEqual(data["pr"]["author"], "ghost")
         self.assertEqual([t["id"] for t in data["threads"]], ["T1", "T2"])
         first, second = data["threads"]
-        self.assertTrue(first["truncated"])
+        self.assertEqual([c["id"] for c in first["comments"]], [1, 101, 102], "a long thread is read to its end")
+        self.assertFalse(first["truncated"])
         self.assertEqual(first["originalCommit"], "orig1")
         self.assertEqual((first["side"], first["subject"], first["diffHunk"]), ("RIGHT", "LINE", "@@ -1 +1 @@"))
         self.assertEqual((first["resolved"], first["resolvedBy"]), (False, None))
@@ -167,16 +172,23 @@ class PrFeedbackTest(unittest.TestCase):
     def test_passes_owner_and_name_as_strings_and_follows_cursor(self) -> None:
         self.run_script("https://github.com/o/r/pull/7")
         graphql = [c for c in self.calls() if c[:2] == ["api", "graphql"]]
-        self.assertTrue(all("-F" in c and "number=7" in c and "owner=o" in c for c in graphql))
-        self.assertTrue(all(c[c.index("owner=o") - 1] == "-f" for c in graphql))
+        pull_calls = [c for c in graphql if not any("node(id:" in a for a in c)]
+        self.assertTrue(all("-F" in c and "number=7" in c and "owner=o" in c for c in pull_calls))
+        self.assertTrue(all(c[c.index("owner=o") - 1] == "-f" for c in pull_calls))
         self.assertTrue(any("cursor=CUR1" in c for c in graphql))
-        self.assertFalse(any("--hostname" in c for c in graphql))
+
+    def test_every_call_names_its_host(self) -> None:
+        for env in ({}, {"FAKE_GH_PROXY": "1"}):
+            with self.subTest(env=env):
+                self.log.unlink(missing_ok=True)
+                self.assertEqual(self.run_script("7", "--permissions", **env).returncode, 0)
+                self.assertTrue(all(c[c.index("--hostname") + 1] == "github.com" for c in self.calls()))
 
     def test_enterprise_host_passes_hostname(self) -> None:
+        self.set_origin("git@git.example.com:o/r.git")
         result = self.run_script("7", FAKE_GH_URL="https://git.example.com/o/r/pull/7")
         self.assertEqual(result.returncode, 0, result.stderr)
-        graphql = [c for c in self.calls() if c[:2] == ["api", "graphql"]]
-        self.assertTrue(all(c[c.index("--hostname") + 1] == "git.example.com" for c in graphql))
+        self.assertTrue(all(c[c.index("--hostname") + 1] == "git.example.com" for c in self.calls()))
 
     def test_gh_failure_exits_1_with_message(self) -> None:
         result = self.run_script("7", FAKE_GH_FAIL="1")
@@ -184,10 +196,10 @@ class PrFeedbackTest(unittest.TestCase):
         self.assertIn("HTTP 404", result.stderr)
         self.assertEqual(result.stdout, "")
 
-    def test_graphql_path_reports_api(self) -> None:
+    def test_graphql_path_reports_api_and_reads_only_the_pull_request_over_rest(self) -> None:
         data = json.loads(self.run_script("7").stdout)
         self.assertEqual(data["api"], "graphql")
-        self.assertFalse(any(c[:1] == ["api"] and "graphql" not in c for c in self.calls()))
+        self.assertEqual([c[-1] for c in self.calls() if "graphql" not in c], ["repos/o/r/pulls/7"])
 
     def test_falls_back_to_rest_when_graphql_refused(self) -> None:
         result = self.run_script("7", FAKE_GH_PROXY="1")
@@ -213,7 +225,7 @@ class PrFeedbackTest(unittest.TestCase):
         self.assertTrue(data["pendingReview"])
         self.assertEqual(data["comments"][0]["author"], "ghost")
         rest = [c for c in self.calls() if c[:1] == ["api"] and "graphql" not in c]
-        self.assertTrue(any("repos/{owner}/{repo}/pulls/7" in c for c in rest))
+        self.assertTrue(any("repos/o/r/pulls/7" in c for c in rest), "the number is read from origin")
 
     def test_rest_fallback_from_url_on_enterprise_host(self) -> None:
         url = "https://git.example.com/o/r/pull/7"
@@ -221,9 +233,9 @@ class PrFeedbackTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         rest = [c for c in self.calls() if c[:1] == ["api"] and "graphql" not in c]
         self.assertTrue(all(c[c.index("--hostname") + 1] == "git.example.com" for c in rest))
-        self.assertTrue(any(c[-1] == "repos/o/r/pulls/7/ccr/review_threads" for c in rest))
+        self.assertTrue(any(any("repos/o/r/pulls/7/ccr/review_threads" in a for a in c) for c in rest))
 
-    def test_rest_fallback_rejects_branch_target(self) -> None:
+    def test_rejects_branch_target(self) -> None:
         result = self.run_script("feat", FAKE_GH_PROXY="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("PR number or URL", result.stderr)
@@ -243,14 +255,14 @@ class PrFeedbackTest(unittest.TestCase):
                 self.assertLessEqual(when, datetime.now(timezone.utc))
 
     def test_resolver_accepts_the_audit_fetch_time(self) -> None:
-        resolver = SCRIPT.parents[2] / "review-resolve" / "scripts" / "resolve_threads.py"
+        resolver = SCRIPT.parent / "resolve_threads.py"
         result = self.run_script("7")
         self.assertEqual(result.returncode, 0, result.stderr)
         audit = json.loads(result.stdout)
         check = subprocess.run(
             [sys.executable, "-I", str(resolver), "7", "--head", audit["pr"]["headRefOid"],
              "--api", audit["api"], "--since", audit["fetchedAt"]],
-            capture_output=True, text=True, env=self.env,
+            capture_output=True, text=True, env=self.env, cwd=self.clone,
         )
         self.assertEqual(check.returncode, 0, check.stderr)
         self.assertEqual(json.loads(check.stdout)["results"], [])
@@ -306,7 +318,8 @@ class PrFeedbackTest(unittest.TestCase):
         self.assertEqual(len([c for c in self.permission_calls() if "alice" in c[-1]]), 2, "one retry, no more")
 
     def test_permissions_on_an_enterprise_host_passes_hostname(self) -> None:
-        result = self.run_script("7", "--permissions", FAKE_GH_URL="https://git.example.com/o/r/pull/7")
+        result = self.run_script("https://git.example.com/o/r/pull/7", "--permissions",
+                                 FAKE_GH_URL="https://git.example.com/o/r/pull/7")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.permission_calls()
         self.assertTrue(calls)

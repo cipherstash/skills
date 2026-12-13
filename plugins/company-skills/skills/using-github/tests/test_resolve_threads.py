@@ -42,18 +42,15 @@ FAKE_GH = textwrap.dedent(
     if host and args[:1] == ["api"] and not any(a == "--hostname" and b == host for a, b in zip(args, args[1:])):
         sys.stderr.write("HTTP 404: Not Found (github.com)\n")
         sys.exit(1)
-    if args[:2] == ["pr", "view"]:
-        if os.environ.get("FAKE_GH_PROXY"):
-            sys.stderr.write(refused)
-            sys.exit(1)
-        print(json.dumps({"url": url, "headRefOid": head}))
-        sys.exit(0)
     newest = json.loads(os.environ.get("FAKE_GH_NEWEST", "{}"))
     read_fail = os.environ.get("FAKE_GH_READ_FAIL_ID")
     if args[:2] == ["api", "graphql"]:
         if os.environ.get("FAKE_GH_PROXY"):
             sys.stderr.write(refused)
             sys.exit(1)
+        if any("reviewThreads { totalCount }" in a for a in args):
+            print(json.dumps({"data": {"repository": {"pullRequest": {"reviewThreads": {"totalCount": 3}}}}}))
+            sys.exit(0)
         thread = next(a[3:] for a in args if a.startswith("id="))
         if not any("resolveReviewThread" in a for a in args):
             if thread == read_fail:
@@ -66,11 +63,11 @@ FAKE_GH = textwrap.dedent(
             print(json.dumps({"data": {"node": {"comments": {"nodes": nodes, "pageInfo": {"hasPreviousPage": False}}}}}))
             sys.exit(0)
         if thread == fail_id:
-            sys.stderr.write("GraphQL: Could not resolve to a node with the global id of '%s'\n" % thread)
+            sys.stderr.write(os.environ.get("FAKE_GH_FAIL_WITH", "GraphQL: Could not resolve to a node with the global id of '%s'\n" % thread))
             sys.exit(1)
         print(json.dumps({"data": {"resolveReviewThread": {"thread": state("isResolved", thread)}}}))
         sys.exit(0)
-    path = args[-1]
+    path = next(a for a in args if a == "user" or a.startswith("repos/"))
     if path == "user":
         print(json.dumps({"login": "runner"}))
         sys.exit(0)
@@ -78,7 +75,6 @@ FAKE_GH = textwrap.dedent(
         if read_fail:
             sys.stderr.write("HTTP 502: Bad Gateway\n")
             sys.exit(1)
-        page = int(path.rsplit("page=", 1)[1])
         roots = [{"id": int(t), "in_reply_to_id": None, "created_at": "2026-01-01T00:00:00Z",
                   "html_url": "https://github.com/o/r/pull/7#discussion_r" + t} for t in ("101", "202", "303")]
         replies = [{"id": 9000 + i, "in_reply_to_id": int(t), "created_at": item["when"],
@@ -86,7 +82,7 @@ FAKE_GH = textwrap.dedent(
                     "user": {"login": item.get("author", "reviewer")}, "body": item.get("body", "")}
                    for t, raw in newest.items()
                    for i, item in enumerate(raw if isinstance(raw, list) else [{"when": raw}])]
-        print(json.dumps(roots + replies if page == 1 else []))
+        print(json.dumps([roots, replies]))
         sys.exit(0)
     if path.endswith("/pulls/7"):
         print(json.dumps({"html_url": url, "head": {"sha": head}}))
@@ -115,6 +111,10 @@ class ResolveThreadsTest(unittest.TestCase):
         self.log.touch()
         self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
                     "FAKE_GH_LOG": str(self.log), "FAKE_GH_URL": "https://github.com/o/r/pull/7"}
+        # A bare number means the repository at origin.
+        self.clone = str(bin_dir / "origin-clone")
+        subprocess.run(["git", "init", "-q", self.clone], check=True)
+        subprocess.run(["git", "config", "remote.origin.url", "https://github.com/o/r.git"], cwd=self.clone, check=True)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -122,7 +122,7 @@ class ResolveThreadsTest(unittest.TestCase):
     def run_script(self, *args: str, python: str = sys.executable, cwd: str | None = None,
                    **env: str) -> subprocess.CompletedProcess:
         return subprocess.run([python, "-I", str(SCRIPT), *args], capture_output=True,
-                              text=True, env={**self.env, **env}, cwd=cwd)
+                              text=True, env={**self.env, **env}, cwd=cwd or self.clone)
 
     def calls(self) -> list[list[str]]:
         return [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -223,8 +223,8 @@ class ResolveThreadsTest(unittest.TestCase):
         posts = [c for c in self.calls() if any(a.endswith("/resolve") for a in c)]
         self.assertEqual([c[-1] for c in posts], ["repos/o/r/pulls/7/ccr/comments/101/resolve",
                                                   "repos/o/r/pulls/7/ccr/comments/202/resolve"])
-        self.assertTrue(all(c[c.index("-X") + 1] == "POST" for c in posts))
-        self.assertFalse(any(c[:2] == ["api", "graphql"] for c in self.calls()), "no GraphQL call after refusal")
+        self.assertTrue(all(c[c.index("--method") + 1] == "POST" for c in posts))
+        self.assertEqual(len([c for c in self.calls() if c[:2] == ["api", "graphql"]]), 1, "no GraphQL call after refusal")
 
     def test_ccr_route_on_an_enterprise_host_passes_hostname(self) -> None:
         url = "https://git.example.com/o/r/pull/7"
@@ -244,7 +244,7 @@ class ResolveThreadsTest(unittest.TestCase):
                                  FAKE_GH_URL="https://git.example.com/o/r/pull/7", FAKE_GH_HOST="git.example.com")
         self.assertEqual(result.returncode, 0, result.stderr)
         rest = [c for c in self.calls() if c[:1] == ["api"]]
-        self.assertEqual(len(rest), 2, "the head read and one resolve")
+        self.assertEqual(len(rest), 3, "the head read, the GraphQL check, and one resolve")
         self.assertTrue(all(c[c.index("--hostname") + 1] == "git.example.com" for c in rest))
 
     def test_thread_ids_follow_the_options_on_every_python_installed(self) -> None:
@@ -310,6 +310,21 @@ class ResolveThreadsTest(unittest.TestCase):
         data = json.loads(result.stdout)
         self.assertEqual((data["api"], data["api_mismatch"], data["results"]), ("graphql", True, []))
         self.assertEqual(self.resolve_calls(), [])
+
+    def test_a_number_reads_origin_and_every_call_names_its_host(self) -> None:
+        for env, api, thread in (({}, "graphql", "PRRT_a"), ({"FAKE_GH_PROXY": "1"}, "rest", "101")):
+            with self.subTest(api=api):
+                self.log.write_text("")
+                result = self.run_script("7", "--head", "abc123", "--api", api, "--since", "2026-01-02T00:00:00Z",
+                                         thread, **env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("repos/o/r/pulls/7", self.calls()[0])
+                self.assertTrue(all(c[c.index("--hostname") + 1] == "github.com" for c in self.calls()))
+
+    def test_a_failed_resolve_call_is_never_repeated(self) -> None:
+        self.run_script("7", "--head", "abc123", "--api", "graphql", "PRRT_down", FAKE_GH_FAIL_ID="PRRT_down",
+                        FAKE_GH_FAIL_WITH="HTTP 502: Bad Gateway")
+        self.assertEqual(len(self.resolve_calls()), 1, "the first try may have landed")
 
     def test_an_unknown_api_is_bad_usage(self) -> None:
         self.assertEqual(self.run_script("7", "--head", "abc123", "--api", "soap").returncode, 2)

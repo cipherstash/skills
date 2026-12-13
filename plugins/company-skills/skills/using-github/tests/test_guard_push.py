@@ -1,4 +1,4 @@
-"""Protection for stack commands that refresh their own leases before pushing."""
+"""Protection for force-pushes: stack commands that refresh their own leases, and a single branch."""
 
 import os
 from pathlib import Path
@@ -9,8 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 
-ROOT = Path(__file__).resolve().parents[2]
-GUARD = ROOT / "plugins/company-skills/skills/stacking-pull-requests/scripts/guard_push.py"
+GUARD = Path(__file__).resolve().parents[1] / "scripts" / "guard_push.py"
 
 
 class StackPushGuardTest(unittest.TestCase):
@@ -135,6 +134,78 @@ class StackPushGuardTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.cwd / "saw-checkout").exists())
         self.assertEqual(self.git("ls-remote", "origin", "refs/heads/new").split()[0], self.base)
+
+    def record(self, *args):
+        result = self.command(sys.executable, GUARD, "record", *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.splitlines()
+
+    def remote_tip(self, branch="topic", remote="origin"):
+        return self.git("ls-remote", remote, "refs/heads/" + branch).partition("\t")[0]
+
+    def rewrite(self, message="rewrite"):
+        self.git("commit", "-q", "--amend", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def test_single_branch_force_push_replaces_the_recorded_commit(self):
+        lease = self.record("topic")
+        new = self.rewrite()
+        result = self.guarded("push-branch", lease)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.remote_tip(), new)
+        self.assertEqual(result.stdout.splitlines(), ["topic=" + new], "stdout is the lease for the next push")
+
+    def test_single_branch_force_push_is_refused_after_someone_else_pushed(self):
+        lease = self.record("topic")
+        self.commit("collaborator")
+        theirs = self.git("rev-parse", "HEAD")
+        # The push also refreshes origin/topic, which a bare --force-with-lease would compare with.
+        self.git("push", "origin", "topic")
+        self.git("reset", "-q", "--hard", self.base)
+        self.rewrite()
+        result = self.guarded("push-branch", lease)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stale info", result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(self.remote_tip(), theirs)
+
+    def test_single_new_branch_is_refused_once_someone_else_created_it(self):
+        self.git("branch", "new")
+        lease = self.record("new")
+        self.assertEqual(lease, ["new="])
+        self.git("push", "origin", "topic:new")
+        self.commit("mine")
+        self.git("branch", "-f", "new", "topic")
+        result = self.guarded("push-branch", lease)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.remote_tip("new"), self.base)
+
+    def test_single_branch_on_a_fork_under_another_local_name(self):
+        self.git("init", "-q", "--bare", "fork.git")
+        fork = str(self.cwd / "fork.git")
+        self.git("push", fork, "topic:main")
+        self.git("switch", "-c", "contributor/main")
+        options = ("--remote", fork, "--source", "contributor/main")
+        lease = self.record("main", *options)
+        self.assertEqual(lease, ["main=" + self.base])
+        new = self.rewrite()
+        result = self.guarded("push-branch", lease, *options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.remote_tip("main", fork), new)
+        self.assertEqual(self.git("ls-remote", "--heads", "origin"), self.base + "\trefs/heads/topic", "origin is untouched")
+
+    def test_single_branch_runs_the_repository_hook(self):
+        lease = self.record("topic")
+        self.rewrite()
+        self.install_hook("pre-push", "exit 1\n")
+        self.assertNotEqual(self.guarded("push-branch", lease).returncode, 0)
+        self.assertEqual(self.remote_tip(), self.base)
+
+    def test_push_branch_takes_exactly_one_lease(self):
+        self.git("branch", "other")
+        result = self.guarded("push-branch", ["topic=" + self.base, "other="])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("one branch", result.stderr)
 
 
 if __name__ == "__main__":

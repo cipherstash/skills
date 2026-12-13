@@ -5,10 +5,10 @@ Usage: resolve_threads.py <PR number | PR URL> --head <audited commit> --api <gr
                           [--since <UTC time>] [thread id ...]
 
 Requires the GitHub CLI (`gh`), authenticated for the PR's host. A bare
-number resolves against the repository of the current directory, on the
-host of its `origin` remote.
+number means the repository at the clone's `origin` remote; a URL overrides
+it. Every call names its host.
 
-Thread ids are the ones review-audit's report gives, from pr_feedback.py,
+Thread ids are the ones review-audit's report gives, from `read.py feedback`,
 and all of the shape --api names (any other is bad usage, exit 2):
   - with --api graphql, a GraphQL node id (such as PRRT_kwDO...) is resolved with the
     resolveReviewThread mutation;
@@ -22,24 +22,25 @@ and all of the shape --api names (any other is bad usage, exit 2):
 audited, and the report's `api`. --head is the full sha, or a prefix of
 it of at least 7 characters.
 
-First reads the PR's current head, over GraphQL (`gh pr view`) or, where
-GraphQL is refused, REST. When the head does not match --head, the audit
-is stale. When the API that read it is not --api, the report's thread ids
-are for the other API, and every call would fail. Either way nothing is
-resolved. With no thread ids, it only checks the head and the API.
+First reads the PR's current head over REST, then asks GraphQL how many
+review threads the PR has, to learn whether GraphQL works here. When the
+head does not match --head, the audit is stale. When the API that works is
+not --api, the report's thread ids are for the other API, and every call
+would fail. Either way nothing is resolved. With no thread ids, it only checks the head and the API.
 
---since is the audit's fetchedAt from pr_feedback.py, a UTC time such as
+--since is the audit's fetchedAt from `read.py feedback`, a UTC time such as
 2026-12-10T04:05:06Z. With it, each thread's comments are read before it
 is resolved: over GraphQL the thread's recent comments, over REST the PR's
 review comments that reply to the thread's first comment. A thread with a
 comment at or after --since minus five seconds is left open to account for
 clock skew and second-level timestamps. Replies marked as automation replies
 by the authenticated account are ignored. The result names the blocking reply. A thread whose comments
-cannot be read is not resolved, and its call counts as failed.
+cannot be read is not resolved, and its call counts as failed. A read that
+fails for a temporary reason is tried once more. A resolve call is made once.
 
 Writes to stdout:
   pr       the PR's URL
-  api      "graphql", or "rest" when GraphQL was refused for the head read
+  api      "graphql", or "rest" where GraphQL is refused
   head     the PR's current head commit
   stale    true when head does not match --head; then results is empty
   api_mismatch
@@ -62,16 +63,17 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
-from typing import NamedTuple
+from pathlib import Path
 
-URL_RE = re.compile(r"^https?://(?P<host>[^/]+)/(?P<owner>[^/]+)/(?P<name>[^/]+)/pull/(?P<number>\d+)")
-GRAPHQL_REFUSED = "GraphQL is not available"
-# The host in an https, ssh://, or scp-style (git@host:owner/name) remote URL.
-REMOTE_HOST_RE = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?(?P<host>[^/:]+)")
+sys.dont_write_bytecode = True  # The installed plugin's directory is not this script's to write in.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _github import GhError, GraphQLRefused, Pull, get, get_list, gh, graphql, read_pull  # noqa: E402
+
+PROBE = ("query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {"
+         " pullRequest(number: $number) { reviewThreads { totalCount } } } }")
 MUTATION = "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
 RECENT = ("query($id: ID!, $before: String) { node(id: $id) { ... on PullRequestReviewThread {"
           " comments(last: 100, before: $before) { nodes { createdAt url body viewerDidAuthor }"
@@ -79,70 +81,15 @@ RECENT = ("query($id: ID!, $before: String) { node(id: $id) { ... on PullRequest
 CLOCK_MARGIN = timedelta(seconds=5)
 OWN_MARKER = re.compile(r"^<!-- (?:review-fix-loop:resolved|review-resolve:refuted) \S+ -->$")
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-PER_PAGE = 100
 
 
-class GhError(Exception):
-    pass
-
-
-class GraphQLRefused(GhError):
-    pass
-
-
-def gh(*args: str) -> dict:
+def working_api(pull: Pull) -> str:
+    """The API thread ids work on here."""
     try:
-        result = subprocess.run(["gh", *args], capture_output=True, text=True)
-    except FileNotFoundError as exc:
-        raise GhError("gh (GitHub CLI) is not installed") from exc
-    if result.returncode != 0:
-        message = result.stderr.strip() or f"gh {' '.join(args[:2])} failed"
-        if GRAPHQL_REFUSED in message:
-            raise GraphQLRefused(message)
-        raise GhError(message)
-    try:
-        return json.loads(result.stdout) if result.stdout.strip() else {}
-    except json.JSONDecodeError as exc:
-        raise GhError(f"gh returned invalid JSON: {exc}") from exc
-
-
-class PullRef(NamedTuple):
-    host: str
-    owner: str
-    name: str
-    number: str
-
-
-def hostname(host: str) -> list[str]:
-    return [] if host == "github.com" else ["--hostname", host]
-
-
-def remote_host() -> str:
-    """The host of the current directory's `origin` remote, or github.com when there is none."""
-    try:
-        url = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip()
-    except FileNotFoundError:
-        return "github.com"
-    match = REMOTE_HOST_RE.match(url)
-    return match["host"] if match else "github.com"
-
-
-def current_head(target: str) -> tuple[str, str, str]:
-    """Return (api, PR URL, head commit)."""
-    try:
-        pr = gh("pr", "view", target, "--json", "url,headRefOid")
-        return "graphql", pr["url"], pr["headRefOid"]
+        graphql(pull.repo.host, PROBE, owner=pull.repo.owner, name=pull.repo.name, number=pull.number)
     except GraphQLRefused:
-        pass
-    match = URL_RE.match(target)
-    if match:
-        path = f"repos/{match['owner']}/{match['name']}/pulls/{match['number']}"
-        node = gh("api", *hostname(match["host"]), path)
-    elif target.isdigit():
-        node = gh("api", *hostname(remote_host()), f"repos/{{owner}}/{{repo}}/pulls/{target}")
-    else:
-        raise GhError(f"GitHub GraphQL is unavailable here; pass a PR number or URL, not {target!r}")
-    return "rest", node["html_url"], node["head"]["sha"]
+        return "rest"
+    return "graphql"
 
 
 def dig(obj: object, *keys: str) -> object:
@@ -158,27 +105,11 @@ def utc(text: str) -> datetime:
     return datetime.strptime(text, TIME_FORMAT).replace(tzinfo=timezone.utc)
 
 
-def rest_replies(pull: PullRef) -> list[dict]:
-    """Every review comment on the PR, over REST, page by page."""
-    items: list[dict] = []
-    page = 1
-    while True:
-        batch = gh("api", *hostname(pull.host),
-                   f"repos/{pull.owner}/{pull.name}/pulls/{pull.number}/comments?per_page={PER_PAGE}&page={page}")
-        if not isinstance(batch, list):
-            raise GhError("unexpected REST response for the PR's review comments")
-        items += batch
-        if len(batch) < PER_PAGE:
-            return items
-        page += 1
-
-
-def recent_graphql_pages(thread: str, pull: PullRef) -> Iterator[Iterator[dict]]:
+def recent_graphql_pages(thread: str, pull: Pull) -> Iterator[Iterator[dict]]:
     """Yield pages in reverse creation order, so the caller can stop at the cutoff."""
-    args = ("api", "graphql", *hostname(pull.host), "-f", f"query={RECENT}", "-f", f"id={thread}")
     cursor = None
     while True:
-        out = gh(*args, *(("-f", f"before={cursor}") if cursor else ()))
+        out = graphql(pull.repo.host, RECENT, id=thread, before=cursor)
         comments = dig(out, "data", "node", "comments", "nodes")
         if not isinstance(comments, list):
             raise GhError(f"GitHub returned no comments for thread {thread}")
@@ -209,7 +140,7 @@ def reply_url(value: object) -> str:
     return value
 
 
-def newer_reply(thread: str, api: str, pull: PullRef, since: datetime,
+def newer_reply(thread: str, api: str, pull: Pull, since: datetime,
                 rest_comments: list[dict] | None, login: str | None) -> str | None:
     """Return a potentially unread reply's URL, or raise GhError when unreadable."""
     # Second-granular timestamps and a slightly fast client clock can hide a new reply.
@@ -237,7 +168,7 @@ def thread_result(thread: str, route: str, *, resolved: bool | None = None,
             "error": error, "new_reply": new_reply}
 
 
-def resolve(thread: str, api: str, pull: PullRef, since: datetime | None = None,
+def resolve(thread: str, api: str, pull: Pull, since: datetime | None = None,
             rest_comments: list[dict] | None = None, login: str | None = None) -> dict:
     route = "graphql" if api == "graphql" else "ccr"
     if since is not None:
@@ -249,11 +180,11 @@ def resolve(thread: str, api: str, pull: PullRef, since: datetime | None = None,
             return thread_result(thread, route, resolved=False, new_reply=reply)
     try:
         if route == "graphql":
-            out = gh("api", "graphql", *hostname(pull.host), "-f", f"query={MUTATION}", "-f", f"id={thread}")
+            out = gh("api", "graphql", "--hostname", pull.repo.host, "-f", f"query={MUTATION}", "-f", f"id={thread}")
             resolved = dig(out, "data", "resolveReviewThread", "thread", "isResolved")
         else:
-            out = gh("api", *hostname(pull.host), "-X", "POST",
-                     f"repos/{pull.owner}/{pull.name}/pulls/{pull.number}/ccr/comments/{thread}/resolve")
+            out = gh("api", "--method", "POST", "--hostname", pull.repo.host,
+                     f"{pull.path}/ccr/comments/{thread}/resolve")
             resolved = dig(out, "is_resolved")
     except GhError as exc:
         return thread_result(thread, route, error=str(exc))
@@ -295,17 +226,14 @@ def main(argv: list[str]) -> int:
         print(f"resolve_threads: --api {args.api} takes {expected}, not {', '.join(wrong_shape)}", file=sys.stderr)
         return 2
     try:
-        api, url, head = current_head(args.pr)
+        pull, node = read_pull(args.pr)
+        url, head = node["html_url"], node["head"]["sha"]
+        api = working_api(pull)
     except (GhError, KeyError, TypeError) as exc:
         print(f"resolve_threads: cannot read the PR's head: {exc}", file=sys.stderr)
         return 1
-    match = URL_RE.match(url or "")
-    if not match:
-        print(f"resolve_threads: cannot parse pull request URL: {url!r}", file=sys.stderr)
-        return 1
     stale = not head_matches(head, args.head)
     api_mismatch = api != args.api
-    pull = PullRef(match["host"], match["owner"], match["name"], match["number"])
     results = []
     if not (stale or api_mismatch):
         rest_comments = None
@@ -313,12 +241,12 @@ def main(argv: list[str]) -> int:
         read_error = None
         if since is not None and api == "rest" and args.threads:
             try:
-                rest_comments = rest_replies(pull)
+                rest_comments = get_list(pull.repo.host, f"{pull.path}/comments")
             except GhError as exc:
                 read_error = f"cannot read the thread's replies: {exc}"
             if rest_comments is not None and any(own_marker(c.get("body")) for c in rest_comments):
                 try:
-                    login = dig(gh("api", *hostname(pull.host), "user"), "login")
+                    login = dig(get(pull.repo.host, "user"), "login")
                 except GhError:
                     pass  # With no verified identity, even a marked reply holds its thread open.
         if read_error:

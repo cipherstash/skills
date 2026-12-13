@@ -1,0 +1,249 @@
+"""Tests for read.py's pr, reviews, comments, checks and feedback reads against a stand-in gh that pages as the real
+one does: every list is read past its first page, and a failure part way prints no result.
+
+Run: python3 -m unittest discover -s tests (from the skill directory)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "read.py"
+# state.json: rest maps a path to its object or its list of pages; graphql maps a connection to its list of pages;
+# fail is {at: "<path or connection>:<page>", error, times}. As gh does, pages read before a failure are printed.
+FAKE_GH = f"""#!{sys.executable}
+import json, os, sys
+args = sys.argv[1:]
+root = os.path.dirname(os.path.abspath(__file__))
+state = json.load(open(os.path.join(root, "state.json")))
+with open(os.path.join(root, "log"), "a") as log:
+    log.write(json.dumps(args) + "\\n")
+def fail_at(where):
+    fail = state.get("fail") or {{}}
+    if fail.get("at") == where:
+        count = os.path.join(root, "failures")
+        seen = os.path.getsize(count) if os.path.exists(count) else 0
+        if seen < fail.get("times", 99):
+            open(count, "a").write("x")
+            sys.stdout.flush()
+            sys.exit("gh: " + fail["error"])
+if args[:2] == ["api", "graphql"]:
+    if state.get("refuse"):
+        sys.exit("gh: GitHub GraphQL is not available from Claude Code sessions (HTTP 403)")
+    query = next(a for a in args if a.startswith("query="))
+    cursor = int(next((a[7:] for a in args if a.startswith("cursor=")), 1))
+    name = ("replies" if "node(id:" in query else "reviewThreads" if "reviewThreads(" in query
+            else "reviews" if "reviews(" in query else "comments")
+    fail_at(f"{{name}}:{{cursor}}")
+    pages = state["graphql"].get(name) or [[]]
+    conn = {{"nodes": pages[cursor - 1], "pageInfo": {{"hasNextPage": cursor < len(pages), "endCursor": str(cursor + 1)}}}}
+    print(json.dumps({{"data": {{"node": {{"comments": conn}}}} if name == "replies"
+                      else {{"repository": {{"pullRequest": {{name: conn}}}}}}}}))
+    sys.exit()
+assert args[args.index("--method") + 1] == "GET", args
+path = next(a for a in args if a.startswith("repos/")).partition("?")[0]
+if path not in state["rest"]:
+    sys.exit("gh: Not Found (HTTP 404)")
+value = state["rest"][path]
+if "--paginate" not in args:
+    fail_at(f"{{path}}:1")
+    print(json.dumps(value))
+    sys.exit()
+for number, page in enumerate(value, 1):
+    fail_at(f"{{path}}:{{number}}")
+    sys.stdout.write(("[" if number == 1 else ",") + json.dumps(page))
+print("]")
+"""
+USER = {"login": "alice", "type": "User"}
+WHEN = "2026-01-01T00:00:00Z"
+PR = "repos/o/r/pulls/7"
+TALK = "repos/o/r/issues/7/comments"
+CHECKS = "repos/o/r/commits/abc123/check-runs"
+CCR = f"{PR}/ccr/review_threads"
+
+
+def review(number, state="COMMENTED", body="text"):
+    return {"id": number, "user": USER, "state": state, "body": body, "html_url": f"r{number}",
+            "submitted_at": WHEN, "commit_id": "abc123"}
+
+
+def talk(number):
+    return {"id": number, "user": USER, "body": "hi", "html_url": f"u{number}", "created_at": WHEN}
+
+
+def inline(number, reply_to=None, review_id=1):
+    return {**talk(number), "in_reply_to_id": reply_to, "pull_request_review_id": review_id, "path": "a.py", "line": 5,
+            "original_line": 5, "side": "RIGHT", "commit_id": "abc123", "original_commit_id": "abc000",
+            "subject_type": "line", "diff_hunk": "@@"}
+
+
+def run(number, total=2):
+    return {"total_count": total, "check_runs": [{"id": number, "name": f"job{number}", "status": "completed",
+            "conclusion": "success", "app": {"slug": "github-actions"}, "html_url": f"c{number}",
+            "started_at": WHEN, "completed_at": WHEN}]}
+
+
+def node(number):
+    return {"databaseId": number, "author": {"login": "alice", "__typename": "User"}, "body": "hi", "url": f"u{number}",
+            "createdAt": WHEN, "submittedAt": WHEN, "isMinimized": False, "state": "COMMENTED", "commit": {"oid": "abc123"},
+            "originalCommit": {"oid": "abc000"}, "diffHunk": "@@", "pullRequestReview": {"state": "COMMENTED"}}
+
+
+def thread(number, more=False):
+    return {"id": f"T{number}", "path": "a.py", "line": 5, "originalLine": 5, "startLine": None, "diffSide": "RIGHT",
+            "subjectType": "LINE", "isResolved": False, "isOutdated": False, "resolvedBy": None,
+            "comments": {"nodes": [node(number)], "pageInfo": {"hasNextPage": more, "endCursor": "1"}}}
+
+
+REST = {
+    PR: {"number": 7, "html_url": "https://github.com/o/r/pull/7", "title": "T", "body": "why", "user": USER,
+         "state": "closed", "merged_at": WHEN, "draft": False,
+         "head": {"ref": "feat", "sha": "abc123", "repo": {"full_name": "fork/r"}}, "base": {"ref": "main"}},
+    f"{PR}/reviews": [[review(1)], [review(2, "APPROVED", ""), review(3, "PENDING")]],
+    f"{PR}/comments": [[inline(11)], [inline(12, reply_to=11), inline(13, review_id=3)]],
+    TALK: [[talk(21)], [talk(22)]],
+    CHECKS: [run(31), run(32)],
+    CCR: [{"review_threads": []}, {"review_threads": [{"is_resolved": True, "comments": [{"id": 11}]}]}],
+}
+GRAPHQL = {"reviewThreads": [[thread(1, more=True)], [thread(2)]], "replies": [[node(101)], [node(102)]],
+           "reviews": [[node(41)], [node(42)]], "comments": [[node(51)], [node(52)]]}
+
+
+class ReadListsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "gh").write_text(FAKE_GH)
+        (self.root / "gh").chmod(0o755)
+        self.clone = self.root / "clone"
+        subprocess.run(["git", "init", "-q", str(self.clone)], check=True)
+        self.set_origin("https://github.com/o/r.git")
+
+    def set_origin(self, url: str) -> None:
+        subprocess.run(["git", "config", "remote.origin.url", url], cwd=self.clone, check=True)
+
+    def read(self, *args: str, rest: dict | None = None, **state) -> subprocess.CompletedProcess:
+        (self.root / "failures").unlink(missing_ok=True)
+        (self.root / "log").write_text("")
+        (self.root / "state.json").write_text(json.dumps({"rest": {**REST, **(rest or {})}, "graphql": GRAPHQL, **state}))
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, cwd=self.clone,
+                              env={**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}"})
+
+    def data(self, *args: str, **state) -> dict:
+        result = self.read(*args, **state)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def calls(self) -> list[list[str]]:
+        return [json.loads(line) for line in (self.root / "log").read_text().splitlines()]
+
+    def test_pr(self) -> None:
+        self.assertEqual(self.data("pr", "7"), {"pr": {
+            "number": 7, "url": "https://github.com/o/r/pull/7", "title": "T", "author": "alice", "state": "MERGED",
+            "isDraft": False, "headRefName": "feat", "headRefOid": "abc123", "baseRefName": "main",
+            "headRepo": "fork/r", "body": "why"}})
+
+    def test_reviews_reach_the_second_page_and_leave_out_the_pending_one(self) -> None:
+        data = self.data("reviews", "7")
+        self.assertEqual([(r["id"], r["state"]) for r in data["reviews"]], [(1, "COMMENTED"), (2, "APPROVED")])
+        self.assertTrue(data["pendingReview"])
+
+    def test_comments_reach_the_second_page_of_both_lists(self) -> None:
+        data = self.data("comments", "7")
+        self.assertEqual([c["id"] for c in data["conversation"]], [21, 22])
+        self.assertEqual([(c["id"], c["inReplyTo"]) for c in data["inline"]], [(11, None), (12, 11)])
+
+    def test_checks_reach_the_second_page(self) -> None:
+        data = self.data("checks", "7")
+        self.assertEqual((data["commit"], [r["name"] for r in data["checkRuns"]]), ("abc123", ["job31", "job32"]))
+
+    def test_checks_on_another_commit(self) -> None:
+        data = self.data("checks", "7", "--commit", "def456", rest={"repos/o/r/commits/def456/check-runs": [run(9, 1)]})
+        self.assertEqual((data["commit"], [r["id"] for r in data["checkRuns"]]), ("def456", [9]))
+
+    def test_check_runs_github_counted_but_did_not_list_are_a_failure(self) -> None:
+        result = self.read("checks", "7", rest={CHECKS: [run(31, total=5)]})
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("1 of 5", result.stderr)
+
+    def test_feedback_over_graphql_reaches_the_last_page_of_every_list(self) -> None:
+        data = self.data("feedback", "7")
+        self.assertEqual([[c["id"] for c in t["comments"]] for t in data["threads"]], [[1, 101, 102], [2]])
+        self.assertEqual([r["id"] for r in data["reviews"]], [41, 42])
+        self.assertEqual([c["id"] for c in data["comments"]], [51, 52])
+
+    def test_feedback_over_rest_reaches_the_last_page_of_every_list(self) -> None:
+        data = self.data("feedback", "7", refuse=True)
+        self.assertEqual([([c["id"] for c in t["comments"]], t["resolved"]) for t in data["threads"]], [([11, 12], True)])
+        self.assertEqual([r["id"] for r in data["reviews"]], [1])
+        self.assertEqual([c["id"] for c in data["comments"]], [21, 22])
+
+    def test_a_failure_part_way_prints_no_result(self) -> None:
+        reads = [("reviews", f"{PR}/reviews", {}), ("comments", f"{PR}/comments", {}), ("comments", TALK, {}),
+                 ("checks", CHECKS, {})]
+        reads += [("feedback", name, {}) for name in GRAPHQL]
+        reads += [("feedback", path, {"refuse": True}) for path in (f"{PR}/reviews", f"{PR}/comments", TALK, CCR)]
+        for command, where, state in reads:
+            for error in ("Bad Gateway (HTTP 502)", "Resource not accessible by integration (HTTP 403)"):
+                with self.subTest(command=command, where=where, error=error):
+                    result = self.read(command, "7", fail={"at": f"{where}:2", "error": error}, **state)
+                    self.assertEqual((result.returncode, result.stdout), (1, ""))
+                    self.assertIn(error, result.stderr)
+
+    def test_a_temporary_failure_is_tried_once_more_and_a_refusal_is_not(self) -> None:
+        fail = {"at": f"{PR}/reviews:2", "error": "Bad Gateway (HTTP 502)", "times": 1}
+        self.assertEqual([r["id"] for r in self.data("reviews", "7", fail=fail)["reviews"]], [1, 2])
+        for error, tries in (("Bad Gateway (HTTP 502)", 2), ("Forbidden (HTTP 403)", 1), ("Not Found (HTTP 404)", 1)):
+            with self.subTest(error=error):
+                self.read("reviews", "7", fail={"at": f"{PR}/reviews:2", "error": error})
+                self.assertEqual(len([c for c in self.calls() if any("/reviews" in a for a in c)]), tries)
+
+    def test_no_call_can_write(self) -> None:
+        # Every REST call is an explicit GET, since gh turns a call with fields into a POST, and no query mutates.
+        for args in (("pr", "7"), ("prs",), ("feedback", "7", "--permissions"), ("reviews", "7"), ("comments", "7"),
+                     ("checks", "7")):
+            self.read(*args, rest={"repos/o/r/pulls": [[]]})
+            for call in self.calls():
+                with self.subTest(call=call):
+                    self.assertTrue("GET" in call or any(a.startswith("query=query(") for a in call))
+
+    def test_a_number_means_origin_whatever_shape_its_url_has(self) -> None:
+        (self.root / "ssh").write_text('#!/bin/sh\n[ "$2" = work ] && echo "hostname ssh.github.com" || echo "hostname $2"\n')
+        (self.root / "ssh").chmod(0o755)
+        for url, host in (("git@github.com:o/r.git", "github.com"), ("ssh://git@git.example.com:22/o/r", "git.example.com"),
+                          ("https://token@github.com/o/r.git", "github.com"), ("work:o/r.git", "github.com")):
+            with self.subTest(url=url):
+                self.set_origin(url)
+                self.data("pr", "7")
+                call = self.calls()[0]
+                self.assertEqual(call[call.index("--hostname") + 1], host)
+                self.assertIn(PR, call)
+
+    def test_a_url_overrides_origin(self) -> None:
+        self.set_origin("git@github.com:someone/else.git")
+        self.data("pr", "https://git.example.com/o/r/pull/7/files")
+        call = self.calls()[0]
+        self.assertEqual((call[call.index("--hostname") + 1], call[-1]), ("git.example.com", PR))
+
+    def test_a_number_with_no_github_origin_stops_before_any_call(self) -> None:
+        for url in ("/srv/mirror.git", ""):
+            with self.subTest(url=url):
+                self.set_origin(url)
+                result = self.read("pr", "7")
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+                self.assertIn("origin", result.stderr)
+                self.assertEqual(self.calls(), [])
+
+    def test_bad_usage(self) -> None:
+        for args in ((), ("pr",), ("review", "7")):
+            self.assertEqual(self.read(*args).returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

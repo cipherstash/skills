@@ -11,7 +11,7 @@ Turn finished work into a branch, signed commits, and a draft pull request a rev
 
 - **The work**: uncommitted changes or local commits in the user's repository.
 - **The issue** it serves, if any: a GitHub issue number or URL, from the request or the conversation. When an issue is mentioned but not named, proceed without one, and say in the report that no issue was linked and why.
-- **Ready or draft**: draft unless the request explicitly says "open it ready" or "mark it ready".
+- **Ready or draft**, for a PR this run opens: draft unless the request explicitly says "open it ready" or "mark it ready".
 - **An existing PR** for the branch, if one is open: update it rather than opening a second.
 
 If there is nothing to commit and no unpushed commits, and the request asks for nothing else, such as marking a PR ready, stop and say so.
@@ -31,14 +31,13 @@ Use `git` for branches, commits, and pushes, and these commands for GitHub:
 - Close a PR, only when the request asks: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -f state=closed`
 - Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@<run directory>/body.md`
 - Read the comments: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/comments?per_page=100'`
-- Read a PR's draft state and node id: `gh api repos/<owner>/<repo>/pulls/<number> --jq '{draft, node_id}'`
-- Mark a draft ready, only when the request asks: `gh api graphql -f 'query=mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }' -f id=<node id>`
+- Read a PR's draft state: `gh api repos/<owner>/<repo>/pulls/<number> --jq .draft`
 
 In the command that opens a PR, keep `{owner}` and `{repo}` as written, so that one host permission rule covers every repository. `gh` fills them in from the clone, so run the check above in it first. When the check prints another repository, or `gh` cannot fill them in, write the target's own names in the command that opens the PR: `repos/<owner>/<repo>/pulls`.
 
 Write each body to `<run directory>/body.md` first. `<run directory>` is a new directory under `.scratch/authoring-pull-requests/` at the working tree root, with `*` in its `.gitignore`, or one from `mktemp -d` outside a working tree. Use its absolute path, and remove the directory when the run ends.
 
-To check whether a write landed after a temporary failure, find the open PR again for one you opened or edited, read the comments for one you posted, and read the draft state for a PR you marked ready.
+To check whether a write landed after a temporary failure, find the open PR again for one you opened or edited, and read the comments for one you posted.
 
 ## 1. Branch
 
@@ -105,7 +104,7 @@ The PR title follows the commit-subject convention.
 3. No PR: check the placeholders, then open one with `draft=true`. Use `draft=false` only when the request explicitly said to open it ready.
 4. An open PR: edit its title and body when the change alters what they describe.
 5. Force-pushing a branch with an open PR is fine (rebases, re-signing), except on the path in [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request), which never rewrites a branch. When the rewrite changes more than commit hashes, say what changed in a PR comment.
-6. Mark an open draft ready only when the request asks, after every other step. Read the draft state first: a PR that is not a draft needs nothing. REST cannot do this step, so it uses GraphQL. If the host refuses GraphQL, such as with "GitHub GraphQL is not available", stop and report that the PR is still a draft. Try no other route.
+6. This skill cannot mark an open draft ready. When the request asks for that, do every other step, then read the draft state. If the PR is still a draft, report that, with its link, and say that a person marks it ready on the pull request page. Try no call that would change it.
 
 ## Adding commits to an existing pull request
 
@@ -119,7 +118,7 @@ Another skill's run, such as `review-fix-loop`'s integration step, can hand over
 ## Boundaries
 
 - Do not merge or close a PR unless the request asks.
-- Do not mark an open draft ready for review unless the request asks.
+- Do not mark an open draft ready for review, even when the request asks. Report it as section 5 says.
 - Do not fix review findings or reply to review comments here; fixing them is review-fix, and auditing them is review-audit.
 - Do not file issues here; that is filing-github-issues.
 - Pull requests that build on each other go in a GitHub stack. Follow stacking-pull-requests for those. It uses these rules for each pull request.

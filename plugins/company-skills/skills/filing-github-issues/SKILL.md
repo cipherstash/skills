@@ -19,7 +19,7 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
-Reach GitHub only with `gh api`, GitHub's REST API through the `gh` command line tool (ADR 0026). `gh`, authenticated for the target repository, is a prerequisite. Use no other GitHub tool or connector, even when the host offers one, and no other `gh` command. Make no GraphQL call, unless this skill gives its command. Run no `gh auth status` check first: it can fail where `gh` works, so the first real call is the test.
+Reach GitHub only with `gh api`, GitHub's REST API through the `gh` command line tool (ADR 0026). `gh`, authenticated for the target repository, is a prerequisite. Use no other GitHub tool or connector, even when the host offers one, and no other `gh` command. Run no `gh auth status` check first: it can fail where `gh` works, so the first real call is the test.
 
 Run each write as one plain command, with no heredoc, redirection, variable, or other command joined to it. A host's permission rules can then match it.
 

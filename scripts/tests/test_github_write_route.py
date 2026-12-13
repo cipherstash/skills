@@ -1,7 +1,7 @@
 """Tests for the GitHub route that authoring-pull-requests and filing-github-issues share (ADR 0026, issue #422).
 
-`gh` is the only route, and every GitHub step is a `gh api` REST command, except marking a draft ready, which only GraphQL
-can do. A missing `gh`, an access refusal and a denied action are separate stops. Work that only needs Git, such as pushing commits to an open pull request's branch, must not
+`gh` is the only route, and every GitHub step is a `gh api` REST command. A missing `gh`, an access refusal and a denied
+action are separate stops. Work that only needs Git, such as pushing commits to an open pull request's branch, must not
 stop for want of `gh`.
 """
 
@@ -96,17 +96,16 @@ class OneRouteTest(unittest.TestCase):
                 used = set(re.findall(r"\bgh ([a-z]+)\b(?! command line tool)", text)) - {"api"}
                 self.assertLessEqual(used, {"auth"})
 
-    def test_the_only_graphql_call_marks_a_draft_ready(self):
-        for path in guides():
-            calls = [command for _, command in api_calls(read(path)) if command.startswith("gh api graphql")]
-            with self.subTest(path=str(path.relative_to(REPO))):
-                self.assertEqual(len(calls), 1 if path.parent.name == "authoring-pull-requests" else 0)
-                for command in calls:
-                    self.assertIn("markPullRequestReadyForReview(", command)
+    def test_nothing_names_graphql(self):
+        # Claude Code routines refuse it, and the skills must work there.
+        for name in REST_COMMANDS:
+            for path in (INCLUDE, REPO / "templates/skills" / name / "SKILL.md", *sorted((SKILLS / name).rglob("*.md"))):
+                with self.subTest(path=str(path.relative_to(REPO))):
+                    self.assertNotRegex(read(path), r"(?i)graphql|markPullRequestReady")
 
-    def test_a_refused_graphql_call_is_a_stop_that_reports_the_draft(self):
+    def test_a_request_to_mark_a_draft_ready_is_reported_and_left_to_a_person(self):
         text = flat(read(SKILLS / "authoring-pull-requests" / "SKILL.md"))
-        self.assertRegex(text, r"refuses GraphQL[^*]*[Ss]top[^*]*still a draft")
+        self.assertRegex(text, r"cannot mark an open draft ready\..*still a draft.*a person marks it ready on the pull request page")
 
     def test_every_operation_has_a_rest_command(self):
         for skill, operations in REST_COMMANDS.items():
@@ -217,7 +216,8 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertIn("`gh` authenticated for the target repository", lines[0])
         self.assertIn("do not use the GitHub MCP server", lines[0])
-        self.assertRegex(lines[0], r"GraphQL.*still a draft")
+        self.assertNotIn("GraphQL", lines[0])
+        self.assertRegex(lines[0], r"cannot mark an open draft ready.*still a draft")
 
 
 if __name__ == "__main__":

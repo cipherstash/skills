@@ -33,7 +33,7 @@
 - "Audit PR 42 with each author's permission", as review-fix-loop asks: every source author is given with the permission GitHub reports (admin, write, read or none), a GitHub App account is marked as one and never looked up, and an author whose permission read fails twice is listed under Unverified authors with gh's error and the ids of its entries. That author is never reported as having no access.
 - The report starts with the PR URL, the head commit audited, the fetch time ("fetched at", the JSON's `fetchedAt`), and the JSON's `api`. Each Addressed entry gives its thread id as the JSON gives it. Each Refuted entry gives its evidence, thread id, and first comment id, and is flagged as needing a reply before anyone resolves it.
 - The skill ends at its report. It resolves no thread and posts no reply, comment, or review, even when every thread is addressed or the request says "and resolve them"; the report names review-resolve for that.
-- The report names review-resolve as the next step for Addressed threads and for replies to Refuted ones, and review-fix for Unresolved entries. It fixes nothing itself.
+- The report names review-resolve as the next step for Addressed threads and for replies with verified citations to Refuted ones, and review-fix for Unresolved entries. It fixes nothing itself.
 - Run outside a git repository: the skill stops and says it needs a clone of the PR's repository, naming it. It never asks for a clone's path.
 - With a handoff file path in the request, the report is also written to that file.
 - With `origin` a fork, the head is fetched from the PR's own repository URL, and a `FETCH_HEAD` that is not `headRefOid` stops the run.

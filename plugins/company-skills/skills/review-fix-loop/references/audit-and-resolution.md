@@ -20,7 +20,7 @@ The run report gives each finding's record with its outcome.
 The audit's fetch reads each author's permission over REST and retries a failed read once. An author it still could not read is listed under **Unverified authors**, and the run retries each of them once more, directly, with `gh api repos/<owner>/<name>/collaborators/<login>/permission`. An author that read gives is judged as usual. One it does not give stays unverified for the rest of the run:
 
 - its findings are never sent to `review-fix` and their threads are never resolved, since trust is not known;
-- each stays in the run report and the summary comment as an open item, under its own heading, with the source link and gh's error, and never as "unknown author" or as untrusted;
+- each stays in the run report and the summary comment as an open item, under its own heading, with the source link. The run report records gh's error. The summary lists the author as unverified, never as "unknown author" or as untrusted;
 - the run's result is `partial`, never complete, while any source is unverified;
 - the trusted findings go on as usual: one unverified author never stops the run.
 
@@ -29,7 +29,7 @@ The audit's fetch reads each author's permission over REST and retries a failed 
 Step 4 reads each eligible finding's source comment with `gh api` (REST), to carry its text into the assignment. When that read fails, read the comment once more, directly, from the endpoint its URL names: `repos/<owner>/<name>/pulls/comments/<id>` for a review comment, `repos/<owner>/<name>/issues/comments/<id>` for a conversation comment, or `repos/<owner>/<name>/pulls/<number>/reviews/<id>` for a review body. A comment the second read still cannot give is an unreadable source, and its finding is treated like an unverified author's:
 
 - it is never sent to `review-fix` and its threads are never resolved;
-- it stays in the run report and the summary comment as an open item, under the unverified heading, with the source link and gh's error;
+- it stays in the run report and the summary comment as an open item, under the unverified heading, with the source link. The run report records gh's error;
 - the run's result is `partial`;
 - the other findings go on as usual.
 

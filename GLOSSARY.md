@@ -153,7 +153,7 @@ A finding about code the pull request did not change. By default a fix loop repo
 _Avoid_: Legacy issue, out-of-scope finding
 
 **Refuted finding**:
-A finding whose claim is wrong at the pull request's head, shown by file:line evidence at that head. A review audit or a fixer can refute a finding, and someone who did not make the verdict checks its evidence first; evidence that does not show the claim wrong or impossible makes it a decision for a person instead. A refuted finding's thread is never resolved for the reviewer: a fix loop replies on it with the evidence and leaves it open, so the reviewer can answer it or resolve it.
+A finding whose claim is wrong at the pull request's head, shown by file:line evidence at that head. A review audit or a fixer can refute a finding, and someone who did not make the verdict checks its evidence first; evidence that does not show the claim wrong or impossible makes it a decision for a person instead. A refuted finding's thread is never resolved for the reviewer: the fix loop leaves it open for the reviewer to answer or resolve. When the audit refuted the finding and all its sources are trusted, the loop replies with a fixed verdict and verified file and line citations. Its run report holds the written evidence.
 _Avoid_: Rejected finding, invalid finding, false positive
 
 **Provisional refutation**:

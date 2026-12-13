@@ -12,6 +12,7 @@ Turn finished work into a branch, signed commits, and a draft pull request a rev
 ## Inputs
 
 - **The work**: uncommitted changes or local commits in the user's repository.
+- **The target repository**: the one `origin` points at, unless the request names another. It is `<owner>/<repo>` in every command below.
 - **The issue** it serves, if any: a GitHub issue number or URL, from the request or the conversation. When an issue is mentioned but not named, proceed without one, and say in the report that no issue was linked and why.
 - **Ready or draft**, for a PR this run opens: draft unless the request explicitly says "open it ready" or "mark it ready".
 - **An existing PR** for the branch, if one is open: update it rather than opening a second.
@@ -21,6 +22,8 @@ If there is nothing to commit and no unpushed commits, and the request asks for 
 Invoking this skill is the request to commit, push, and open or update the pull request. The skill never waits for a person. Some steps would lose work or push unsigned commits. Instead of those, the skill stops. It takes no further action, and reports what it found, what it did, and what would let it go on.
 
 ## Tools
+
+For a pull request in a stack, follow stacking-pull-requests' own GitHub setup wherever it differs from this section.
 
 Reach GitHub only with `gh api`, GitHub's REST API through the `gh` command line tool (ADR 0026). `gh`, authenticated for the target repository, is a prerequisite. Use no other GitHub tool or connector, even when the host offers one, and no other `gh` command. Run no `gh auth status` check first: it can fail where `gh` works, so the first real call is the test.
 
@@ -36,17 +39,16 @@ Some calls do not go through. The first three cases below are stops: make no mor
 Use `git` for branches, commits, and pushes, and these commands for GitHub:
 
 - Find the branch's open PR: `gh api --method GET repos/<owner>/<repo>/pulls -f state=open -f 'head=<owner>:<branch>'`
-- Check which repository `{owner}` and `{repo}` stand for: `gh api repos/{owner}/{repo} --jq .full_name`
-- Open a PR: `gh api --method POST repos/{owner}/{repo}/pulls -f 'title=<title>' -f 'head=<branch>' -f 'base=<base>' -F draft=true -F body=@<run directory>/body.md`
-- Edit a PR: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -f 'title=<title>' -F body=@<run directory>/body.md`
+- Open a PR: `gh api --method POST repos/<owner>/<repo>/pulls -F title=@<run directory>/title.txt -f 'head=<branch>' -f 'base=<base>' -F draft=true -F body=@<run directory>/body.md`
+- Edit a PR: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -F title=@<run directory>/title.txt -F body=@<run directory>/body.md`
 - Close a PR, only when the request asks: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -f state=closed`
 - Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@<run directory>/body.md`
 - Read the comments: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/comments?per_page=100'`
 - Read a PR's draft state: `gh api repos/<owner>/<repo>/pulls/<number> --jq .draft`
 
-In the command that opens a PR, keep `{owner}` and `{repo}` as written, so that one host permission rule covers every repository. `gh` fills them in from the clone, so run the check above in it first. When the check prints another repository, or `gh` cannot fill them in, write the target's own names in the command that opens the PR: `repos/<owner>/<repo>/pulls`.
+Write the target repository's own names in each command, never `gh`'s `{owner}` and `{repo}` placeholders: `gh` can fill those in from another remote, such as `upstream`. When the branch is pushed to a fork of the target, find and open the PR with `head=<fork owner>:<branch>`.
 
-Write each body to `<run directory>/body.md` first. `<run directory>` is a new directory under `.scratch/authoring-pull-requests/` at the working tree root, with `*` in its `.gitignore`, or one from `mktemp -d` outside a working tree. Use its absolute path, and remove the directory when the run ends.
+Write each body to `<run directory>/body.md` first, and each title to `<run directory>/title.txt`, with no newline at its end. `<run directory>` is a new directory under `.scratch/authoring-pull-requests/` at the working tree root, with `*` in its `.gitignore`, or one from `mktemp -d` outside a working tree. Use its absolute path, and remove the directory when the run ends.
 
 To check whether a write landed after a temporary failure, find the open PR again for one you opened or edited, and read the comments for one you posted.
 
@@ -112,7 +114,7 @@ The PR title follows the commit-subject convention.
 
 1. Push the branch (`git push -u origin <branch>`) after the signature check passes.
 2. Find the branch's open PR.
-3. No PR: check the placeholders, then open one with `draft=true`. Use `draft=false` only when the request explicitly said to open it ready.
+3. No PR: open one with `draft=true`. Use `draft=false` only when the request explicitly said to open it ready.
 4. An open PR: edit its title and body when the change alters what they describe.
 5. Force-pushing a branch with an open PR is fine (rebases, re-signing), except on the path in [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request), which never rewrites a branch. When the rewrite changes more than commit hashes, say what changed in a PR comment.
 6. This skill cannot mark an open draft ready. When the request asks for that, do every other step, then read the draft state. If the PR is still a draft, report that, with its link, and say that a person marks it ready on the pull request page. Try no call that would change it.

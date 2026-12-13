@@ -140,12 +140,24 @@ class OneRouteTest(unittest.TestCase):
                 self.assertIn(f"`.scratch/{skill}/`", text)
                 self.assertRegex(flat(text), r"`\*` in (?:its|the run directory's) `\.gitignore`.*`mktemp -d`.*[Rr]emove")
 
-    def test_the_placeholders_are_checked_before_a_pull_request_opens(self):
-        # `gh` fills them in from the clone, which can have another repository's remote.
-        text = flat(read(SKILLS / "authoring-pull-requests" / "SKILL.md"))
-        self.assertRegex(text, r"`gh api repos/\{owner\}/\{repo\} --jq \.full_name`.*"
-                               r"`gh api --method POST repos/\{owner\}/\{repo\}/pulls ")
-        self.assertRegex(text, r"another repository, or `gh` cannot fill them in, write the target's own names")
+    def test_a_title_comes_from_a_file(self):
+        # A quoted title breaks on an apostrophe.
+        for skill, count in (("authoring-pull-requests", 2), ("filing-github-issues", 1)):
+            text = read(SKILLS / skill / "SKILL.md")
+            with self.subTest(skill=skill):
+                self.assertEqual(text.count("-F title=@<run directory>/title.txt"), count)
+                self.assertNotIn("title=<title>", text)
+
+    def test_a_pull_request_opens_on_the_repository_at_origin(self):
+        # `gh` fills in `{owner}` and `{repo}` from an `upstream` remote ahead of `origin`.
+        text = read(SKILLS / "authoring-pull-requests" / "SKILL.md")
+        self.assertRegex(text, r"\*\*The target repository\*\*: the one `origin` points at, unless the request names another")
+        self.assertNotIn("repos/{owner}/{repo}", text)
+        self.assertIn("head=<fork owner>:<branch>", text)
+
+    def test_a_stacked_run_keeps_the_stacking_setup(self):
+        text = read(SKILLS / "authoring-pull-requests" / "SKILL.md")
+        self.assertIn("follow stacking-pull-requests' own GitHub setup wherever it differs from this section", text)
 
 
 class StopsTest(unittest.TestCase):
@@ -204,9 +216,10 @@ class BehaviorCasesTest(unittest.TestCase):
         self.assertRegex(text, r"(?im)^- .*\b404\b.*visibility.*leaves the name out")
         self.assertRegex(text, r"(?im)^- .*\b422\b.*cannot be searched.*access refusal.*stops")
 
-    def test_authoring_has_a_case_for_placeholders_that_name_another_repository(self):
+    def test_authoring_has_a_case_for_each_repository_a_clone_can_name(self):
         text = read(SKILLS / "authoring-pull-requests" / "tests" / "prompts.md")
-        self.assertRegex(text, r"(?im)^- .*placeholders.*another repository.*own names")
+        self.assertRegex(text, r"(?m)^- .*`upstream`.*`origin` points at")
+        self.assertRegex(text, r"(?m)^- .*fork.*`head=<fork owner>:<branch>`")
 
 
 class RequirementsTest(unittest.TestCase):

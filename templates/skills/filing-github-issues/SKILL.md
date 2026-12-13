@@ -28,12 +28,12 @@ Use these commands:
 - Read the newest issues: `gh api 'repos/<owner>/<repo>/issues?state=all&sort=created&direction=desc&per_page=10'`
 - Read the labels: `gh api --paginate 'repos/<owner>/<repo>/labels?per_page=100' --jq '.[].name'`
 - Confirm one label: `gh api 'repos/<owner>/<repo>/labels/<label>'`, with each space in the name written as `%20`. A 404 means that the label does not exist: leave it out and go on
-- File an issue: `gh api --method POST repos/<owner>/<repo>/issues -f 'title=<title>' -f 'labels[]=<label>' -F body=@<run directory>/body.md`, with one `-f 'labels[]=<label>'` for each label
+- File an issue: `gh api --method POST repos/<owner>/<repo>/issues -F title=@<run directory>/title.txt -f 'labels[]=<label>' -F body=@<run directory>/body.md`, with one `-f 'labels[]=<label>'` for each label
 - Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@<run directory>/body.md`
 - Reopen an issue, only when the request asks: `gh api --method PATCH repos/<owner>/<repo>/issues/<number> -f state=open`
 - Edit an issue's labels, only when the request asks: `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f 'labels[]=<label>'` adds one, and `gh api --method DELETE 'repos/<owner>/<repo>/issues/<number>/labels/<label>'` removes one
 
-Write each body to `<run directory>/body.md` first. `<run directory>` is a new directory under `.scratch/filing-github-issues/` at the working tree root, with `*` in its `.gitignore`, or one from `mktemp -d` outside a working tree. Use its absolute path, and remove the directory when the run ends.
+Write each body to `<run directory>/body.md` first, and the title to `<run directory>/title.txt`, with no newline at its end. `<run directory>` is a new directory under `.scratch/filing-github-issues/` at the working tree root, with `*` in its `.gitignore`, or one from `mktemp -d` outside a working tree. Use its absolute path, and remove the directory when the run ends.
 
 To check whether a write landed after a temporary failure, read the newest issues for one you filed, because search results can lag. Read the comments for one you posted, and read the issue for a changed state or label.
 

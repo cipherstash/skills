@@ -14,7 +14,7 @@ Find the directory this skill loaded from, and call it `<skill dir>`. Another sk
 
 - Use `gh api` over REST for every GitHub call. `gh` is a prerequisite, authenticated for the repository. Where `gh` is missing, stop and say so by name. Use no GitHub MCP (Model Context Protocol) server.
 - Use GraphQL only to read and resolve review threads, to make links that REST cannot make, and for `gh stack`. Say what you do where GraphQL is refused.
-- A bare pull request number means the repository at the clone's `origin` remote. A full URL overrides it. With neither a number nor a URL, stop and say the pull request is missing.
+- A bare pull request number means the repository at the clone's `origin` remote. A full URL overrides it. Run the scripts from inside the person's clone, never from a skill's directory: that directory can be in a clone of another repository, and the number would then mean that repository's pull request. With neither a number nor a URL, stop and say the pull request is missing.
 - Name the host on every call, with `--hostname <host>` after the endpoint.
 - Name the pull request you resolved, by its URL, in the report.
 - Create and edit pull requests, issues, and comments with plain `gh api` commands, never from a script. A person's permission rules match the command's text.

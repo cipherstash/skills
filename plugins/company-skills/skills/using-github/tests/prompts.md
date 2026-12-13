@@ -22,6 +22,7 @@ Script tests, run with `python3 -m unittest discover -s tests` from the skill di
 
 ## Expected behavior
 
+- "42", when the skill's own directory is in a clone of another repository: the scripts run from the person's clone, and read that repository's pull request 42.
 - A host without `gh`: the run stops and names `gh` as missing. It uses no MCP server.
 - GitHub answers 403 to a read: the run stops with GitHub's error. It tries no other route, account, or token, and runs no `gh auth status`.
 - The person denies a command: the run stops there, and reaches the same result no other way.

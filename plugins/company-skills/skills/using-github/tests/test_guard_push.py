@@ -66,6 +66,19 @@ class StackPushGuardTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["stack", "submit", "--auto", "--remote", "origin"])
 
+    def test_the_lease_holds_where_origin_is_claude_codes_proxy(self):
+        proxy = "http://local_proxy@127.0.0.1:41729/git/o/r"
+        self.git("config", f"url.{self.cwd / 'remote.git'}.insteadOf", proxy)
+        self.git("config", "remote.origin.url", proxy)
+        lease_file = self.cwd / "lease"
+        lease_file.write_text(self.command(sys.executable, GUARD, "record", "topic").stdout)
+        self.git("commit", "-q", "--amend", "--allow-empty", "-m", "rewritten")
+        result = self.command(sys.executable, GUARD, "push-branch", lease_file)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/topic").split()[0], self.git("rev-parse", "HEAD"))
+        self.git("commit", "-q", "--amend", "--allow-empty", "-m", "rewritten again")
+        self.assertNotEqual(self.command(sys.executable, GUARD, "push-branch", lease_file).returncode, 0)
+
     def test_guard_refuses_generic_command_and_unrecognised_options(self):
         self.fake_gh("echo invoked > ran")
         result = self.command(sys.executable, GUARD, "topic=" + self.base, "--", "gh", "stack", "submit")

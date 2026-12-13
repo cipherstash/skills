@@ -148,7 +148,7 @@ def add_worktree(path: Path, *args: str, new_branch: str | None = None, forward_
 
 def existing_worktree(path: Path, head: str, branch: str | None) -> bool:
     """False when nothing is at path. True when it is a worktree of this clone, clean, at head, and on branch when
-    one is named. Anything else raises. Looking changes nothing."""
+    one is named, or else detached. Anything else raises. Looking changes nothing."""
     if not os.path.lexists(path):
         return False
     if path.resolve() not in [Path(entry).resolve() for entry in worktrees()]:
@@ -156,10 +156,10 @@ def existing_worktree(path: Path, head: str, branch: str | None) -> bool:
     at = git("rev-parse", "HEAD", cwd=str(path))
     on = git("rev-parse", "--abbrev-ref", "HEAD", cwd=str(path))
     changes = git("--no-optional-locks", "status", "--porcelain", cwd=str(path))
-    if at != head or changes or (branch and on != branch):
+    if at != head or changes or on != (branch or "HEAD"):
         raise ValueError(f"{path} is already a worktree, on {'no branch' if on == 'HEAD' else on} at {at}"
                          f"{' with uncommitted changes' if changes else ''}, not a clean one "
-                         f"{f'on {branch} ' if branch else ''}at {head}. It was left as it is")
+                         f"{f'on {branch}' if branch else 'with no branch'} at {head}. It was left as it is")
     return True
 
 

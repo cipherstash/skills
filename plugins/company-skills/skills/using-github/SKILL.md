@@ -1,12 +1,12 @@
 ---
 name: using-github
-description: "Supports other company skills with the one copy of their GitHub rules and scripts: how to reach GitHub, what to do when a call fails, how to check signatures and push, and the scripts that read pull requests, check out their code, resolve threads, and guard force-pushes. Load it only when another skill names it. Not for a request about GitHub itself, such as opening a pull request (authoring-pull-requests), filing an issue (filing-github-issues), reviewing (review-pr), or stacking (stacking-pull-requests)."
+description: "Supports other company skills with the one copy of their GitHub rules and scripts: how to reach GitHub, what to do when a call fails, how to check signatures and push, and the scripts that read pull requests, check out their code, resolve threads, and guard force-pushes. Load it only when another skill or the request names it. Not for a request about GitHub itself, such as opening a pull request (authoring-pull-requests), filing an issue (filing-github-issues), reviewing (review-pr), or stacking (stacking-pull-requests)."
 user-invocable: false
 ---
 
 # using-github
 
-The GitHub rules and scripts that other company skills share. This skill has no outcome of its own. The skill that loaded it says what to do, and these rules say how. With no other skill at work, choose the skill for the request from the list in the description, and do nothing from here.
+The GitHub rules and scripts that other company skills share. This skill has no outcome of its own. The skill that loaded it says what to do, and these rules say how. When the request itself names using-github, run the script it asks for under these rules. Otherwise, with no other skill at work, choose the skill for the request from the list in the description, and do nothing from here.
 
 Find the directory this skill loaded from, and call it `<skill dir>`. Another skill reaches the same scripts at `<its own skill dir>/../using-github/scripts/`.
 

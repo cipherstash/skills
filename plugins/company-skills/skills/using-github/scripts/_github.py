@@ -18,6 +18,8 @@ URL_RE = re.compile(
 REMOTE_RE = re.compile(
     r"^(?:(?P<scheme>https?|ssh|git)://(?:[^@/]+@)?(?P<host>[^/:]+)(?::\d+)?/|(?:[^@/:]+@)?(?P<scp>[^/:]+):)"
     r"(?P<owner>[^/]+)/(?P<name>[^/]+?)(?:\.git)?/?$")
+# How Claude Code cloud sessions and routines name origin: their own proxy to github.com.
+PROXY_RE = re.compile(r"^http://(?:[^@/]+@)?127\.0\.0\.1:\d+/git/(?P<owner>[^/]+)/(?P<name>[^/]+?)(?:\.git)?/?$")
 GRAPHQL_REFUSED = "GraphQL is not available"
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
@@ -149,6 +151,9 @@ def origin() -> tuple[Repo, str]:
         except (OSError, ValueError):
             continue
     for url in urls:
+        match = PROXY_RE.match(url)
+        if match:
+            return Repo("github.com", match["owner"], match["name"]), url
         match = REMOTE_RE.match(url)
         if match:
             host = match["host"] or match["scp"]

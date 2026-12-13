@@ -197,6 +197,16 @@ class PrFeedbackTest(unittest.TestCase):
                 self.assertEqual(self.run_script("7", "--permissions", **env).returncode, 0)
                 self.assertTrue(all(c[c.index("--hostname") + 1] == "github.com" for c in self.calls()))
 
+    def test_a_number_where_origin_is_claude_codes_proxy_reads_github_com(self) -> None:
+        for url in ("http://local_proxy@127.0.0.1:41729/git/o/r", "http://local_proxy@127.0.0.1:41729/git/o/r.git"):
+            with self.subTest(url=url):
+                self.log.unlink(missing_ok=True)
+                self.set_origin(url)
+                result = self.run_script("7", FAKE_GH_PROXY="1")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("repos/o/r/pulls/7", self.calls()[0])
+                self.assertTrue(all(c[c.index("--hostname") + 1] == "github.com" for c in self.calls()))
+
     def test_enterprise_host_passes_hostname(self) -> None:
         self.set_origin("git@git.example.com:o/r.git")
         result = self.run_script("7", FAKE_GH_URL="https://git.example.com/o/r/pull/7")

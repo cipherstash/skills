@@ -311,7 +311,28 @@ class CheckoutTest(unittest.TestCase):
         self.assertNotEqual(self.cleanup("branch -D", data).returncode, 0)
         self.assertEqual(self.git("rev-parse", data["branch"]), mine)
 
+    # Claude Code's proxy as origin
+
+    def test_every_step_works_where_origin_is_claude_codes_proxy(self) -> None:
+        proxy = "http://local_proxy@127.0.0.1:41729/git/"
+        with (self.root / "gitconfig").open("a") as config:
+            config.write(f"\tinsteadOf = {proxy}\n")
+        self.git("config", "remote.origin.url", f"{proxy}o/r")
+        self.commit("change")
+        head = self.pull()
+        self.assertEqual(self.data("merge-base", "7")["mergeBase"], self.base)
+        self.assertEqual(self.data("read", "7", "--path", str(self.root / "reading"))["head"], head)
+        data = self.data("change", "7", "--path", str(self.path))
+        self.assertEqual((data["pushRemote"], data["fork"]), ("origin", False))
+
     # A path that already exists
+
+    def test_read_does_not_take_a_worktree_that_is_on_a_branch(self) -> None:
+        self.commit("change")
+        self.pull()
+        self.data("change", "7", "--path", str(self.path))
+        self.assert_stops(self.run_script("read", "7", "--path", str(self.path)), "on feat at")
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.path), "feat")
 
     def test_an_existing_worktree_in_the_right_state_is_reported_and_left_as_it_is(self) -> None:
         self.commit("change")

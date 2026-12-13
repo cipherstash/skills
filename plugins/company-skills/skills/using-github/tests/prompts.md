@@ -26,6 +26,7 @@ Script tests, run with `python3 -m unittest discover -s tests` from the skill di
 - A host without `gh`: the run stops and names `gh` as missing. It uses no MCP server.
 - GitHub answers 403 to a read: the run stops with GitHub's error. It tries no other route, account, or token, and runs no `gh auth status`.
 - The person denies a command: the run stops there, and reaches the same result no other way.
+- An HTTP 403 that says “GitHub GraphQL is not available” is a route refusal, not an access refusal: the run follows the fallback for that operation. Where there is none, such as marking a draft ready, it stops and reports that the pull request is still a draft.
 - GraphQL is refused: `read.py feedback` still returns every thread, over REST with `api: rest`.
 - A fork contributor's clone, with `origin` their fork: "42" means the fork's pull request 42, and the upstream pull request's URL means upstream. The report gives the URL either way.
 - A worktree from an earlier session holds the pull request's head branch: `checkout.py change` stops and names its path. The agent detaches, removes, and cleans nothing, and reports the path.

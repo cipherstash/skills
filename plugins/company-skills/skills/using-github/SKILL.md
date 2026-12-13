@@ -13,7 +13,11 @@ Find the directory this skill loaded from, and call it `<skill dir>`. Another sk
 ## Reach GitHub
 
 - Use `gh api` over REST for every GitHub call. `gh` is a prerequisite, authenticated for the repository. Where `gh` is missing, stop and say so by name. Use no GitHub MCP (Model Context Protocol) server.
-- Use GraphQL only to read and resolve review threads, to make links that REST cannot make, and for `gh stack`. Say what you do where GraphQL is refused.
+- Use GraphQL only for these, and say what you do on a route refusal:
+  - reading and resolving review threads
+  - marking a draft pull request ready for review with `gh api graphql`, when the request asks for it. On a route refusal, stop and report that the pull request is still a draft
+  - links that REST and a `Closes` line cannot handle, including reading, adding, or removing one
+  - `gh stack`
 - A bare pull request number means the repository at the clone's `origin` remote. A full URL overrides it. Run the scripts from inside the person's clone, never from a skill's directory: that directory can be in a clone of another repository, and the number would then mean that repository's pull request. With neither a number nor a URL, stop and say the pull request is missing.
 - Name the host on every call, with `--hostname <host>` after the endpoint.
 - Name the pull request you resolved, by its URL, in the report.
@@ -23,11 +27,13 @@ Find the directory this skill loaded from, and call it `<skill dir>`. Another sk
 
 | What happened | What to do |
 | --- | --- |
-| GitHub refuses access, such as with HTTP 401, 403 or 404 | Stop and report GitHub's error. Never switch to another route, account, or token |
-| The person or the host denies an action | Stop there. Never reach the same result another way |
+| Access refusal: the login lacks permission or its token has expired, such as HTTP 401, 403 or 404 | Stop and report GitHub's error. Never switch to another route, account, or token |
+| Denied action: a person, or a permission rule on the host, says no | Stop there. Never reach the same result another way |
 | A temporary failure on a read, such as HTTP 502 or a network error | Try the read once more. The scripts do this themselves |
 | A temporary failure on a write | Check whether the write landed before you repeat it |
-| GitHub or the host refuses GraphQL | Only that route is closed. Do what the calling skill says for it |
+| Route refusal: the error says that a route is unavailable in this session, such as “GitHub GraphQL is not available”, which can also come as HTTP 403 | Follow the calling skill's fallback for that operation. Where it gives none, stop and report the limitation |
+
+Tell a route refusal from an access refusal by the error's text, not its status.
 
 Run no `gh auth status` first. That check can fail in a cloud session where `gh` works, so the first real call is the test.
 

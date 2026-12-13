@@ -11,15 +11,16 @@ Published skills disagreed about how to reach GitHub. Some used the GitHub MCP s
 1. **`gh` is the only route, and a prerequisite.** Every host that runs a skill that uses GitHub has `gh`, authenticated for the target repository, scheduled and cloud runs included. No skill uses the GitHub MCP server.
 2. **Every GitHub call is `gh api` over REST.** GraphQL is allowed only for these, and each skill says what it does when GraphQL is refused:
    - reading and resolving review threads
-   - "relates to" links, linked branches, the target of a duplicate, and a closing link that a `Closes` line cannot make
+   - marking a draft pull request ready for review with `gh api graphql` when requested. If the host refuses GraphQL, stop and report that the pull request is still a draft.
+   - links that REST and a `Closes` line cannot handle, including reading, adding or removing such a link and checking the GraphQL schema for a supporting mutation
    - `gh stack`
 3. **A skill stops when it cannot get through.**
    - On an access refusal, it stops and reports GitHub's error. It never switches to another route, account, or token.
    - On a denied action, it stops and never reaches the same result another way.
    - On a temporary failure, such as a 5xx or a network error, it retries a read once. It never repeats a write before checking whether the first one landed.
    - It runs no `gh auth status` check first, because that can fail in a cloud session where `gh` works. The first real call is the test.
-   - GraphQL refused by the host closes only that route. The skill does what item 2 has it say.
-4. **Writes stay visible.** A skill creates and edits pull requests, issues, and comments with plain `gh api` commands in its own text. A host's permission rules match on that command text. A script may write only when the write needs a check in the same step. Such a script does one kind of write, and CONTRIBUTING.md gives its permission rule. Today these are `resolve_threads.py` and `guard_push.py`.
+   - On a route refusal (“GitHub GraphQL is not available”), the skill follows item 2 for that operation.
+4. **Writes stay visible.** A skill writes plain `gh api` commands in its own text so the host can match permission rules against them. A script may write only when the write needs a check in the same step. CONTRIBUTING.md gives a separate permission rule for each guarded operation. `resolve_threads.py` resolves review threads. Each `guard_push.py` subcommand guards one stack operation: push, submit (which can open pull requests), or sync.
 5. **A bare pull request number means the repository at `origin`.** The skill passes that repository's host on every call, as [ADR 0021](0021-stack-operations-target-origin.md) does for stacks. A full URL overrides it. The report names the pull request it resolved.
 6. **Each local `git` step has one form**, including a step only one skill uses:
    - Default branch: `git ls-remote --symref origin HEAD`. Without a clone, `.default_branch` over REST.
@@ -39,7 +40,7 @@ Published skills disagreed about how to reach GitHub. Some used the GitHub MCP s
 - **MCP first, with `gh` as the fallback.** Rejected: every GitHub step is written and tested twice, and choosing between two logins caused the failure above.
 - **`gh` first, with MCP as the fallback.** Rejected: it has the same two forms of every step. The fallback would also hide a host that is set up wrongly.
 - **Any `gh` command, with REST where GraphQL is refused.** Rejected: `gh pr view` and `gh api` are two routes again. The commands are shorter, but they fail in cloud sessions.
-- **Put writes in scripts too.** Rejected: a rule that asks before a pull request opens would not match the script's command.
+- **Put ordinary writes in scripts too.** Rejected: a permission rule for a plain pull request creation command would miss a script that wraps that command.
 - **Read the default branch from the local `origin/HEAD`.** Rejected: it can be unset or out of date.
 - **A bare `--force-with-lease`.** Rejected: it compares against the local remote-tracking ref, so a fetch between the check and the push lets it overwrite someone else's commit.
 

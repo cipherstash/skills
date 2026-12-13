@@ -10,7 +10,7 @@ Issue #417 first proposed generating a copy of each script for every skill. It a
 
 1. **A supporting skill, `using-github`, holds the one copy.** It has the route and failure rules of [ADR 0026](0026-skills-reach-github-through-gh-rest.md), the signing and push rules, and the shared scripts.
 2. **Other skills load it by name for its rules, and run its scripts by sibling path**, `<skill dir>/../using-github/scripts/`. It is hidden from Claude Code's `/` menu. Its description says that it supports other skills, so that an agent does not pick it for an ordinary GitHub request.
-3. **Reading and writing are separate files.** `read.py` has every GitHub read as a subcommand and writes nothing to GitHub. `checkout.py` has the local `git` steps. `resolve_threads.py` and `guard_push.py` are the only scripts that write to GitHub. A team can then allow `read.py` and still be asked about writes.
+3. **Reading and writing are separate files.** `read.py` has every GitHub read as a subcommand and writes nothing to GitHub. `checkout.py` finds the default branch and merge base, creates a detached worktree for reading a pull request, and checks out the pull request's head branch for edits. It never pushes. `resolve_threads.py` and `guard_push.py` are the only scripts that write to GitHub. A team can then allow `read.py` and still be asked about writes.
 4. **A read is complete or it fails.** A script that reads a list reads every page. If any page fails, it prints no results and exits non-zero with the error. Each one has a test for a result on the second page and for a failure part way through.
 
 ## Considered options
@@ -23,6 +23,6 @@ Issue #417 first proposed generating a copy of each script for every skill. It a
 
 Copying a single skill's folder out of the plugin does not work for a skill that uses GitHub. That is already true of `review-fix-loop`, `vanta-remediate`, and the Rust aliases.
 
-CONTRIBUTING.md bars a review skill's files from reading the practices skill by sibling path. That rule stays. The pull request that adds `using-github` also adds an exception for `using-github`'s scripts.
+Callers use plain-text paths for the shared scripts in `SKILL.md`. The validator rejects Markdown links in that file that point outside the skill directory.
 
 The two copies of `pr_feedback.py` become part of `read.py`, with `review-audit`'s extra fields. So does `vanta-remediate`'s `prs.py`. #415 added the includes `github-write-route.md` and `review-pr-lookup.md`. Each one goes when the last skill that uses it moves. The template build stays for the check guides.

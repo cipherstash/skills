@@ -15,7 +15,7 @@ These rules cover the in-session path of `implement-tickets`, for a run that bui
 3. **Adopting gives permission to build, not ownership.** The run may commit to the branch, push it and fast-forward it. It never removes, resets, cleans, stashes or detaches the worktree, and it never advises anyone to remove it. To every other skill, the worktree is still someone else's under ADR 0020.
 4. **The run leaves the worktree current.** The fix loop pushes from worktrees of its own, so the adopted one falls behind. After the loop, or on a resume that keeps a completed fix, the run fast-forwards it when it is clean and no ignored file would be replaced. Otherwise the run leaves it alone and reports that it is behind.
 5. **The session may write the code.** The review must be independent, not the build. With a separate reviewer, a session that builds its one ticket has followed the skill. Without one, the run records a departure.
-6. **The run's files can live in the adopted worktree.** Review findings and fix loop records always go under its `.scratch/`. The shared git directory of a linked worktree is inside the main checkout, which a request or a sandbox can put off limits. The progress file then goes under `.scratch/implement-tickets/` in the adopted worktree, where a repeated request finds it and later runs keep writing it.
+6. **The run's files can live in the adopted worktree.** Review findings and fix loop records always go under its `.scratch/`. The shared git directory of a linked worktree is inside the main checkout. A request or a host rule can keep the run's own files out of the main checkout while Git can still write there. The progress file then goes under `.scratch/implement-tickets/` in the adopted worktree. A repeated request looks there in every worktree of the clone, so it finds the file from any of them, and later runs keep writing it. When Git itself cannot write the shared git directory, the run stops before it writes: a linked worktree keeps its index, refs and objects there, so no commit could succeed.
 
 ## Considered options
 
@@ -28,6 +28,8 @@ These rules cover the in-session path of `implement-tickets`, for a run that bui
 ## Consequences
 
 An assigned worktree with commits that the base does not have is a stop, unless its branch is the head of the ticket's open pull request or the run's own progress file records it. The run cannot tell whose commits they are.
+
+A resumed run continues from the commits in a worktree that its progress file records, and names them in the report. Uncommitted changes are different. Before the build is recorded, the run continues from them only when the same session or its build agent made them, or the request says to. Otherwise it stops, changes nothing and names the files. The worktree's owner may have made them, and nothing in Git says who did: an uncommitted edit does not move HEAD. A new session therefore also stops on changes that an interrupted session left, until the person says to continue from them.
 
 A run with one ticket can still add its pull request to an existing stack. The run then adopts a worktree only when the request assigns it, and the stack step stops on it, as ADR 0020 says. #421 covers worktrees prepared for a stack.
 

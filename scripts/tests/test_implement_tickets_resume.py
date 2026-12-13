@@ -1,5 +1,6 @@
 """Check the decision tables and filesystem command the in-session runner follows."""
 
+import os
 import re
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[2] / "plugins/company-skills/skills/implement-tickets"
 REFERENCE = SKILL / "references/in-session.md"
 SCRIPT = SKILL / "workflows/implement-tickets.js"
+CHECKS = SKILL.parent / "review-fix/references/checks.md"
 
 
 def decision_rows():
@@ -58,6 +60,17 @@ class InSessionResumeTests(unittest.TestCase):
         self.assertIn("tickets-12-13.json", text)
         self.assertIn("tickets-12-14.json", text)
         self.assertIn("Reuse the ledger only when the saved settings match", text)
+
+    def test_uninstalled_pinned_version_stops_the_run(self):
+        section = CHECKS.read_text().split("\n## A new worktree\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("if it cannot be made to run, stop and say why", section)
+        self.assertIn("never use another version in its place", section)
+        with self.subTest("stop"):
+            self.assertIn("stop and name the missing version", section)
+        for exception in ("as not run", "does not stop the run"):
+            with self.subTest(exception):
+                self.assertNotIn(exception, section)
+
 
 class AdoptedWorktreeTests(unittest.TestCase):
     """Run the reference's own Git commands against real worktrees (#420)."""
@@ -226,3 +239,57 @@ class AdoptedWorktreeTests(unittest.TestCase):
         self.assertIn("Never remove, reset, clean or stash the worktree", self.section)
         self.assertIn("Keep it out of `worktreesLeft`, and never advise anyone to remove it", self.section)
         self.assertNotIn("git worktree remove", self.section)
+
+    def make_read_only(self, folder):
+        """Take write permission off a folder, and give it back before the cleanup."""
+        for path in (folder, *folder.rglob("*")):
+            mode = path.stat().st_mode
+            self.addCleanup(path.chmod, mode)
+            path.chmod(mode & ~0o222)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write a read-only directory")
+    def test_run_stops_when_git_cannot_write_the_shared_directory(self):
+        fetch = self.command("git fetch origin")
+        self.git(self.linked, *fetch)
+        (self.linked / "code").write_text("build\n")
+        self.make_read_only(self.repo / ".git")
+        for args in (fetch, ["add", "code"], ["commit", "--allow-empty", "-qm", "build"]):
+            self.assertNotEqual(self.git(self.linked, *args, check=False).returncode, 0, args)
+        with self.subTest("stop"):
+            rules = [line for line in self.text.splitlines() if "Git cannot write the shared git directory" in line]
+            self.assertTrue(rules, "no rule for a shared git directory that Git cannot write")
+            self.assertTrue(any("stop before writing" in rule.lower() for rule in rules), rules)
+        with self.subTest("fallback"):
+            self.assertIn("while Git can still write there", self.text)
+            self.assertNotIn("a sandbox puts the shared git directory off limits", self.text)
+
+    def test_progress_file_is_found_from_any_worktree(self):
+        section = self.text.split("\n## The progress file\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("read the one written last", section)
+        commands = set(re.findall(r"`git (worktree list[^`]*)`", section))
+        self.assertEqual(len(commands), 1, "the lookup does not read the paths of `git worktree list`")
+        self.assertIn("under every path", section)
+        command = commands.pop().split()
+        other = self.root / "other"
+        self.git(self.repo, "worktree", "add", "-q", "--detach", str(other))
+        for start in (self.repo, other, self.linked):
+            self.assertIn(str(self.linked), self.git(start, *command).stdout)
+
+    def test_uncommitted_changes_are_continued_only_when_the_run_made_them(self):
+        self.commit(self.linked, "build")
+        head = self.git(self.linked, "rev-parse", "HEAD").stdout
+        (self.linked / "owner").write_text("mine\n")
+        self.assertEqual(self.git(self.linked, "rev-parse", "HEAD").stdout, head)
+        self.assertEqual(self.git(self.linked, "status", "--porcelain").stdout, "?? owner\n")
+        rule = next(line for line in self.text.splitlines()
+                    if line.startswith("- A recorded adopted worktree is used again"))
+        self.assertIn("with its own commits", rule)
+        self.assertIn("Until the ticket's build is recorded", rule)
+        for fragment in ("this session or its own build agent made them",
+                         "the request says to continue from them",
+                         "stop before writing", "change nothing", "name the files",
+                         "name its commits in the report"):
+            with self.subTest(fragment):
+                self.assertIn(fragment, rule)
+        with self.subTest("assumed to be the build's"):
+            self.assertNotIn("uncommitted changes there are the interrupted build's", rule)

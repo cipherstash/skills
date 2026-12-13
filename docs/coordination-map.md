@@ -65,7 +65,7 @@ The session coordinates, as `implement-tickets/references/in-session.md` says. W
 flowchart TD
   S["Session"] --> L["Open the run log<br/>(run-report)"]
   L --> P["Plan, then choose the worktree"]
-  P --> FP["Feature PR, own worktree"]
+  P --> FP["Feature PR, own worktree<br/>(only with a feature branch)"]
   FP -->|more than one ticket| B["Build agent per ready ticket, own worktree<br/>background, up to agents at once"]
   FP -->|one ticket| B1["Session or one build agent,<br/>adopted worktree or a new one"]
   B --> RV["Session runs review-pr, one PR at a time<br/>(starts its own reviewers and verifiers in the slots<br/>of agents that are free, and posts one review)"]

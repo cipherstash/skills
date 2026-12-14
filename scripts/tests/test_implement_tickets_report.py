@@ -62,7 +62,8 @@ class ReportDeliveryTests(unittest.TestCase):
             ("No artifact was found, and a complete fallback file exists", "Publish nothing"),
             ("A complete search found no artifact, and there is no fallback file", "publish under the same name"),
             ("The search could not run, failed or was incomplete, and there is no fallback file",
-             "before publishing again"),
+             "Publish nothing"),
+            ("`fallback pending`", "Hand over its absolute path"),
         ):
             self.assertIn(words, delivery.get(state, ""), state)
 

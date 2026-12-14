@@ -24,7 +24,7 @@ For `plan`, go straight to Plan, then stop without opening a log or publishing a
 
 For every other valid request, first run `git fetch origin` to check that Git can write. When it fails because Git cannot write the shared git directory, as under some sandboxes, stop before writing anything. Name the directory and give Git's error. A linked worktree keeps its index, refs and objects there, so no commit could succeed. If the fetch fails for another reason, go on, and record the failure as a deviation once the log is open.
 
-Then load `company-skills:run-report` now. Before Plan, read the progress file and choose the log:
+Then load `company-skills:run-report` now. Before Plan, read the progress file. On a resume, follow [Report delivery](#report-delivery) before choosing a log, even when all tickets are finished:
 
 - For unfinished work with matching settings, including an interrupted report, follow [Report delivery](#report-delivery) first. It says whether the earlier run's report was already published. To continue that run, use the saved absolute path and start time to identify the existing log and append to it, including after context compaction. If the log is missing or cannot be identified, open a new one with run-report step 1 under the saved report name and record the loss as its first deviation.
 - For a fresh run or one whose previous report was published or delivered as a fallback Markdown file, save a report name in the progress file with the delivery status `pending`, clear the earlier run's log path and report link, then open a new log with step 1 under that name. Completed delivery needs no loss entry.
@@ -107,7 +107,7 @@ In an adopted worktree:
       - Give the stack as GitHub reports it, and the merge instructions only when the read-back stack holds every planned PR, as the workflow's Report step says. When the complete line is one verified PR into the default branch, say to mark that PR Ready and merge it once it is reviewed and green. In every other case, name the gap and say to hold the merge.
    3. When the host's Artifact tool is unavailable, go straight to the fallback in item 5. Otherwise save the delivery status as `publishing` in the progress file, with the run status, the problem counts, and whether the run finished its steps or stopped early.
    4. Publish the report. Make at most one publish call here. As soon as the call returns a link, save `published` with that link, before any other action. A call that fails or times out can still have created the report, so search for it once, as [Report delivery](#report-delivery) says. If the search finds it, save `published` with its link. If it finds no match or cannot settle the question, use the fallback, and in the second case say that a published copy may exist.
-   5. If the report is not published, write run-report step 5's fallback file. Give the person the fallback Markdown file’s absolute path, then save `fallback` with that path in the progress file once the path is handed over.
+   5. When delivery needs a local file, save `fallback pending` with the intended absolute path before writing run-report step 5's complete Markdown report there. Give the person the fallback Markdown file’s absolute path, then save `fallback` with that path in the progress file once the path is handed over.
    6. Finish the reply with the supporting details first: what SKILL.md's step 4 lists, with the same merge instructions as the report, the adopted worktree's details, and the progress file's path. Leave that file in place. End with run-report step 6's closing: the status, the problem counts and the report link or, when publishing failed, the error and the full report. Write nothing after it.
 
 ### The agent budget
@@ -141,6 +141,7 @@ The delivery status in the progress file is one of:
 - `pending`: no attempt to publish has started;
 - `publishing`: an attempt started, and its result is not recorded;
 - `published`: the report's link is recorded;
+- `fallback pending`: the local report path is reserved and handover is outstanding;
 - `fallback`: the person has the fallback Markdown file's path.
 
 When a run resumes, or its context was compacted during the Report step, act on the saved status before opening a log or starting Plan:
@@ -148,8 +149,9 @@ When a run resumes, or its context was compacted during the Report step, act on 
 | Delivery status | Action |
 | --- | --- |
 | `pending` | Nothing was published. Continue the run with its saved log |
+| `fallback pending` | Use the saved path. If the file is missing or incomplete, recreate the complete report from the saved log. Hand over its absolute path and record `fallback`. Publish nothing |
 | `publishing` | Search for the report, as below, before anything else |
-| `published` or `fallback` | The report was delivered. If this session is still in that run and has not given its closing message, as after compaction, give it with the saved link or path and stop. For a new request, choose a new report name, open a new log, and give the earlier report's link or path in the reply, because an interruption may have kept it from the person |
+| `published` or `fallback` | The report was delivered. On resume, read the conversation for this run's closing message. If it is missing or uncertain, give it with the saved link or path. Then stop. For a new request, choose a new report name, open a new log, and give the earlier report's link or path in the reply, because an interruption may have kept it from the person |
 
 A `pending` entry with no report name comes from an older version of this skill, which did not record attempts. If every planned ticket has a recorded outcome, treat it as `publishing` and search for the run name and start date in its log. Otherwise choose a report name and continue.
 
@@ -161,9 +163,9 @@ To search, list the person's own artifacts with the host's artifact tools, throu
 | Several artifacts have the name | Save `published` with the newest one's link. Publish nothing for that run. List every link and say they are copies of one report |
 | No artifact was found, and a complete fallback file exists | Deliver that file as the Report step says. Publish nothing for that run. If the search was not complete, say that a published copy may exist |
 | A complete search found no artifact, and there is no fallback file | Save `pending`, continue the run with its saved log, and publish under the same name |
-| The search could not run, failed or was incomplete, and there is no fallback file | The result is ambiguous. Log a deviation and tell the person, before publishing again, that a report with this name may already exist and why the search could not settle it. Then save `pending`, continue the run with its saved log, and publish once under the same name |
+| The search could not run, failed or was incomplete, and there is no fallback file | The result is ambiguous. Record why the search was incomplete and say that a published copy may exist. Deliver the complete local report as Report item 5 directs. Publish nothing for that run |
 
-After one of the first three rows, the earlier run's report is complete. If the progress file says that run finished its steps, give its closing message, as the Report step says, and stop. If it stopped early, choose a new report name, open a new log and continue the work. Give the earlier report's link or path in the new report too.
+After recovering a published link or handing over a fallback path, the earlier run's report is complete. If the progress file says that run finished its steps, give its closing message, as the Report step says, and stop. If it stopped early, choose a new report name, open a new log and continue the work. Give the earlier report's link or path in the new report too.
 
 ## Resuming
 

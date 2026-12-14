@@ -7,7 +7,7 @@ Read this for steps 3 and 6 of [Running the rounds in this session](../SKILL.md#
 At each audit, read with `gh api` (REST), for the audited head:
 
 - the pull request, `repos/<owner>/<name>/pulls/<number>`, for `draft`, `mergeable` and `mergeable_state`. While `mergeable` is `null`, GitHub is still working it out: read it again once, a minute later;
-- the check runs, `repos/<owner>/<name>/commits/<sha>/check-runs`, and the commit statuses, `repos/<owner>/<name>/commits/<sha>/status`;
+- all pages of check runs at `repos/<owner>/<name>/commits/<sha>/check-runs` and commit statuses at `repos/<owner>/<name>/commits/<sha>/statuses`, using `gh api --paginate`. For each status context use its latest result;
 - the workflows at the base commit, `repos/<owner>/<name>/contents/.github/workflows?ref=<base commit>`, and each file's `on:` triggers. The base commit is the merge base with the default branch, as in [Trusted feedback](../SKILL.md#trusted-feedback).
 
 Compare the repository’s documented checks with the jobs and statuses that actually ran on this head. If the successful jobs cover only part of the suite, report `CI incomplete` and name the omitted or skipped checks. The run ends `partial` even when all feedback is addressed.

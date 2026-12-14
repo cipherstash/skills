@@ -1,12 +1,10 @@
 # Build a stack over GitHub's REST API
 
-Read this when step 1 of SKILL.md chooses REST, because `gh stack` cannot run.
-The calls make the same stack on GitHub that `gh stack submit` makes.
-The calls were checked against GitHub's [REST page on stacks](https://docs.github.com/en/rest/pulls/stacks) on 2 December 2026, and against the REST calls in the gh-stack 0.3.0 source.
+Use these REST commands with the repository and host resolved in step 1 of SKILL.md. See [GitHub's REST page on stacks](https://docs.github.com/en/rest/pulls/stacks).
 
 ## Contents
 
-- [What changes without `gh stack`](#what-changes-without-gh-stack)
+- [Before changing branches](#before-changing-branches)
 - [Create a stack](#create-a-stack)
 - [Add pull requests to the top](#add-pull-requests-to-the-top)
 - [Read a stack back](#read-a-stack-back)
@@ -15,28 +13,28 @@ The calls were checked against GitHub's [REST page on stacks](https://docs.githu
 - [Unstack](#unstack)
 - [Merge](#merge)
 
-## What changes without `gh stack`
+## Before changing branches
 
 - There is no local record of the stack. Use `git` for the branches, and `gh api` for the pull requests and the stack.
-- A change lower down moves up by rebase, as GitHub's [page on managing stacked pull requests](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/managing-stacked-pull-requests) does with `gh stack rebase`. GitHub needs a linear history between the branches of a stack, so never merge one stack branch into another.
+- A change lower down moves up by rebase, as GitHub's [page on managing stacked pull requests](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/managing-stacked-pull-requests) describes. GitHub needs a linear history between the branches of a stack, so never merge one stack branch into another.
 - The rebase uses `git rebase --update-refs`, which needs Git 2.38 or later. Run `git version`. On an older Git, stop before any rebase, and report the version.
-- Git signs the commits a rebase writes only when `commit.gpgsign` is `true`. Item 3 of step 1 of SKILL.md checks that setting on this path too, and stops before any rebase when it is not `true`.
+- Git signs the commits a rebase writes only when `commit.gpgsign` is `true`. Step 1 of SKILL.md checks that setting, and stops before any rebase when it is not `true`.
 - `git rebase --update-refs` does not move a branch that is checked out in another worktree. Before any rebase, run `git worktree list`. If another worktree has a branch of this stack checked out, detach it when it is yours, and stop when it is someone else's, as [Worktrees that are yours](../SKILL.md#worktrees-that-are-yours) in SKILL.md says.
 - If a rebase conflicts, run `git rebase --abort` and stop. The abort puts the branches of that rebase back as they were. Never resolve the conflict yourself. Push nothing, and report the branch, the commits, and the files that conflict.
 - Push every branch you changed in one call, with a lease on each, as [Push rebased branches](#push-rebased-branches) says. Never write a bare `--force`.
-- After the bottom pull request merges, GitHub rebases the rest of the stack itself. [Keep GitHub's commits](../SKILL.md#keep-githubs-commits) in SKILL.md says how to move the local branches onto GitHub's commits, with [Read a stack back](#read-a-stack-back) in place of its last item.
+- After the bottom pull request merges, GitHub rebases the rest of the stack itself. [Keep GitHub's commits](../SKILL.md#keep-githubs-commits) in SKILL.md says how to move the local branches onto GitHub's commits.
 - Before each push, run the signature check in step 2 of SKILL.md.
-- `gh` fills in `{owner}` and `{repo}` from `GH_REPO`. On every call below, pass `--hostname "$origin_host"` after the endpoint using the host from step 1 of SKILL.md.
+- `gh` fills in `{owner}` and `{repo}` from `GH_REPO`. On every call, pass `--hostname "$origin_host"` after the endpoint using the host from step 1 of SKILL.md.
 
 ## Create a stack
 
 When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
-1. Record the new branches' expected absence on origin with `git ls-remote --refs origin refs/heads/<branch>` before editing them. Stop if a proposed new branch exists. Create the first one from `origin/<base>` with `git switch --no-track -c <first branch> origin/<base>`, as step 3 of SKILL.md says, and each branch above it from the branch below. Commit each part of the change on its own branch, then push them together with an empty lease per branch as [Push rebased branches](#push-rebased-branches) says.
-2. Open each pull request as a draft, from the bottom up, with the title and body that step 5 of SKILL.md asks for:
+1. Record the new branches' expected absence on origin with `git ls-remote --refs origin refs/heads/<branch>` before editing them. Stop if a proposed new branch exists. Create the first one from `origin/<base>` with `git switch --no-track -c <first branch> origin/<base>`, and each branch above it from the branch below. Commit each part of the change on its own branch, then push them together with an empty lease per branch as [Push rebased branches](#push-rebased-branches) says.
+2. Open each pull request as a draft, from the bottom up. Follow authoring-pull-requests for its title, body, and permission-matching command form:
 
    ```bash
-   gh api --method POST repos/{owner}/{repo}/pulls --hostname "$origin_host" -f title='<title>' -f head=<branch> -f base=<branch below> -f body='<body>' -F draft=true
+   gh api --method POST repos/{owner}/{repo}/pulls --hostname "$origin_host" -F title=@<title file> -f head=<branch> -f base=<branch below> -F body=@<body file> -F draft=true
    ```
 
    The bottom pull request's base is `<base>`, the trunk.
@@ -51,7 +49,7 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
    When the pull requests already exist, the trunk is the bottom one's current base, not the default branch. If the request names a trunk and it differs from that base, stop before any change, and report both branches.
 4. Line up the bases. Each pull request's base must be the head branch of the pull request below it, and the bottom one's base must be the trunk. GitHub refuses to change the base of a pull request that is in a stack, so set every base before you create the stack.
 
-   First check every pair, from the bottom up, before you change anything: run `git merge-base --is-ancestor origin/<branch below> origin/<branch>`. Exit 0 means the branch holds every commit of the branch below, and exit 1 means it needs a rebase. Any other exit is a stop. If any pair needs a rebase and `commit.gpgsign` is not `true`, stop before any change, as item 3 of step 1 of SKILL.md says.
+   First check every pair, from the bottom up, before you change anything: run `git merge-base --is-ancestor origin/<branch below> origin/<branch>`. Exit 0 means the branch holds every commit of the branch below, and exit 1 means it needs a rebase. Any other exit is a stop. If any pair needs a rebase and `commit.gpgsign` is not `true`, stop before any change, as step 1 of SKILL.md says.
 
    If any pair needs a rebase, rebase before you change any base:
 
@@ -71,13 +69,11 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
      ```
 
 
-   If a rebase conflicts, stop before you push or change any base, as [What changes without `gh stack`](#what-changes-without-gh-stack) says. Nothing on GitHub has changed.
-5. Create the stack with one call. List the pull request numbers from the bottom of the stack to the top:
+   If a rebase conflicts, stop before you push or change any base, as [Before changing branches](#before-changing-branches) says. Nothing on GitHub has changed.
+5. Create the stack with one call. Write a private JSON file like `{"pull_requests":[12,13]}`, listing the numbers from the bottom of the stack to the top:
 
    ```bash
-   gh api --method POST repos/{owner}/{repo}/stacks --hostname "$origin_host" --input - <<'EOF'
-   {"pull_requests": [<bottom number>, <next number>, <top number>]}
-   EOF
+   gh api --method POST repos/{owner}/{repo}/stacks --hostname "$origin_host" --input <stack JSON file>
    ```
 
    The response gives the stack's `number`.
@@ -92,15 +88,13 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
 1. Find the stack: `gh api 'repos/{owner}/{repo}/stacks?pull_request=<number of any pull request in it>' --hostname "$origin_host"`. The stack's `pull_requests` list runs from the bottom up, so the last one is the current top.
 2. Open the new pull requests and line up their bases, as items 2 to 4 above say. The first new pull request's base must be the head branch of the current top.
-3. Add them, listed from the current top upward:
+3. Write a JSON file with `pull_requests` listing the new PR numbers in order above the current top and add them:
 
    ```bash
-   gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/add --hostname "$origin_host" --input - <<'EOF'
-   {"pull_requests": [<first new number>, <next new number>]}
-   EOF
+   gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/add --hostname "$origin_host" --input <stack JSON file>
    ```
 
-   GitHub answers 409 when another request is changing the stack. Wait 30 seconds, then try again, up to three times. Then stop and report it.
+   On HTTP 409, stop and report that another request is changing the stack. Read the current membership before a later run retries the add.
    GitHub answers 422 when a pull request cannot be added, such as when its base does not match the current top's head. Stop and report GitHub's message.
 4. Read the stack back.
 
@@ -145,8 +139,8 @@ Then push every branch you changed in one call, with each branch's recorded comm
 git push --atomic origin --force-with-lease=refs/heads/<branch>:<recorded commit> --force-with-lease=refs/heads/<next branch>:<its recorded commit> refs/heads/<branch>:refs/heads/<branch> refs/heads/<next branch>:refs/heads/<next branch>
 ```
 
-A branch with no recorded commit has never been pushed. Give it an empty lease, `--force-with-lease=refs/heads/<branch>:`, so the push fails if someone else created it.
-The recorded commit holds the lease even after a later fetch.
+A branch with no recorded commit has never been pushed. Give it an empty expected tip, `--force-with-lease=refs/heads/<branch>:`, so the push fails if someone else created it.
+Use explicit leases with the recorded commit even after a later fetch.
 `--atomic` makes GitHub take every branch or none.
 
 If GitHub refuses a stale lease, someone else pushed to a branch, and nothing was pushed. For another error, report the Git diagnostic and read back the remote tips before reporting what changed.
@@ -164,17 +158,14 @@ gh api --method POST repos/{owner}/{repo}/stacks/<stack number>/unstack --hostna
 The call removes every unmerged pull request from the stack.
 GitHub leaves in place any it cannot remove, such as one queued for merge, and answers 200 with what remains.
 When none remains, GitHub dissolves the stack and answers 204.
-GitHub answers 409 when another request is changing the stack. Wait 30 seconds, then try again, up to three times. Then stop and report it.
+On HTTP 409, stop and report that another request is changing the stack. Read the current membership before a later run retries the removal.
 GitHub answers 422 when it cannot unstack, such as when every pull request in the stack is locked.
 On 422 or any other refusal, stop and report GitHub's message. Do not create the stack again.
 The branches and pull requests stay.
 
 To remove pull requests from the top, unstack, then create the stack again without them.
-A reorder, a rename, or the removal of a pull request lower down needs `gh stack unstack` and `gh stack submit`.
-This reference does not cover them. So stop before you unstack, and report that the change needs `gh stack`, as the [reference on restructuring a stack](restructuring.md) says.
+Follow [Restructure a stack](restructuring.md) for a reorder, rename, or removal. Prepare the replacement line before changing the one on GitHub.
 
 ## Merge
 
-`gh stack merge` needs GraphQL, so the REST path merges nothing.
-When the request asks for a merge, stop before it.
-Report that the person can press Merge on the top pull request. That merges every pull request below it too, unless a required check fails partway or a merge queue splits them, as step 9 of SKILL.md says. Afterwards, read the stack back and check each pull request's state. Report also that `gh stack merge` works where GraphQL works.
+Report the top pull request's URL and where to press **Merge**, as step 9 of SKILL.md says. Read the stack back after a merge and check each pull request's state, since a required check can fail partway or a merge queue can split the group.

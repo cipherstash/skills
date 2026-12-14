@@ -50,4 +50,4 @@
 - After a 422 moves comments to the summary, the summary's Findings counts are updated before the retry.
 - The URLs of the posted review and every reply are reported, along with any comment moved to the summary or reply that failed. A failed reply is reported with its body's path; the review is never posted again.
 - A run with nobody present, such as a scheduled routine or a workflow's agent that loads `run-report`, `code-review`, `review-cross-check`, then `review-post`: the skill shows the target, the reviewed commit, the head, and the draft, posts the comment review, and reports its URL. On a moved head, a missing input, or a pending review, it stops and reports what it found and what would let it go on. It never waits for a person.
-- In a Claude Code cloud session or scheduled task, where `gh pr` subcommands get GitHub's GraphQL 403, the PR, head, and diff are read over REST and the review still posts.
+- In a Claude Code cloud session or scheduled task, resolve the PR through the shared read script, use the REST diff, and post the review over REST.

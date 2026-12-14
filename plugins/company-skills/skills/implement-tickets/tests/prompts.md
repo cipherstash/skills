@@ -16,10 +16,13 @@ Claude Code and Codex can select this skill for a request to implement approved 
 - `/company-skills:implement-tickets 56 agents 2`: starts it with `{spec: 56, agents: 2}`. A ticket build and a nested fix loop together never have more than two agents active: each fix loop waits for a free slot, holds as many free slots as it can, up to two, for its whole run, and gets that number as its own `agents`.
 - `/company-skills:implement-tickets 56 agents lots`: starts it with `{spec: 56, agents: "lots"}`, and the script stops before any agent starts with an error naming `"lots"`.
 - `/company-skills:implement-tickets 56 agents rounds 3`: starts it with `{spec: 56, agents: "", maxFixRounds: 3}`, and the script stops before any agent starts with an error naming `""`.
-- `/company-skills:implement-tickets` with no arguments: stops, says the run needs the spec issue number, and starts nothing.
+- `/company-skills:implement-tickets` with no arguments: stops, says the run needs an issue number or URL, and starts nothing.
 
 ## Should not activate
 
+- `/company-skills:implement-tickets https://github.com/cipherstash/skills/issues/424 plan` and Codex `$implement-tickets 424 plan`: when #424 is an open, ready-for-agent issue with no sub-issues, plan one ticket PR for #424. Resolve a URL against its own repository.
+- A bare issue with sub-issues, all closed or missing the ready-for-agent label: plan no builds even if the parent is labelled ready-for-agent.
+- A bare issue whose sub-issue list cannot be read completely: stop in Plan without building the parent.
 - "Review PR 118": a review, not a build.
 - "Break spec 56 into tickets": filing tickets comes before this workflow.
 
@@ -71,3 +74,5 @@ Claude Code and Codex can select this skill for a request to implement approved 
 - Each build agent and the stack sync agent record where their worktree starts, and when their work ends, pushed or not, put it back there so the runtime removes it. A worktree with uncommitted changes is detached instead, which keeps the changes and frees the branch. No agent removes, resets, cleans, or stashes its worktree.
 - When the run ends, the reply names each agent worktree that may remain, with its path, and says `git worktree remove <path>` removes it. A worktree an agent did not say it left unchanged is named too.
 - After the run, in the same session: "Sync the stack." A returned build agent's `worktreesLeft` entry names the path that still has `feat/3` checked out. stacking-pull-requests treats it as this session's own worktree: it detaches it, reports the path, and syncs the stack in the same clone. With a missing path, it reports the unidentified worktree and leaves it alone.
+
+- In a Claude Code proxy clone or a normal clone, Plan resolves the repository at origin and uses the shared default-branch command. The review reads the PR head in its own detached worktree and verifies the planned commit before reviewing it.

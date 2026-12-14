@@ -58,7 +58,7 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 
 An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
 
-In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with `gh api --method POST repos/<owner>/<repo>/pulls`, with the target repository's own name. The filing-github-issues skill files an issue with `gh api --method POST repos/<owner>/<repo>/issues`, so to be asked first add `Bash(gh api --method POST repos/*/issues *)`. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with `gh api --method POST repos/<owner>/<repo>/pulls`, with the target repository's own name. The filing-github-issues skill files an issue with `gh api --method POST repos/<owner>/<repo>/issues`, so to be asked first add `Bash(gh api --method POST repos/*/issues *)`. The stacking-pull-requests skill opens its pull requests with `gh api --method POST repos/{owner}/{repo}/pulls` and links their stack with a separate REST call.
 
 The shared GitHub scripts live in the `using-github` skill, and each kind of access has its own pattern to match in Claude Code:
 
@@ -68,15 +68,11 @@ The shared GitHub scripts live in the `using-github` skill, and each kind of acc
 | `python3 *using-github/scripts/checkout.py*` | Reads GitHub, and makes local worktrees and branches |
 | `python3 *using-github/scripts/resolve_threads.py*` | Resolves review threads |
 | `python3 *using-github/scripts/guard_push.py* push-branch *` | Force-pushes one branch |
-| `python3 *using-github/scripts/guard_push.py* push *` | Pushes a stack's branches |
-| `python3 *using-github/scripts/guard_push.py* submit *` | Pushes a stack's branches, and opens its pull requests |
-| `python3 *using-github/scripts/guard_push.py* sync *` | Rebases and pushes a stack's branches |
 
 In Claude Code, write one as `Bash(<pattern>)`, under `ask` or `deny`. A skill reaches the scripts through its own directory, as `<skill dir>/../using-github/scripts/`, and can put quotes round the path. A rule with using-github's own path misses that command. These patterns match it, with or without the quotes, wherever the plugin is installed. The first `*` also matches any other text, so never use these patterns under `allow`. There, write the path exactly as the skill runs it, quotes included, such as `Bash(python3 /absolute/path/to/skills/review-audit/../using-github/scripts/read.py *)`, with one rule for each skill.
 
-A Codex rule takes no `*`. It compares each word of the command exactly, after the shell removes the quotes, so give it the path as the skill runs it. In the guarded submission rule below, replace `/absolute/path/to/skills` with the literal directory that holds the installed skills, and keep the `..`. Update the path when the installed location changes.
+A Codex rule takes no `*`. It compares each word of the command exactly, after the shell removes the quotes, so give it the path as the skill runs it. For a shared script rule, replace `/absolute/path/to/skills` with the literal directory that holds the installed skills, and keep the `..`. Update the path when the installed location changes.
 
-The guard takes the operation name before the lease file, so the same submission rule applies to every stack.
 
 A route the rules do not name, such as `gh api` with the method or endpoint written another way, still opens a pull request with no question. A `permissions.deny` rule blocks the command instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
 
@@ -84,9 +80,6 @@ A route the rules do not name, such as `gh api` with the method or endpoint writ
 {
   "permissions": {
     "ask": [
-      "Bash(gh pr create *)",
-      "Bash(gh stack submit *)",
-      "Bash(python3 *using-github/scripts/guard_push.py* submit *)",
       "Bash(gh api --method POST repos/*/pulls *)"
     ]
   }
@@ -97,27 +90,9 @@ In Codex, add `prompt` rules to a `.rules` file, such as `~/.codex/rules/default
 
 Codex compares a rule with a command's arguments one by one, from the first, and [its rules](https://developers.openai.com/codex/rules) take no wildcard inside an argument. In the last rule below, replace `<owner>/<repo>` with a repository's own name, and add one entry for each repository. To be asked before an issue is filed, add the same rule with `repos/<owner>/<repo>/issues`.
 
-Codex checks the commands in a script one by one only when the script is made of plain words. With a redirection, such as a heredoc, or a variable, it treats the whole script as one `bash -lc` call, which no rule below matches. The authoring-pull-requests and filing-github-issues skills therefore write each title and body to a file first, and run each write as one plain command. These Codex rules do not cover stacking-pull-requests when it sets variables in the same command, as its steps say to. This comes from each host's documentation. Nobody has run these rules against the skills' commands.
+Codex checks the commands in a script one by one only when the script is made of plain words. With a redirection, such as a heredoc, or a variable, it treats the whole script as one `bash -lc` call, which no rule below matches. The authoring-pull-requests and filing-github-issues skills therefore write each title and body to a file first, and run each write as one plain command. Use a separate command to set the PR repository or host before a write, and give the write literal arguments so the prefix matches. This comes from each host's documentation. Nobody has run these rules against the skills' commands.
 
 ```python
-prefix_rule(
-    pattern = ["gh", "pr", "create"],
-    decision = "prompt",
-    justification = "A person approves each pull request before it opens.",
-)
-
-prefix_rule(
-    pattern = ["gh", "stack", "submit"],
-    decision = "prompt",
-    justification = "A person approves each pull request before it opens.",
-)
-
-prefix_rule(
-    pattern = ["python3", "/absolute/path/to/skills/stacking-pull-requests/../using-github/scripts/guard_push.py", "submit"],
-    decision = "prompt",
-    justification = "A person approves each pull request before it opens.",
-)
-
 prefix_rule(
     pattern = ["gh", "api", "--method", "POST", ["repos/{owner}/{repo}/pulls", "repos/<owner>/<repo>/pulls"]],
     decision = "prompt",
@@ -360,7 +335,7 @@ The link and anchor check runs remark-validate-links at the versions in `package
 
 ```sh
 npm ci
-git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' ':(exclude)templates/includes/github-write-route.md' ':(exclude)templates/includes/review-pr-lookup.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
 
 Keep ordinary Markdown and unused includes in the link check. If you add or retire a shared include, update the workflow path list and the command above so only includes used by rendered guides are excluded.

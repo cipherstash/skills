@@ -87,7 +87,7 @@ def run(number, total=2):
 REST = {
     PR: {"number": 7, "html_url": "https://github.com/o/r/pull/7", "title": "T", "body": "why", "user": USER,
          "state": "closed", "merged_at": WHEN, "draft": False,
-         "head": {"ref": "feat", "sha": "abc123", "repo": {"full_name": "fork/r"}}, "base": {"ref": "main"}},
+         "head": {"ref": "feat", "sha": "abc123", "repo": {"full_name": "fork/r"}}, "base": {"ref": "main", "sha": "base123"}},
     f"{PR}/reviews": [[review(1)], [review(2, "APPROVED", ""), review(3, "PENDING")]],
     f"{PR}/comments": [[inline(11)], [inline(12, reply_to=11), inline(13, review_id=3)]],
     TALK: [[talk(21)], [talk(22)]],
@@ -130,7 +130,7 @@ class ReadListsTest(unittest.TestCase):
         self.assertEqual(self.data("pr", "7"), {"pr": {
             "number": 7, "url": "https://github.com/o/r/pull/7", "title": "T", "author": "alice", "state": "MERGED",
             "isDraft": False, "headRefName": "feat", "headRefOid": "abc123", "baseRefName": "main",
-            "headRepo": "fork/r", "body": "why"}})
+            "headRepo": "fork/r", "baseRefOid": "base123", "body": "why"}})
 
     def test_reviews_reach_the_second_page_and_leave_out_the_pending_one(self) -> None:
         data = self.data("reviews", "7")

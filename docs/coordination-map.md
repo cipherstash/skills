@@ -47,7 +47,7 @@ flowchart TD
   FP --> T
   subgraph T["Each ticket, at the same time as the others"]
     B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent<br/>(opens or updates the draft PR)"]
-    PR --> RV["Review agent<br/>runs code-review and the language review skills whole,<br/>one after another, with no delegates"]
+    PR --> RV["Review agent, own detached worktree<br/>runs code-review and the language review skills whole,<br/>one after another, with no delegates"]
     RV --> PO["Post agent<br/>(review-post)"]
     PO --> W["Status agent reads CI on the head"]
     W --> FL[["workflow(): review-fix-loop<br/>one loop at a time, given agents j,<br/>keeps j slots (j = free slots, up to 4)"]]
@@ -87,7 +87,7 @@ flowchart TD
   S["Session"] --> P["Plan"]
   P --> FP["Feature PR, own worktree"]
   FP --> B["Build agent per ready ticket, own worktree<br/>background, up to agents at once"]
-  B --> RV["Review agent<br/>(did not build the ticket)"]
+  B --> RV["Review agent, own detached worktree<br/>(did not build the ticket)"]
   RV --> PO["Post with review-post"]
   PO --> W["Read CI once"]
   W --> FL["review-fix-loop, in-session route<br/>run by the session, one PR at a time,<br/>after every build has returned"]

@@ -18,7 +18,7 @@ has succeeded. Otherwise stdout stays empty and the error goes to stderr. A call
 such as a 5xx or a network error, is tried once more. Exits 0 on success, 1 when a call failed, 2 on bad usage.
 
 pr        {pr}: number, url, title, author, state (OPEN, CLOSED or MERGED), isDraft, headRefName, headRefOid,
-          baseRefName, headRepo (owner/name, or null when the fork was deleted), and body.
+          baseRefName, baseRefOid, headRepo (owner/name, or null when the fork was deleted), and body.
 prs       a list of {number, state (open or closed), merged_at, title, head, headRepo, base, user, draft, url}.
           --state defaults to open. --head takes a branch of the repository itself, never a fork's. --mentions
           keeps those whose title or head branch names the package. It matches the whole name, ignoring case, as
@@ -253,7 +253,7 @@ def inline_comments(pull: Pull, pending_ids: set[int]) -> list[dict]:
 
 def read_pr(args: argparse.Namespace) -> dict:
     _, node = read_pull(args.pr)
-    return {"pr": {**pr_record(node), "body": node.get("body") or ""}}
+    return {"pr": {**pr_record(node), "baseRefOid": node["base"].get("sha"), "body": node.get("body") or ""}}
 
 
 def read_feedback(args: argparse.Namespace) -> dict:

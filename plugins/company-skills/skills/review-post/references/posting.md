@@ -1,10 +1,10 @@
 # Posting the review
 
-Read this at the Post step, after the draft is shown. `<host>`, `<owner>`, `<repo>`, `<number>`, and the head come from the Resolve step. Add `--hostname <host>` to every `gh api` call when the host is not github.com, at the end of the call, after the endpoint, so a POST still starts `gh api --method POST` and a `permissions.ask` rule matches it. A non-zero exit not covered below stops the run with gh's error shown.
+Read this at the Post step, after the draft is shown. `<host>`, `<owner>`, `<repo>`, `<number>`, and the head come from the Resolve step. Add `--hostname <host>` to every `gh api` call after the endpoint, so a POST still starts `gh api --method POST` and a `permissions.ask` rule matches it. A non-zero exit not covered below stops the run with gh's error shown.
 
 ## 1. Re-check the head
 
-Run `gh pr view <url> --json headRefOid` — under SKILL.md's REST fallback, `gh api repos/<owner>/<repo>/pulls/<number> --jq .head.sha`. A head that moved since the Resolve step is a stop — the draft covers an older commit. Post nothing, report the reviewed commit and the new head, and name re-verifying the findings there (review-cross-check) as the next step. The same holds for a summary-only attestation the request asked for: its `Head is now` line no longer holds, so stop the same way. Never switch `commit_id` silently.
+Run `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> --jq .head.sha`. A head that moved since the Resolve step is a stop — the draft covers an older commit. Post nothing, report the reviewed commit and the new head, and name re-verifying the findings there (review-cross-check) as the next step. The same holds for a summary-only attestation the request asked for: its `Head is now` line no longer holds, so stop the same way. Never switch `commit_id` silently.
 
 ## 2. Build the payload
 
@@ -26,16 +26,16 @@ From a working tree, create a private run directory under `.scratch/review-post/
 
 ## 3. Post one review
 
-Record the posting account first: `gh api user --jq .login`. Then snapshot the ids of every review already on the pull request, from any person or bot. The snapshot lets a retry tell this attempt's review from an earlier one with the same commit and counts, and shows a review that someone else posts at the same time:
+Record the posting account first: `gh api user --hostname <host> --jq .login`. Then snapshot the ids of every review already on the pull request, from any person or bot. The snapshot lets a retry tell this attempt's review from an earlier one with the same commit and counts, and shows a review that someone else posts at the same time:
 
 ```sh
-gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[].id' > <scratch>/reviews-before.txt
+gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> --jq '.[].id' > <scratch>/reviews-before.txt
 ```
 
 Then post:
 
 ```sh
-gh api --method POST repos/<owner>/<repo>/pulls/<number>/reviews --input <scratch>/review.json
+gh api --method POST repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> --input <scratch>/review.json
 ```
 
 The response's `html_url` is the review URL.
@@ -45,7 +45,7 @@ The response's `html_url` is the review URL.
 Before any retry — after a rejection, a timeout, or a 5xx — list every review and check whether this attempt already posted, since a timed-out request may have succeeded:
 
 ```sh
-gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --jq '.[] | {id, login: .user.login, html_url, commit_id, body}'
+gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> --jq '.[] | {id, login: .user.login, html_url, commit_id, body}'
 ```
 
 Only a review whose `id` is not in `reviews-before.txt` can be this attempt; an older review with the same commit, provenance, and counts is never taken as it. A new review by the posting account at the head commit whose provenance and **Findings** lines match the summary's is the posted review — GitHub may normalise whitespace, so do not compare the body byte for byte: do not post again. Any other new review, from another person or bot or from the posting account, was posted by something else at the same time: stop. Post nothing more, report that review's URL, this attempt's review URL if it posted, and the payload's path, and name re-verifying the findings against the PR's feedback (review-cross-check) as the next step. Otherwise read the 422's message:
@@ -63,8 +63,8 @@ Only after the review has posted, list the reviews again with step 4's command, 
 Otherwise post each reply. A reply attaches to the thread's first comment; the target may be any comment in the thread, so resolve it first:
 
 ```sh
-gh api repos/<owner>/<repo>/pulls/comments/<id> --jq '.in_reply_to_id // .id'
-gh api --method POST repos/<owner>/<repo>/pulls/<number>/comments/<first comment id>/replies -F body=@<scratch>/reply-<n>.md
+gh api repos/<owner>/<repo>/pulls/comments/<id> --hostname <host> --jq '.in_reply_to_id // .id'
+gh api --method POST repos/<owner>/<repo>/pulls/<number>/comments/<first comment id>/replies --hostname <host> -F body=@<scratch>/reply-<n>.md
 ```
 
 `<id>` is the number in the target's `#discussion_r<id>`. Each reply is its own call: report each one's URL (`html_url`) or error. A failed reply never re-posts the review; report its error and its body's path, so that reply alone can be posted again.

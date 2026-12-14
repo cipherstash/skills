@@ -13,7 +13,7 @@ Find the directory this skill loaded from, and call it `<skill dir>`. Another sk
 ## Reach GitHub
 
 - Use `gh api` over REST for every GitHub call. `gh` is a prerequisite, authenticated for the repository. Where `gh` is missing, stop and say so by name. Use no GitHub MCP (Model Context Protocol) server.
-- Use no GraphQL, and no command that uses it, such as `gh pr`. Claude Code cloud sessions and routines refuse it. REST cannot say whether a review thread is resolved, or resolve one, so `read.py feedback` and `resolve_threads.py` do those, in such a session too.
+- Use REST for commands. Only the shared review thread scripts handle reading and writing resolution, including in Claude Code cloud sessions.
 - Where REST cannot do something else, such as marking a draft ready, do not do it. Report what is left and where a person can do it.
 - A bare pull request number means the repository at the clone's `origin` remote. A full URL overrides it. Run the scripts from inside the person's clone, never from a skill's directory: that directory can be in a clone of another repository, and the number would then mean that repository's pull request. With neither a number nor a URL, stop and say the pull request is missing.
 - Name the host on every call, with `--hostname <host>` after the endpoint.
@@ -40,9 +40,9 @@ Each needs Python 3.9 or later. `--help` prints the full contract: every field, 
 | Script | What it does | Writes to GitHub |
 | --- | --- | --- |
 | `read.py` | Reads a pull request (`pr`), a repository's pull requests (`prs`), review feedback (`feedback`), reviews (`reviews`), comments (`comments`), and check runs (`checks`), to the last page. Needs `gh` 2.48 or later | No |
-| `checkout.py` | Finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`) | No |
+| `checkout.py` | Resolves the remote repository (`origin`), finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`) | No |
 | `resolve_threads.py` | Resolves review threads, after checking the pull request's head and any new replies. Needs `gh` 2.48 or later | Yes |
-| `guard_push.py` | Force-pushes one branch (`push-branch`) or a stack (`push`, `submit`, `sync`) over recorded commits only | Yes |
+| `guard_push.py` | Force-pushes one branch (`push-branch`) over its recorded commit only | Yes |
 
 For example:
 
@@ -92,6 +92,6 @@ Push new commits to a branch with a plain `git push <remote> HEAD:refs/heads/<br
 2. Rewrite the branch.
 3. Push with `python3 "<skill dir>/scripts/guard_push.py" push-branch "<lease file>"`. For a fork, pass `--remote` and `--source` to both commands, with `pushRemote` and `branch` from `checkout.py change`, and `pushBranch` as `<branch>`.
 
-A refused push means the remote branch no longer has the recorded commit. Stop, and report the recorded commit and the branch's commit now. Never record again to get past it. Never use a bare `--force` or a bare `--force-with-lease`: a fetch in between makes the bare lease accept someone else's commit.
+A refused push means the remote branch no longer has the recorded commit. Stop, and report the recorded commit and the branch's commit now. Never record again to get past it. Every force-push lease must name the ref and the exact expected commit.
 
 stacking-pull-requests gives the steps for a stack.

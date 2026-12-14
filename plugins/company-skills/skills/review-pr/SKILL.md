@@ -6,6 +6,8 @@ argument-hint: "<PR number or URL> [report-only] [only <reviewer,...>] [agents <
 
 # review-pr
 
+Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+
 Review one pull request with independent reviewers and account for every finding they raise. This session is the **coordinator**. It pins the commits, picks the reviewers, starts them and their verifiers in agents of their own, keeps the ledger, and writes the report. It reviews no code itself, and never hands one agent's conclusions to another.
 
 Invoking the skill is the request for the review. It never waits for a person: a missing input or a failed prerequisite is a **stop**, which takes no further action and reports what the run found, what it had already done, and what would let it go on.
@@ -42,31 +44,31 @@ Confirm the session can start agents with fresh context: the Agent tool in Claud
 
 ### 2. Pin the comparison
 
-Resolve the pull request over REST, so the run works where GraphQL is refused: `gh api repos/<owner>/<repo>/pulls/<number>` for a URL, or `gh api repos/{owner}/{repo}/pulls/<number>` for a bare number. A non-zero exit is a stop with gh's error. A closed or merged pull request is a stop that says so. Record:
+Use using-github's `read.py pr <PR>` to resolve the pull request. A non-zero exit is a stop with its error. A closed or merged pull request is a stop that says so. Record:
 
-- the URL, host, owner, repo, and number, parsed from `html_url`; use them for every later call, never the working directory's remote;
-- the **pinned base**, `base.sha`, and the **pinned head**, `head.sha`;
-- the base branch, `base.ref`, and the **linked issues**: those the body closes (`Closes #n`, `Fixes #n`, `Resolves #n`, and their other forms), and those linked in GitHub's sidebar, read from the pull request's timeline over REST: `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline`, each `connected` event's issue, less any with a later `disconnected` event. A timeline that cannot be read is a deviation; the body's issues stand.
+- the URL, host, owner, repo, and number, from `url`; use them for every later call, never the working directory's remote;
+- the **pinned base**, `baseRefOid`, and the **pinned head**, `headRefOid`;
+- the base branch, `baseRefName`, and the **linked issues**: those the body closes (`Closes #n`, `Fixes #n`, `Resolves #n`, and their other forms), and those linked in GitHub's sidebar, read from the pull request's timeline over REST: `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline`, each `connected` event's issue, less any with a later `disconnected` event. A timeline that cannot be read is a deviation; the body's issues stand.
 
 The comparison is `<pinned base>...<pinned head>`: the changes on the head since it left the base. A stacked pull request's base is the head branch of the pull request below it, so the lower pull request's changes are already in the pinned base and stay out of the comparison. Every reviewer gets this same comparison, never `main...<head>`. Completion: both commits recorded.
 
 ### 3. Fetch and list the changed paths
 
-Work in a scratch directory outside the person's repository. In a clone of the pull request's repository, fetch into it; otherwise `git init` a scratch repository. Fetch both commits from the pull request's repository, which serves the head even when it lives in a fork: `git fetch https://<host>/<owner>/<repo>.git pull/<number>/head <pinned base>`. When `FETCH_HEAD` for the pull request is not the pinned head, fetch the pinned head by sha; if that fails, stop and say the head moved during the fetch. Check `git merge-base <pinned base> <pinned head>` resolves.
+Use a clone of the pull request repository, or initialise a scratch repository. Run using-github's `checkout.py merge-base <PR URL>`. Verify that its `head` and `baseCommit` match the pinned comparison. Stop with both sets of commits if GitHub moved during the read.
 
 List the changed paths with `git diff -z --no-renames --name-only <pinned base>...<pinned head>`. The `-z` keeps Git from quoting a path with non-ASCII or special characters, which would hide its file type from the mapping. `--no-renames` lists a renamed file under both its old and new paths, so moving a file out of a security path still picks the security reviewer. Completion: both commits are local and the path list saved.
 
 ### 4. Pick the reviewers
 
 1. Pipe the path list into this skill's mapping: `git diff -z --no-renames --name-only <base>...<head> | python3 <skill dir>/scripts/select_reviewers.py`. The script is the fixed mapping, so the same change always gets the same reviewers: correctness and spec always, one per language the paths touch, and security for mapped security paths. Its docstring lists its fields.
-2. Make the scope agent's worktree, `git worktree add --detach <scratch>/<number>-scope <pinned head>`, and start one **scope agent** from [references/scope-brief.md](references/scope-brief.md). It reads the comparison and may name reviewers to add, each with a reason. It never drops one. Its reasons quote the pull request, so never put them on a command line: write its `additions` as JSON to `<scratch>/additions.json` with a file-writing tool, and run the script again with `--additions-file <scratch>/additions.json` and, when the request set `only`, with `--only <reviewer,...>`. Remove the scope worktree when the agent returns. A scope agent that fails is a deviation; the mapping's picks stand. When the script refuses the additions file, such as for a reviewer that does not exist, log its message as a deviation and run it again without the file, so the mapping's picks stand. Any other non-zero exit is a stop with the script's message. When the final `reviewers` list is empty, because `only` named no reviewer that was picked, stop: report the `only_not_picked` names and that no review was run.
+2. Make the scope agent's worktree, `checkout.py read <PR URL> --path <scratch>/<number>-scope`, and confirm the returned `head` matches the pinned head. Start one **scope agent** from [references/scope-brief.md](references/scope-brief.md). It reads the comparison and may name reviewers to add, each with a reason. It never drops one. Its reasons quote the pull request, so never put them on a command line: write its `additions` as JSON to `<scratch>/additions.json` with a file-writing tool, and run the script again with `--additions-file <scratch>/additions.json` and, when the request set `only`, with `--only <reviewer,...>`. Remove the scope worktree when the agent returns. A scope agent that fails is a deviation; the mapping's picks stand. When the script refuses the additions file, such as for a reviewer that does not exist, log its message as a deviation and run it again without the file, so the mapping's picks stand. Any other non-zero exit is a stop with the script's message. When the final `reviewers` list is empty, because `only` named no reviewer that was picked, stop: report the `only_not_picked` names and that no review was run.
 3. Check that each picked reviewer can run on this host, using the table in [references/reviewers.md](references/reviewers.md). A reviewer whose skill or command is not installed is **unavailable**: it is a limit of the review, listed in the report, never a silent gap.
 
 Completion: every reviewer is picked, added with a reason, left out by `only`, or unavailable, and each is recorded.
 
 ### 5. Review and verify
 
-Make a new detached worktree for each agent as it starts, at a path no other agent in the run has used: `git worktree add --detach <scratch>/<number>-<reviewer>-<review|verify>-<attempt> <pinned head>`, such as `42-go-verify-1`. A retry gets a new path, so a worktree whose removal failed never blocks it. Run the assignments as one queue under the `agents` cap:
+Make a new detached worktree for each agent as it starts, at a path no other agent in the run has used: `checkout.py read <PR URL> --path <scratch>/<number>-<reviewer>-<review|verify>-<attempt>`, such as `42-go-verify-1`. Before assigning any work, verify the returned `head` equals the pinned head. A retry gets a new path, so a worktree whose removal failed never blocks it. Run the assignments as one queue under the `agents` cap:
 
 - Start a **reviewer** per available reviewer, from [references/reviewer-brief.md](references/reviewer-brief.md), with its assignment from [references/reviewers.md](references/reviewers.md).
 - When a reviewer returns, record its raw findings in the ledger (step 6) and queue its **verifier**, from [references/verifier-brief.md](references/verifier-brief.md). The verifier gets that reviewer's raw findings and their source evidence, and nothing from any other reviewer. A reviewer with no findings needs no verifier.

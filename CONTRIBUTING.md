@@ -285,7 +285,7 @@ The validator checks this repository's packaging contract, skill metadata, size 
 
 ## Generated guides
 
-Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup instructions. PR authoring and issue filing share the rule for reaching GitHub. Each skill supplies its own commands.
+Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup instructions. PR authoring, `review-fix` and `review-fix-loop` share the rule for which checks run locally and which CI runs, in `templates/includes/checks.md`. PR authoring and issue filing share the rule for reaching GitHub. Each skill supplies its own commands.
 
 - A template's path under `templates/skills/` mirrors its guide's path under `plugins/company-skills/skills/`. Every Markdown file under `templates/skills/` is a template, and renders to that path.
 - Shared text lives in `templates/includes/`. A template pulls it in with `{% include "includes/<name>.md" %}` on a line of its own.
@@ -335,7 +335,7 @@ The link and anchor check runs remark-validate-links at the versions in `package
 
 ```sh
 npm ci
-git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' ':(exclude)templates/includes/checks.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
 
 Keep ordinary Markdown and unused includes in the link check. If you add or retire a shared include, update the workflow path list and the command above so only includes used by rendered guides are excluded.

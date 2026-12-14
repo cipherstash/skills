@@ -7,8 +7,10 @@ Read this for steps 3 and 6 of [Running the rounds in this session](../SKILL.md#
 At each audit, read with `gh api` (REST), for the audited head:
 
 - the pull request, `repos/<owner>/<name>/pulls/<number>`, for `draft`, `mergeable` and `mergeable_state`. While `mergeable` is `null`, GitHub is still working it out: read it again once, a minute later;
-- the check runs, `repos/<owner>/<name>/commits/<sha>/check-runs`, and the commit statuses, `repos/<owner>/<name>/commits/<sha>/status`;
+- all pages of check runs at `repos/<owner>/<name>/commits/<sha>/check-runs` and commit statuses at `repos/<owner>/<name>/commits/<sha>/statuses`, using `gh api --paginate`. For each status context use its latest result;
 - the workflows at the base commit, `repos/<owner>/<name>/contents/.github/workflows?ref=<base commit>`, and each file's `on:` triggers. The base commit is the merge base with the default branch, as in [Trusted feedback](../SKILL.md#trusted-feedback).
+
+Identify the checks that cover this change from the repository’s documented checks, workflow triggers, branch and path filters, job conditions and external CI. Exclude jobs for other paths or platforms when their conditions do not apply. A check deferred until the pull request is ready still covers the change. Compare those checks with the jobs and statuses that actually ran on the head. A trusted failure caused by the pull request takes precedence and goes into the assignment. If CI otherwise succeeds but omits a check that covers this change, its outcome is `CI incomplete`. Name the unverified checks and end `partial` even when all feedback is addressed.
 
 ## Merge conflict
 
@@ -28,7 +30,7 @@ A failing check the run does not trust, as [Trusted feedback](../SKILL.md#truste
 
 A head with no check runs and no commit statuses is one of two cases.
 
-- **No CI applies.** No workflow at the base commit runs on this pull request's events, once its branch and path filters are read, and the repository has no other CI that posts statuses. Run the repository's local checks, as its `AGENTS.md` or `CONTRIBUTING.md` names them, in a worktree detached at the head, outside the person's checkout. When they pass, CI is `not applicable, local checks passed`, and the run can stop with `nothing open`. A local check that fails is caused by the pull request, as above.
+- **No CI applies.** No workflow at the base commit runs on this pull request's events, once its branch and path filters are read, and the repository has no other CI that posts statuses. CI is `not applicable, full suite unverified`, and the stop is `no CI`, never `nothing open`.
 - **CI is missing.** A workflow at the base commit should have run for the event that made this head, and after the round's wait there is still no check run, or the run cannot explain why there is none, for example Actions is disabled or delayed. The stop is `CI missing`, never `nothing open`, and the report names the workflows that should have run.
 
 ## Waiting for the automated review
@@ -64,7 +66,7 @@ The run never adds a reviewer, posts a comment to start a review, or reruns the 
 The run report and the summary comment give three outcomes, each on its own:
 
 - **Feedback**: what is open, fixed, refuted, needs a decision or is unverified, as the other references say.
-- **CI** on the final head: `passed`, `not applicable, local checks passed`, `still running`, `failing, caused by the pull request`, `failing, unrelated`, `failing, not trusted`, `missing` or `merge conflict`, with the checks that were rerun.
+- **CI** on the final head: `passed`, `CI incomplete`, `not applicable, full suite unverified`, `still running`, `failing, caused by the pull request`, `failing, unrelated`, `failing, not trusted`, `missing` or `merge conflict`, with the checks that were rerun.
 - **Review**: `reviewed`, with the reviewed head; `not expected`, with why (a draft, no review workflow, a reviewer not trusted, or a workflow that does not run on the event); `unverified, eligibility unknown` when a required policy could not be read, `pending` when the host could only check once, or `timed out` at the deadline, with the minutes waited.
 
-The run's result is `complete` only when no feedback the run must work is open, CI is `passed` or `not applicable, local checks passed`, and the review is `reviewed` or `not expected`. Any other outcome makes it `partial`, even when the feedback is done, so a caller never takes the head as clean.
+The run's result is `complete` only when no feedback the run must work is open, CI is `passed`, and the review is `reviewed` or `not expected`. Any other outcome makes it `partial`, even when the feedback is done, so a caller never takes the head as clean.

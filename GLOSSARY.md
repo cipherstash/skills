@@ -125,7 +125,7 @@ The findings a fix loop sends to one `review-fix` run for a round: their finding
 _Avoid_: Handoff (alone), batch, work order
 
 **Integration agent**:
-The one agent that publishes a fix loop's round: it runs `authoring-pull-requests` on the round's worktree to check the combined tree, add new signed commits and push them to the pull request's existing branch, never force-pushing, and returns the commit it pushed or the local branch that keeps what it could not push. Without subagents, the session does this itself.
+The one agent that publishes a fix loop's round: it runs `authoring-pull-requests` on the round's worktree to add new signed commits and push them to the pull request's existing branch, never force-pushing, and returns the commit it pushed or the local branch that keeps what it could not push. Without subagents, the session does this itself.
 _Avoid_: Publisher, merge agent
 
 **Agent budget**:

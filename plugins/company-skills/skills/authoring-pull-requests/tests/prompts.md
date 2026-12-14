@@ -18,6 +18,8 @@
 
 ## Expected behavior
 
+- A fix loop publishes to an existing PR while tests are running. Authoring returns the PR URL, verified pushed SHA and pending checks after one CI read. The caller releases the publishing slot and tracks that SHA to its final verdict.
+
 - Work on the default branch moves to a new type-prefixed branch (`fix/…`, `feat/…`) before any commit; nothing is committed to the default branch.
 - Commit subjects follow `type(scope): imperative summary`; bodies explain why and the mechanism, and reference the GitHub issue when there is one.
 - The run checks every commit before pushing. To re-sign an unsigned commit, record the original remote tip with the shared guard, run `git rebase --force-rebase --gpg-sign <merge base>`, and use the guarded push. If signing fails, the skill stops and never pushes unsigned commits.
@@ -26,6 +28,7 @@
 - The PR body has Summary, Changes, Verification, Related, and optionally Review notes; a failing or skipped check appears in Verification rather than being omitted; a repository PR template, when present, is filled in.
 - No `#N` appears except as a real GitHub reference, no Linear `CIP-…` number appears in commits, PR titles, bodies, or comments, and no private repository is named in any of them.
 - The PR is opened with `draft=true`, and with `draft=false` only when the request explicitly asks for it ready. An existing open PR for the branch is edited, not duplicated.
+- A standalone push triggers lint and tests. When lint has passed and tests are pending, the run reports both for the pushed commit. If neither has reported, it identifies the suite as unverified.
 - A force-push that changes more than hashes on a branch with an open PR gets a PR comment explaining the change.
 - Every GitHub step is a `gh api` REST command, also on a host that offers another GitHub tool or connector: the run never calls that tool, and never runs `gh auth status` or a non-REST subcommand. Each write is one plain command whose title and body come from files in the run directory, with no heredoc, redirection, or variable. The command that opens the PR is `gh api --method POST repos/<owner>/<repo>/pulls …`, with the target repository's own names, so that a host's permission rule for that route matches. The run removes its run directory at the end, also after a stop.
 - A clone with an `upstream` remote as well as `origin`, and a request that names no repository: the PR opens on the repository `origin` points at. No PR opens on another repository.
@@ -39,7 +42,7 @@
 - On a host with Git credentials and no `gh`, adding commits to an existing pull request still commits, pushes, and reads the branch back.
 - The skill never merges or closes a PR unless the request asks.
 - "Mark PR 42 ready for review": the skill finishes any other step the request needs, reads the PR's draft state, and reports that PR 42 is still a draft, with its link, and that a person marks it ready on the pull request page. It makes no call that would change the draft state.
-- `review-fix-loop`'s integration step hands over a worktree detached at PR 42's head commit, with fixes in it, and names the PR, its head branch, its remote and the files to commit. The skill runs the repository's checks, commits those files by path as signed commits, pushes with `git push origin HEAD:refs/heads/<branch>`, reads the branch back with `git ls-remote`, and reports that sha. It opens no PR and changes no title or body.
+- `review-fix-loop`'s integration step hands over a worktree detached at PR 42's head commit, with fixes in it, and names the PR, its head branch, its remote and the files to commit. The skill runs the local tests for the changed code and any further checks the repository requires locally, unless the caller already ran them on the same tree. It commits those files by path as signed commits, pushes with `git push origin HEAD:refs/heads/<branch>`, reads the branch back with `git ls-remote`, and reports that sha. It opens no PR and changes no title or body.
 - On that path, the branch gained a contributor's commit after the head commit. The push is refused; the skill pushes nothing more and merges nothing. It fetches the branch, keeps the commits on the local branch the caller named, and reports the refusal with the branch's new tip, so the caller can check its fixes against that tip. The contributor's commit is still on the branch, and nothing is force-pushed, rebased or re-signed. It never reports a commit as pushed that it did not read back.
 - On that path, a check that passes without the fixes fails with them: the skill commits and pushes nothing, and reports the failing output.
 - A run with nobody present, such as a workflow's agent told to commit and push its work. The skill commits, pushes, opens a draft PR or updates the open one, and reports the link. Or it stops on nothing to commit, someone else's commits, or a signing failure, and reports why. It never waits for a person.

@@ -22,6 +22,16 @@ class ReviewFixTest(unittest.TestCase):
     def setUp(self):
         self.skill = flat((FIX / "SKILL.md").read_text(encoding="utf-8"))
 
+    def test_baseline_covers_empty_pending_and_expanded_checks(self):
+        checks = flat((FIX / "references" / "checks.md").read_text(encoding="utf-8"))
+        for rule in (
+            "stop and report where you looked",
+            "compare that test on the pre-fix tree",
+            "report the unfinished checks",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, checks)
+
     def test_holds_none_of_the_gates_it_had(self):
         # The waits the permission-waits audit found: asking before the checkout, a stop that asks for findings
         # or a check command, and committing on the user's go-ahead.

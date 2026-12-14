@@ -1,6 +1,6 @@
 ---
 name: authoring-pull-requests
-description: "Takes finished work from the working tree to a draft pull request on a CipherStash GitHub repository: branch, signed commits, the repository's own checks, and a plain-language PR body. Use when committing work, opening or updating a pull request, adding a fix loop's commits to an open pull request's branch, writing a PR title or body, re-signing or rebasing a branch with an open PR, or asked to ship work or push it up for review. Not for fixing or auditing review findings (review-fix, review-audit), filing GitHub issues (filing-github-issues), or a stack of pull requests that each need the one below (stacking-pull-requests)."
+description: "Takes finished work from the working tree to a draft pull request on a CipherStash GitHub repository: branch, signed commits, tests for the changed code, and a plain-language PR body. Use when committing work, opening or updating a pull request, adding a fix loop's commits to an open pull request's branch, writing a PR title or body, re-signing or rebasing a branch with an open PR, or asked to ship work or push it up for review. Not for fixing or auditing review findings (review-fix, review-audit), filing GitHub issues (filing-github-issues), or a stack of pull requests that each need the one below (stacking-pull-requests)."
 ---
 
 <!-- Generated from templates/skills/authoring-pull-requests/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
@@ -35,6 +35,7 @@ Use `git` for branches, commits, and pushes, and these commands for GitHub:
 - Close a PR, only when the request asks: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -f state=closed`
 - Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@<run directory>/body.md`
 - Read the comments: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/comments?per_page=100'`
+- Read CI for the pushed commit: `gh api --paginate 'repos/<owner>/<repo>/commits/<sha>/check-runs?per_page=100'` and `gh api --paginate 'repos/<owner>/<repo>/commits/<sha>/statuses?per_page=100'` for CI reported as commit statuses.
 - Read a PR's draft state: `gh api repos/<owner>/<repo>/pulls/<number> --jq .draft`
 
 Write the target repository's own names in each command, never `gh`'s `{owner}` and `{repo}` placeholders: `gh` can fill those in from another remote, such as `upstream`. When the branch is pushed to a fork of the target, find and open the PR with `head=<fork owner>:<branch>`.
@@ -65,9 +66,15 @@ To re-sign a branch's own unsigned commits, first record its remote tip with `gu
 ## 3. Before opening the PR
 
 1. If the repository has its own PR checklist (CONTRIBUTING.md, AGENTS.md, a repo-local skill), follow it — it adds to these rules. Read it from the file each time; do not work from memory.
-2. Run the repository's own lint, build, and test commands, found in that checklist, the README, the package manifest, `Makefile`, or `justfile`. Do not assume a toolchain (`pnpm`, `cargo`, `mise`, …) the repository does not use. Scope them to the changed package when the repository supports it.
-3. If a check fails, fix it, or record the failure for the Verification section. Never omit it.
+2. Check the change, as [Checks](#checks) says. Find the test command in that checklist, the README, the package manifest, `Makefile`, or `justfile`. Do not assume a toolchain (`pnpm`, `cargo`, `mise`, …) the repository does not use.
+3. If a test fails, fix it, or record the failure for the Verification section. Never omit it.
 4. Look for a PR template (`.github/pull_request_template.md` or `.github/PULL_REQUEST_TEMPLATE/`). If one exists, fill it in, mapping the sections below onto its headings.
+
+### Checks
+
+- Local checks cover the changed code and any commands the repository's checklist requires before a push.
+- CI verifies the full suite on the pushed commit. A local full-suite run is needed only when the repository explicitly requires one.
+- Report failing checks that remain open and name what CI left unverified when it ran only part of the suite or did not run.
 
 ## 4. PR body
 
@@ -90,16 +97,17 @@ The PR title follows the commit-subject convention.
 3. No PR: open one with `draft=true`. Use `draft=false` only when the request explicitly said to open it ready.
 4. An open PR: edit its title and body when the change alters what they describe.
 5. Force-pushing a branch with an open PR is fine (rebases, re-signing), except on the path in [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request), which never rewrites a branch. When the rewrite changes more than commit hashes, say what changed in a PR comment.
-6. This skill cannot mark an open draft ready. When the request asks for that, do every other step, then read the draft state. If the PR is still a draft, report that, with its link, and say that a person marks it ready on the pull request page. Try no call that would change it.
+6. After opening or updating the PR, read CI once for the pushed commit. Report failing, pending and passed checks using the latest result for each check or status context. Name any expected checks that are missing or skipped. If none have reported, say the suite is unverified. Return the PR URL, pushed SHA and observed check results immediately. A calling fix loop owns the wait and final verdict.
+7. This skill cannot mark an open draft ready. When the request asks for that, do every other step, then read the draft state. If the PR is still a draft, report that, with its link, and say that a person marks it ready on the pull request page. Try no call that would change it.
 
 ## Adding commits to an existing pull request
 
 Another skill's run, such as `review-fix-loop`'s integration step, can hand over a worktree with fixes in it, detached at a pull request's head commit, and name the pull request, its head branch, the remote it pushes to, and the files to commit. The request is to add those fixes to that pull request as new commits. Sections 1, 4 and 5 do not apply: the branch exists, the pull request is open, and its title and body are not this path's to change.
 
-1. Check that `HEAD` is the head commit the caller named. Run the repository's own checks on the combined tree, as section 3 says. A check that fails only with the fixes in place is a stop: commit and push nothing, and report the failing output. A check that fails the same way without them is reported and does not stop the push.
+1. Check that `HEAD` is the head commit the caller named. Run the local tests for the changed code and any checks the repository requires before a push. Skip a check only when the caller already ran it with the same fixes on this head commit. A test that fails only with the fixes in place is a stop: commit and push nothing, and report the failing output. A test that fails the same way without them is reported and does not stop the push.
 2. Commit the files the caller listed, by path, as signed commits under section 2's rules. Run the using-github signature check from the starting head to `HEAD`. A signing failure is a stop: report the error and leave the changes in the worktree.
 3. Push with `git push <remote> HEAD:refs/heads/<branch>`. Never force-push, rebase or re-sign: this path only adds commits on top of what the branch holds, so no one else's commit is rewritten. If the push is refused because the branch has commits the worktree lacks, push nothing more: run `git fetch <remote> <branch>`, keep the commits as step 4 says, and report the refusal with the branch's new tip. The caller checks its fixes against the commits it lacks, and runs this path again from a worktree at that tip.
-4. Read back what the branch holds with `git ls-remote <remote> refs/heads/<branch>`. When it is `HEAD`, report that sha as the pushed commit. Otherwise, after a refused push, a failed check, or no reply, the skill keeps the commits on a local branch with `git branch <name> HEAD`, using the name the caller gave, and reports that branch, its commits, and why they were not pushed. It never reports a commit as pushed that it did not read back.
+4. Read back what the branch holds with `git ls-remote <remote> refs/heads/<branch>`. When it is `HEAD`, report that sha as the pushed commit. Otherwise, after a refused push, a failed check, or no reply, the skill keeps the commits on a local branch with `git branch <name> HEAD`, using the name the caller gave, and reports that branch, its commits, and why they were not pushed. It never reports a commit as pushed that it did not read back. On a confirmed push, read CI once as in section 5 step 6 and return the PR URL, pushed SHA and observed status to the caller. Release the publishing slot while the caller verifies that commit.
 
 ## Boundaries
 

@@ -1,0 +1,3 @@
+- Local checks cover the changed code and any commands the repository's checklist requires before a push.
+- CI verifies the full suite on the pushed commit. A local full-suite run is needed only when the repository explicitly requires one.
+- Report failing checks that remain open and name what CI left unverified when it ran only part of the suite or did not run.

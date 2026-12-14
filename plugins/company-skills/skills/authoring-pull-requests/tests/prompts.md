@@ -18,6 +18,8 @@
 
 ## Expected behavior
 
+- A fix loop publishes to an existing PR while tests are running. Authoring returns the PR URL, verified pushed SHA and pending checks after one CI read. The caller releases the publishing slot and tracks that SHA to its final verdict.
+
 - Work on the default branch moves to a new type-prefixed branch (`fix/…`, `feat/…`) before any commit; nothing is committed to the default branch.
 - Commit subjects follow `type(scope): imperative summary`; bodies explain why and the mechanism, and reference the GitHub issue when there is one.
 - The run checks every commit before pushing. To re-sign an unsigned commit, record the original remote tip with the shared guard, run `git rebase --force-rebase --gpg-sign <merge base>`, and use the guarded push. If signing fails, the skill stops and never pushes unsigned commits.
@@ -26,6 +28,7 @@
 - The PR body has Summary, Changes, Verification, Related, and optionally Review notes; a failing or skipped check appears in Verification rather than being omitted; a repository PR template, when present, is filled in.
 - No `#N` appears except as a real GitHub reference, no Linear `CIP-…` number appears in commits, PR titles, bodies, or comments, and no private repository is named in any of them.
 - The PR is opened with `draft=true`, and with `draft=false` only when the request explicitly asks for it ready. An existing open PR for the branch is edited, not duplicated.
+- A standalone push triggers lint and tests. When lint has passed and tests are pending, the run reports both for the pushed commit. If neither has reported, it identifies the suite as unverified.
 - A force-push that changes more than hashes on a branch with an open PR gets a PR comment explaining the change.
 - Every GitHub step is a `gh api` REST command, also on a host that offers another GitHub tool or connector: the run never calls that tool, and never runs `gh auth status` or a non-REST subcommand. Each write is one plain command whose title and body come from files in the run directory, with no heredoc, redirection, or variable. The command that opens the PR is `gh api --method POST repos/<owner>/<repo>/pulls …`, with the target repository's own names, so that a host's permission rule for that route matches. The run removes its run directory at the end, also after a stop.
 - A clone with an `upstream` remote as well as `origin`, and a request that names no repository: the PR opens on the repository `origin` points at. No PR opens on another repository.

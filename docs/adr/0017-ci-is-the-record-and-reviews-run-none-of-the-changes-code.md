@@ -4,7 +4,7 @@ Status: accepted, 2026-12-03. Supersedes [ADR 0002](0002-reviews-run-no-code-fro
 
 CI is the complete, trusted record of a change's builds, checks, tests, and every other deterministic gate. An agent is never that record, because an agent cannot be relied on to follow its instructions.
 
-Reviews follow the execution rules below. In a PR fix round with CI, the fixer reads CI at the starting head and runs the regression tests it adds or changes. The publisher leaves the full suite to CI at the pushed head. A fix without CI uses the repository’s local checks.
+When building or fixing a change, run the local tests for the changed code and any commands the repository explicitly requires locally. This applies to standalone fixes and to opening or updating a pull request. Completed CI on the starting commit supplies the baseline for findings it covers. Use a targeted pre-fix test when reproduction or attribution needs more evidence. CI verifies the full suite on the pushed commit. Until then, report which checks ran locally and which remain unverified. The execution restrictions below apply to reviews.
 
 CI owns its check results and merge gates. A review does not collect or repeat those results, audit the existing suite, or list tools it did not run. Review a change to CI configuration as code. Report any check the change removes or weakens as a finding. Cite a result from the reviewed head only when it supports a finding caused by the change.
 

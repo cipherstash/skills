@@ -41,7 +41,7 @@ Every current audit goes to `company-skills:review-resolve`, the first included,
 
 Of the threads the audit found addressed, keep a thread only when every claim on it is addressed, every source of each claim is trusted, and each claim's fix counts as fixed:
 
-- a fix this run pushed counts once CI on its commit passed, or the documented no-CI fallback passed on that commit;
+- a fix this run pushed counts only when its commit has the [CI outcome](completion.md#reading-ci-on-the-head) `passed`. With `CI incomplete`, keep its thread open;
 - any other fix counts once the checks that cover its code passed on the audited head. A failed check about other code does not hold a thread back: a lint job on another file, or a deploy preview that failed, leaves a supported resolution as it is. A check still running, or failing in the code the claim is about, holds it back until the next audit.
 
 A thread with a claim that is unresolved, refuted, needs a decision, is held back, or has an unverified source stays open whole. A claim with no thread is listed in the run report on its own, as addressed with nothing to resolve.

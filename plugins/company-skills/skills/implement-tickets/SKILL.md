@@ -46,7 +46,7 @@ To carry on after a run stopped, repeat the request or command. It resumes from 
 
 ## The result
 
-When the run finishes, give the person its run report, and:
+Write the following into the report before publishing. Follow [Report delivery](references/in-session.md#report-delivery) on interruption and end the closing reply with the status, counts and report link or absolute fallback path.
 
 - the GitHub stack's number, and each PR it opened or updated from the bottom up, with its base, draft state and place as GitHub reports them;
 - for each PR, the exact head, the commit its review covered, CI on that head, acceptance criteria not met, open findings, findings that need a person, and why its fix loop stopped. Say what is still pending, and say when the stack's rebase changed the head after the review;

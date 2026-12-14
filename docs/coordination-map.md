@@ -88,7 +88,7 @@ flowchart LR
   S["Session: ledger, groups, baseline<br/>(steps 1 to 3)"] --> V1["Verify delegate × group, at most 3<br/>(delegate brief)"]
   V1 --> RC["Session checks each refuted verdict's evidence<br/>(refuted-check.md)"]
   RC --> F1["Fix delegate × group, at most 3<br/>(delegate brief)"]
-  F1 --> T["Session reports regression results in CI-backed rounds<br/>and runs local checks when no CI applies"]
+  F1 --> T["Fixer runs targeted and required local checks<br/>Session verifies CI on the pushed commit"]
 ```
 
 ## review-pr

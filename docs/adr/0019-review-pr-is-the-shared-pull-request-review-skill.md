@@ -86,4 +86,5 @@ Spec #322 supersedes the closed issues #117 and #66. It must be aligned with thi
 - `review-cross-check` now takes an agent limit, so its delegates count toward that number. This replaces "`review-cross-check` stays unchanged" above.
 - Each reviewer says how far it covered each checklist area: in full, in part, or not at all. `review-pr` sends a gap to one more reviewer before it posts. The caller cannot do that, because `review-pr` posts the review itself.
 - The result has a status, `complete` or `partial`. The posted review lists each reason that it is partial.
+- `review-post` posts replies after the review, so the review cannot say that one failed. It numbers its replies in the review, and each reply names its number and links the review. A later run that finds the review compares the two, and is `partial` when a reply is missing. Counting the account's later replies was rejected: the same account also replies to threads for other reasons.
 - A host that cannot start agents gets no review. implement-tickets used to review its own code there and post the result.

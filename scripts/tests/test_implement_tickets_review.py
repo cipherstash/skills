@@ -97,6 +97,12 @@ class RecordTest(unittest.TestCase):
         self.assertIn("### 9. Post", REVIEW_PR)
         self.assertIn("1. **Look for an earlier post.**", REVIEW_PR.split("### 9. Post", 1)[1])
 
+    def test_a_resume_reads_the_replies_that_were_not_posted(self):
+        self.assertTrue(
+            states(section("Resuming"), r"`unposted_replies`", r"`partial`", r"`complete`"),
+            "a resume reports `complete` for a review whose reply never reached the pull request",
+        )
+
 
 class BudgetTest(unittest.TestCase):
     def setUp(self):

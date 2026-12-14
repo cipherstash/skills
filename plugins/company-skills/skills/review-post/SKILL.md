@@ -46,7 +46,11 @@ With no review in the session, nothing pasted, no handoff file, and no stated re
    <sub>Source: code-review · claude-opus-5-5</sub>
    ```
 
-   Lead with `**blocking · <severity>**` or `**<severity>**`. At most three sentences, identifiers in backticks, no hedging, praise, or narration. A ```` ```suggestion ```` block only when the replacement is exact and complete; its content replaces exactly the commented lines, `start_line` through `line`. A reply uses the same format with only the addition — never restating, agreeing with, or crediting the existing comment.
+   Lead with `**blocking · <severity>**` or `**<severity>**`. At most three sentences, identifiers in backticks, no hedging, praise, or narration. A ```` ```suggestion ```` block only when the replacement is exact and complete; its content replaces exactly the commented lines, `start_line` through `line`. A reply uses the same format with only the addition — never restating, agreeing with, or crediting the existing comment. Number the replies from 1, and end each one's source line with its number and a link to this review, which posting fills in once the review has a URL. A later run finds a reply that never posted by that ending, so keep its wording:
+
+   ```markdown
+   <sub>Source: code-review · claude-opus-5-5 · reply 1 of [review](<review URL>)</sub>
+   ```
 
    Write the summary:
 
@@ -60,16 +64,20 @@ With no review in the session, nothing pasted, no handoff file, and no stated re
    **Blocking (1)**
    - `src/auth.rs:42` empty header admits the request
 
-   **Findings (3):** 1 critical, 1 major, 1 minor — 2 inline, 1 below.
+   **Findings (4):** 1 critical, 2 major, 1 minor — 2 inline, 1 below, 1 in reply.
 
    - `src/lib.rs:7` (outside diff) **minor** `Config` derives `Debug` over `api_key`.
+
+   **In reply (1):** each posted after this review, on the comment it adds to.
+
+   1. `src/db.rs:10` **major** on [this comment](https://github.com/o/r/pull/7#discussion_r123)
 
    **Deviations (1):** not findings, and not in the count above.
 
    - `R3` (code-review) has no outcome.
    ```
 
-   **Sources** lists every distinct source and model across the ledger and the review's own sources. **Skills** lists the skills used input first, in its order and spelling, then any other skill the ledger's sources used; a later run can look for a name there, so never drop one the input gives. The **Findings** line counts every entry and how it was placed — inline, below, or in reply. Omit **Blocking** when there are none. Summary entries follow as bullets in the inline comment's format, led by `path:line`, the file alone, or `general`, and link their reply target when they have one. A summary-only attestation adds `Head is now <head short sha>; findings were not re-checked against it.` With no findings, the body after the provenance lines is `No findings.` **Deviations** comes last, one bullet for each, also when there are no findings; omit it when there are none. Completion: every entry appears once — reply, inline, or summary bullet — and every blocking entry is also listed under **Blocking**, every deviation is listed under **Deviations**, and every skill in the skills used input is on the **Skills** line.
+   **Sources** lists every distinct source and model across the ledger and the review's own sources. **Skills** lists the skills used input first, in its order and spelling, then any other skill the ledger's sources used; a later run can look for a name there, so never drop one the input gives. The **Findings** line counts every entry and how it was placed — inline, below, or in reply. Omit **Blocking** when there are none. Summary entries follow as bullets in the inline comment's format, led by `path:line`, the file alone, or `general`, and link their reply target when they have one. A summary-only attestation adds `Head is now <head short sha>; findings were not re-checked against it.` **In reply** lists each reply under its number, on one line, with its location, its severity and its target's URL, and not its claim, which only the reply makes. The review posts before its replies, so this list is how a reader or a later run knows one is missing. Omit it when there are none. With no findings, the body after the provenance lines is `No findings.` **Deviations** comes last, one bullet for each, also when there are no findings; omit it when there are none. Completion: every entry appears once — reply, inline, or summary bullet — and every blocking entry is also listed under **Blocking**, every reply is listed under **In reply** with the number its source line gives, every deviation is listed under **Deviations**, and every skill in the skills used input is on the **Skills** line.
 
 5. **Show.** Show the target PR's URL, the reviewed commit, and the head above the full draft — summary, inline comments with their `path:line`, and replies with their target URL — in one fenced block whose fence is longer than any fence inside it (````` ```` ````` around suggestion blocks). Then go straight on to Post; do not wait for approval. When the request explicitly asks for a draft, end here and say that nothing was posted. When the request asks to approve or to request changes, say above the draft that the review posts as a comment review and the verdict is left to a person in GitHub. Completion: the draft was shown, and the run ended at the draft or went on to Post.
 

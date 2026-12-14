@@ -316,6 +316,14 @@ class StatusTest(unittest.TestCase):
             "a run is `complete` although a finding's reply never reached the pull request",
         )
 
+    def test_a_found_review_with_a_reply_that_was_not_posted_makes_the_run_partial(self):
+        # The run that hit the failure may have ended before it told anyone, and its review cannot record it.
+        found = step(9).split("2. Check the head", 1)[0]
+        self.assertIn("--comments", found)
+        self.assertTrue(states(found, r"`unposted_replies`", r"`partial`", r"\breasons?\b"),
+                        "a later run reports `complete` for a review whose reply never reached the pull request")
+        self.assertTrue(states(found, r"`unposted_replies`", r"\bposts? no(ne| missing reply)\b"))
+
     def test_a_failure_after_the_post_keeps_what_identifies_the_review(self):
         self.assertTrue(
             states(step(10), r"\bfail\w*\b", r"\bafter the post\b", r"\bURL\b", r"\b(still|never)\b"),

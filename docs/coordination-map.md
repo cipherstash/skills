@@ -46,7 +46,7 @@ flowchart TD
   FP --> T
   subgraph T["Each ticket, at the same time as the others"]
     B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent<br/>(opens or updates the draft PR)"]
-    PR --> RV["Review agent<br/>runs code-review and the language review skills whole,<br/>one after another, with no delegates"]
+    PR --> RV["Review agent, own detached worktree<br/>runs code-review and the language review skills whole,<br/>one after another, with no delegates"]
     RV --> PO["Post agent<br/>(review-post)"]
     PO --> W["Status agent reads CI on the head"]
     W --> FL[["workflow(): review-fix-loop<br/>one loop at a time, given agents j,<br/>keeps j slots (j = free slots, up to 4)"]]
@@ -59,17 +59,21 @@ The workflow keeps its own review agent and post agent, because a workflow agent
 
 ### implement-tickets: in-session route
 
-The session coordinates, as `implement-tickets/references/in-session.md` says. With subagents that run in the background, it starts each build in its own worktree, up to `agents` at once. With subagents that run one at a time, it runs the tickets in line order. Without subagents, it runs every step itself except the review: `review-pr` needs independent agents, so it stops and the ticket is reported as not reviewed. The agents [review-pr](#review-pr) starts share the `agents` cap with the builds.
+The session coordinates, as `implement-tickets/references/in-session.md` says. With subagents that run in the background, it starts each build in its own worktree, up to `agents` at once. With subagents that run one at a time, it runs the tickets in line order. Without subagents, it runs every step itself except the review: `review-pr` needs independent agents, so it stops and the ticket is reported as not reviewed. With one ticket to build, the session may write the code itself, and the build can run in an [adopted worktree](../GLOSSARY.md#pull-requests) instead of a new one ([ADR 0028](adr/0028-a-single-ticket-run-may-adopt-a-worktree.md)). `review-pr`'s agents still review it. The agents [review-pr](#review-pr) starts share the `agents` cap with the builds.
 
 ```mermaid
 flowchart TD
-  S["Session"] --> P["Plan"]
-  P --> FP["Feature PR, own worktree"]
-  FP --> B["Build agent per ready ticket, own worktree<br/>background, up to agents at once"]
+  S["Session"] --> L["Open the run log<br/>(run-report)"]
+  L --> P["Plan, then choose the worktree"]
+  P --> FP["Feature PR, own worktree<br/>(only with a feature branch)"]
+  FP -->|more than one ticket| B["Build agent per ready ticket, own worktree<br/>background, up to agents at once"]
+  FP -->|one ticket| B1["Session or one build agent,<br/>adopted worktree or a new one"]
   B --> RV["Session runs review-pr, one PR at a time<br/>(starts its own reviewers and verifiers in the slots<br/>of agents that are free, and posts one review)"]
+  B1 --> RV
   RV --> W["Read CI once"]
   W --> FL["review-fix-loop, in-session route<br/>run by the session, one PR at a time,<br/>after every build and review has returned"]
-  FL --> SY["Stack sync<br/>(stacking-pull-requests)"]
+  FL --> UP["Session fast-forwards the adopted worktree,<br/>when there is one"]
+  UP --> SY["Stack sync<br/>(stacking-pull-requests)"]
   SY --> RR["Run report"]
 ```
 

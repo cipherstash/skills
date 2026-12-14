@@ -8,29 +8,39 @@ The orchestration follows the implement-spec skill from Matt Pocock's skills: th
 
 - [Settings](#settings)
 - [The progress file](#the-progress-file)
+- [Adopting a worktree](#adopting-a-worktree)
 - [Steps](#steps)
 - [Agents](#agents)
 - [Resuming](#resuming)
 
 ## Settings
 
-Take the settings from the request or typed command, as SKILL.md's step 2 parses them: `spec`, `plan`, `tickets`, `base`, `rounds`, `agents`, `feature-branch off`. There is no `fixLoop`: each Fix phase runs `review-fix-loop`'s in-session rounds. Check them as the script's argument checks do before anything else, and stop with the same message on a bad value.
+Accept a GitHub issue URL or a bare issue number. Use the URL’s repository when given, and the clone’s origin remote for a bare number. Take the settings from the request or typed command, as SKILL.md's step 2 parses them: `spec`, `plan`, `tickets`, `base`, `rounds`, `agents`, `feature-branch off`. There is no `fixLoop`: each Fix phase runs `review-fix-loop`'s in-session rounds. Check them as the script's argument checks do before anything else, and stop with the same message on a bad value.
 
-For `plan`, go straight to Plan, give the plan and stop without opening a log or publishing a run report. For every other valid request, load `company-skills:run-report` now. Before Plan, read the progress file and choose the log:
+The request may also assign a worktree to the run in its own words, such as “build ticket 57 in the worktree at `/work/57`”. [Adopting a worktree](#adopting-a-worktree) says how the run uses it.
+
+For `plan`, go straight to Plan, give the plan and stop without opening a log or publishing a run report. For every other valid request, first run `git fetch origin` to check that Git can write. When it fails because Git cannot write the shared git directory, as under some sandboxes, stop before writing anything. Name the directory and give Git's error. A linked worktree keeps its index, refs and objects there, so no commit could succeed. If the fetch fails for another reason, go on, and record the failure as a deviation once the log is open.
+
+Then load `company-skills:run-report` now. Before Plan, read the progress file and choose the log:
 
 - For unfinished work with matching settings, use the saved absolute path and start time to identify the existing log and append to it, including after context compaction. If the log is missing or cannot be identified, open a new one with run-report step 1 and record the loss as its first deviation.
 - For a fresh run or one whose previous report was published or delivered as a fallback Markdown file, open a new log with step 1. Completed delivery needs no loss entry.
 
-Immediately save the current log’s absolute path and start time in the progress file and mark report delivery as pending.
+Immediately save the current log’s absolute path and start time in the progress file and mark report delivery as pending. When the request or a host rule keeps the run's own files out of the main checkout and no worktree is adopted yet, save them as soon as the run adopts one.
 
 ## The progress file
 
-The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Store a spec run at `<git common dir>/implement-tickets/spec-<number>.json`. For a tickets-only run, sort the unique ticket numbers numerically and join them with hyphens. For example, `tickets 13,12` uses `tickets-12-13.json` and `tickets 12,14` uses `tickets-12-14.json` in the same directory. Write the file after every step that changes GitHub or a branch. It holds:
+The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Store a spec run at `<git common dir>/implement-tickets/spec-<number>.json`. For a tickets-only run, sort the unique ticket numbers numerically and join them with hyphens. For example, `tickets 13,12` uses `tickets-12-13.json` and `tickets 12,14` uses `tickets-12-14.json` in the same directory. That directory is inside the main checkout. When the request or a host rule keeps the run's own files out of the main checkout, while Git can still write there, a run with an adopted worktree keeps the file at `<adopted worktree>/.scratch/implement-tickets/<the same file name>`. Put `*` in `.scratch/implement-tickets/.gitignore` there, so the worktree stays clean. This is not a deviation.
+
+To look for an earlier run, read `.scratch/implement-tickets/<the same file name>` under every path that `git worktree list` prints, and the file in the shared git directory where it can be read. Read only this run's file name: the others belong to other runs. If more than one place holds it, read the one written last. A run resumed from another directory then uses the adopted worktree that the file records. When the adopted worktree holds one, keep writing there.
+
+Write the file after every step that changes GitHub or a branch. It holds:
 
 - the absolute log path, start time and the report’s delivery status (pending, published, or delivered as a fallback file);
 - the repository, spec number, sorted explicit ticket list and effective command settings, including the base and layout options;
 
 - the plan: repository, default branch, the line, the layout (feature PR, `feature-branch off`, or an existing ticket-bottom stack), and the feature PR's number and branch;
+- the adopted worktree, if any: its path, branch and starting commit;
 - for each ticket: its branch, PR number, the head each step saw (`built`, `reviewed`, `posted`, `ciWaited`, `fixed`), the review's URL, posting login, status, areas not covered in full and run report link, whether Fix started, its stop reason, the head verified after a Stack push, and the ticket's status;
 - the ledger: every decision and deviation, with its ticket and step.
 
@@ -38,11 +48,40 @@ The file is a working record for this session and for a resume. It never outrank
 
 Follow run-report step 2 throughout the run. Append each deviation when it happens, including during read-only steps. Agents return their deviations to this session. Only this session writes the log, and it appends each agent’s deviations as soon as the agent returns, before acting on its result.
 
+## Adopting a worktree
+
+A tool such as Orca can make a worktree for a ticket before the run starts. A run that builds one ticket can adopt it: build in it, on the branch already checked out there. Whoever made an adopted worktree still owns it ([ADR 0028](https://github.com/cipherstash/skills/blob/main/docs/adr/0028-a-single-ticket-run-may-adopt-a-worktree.md)).
+
+Choose the worktree after Plan and before any other step writes. Only the run log and its entry in the progress file come earlier. A run with more than one ticket to build adopts none. If the request assigned it a worktree, say in the report that the run did not use it.
+
+Run `git fetch origin` first. `<base>` below is the base the Build step chooses for the ticket.
+
+1. **The request assigns a worktree.** Use that one. Stop before writing, name the path, and say what is wrong when any of these is true:
+   - It is not a linked worktree of this clone. `git worktree list` in the working directory does not show it, or `git rev-parse --path-format=absolute --git-dir --git-common-dir` prints the same path twice there. The same path twice means the main checkout, which a run never adopts.
+   - `git status --porcelain` prints anything there.
+   - It has no branch checked out, or has the default branch checked out.
+   - The ticket already has an open PR, or a branch that an earlier try pushed, under another branch name.
+   - Origin has a branch of the same name that is not the head of the ticket's open PR, and `git merge-base --is-ancestor origin/<branch> origin/<base>` fails. It holds commits the build would not include, so the push would be refused. Name the worktree's HEAD and the tip of `origin/<branch>`.
+2. **The request assigns none.** Adopt the working directory's worktree when all of these are true. Otherwise create a worktree as [Agents](#agents) says, and record as a decision which condition failed.
+   - The run's complete line is one PR.
+   - None of the problems in item 1 applies to it.
+   - Its branch is the head of the ticket's open PR, or has no commits of its own: `git rev-list HEAD --not --exclude=origin/<branch> --remotes=origin` prints nothing.
+3. **Check the base.** The branch starts from the right base when `git merge-base --is-ancestor HEAD origin/<base>` succeeds. Then run `git merge --ff-only --no-overwrite-ignore origin/<base>`, which keeps an ignored file such as `.env` that an incoming commit would replace. If the check fails or the merge is refused, stop before writing. Report both commits, the worktree's HEAD and the tip of `origin/<base>`, and any file Git names. When the branch is the head of the ticket's own open PR, use `origin/<branch>` in place of `origin/<base>` in this item.
+4. **Record it.** Save the worktree's path, its branch and the commit it started from in the progress file, marked as adopted.
+
+In an adopted worktree:
+
+- Run the review, CI and Fix steps from its root. The `.scratch/` files of `review-pr` and `review-fix-loop`, and any exploration notes, then go there, not in the directory the session started in.
+- Give a build agent the worktree's path, and start it without worktree isolation. Leave out the script's `START` and `RELEASE` rules and its instructions to create or switch branches. The branch keeps its name and stays checked out when the work ends. Push it with `git push origin HEAD:refs/heads/<branch>`, because it may track the base branch.
+- Never remove, reset, clean or stash the worktree. Never detach it or switch its branch. Keep it out of `worktreesLeft`, and never advise anyone to remove it.
+- When the fix loop returns, for whatever reason, or a resume keeps its completed Fix, bring the worktree up to the published head. Run `git fetch origin`. When `git status --porcelain` prints nothing and the recorded branch is checked out, run `git merge --ff-only --no-overwrite-ignore origin/<branch>`. Then check that its HEAD is the PR's head on GitHub. When the worktree is not clean, is on another branch, or the merge is refused, change nothing there. Report its path, its HEAD and the published head, and say that it is behind.
+- When the run's complete line has other PRs, stacking-pull-requests treats the adopted worktree as someone else's and stops the Stack step. Report that stop.
+
 ## Steps
 
-1. **Plan.** Run the workflow's Plan step: read-only, REST through `gh api`, existing-stack discovery included. Then apply the script's checks in order: skip closed and unlabelled tickets, take a skipped blocker's state from its ticket entry, refuse a cycle, build the line (blockers first, then ticket number), and stop when the existing stack cannot be verified or does not match the requested layout. With `plan`, report the plan and stop. Stop when the working directory is a clone of another repository, naming both.
+1. **Plan.** Run the workflow's Plan step: read-only, REST through `gh api`, existing-stack discovery included. Without an explicit ticket list, use the complete sub-issue list when it has any entries. Only a successfully read empty list makes the named issue itself the candidate. For a direct ticket, use the original issue number for the progress filename and treat the issue as the ticket when planning the PR and its closing line. Then apply the script's checks in order: skip closed and unlabelled tickets, take a skipped blocker's state from its ticket entry, refuse a cycle, build the line (blockers first, then ticket number), and stop when the existing stack cannot be verified or does not match the requested layout. With `plan`, report the plan and stop. Stop when the working directory is a clone of another repository, naming both. Then choose the worktree, as [Adopting a worktree](#adopting-a-worktree) says.
 2. **Feature PR.** With a feature branch in the layout, run the workflow's Feature PR step before any build, in a worktree of its own.
-3. **Build the frontier.** A ticket is on the frontier when every blocker in this run has an open PR and every blocker outside it is closed or has an open PR in this repository. Compute the frontier from the progress file, never from GitHub's blocked-by counts, which drop only when a blocker closes. Start a build agent for each frontier ticket, up to `agents` at once (4 by default). Choose the base for both Build and PR as the workflow does. If `existingMemberFor(t)` finds the ticket's open PR in the verified ticket-bottom stack, use that member's recorded base. Otherwise use `baseFor(t, blockerPrs).base`. When a build returns `done` with a pushed `headSha`, open or update its draft PR as the workflow's PR step does, record it, and recompute the frontier. A build that is blocked, failed, or pushed nothing gets no PR, and the tickets that need it are not built.
+3. **Build the frontier.** A ticket is on the frontier when every blocker in this run has an open PR and every blocker outside it is closed or has an open PR in this repository. Compute the frontier from the progress file, never from GitHub's blocked-by counts, which drop only when a blocker closes. Start a build agent for each frontier ticket, up to `agents` at once (4 by default). When the run builds one ticket, this session may build it instead, as [Agents](#agents) says. Choose the base for both Build and PR as the workflow does. If `existingMemberFor(t)` finds the ticket's open PR in the verified ticket-bottom stack, use that member's recorded base. Otherwise use `baseFor(t, blockerPrs).base`. When a build returns `done` with a pushed `headSha`, open or update its draft PR as the workflow's PR step does, record it, and recompute the frontier. A build that is blocked, failed, or pushed nothing gets no PR, and the tickets that need it are not built.
 4. **Review, check CI, fix.** For each PR, once it opens:
    1. **Review and post.** Read the PR's `base.sha` and `head.sha` over REST. Then run `company-skills:review-pr` in this session on the PR's URL with `base <base.sha> head <head.sha> agents <slots>`, where `<slots>` comes from [The agent budget](#the-agent-budget). This session coordinates the review itself, because a subagent may have no way to start the reviewers. `review-pr` picks the reviewers, verifies their findings, sends a checklist area they missed to another reviewer, and posts one review, even with no findings. Add no reviewer, brief, finding or posting step of your own, and post nothing when it stops. When it returns:
       - Save the result in the progress file before anything else: the reviewed commit, the review's URL, the posting login, the status, each area not covered in full, and the link to its run report or its fallback file. A later step that fails never removes it.
@@ -50,11 +89,11 @@ Follow run-report step 2 throughout the run. Append each deviation when it happe
       - The status is `complete` or `partial`, as `review-pr` gives it, or `not reviewed` when it stopped before any review was completed. For the last two, record a deviation on this ticket that names what was missing, such as no agent to verify the findings independently.
       - Go on to CI and Fix, whatever the status.
    2. Read CI once on the current head with foreground requests. Record the head and check results and proceed to Fix even if CI is pending. Start no polling process or timer. Request no review.
-   3. Before every call, mark Fix as started and clear its previous stop reason and `fixed` head. Run `company-skills:review-fix-loop` on the PR's URL with the round cap and the run's `agents`, which runs its rounds in this session, as its "Running the rounds in this session" section says. Hand it no review findings: it reads the posted review from GitHub and applies its own trust rules. Run one fix loop at a time: the loops share the clone's refs. Each loop keeps its own run-report log. Record its outcome in the ticket run’s log with the published report link or the absolute path to the fallback Markdown file it returned. Include that link or path with the outcome in the parent report. Keep the loop’s individual entries in its own log. When the loop returns, save its stop reason and the head it finished on as `fixed`. Note whether the account the review was posted as is trusted, as the script does.
+   3. Before every call, mark Fix as started and clear its previous stop reason and `fixed` head. Run `company-skills:review-fix-loop` on the PR's URL with the round cap and the run's `agents`, which runs its rounds in this session, as its "Running the rounds in this session" section says. Hand it no review findings: it reads the posted review from GitHub and applies its own trust rules. Run one fix loop at a time: the loops share the clone's refs. Each loop keeps its own run-report log. Record its outcome in the ticket run’s log with the published report link or the absolute path to the fallback Markdown file it returned. Include that link or path with the outcome in the parent report. Keep the loop’s individual entries in its own log. When the loop returns, save its stop reason and the head it finished on as `fixed`. Note whether the account the review was posted as is trusted, as the script does. Then bring an adopted worktree up to the published head, as [Adopting a worktree](#adopting-a-worktree) says.
 
    Reviews and CI reads for one PR can run while other tickets build. Start the fix loops after every build and review has returned: this session runs each fix loop itself, and must stay free to start builds as the frontier opens.
 5. **Stack.** Wait until every ticket's fix loop has returned or failed and every ticket without a PR has a recorded outcome. Assemble the full line as the workflow does, including existing members and the feature PR when present. If any planned ticket lacks a branch or PR, or the number of distinct entries differs from the planned stack size, skip Stack and record the workflow's deviation: “A planned ticket has no pull request. The Stack phase cannot publish the complete line.” For a complete line of one PR, skip Stack and report the single PR. For a complete line of two or more PRs, run the workflow's Stack step: stacking-pull-requests' REST path, one atomic leased push, bases, then one GitHub stack, read back. Save the old and prepared tips before the atomic push. Verify each published tip against GitHub and record each head this run rebased. A rebase after Fix leaves the new commit without review or known CI.
-6. **Report.** Finish run-report steps 2 through 6 from the current log. During reconciliation, check it against the progress ledger and per-ticket results, and account for any missing entries. Record publication in the progress file when the report is published. If publication fails, give the person the fallback Markdown file’s absolute path and record delivery as complete in the progress file once the path is handed over. Give the ticket results, with the merge instructions only when the read-back stack holds every planned PR, as the workflow's Report step says. Then give the person what SKILL.md's step 4 lists. Leave the progress file in place and name its path. In the run report, give each ticket's review: its status, the reviewed commit, the review's URL and posting login, each area not covered in full, and what was missing. Say plainly that a ticket was not reviewed or only partly reviewed. Name each directory under `.scratch/implement-tickets/` that the run leaves.
+6. **Report.** Finish run-report steps 2 through 6 from the current log. During reconciliation, check it against the progress ledger and per-ticket results, and account for any missing entries. Record publication in the progress file when the report is published. If publication fails, give the person the fallback Markdown file’s absolute path and record delivery as complete in the progress file once the path is handed over. Give the ticket results, with the merge instructions only when the read-back stack holds every planned PR, as the workflow's Report step says. Then give the person what SKILL.md's step 4 lists. Name an adopted worktree apart from the worktrees that may remain, with its path, its branch, and whether it is at the published head. Leave the progress file in place and name its path. In the run report, give each ticket's review: its status, the reviewed commit, the review's URL and posting login, each area not covered in full, and what was missing. Say plainly that a ticket was not reviewed or only partly reviewed. Name each directory under `.scratch/implement-tickets/` that the run leaves.
 
 ### The agent budget
 
@@ -69,13 +108,16 @@ Follow run-report step 2 throughout the run. Append each deviation when it happe
 
 ## Agents
 
-Give each agent pointers: the ticket's URL, the spec's URL, the branch and base, the checks list, and the progress file's path. Never paste the spec or ticket text. When the tickets need exploring first, one exploration agent may write notes to a new run directory under `.scratch/implement-tickets/` at the root of this working tree, with `*` in that run directory’s `.gitignore`, and the build agents read them by path.
+Give each agent pointers: the ticket's URL, the spec's URL, the branch and base, the checks list, and the progress file's path. Never paste the spec or ticket text. When the tickets need exploring first, one exploration agent may write notes to a new run directory under `.scratch/implement-tickets/` at the root of the adopted worktree, or of this working tree when there is none, with `*` in that run directory’s `.gitignore`, and the build agents read them by path.
 
 - **With subagents that run in the background**, start each build in the background in its own git worktree, so builds run at once. Start each agent with the rules block the script calls `RULES`, its `START` and `RELEASE` worktree rules, and the step's own prompt.
 - **With subagents that run one at a time**, run the frontier in line order, and give each review `agents 1`.
-- **Without subagents**, this session runs each step itself, one ticket at a time in line order, each build in its own `git worktree add` worktree, never in the person's checkout. No independent review is then possible. `review-pr` stops before it reviews or posts, and this session never reviews its own code in its place. Record each ticket as `not reviewed`, with a deviation that this host cannot start agents, and go on to CI and Fix.
+- **With one ticket to build**, this session may write the code itself, in the adopted worktree or in one it makes with `git worktree add`. It follows the same Build prompt. This is not a deviation: the agents that `review-pr` starts did not write the code, so the review is independent.
+- **Without subagents**, this session runs each step itself, one ticket at a time in line order, each build in its own `git worktree add` worktree or the adopted one, never in the main checkout. No independent review is then possible. `review-pr` stops before it reviews or posts, and this session never reviews its own code in its place. Record each ticket as `not reviewed`, with a deviation that this host cannot start agents, and go on to CI and Fix.
 
-Record each worktree an agent may leave, with its path, as the workflow's `worktreesLeft` does.
+Record each worktree an agent may leave, with its path, as the workflow's `worktreesLeft` does. An adopted worktree is not one of them.
+
+A version manager such as mise can refuse to run in a new worktree, because it does not trust the configuration file at that path. Every agent, and this session, then runs the pinned tool versions directly and changes no trust setting, as “A new worktree” in `review-fix`'s `references/checks.md` says.
 
 ## Resuming
 
@@ -93,6 +135,7 @@ A run that stops partway, from an interruption, a context limit, or a session th
 | Current head equals the verified head published by this run's Stack | Keep the completed Fix and report the rebase |
 | Any other head | Run Fix on the current head |
 
+- A recorded adopted worktree is used again, with its own commits, without repeating the checks in [Adopting a worktree](#adopting-a-worktree). If the request now assigns a different one, stop and name both. The worktree's owner may have added commits, so name its commits in the report. Until the ticket's build is recorded, continue from uncommitted changes there only when this session or its own build agent made them, or the request says to continue from them. A session that goes on after context compaction is the same session. Otherwise stop before writing, change nothing there and name the files. When a row above keeps the completed Fix, bring the worktree up to the published head, as that section says. If the worktree is gone or has another branch checked out, leave it alone, report it, and continue from GitHub as a run that adopted none.
 - The Feature PR and Stack steps already preserve existing tickets, closing lines and stack membership, so they run again as written.
 
 With `base <branch>`, the run reuses that feature branch as the workflow does.

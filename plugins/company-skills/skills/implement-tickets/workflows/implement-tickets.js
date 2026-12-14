@@ -1,9 +1,9 @@
 export const meta = {
   name: 'implement-tickets',
-  description: 'Build a spec\'s ready-for-agent tickets: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a CI check, then the review-fix-loop workflow on each PR, then a run report',
-  whenToUse: 'After a spec issue and its tickets are filed and a person has labelled the tickets ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, skillsDir, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
+  description: 'Build one ready-for-agent ticket or a spec\'s ready-for-agent sub-issues: tdd per ticket, one draft PR each in one GitHub stack on a feature PR, an independent review posted to the PR, a CI check, then the review-fix-loop workflow on each PR, then a run report',
+  whenToUse: 'After a person has labelled an implementation ticket or a spec\'s sub-issues ready-for-agent. Never straight from a grill. Args: {spec, fixLoop, skillsDir, tickets?, base?, repo?, maxFixRounds?, waitRounds?, agents?, featureBranch?, planOnly?}',
   phases: [
-    { title: 'Plan', detail: 'read the spec, its ready-for-agent tickets and their blocked-by graph' },
+    { title: 'Plan', detail: 'read the target issue, its scoped tickets and their blocked-by graph' },
     { title: 'Feature PR', detail: 'with more than one ticket, the feature branch with an empty first commit, and its draft feature PR into the default branch, before any build' },
     { title: 'Build', detail: 'tdd in a worktree per ticket, then a draft PR stacked on its blocker' },
     { title: 'Review', detail: 'independent review by an agent that did not write the code, posted to the PR with review-post; check CI once, and request no review' },
@@ -15,8 +15,8 @@ export const meta = {
 
 // ---------------------------------------------------------------------------
 // Arguments
-//   spec          spec issue number (required unless tickets is given)
-//   tickets       ticket issue numbers to build (default: the spec's sub-issues labelled ready-for-agent)
+//   spec          target issue number (required unless tickets is given)
+//   tickets       ticket issue numbers to build (default: the target's sub-issues, or the target itself if it has none)
 //   base          an existing feature branch to reuse, with its feature PR (default: a new feature branch for a
 //                 spec with more than one ticket, or the default branch for one ticket)
 //   featureBranch false builds a spec with more than one ticket with no feature branch or feature PR: the bottom
@@ -52,7 +52,7 @@ if (A.fixLoop != null && !absolutePath(A.fixLoop)) {
   throw new Error(`implement-tickets needs args.fixLoop to be an absolute path, not ${JSON.stringify(A.fixLoop)}`)
 }
 if (!A.spec && !(A.tickets && A.tickets.length)) {
-  throw new Error('implement-tickets needs args.spec (spec issue number) or args.tickets (ticket numbers)')
+  throw new Error('implement-tickets needs args.spec (issue number) or args.tickets (ticket numbers)')
 }
 const MAX_FIX_ROUNDS = A.maxFixRounds ?? 1
 if (!Number.isInteger(MAX_FIX_ROUNDS) || MAX_FIX_ROUNDS < 1) {
@@ -177,7 +177,8 @@ otherwise true.`
 const RULES = `
 Rules for every step of this run:
 - Follow the repository's AGENTS.md, CONTRIBUTING.md and any CLAUDE.md, and the spec and ticket.
-  Each step below also names the skills it needs.
+  Load \`company-skills:using-github\` for GitHub, signature, and worktree rules. Its scripts are at
+  ${A.skillsDir || '<company-skills skills directory>'}/using-github/scripts/. Each step also names its other skills.
 - We value correctness first, then performance, then code quality.
 - Continue without asking the user. Use your best judgement to unblock yourself, and record every
   judgement call in "decisions" and every point where you did not do what a skill or this prompt says
@@ -220,6 +221,7 @@ const PLAN_SCHEMA = {
   properties: {
     repo: STR,
     workingRepo: STR,
+    host: STR,
     defaultBranch: STR,
     existingStack: {
       type: 'object',
@@ -402,22 +404,23 @@ const REPORT_SCHEMA = {
 phase('Plan')
 const ticketScope = A.tickets && A.tickets.length
   ? `Build exactly these tickets: ${A.tickets.map(n => '#' + n).join(', ')}.`
-  : `Build the open sub-issues of spec #${A.spec} that carry the ready-for-agent label.`
+  : `Use every sub-issue of #${A.spec} as a candidate when any exist. Only if GitHub confirms the complete list is empty, use #${A.spec} itself as the sole candidate. Stop planning if the list cannot be read completely. Eligibility is applied to the candidates after Plan.`
 
 const plan = await run(`Read the work for an implementation run and return its plan. Do not change anything:
 no git checkout, commit or push, and no GitHub writes.
 ${RULES}
 
-Repository: ${A.repo || 'the GitHub repository of the current working directory (read `git remote -v`)'}.
-${A.spec ? `Spec issue: #${A.spec}.` : 'No spec issue was given.'}
+Repository: ${A.repo || 'the GitHub repository at origin'}.
+${A.spec ? `Target issue: #${A.spec}.` : 'No spec issue was given.'}
 ${ticketScope}
 
-1. Read the spec issue and every ticket in scope: body, labels, state, comments. Use GitHub's REST API with
-   \`gh api\`: \`repos/<owner>/<name>/issues/<n>\`, \`.../issues/<n>/comments\`, the spec's
-   \`.../issues/<n>/sub_issues\`, and \`repos/<owner>/<name>/pulls?state=open\`. GraphQL may be refused, so do not
-   use \`gh issue\` or \`gh pr\` commands, even where docs/agents/issue-tracker.md names them.
+1. Run the shared \`checkout.py origin\` to resolve the working repository, including Claude Code proxy origins.
+   Return its owner/name as workingRepo. Use the target repository host for each \`gh api <endpoint> --hostname <host>\`
+   call and return that host. Read the target and every candidate issue: body, labels, state, and comments.
+   The REST endpoints are \`repos/<owner>/<name>/issues/<n>\`, \`.../issues/<n>/comments\`,
+   \`.../issues/<n>/sub_issues\`, and \`repos/<owner>/<name>/pulls?state=open\`.
 2. For each ticket, list its blockers from GitHub's native issue dependencies
-   (\`gh api repos/<owner>/<name>/issues/<n>/dependencies/blocked_by\`), and from any
+   (\`repos/<owner>/<name>/issues/<n>/dependencies/blocked_by\`), and from any
    "Blocked by: #n" line in its body. For each blocker, record its state, and the branch of its merged or
    open PR if it has one. State is exactly "open" or "closed"; put anything else you know in "note".
 3. Identify the ticket's own open PR by its head branch and the work it implements. Exclude the feature PR and any other
@@ -426,8 +429,8 @@ ${ticketScope}
    (\`head.repo.full_name\`); a PR from a fork has a head branch outside this repository.
 4. List the checks a change in this repository must pass, as exact commands, from AGENTS.md,
    CONTRIBUTING.md, CI workflows and the spec.
-5. Record the default branch, and as workingRepo the owner/name of the working directory's \`origin\` remote
-   (\`git remote get-url origin\`), which is where the build agents fetch and push.
+5. Get the default branch from the shared \`checkout.py default-branch\`. Builds fetch and push to the working
+   directory’s origin.
 6. Before sizing this run, discover the spec's existing stack or feature PR, even if only one ticket is ready.
    Paginate the spec's sub-issues and open PRs, including tickets outside this run. Check candidate PRs for the
    spec and its tickets, not just the requested head branch. Read their stack membership and the stack's full
@@ -436,6 +439,7 @@ ${ticketScope}
    return every member from bottom to top as members, with its PR number, head branch and base. An existing unstacked
    feature PR for this spec is also "feature". Return "none" only after confirming no match, and "unknown" if
    requests fail, multiple stacks match, or the true bottom cannot be established.
+When the target is the sole ticket because it has no sub-issues, omit the spec field and discover its existing PR as a ticket PR.
 Return every ticket in scope, including ones that are closed or not labelled ready-for-agent, with their
 labels and state, so the run can report why it skipped them.`, { label: 'plan', phase: 'Plan', model: SONNET, schema: PLAN_SCHEMA })
 
@@ -445,6 +449,7 @@ note(null, 'plan', 'deviation', plan.deviations)
 
 let BASE = A.base || plan.defaultBranch
 const REPO = plan.repo
+const HOST = plan.host || 'github.com'
 const sameRepo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
 const explicit = !!(A.tickets && A.tickets.length)
 const inScope = plan.tickets.filter(t => {
@@ -521,7 +526,7 @@ const existingMemberFor = t => t.openPr && !t.openPr.merged && sameRepo(t.openPr
 const STACK_SIZE = previousMembers.length + inScope.filter(t => !existingMemberFor(t)).length + (FEATURE ? 1 : 0)
 const ticketBottomLabel = ticketStack ? `bottom ticket PR #${prior.bottomPr}` : `the bottom pull request, for ticket #${BOTTOM_TICKET},`
 const SPEC_NUMBER = (plan.spec && plan.spec.number) || A.spec || null
-const closesAll = [...(SPEC_NUMBER ? [SPEC_NUMBER] : []), ...line].map(n => `Closes #${n}`).join('\n')
+const closesAll = [...new Set([...(SPEC_NUMBER ? [SPEC_NUMBER] : []), ...line])].map(n => `Closes #${n}`).join('\n')
 
 log(`${inScope.length} ticket(s) to build on ${BASE}: ${inScope.map(t => '#' + t.number).join(', ') || 'none'}`)
 if (A.planOnly || !inScope.length) {
@@ -543,7 +548,7 @@ if (FEATURE) {
   const branchStep = featureBase
     ? `Reuse the feature branch \`${featureBase}\`: fetch both branches into their remote-tracking refs:
 \`git fetch origin +refs/heads/${plan.defaultBranch}:refs/remotes/origin/${plan.defaultBranch} +refs/heads/${featureBase}:refs/remotes/origin/${featureBase}\`.
-If \`gh api 'repos/${REPO}/pulls?state=open&head=${owner}:${featureBase}'\`
+If \`gh api 'repos/${REPO}/pulls?state=open&head=${owner}:${featureBase}' --hostname ${HOST}\`
 lists a pull request from it into \`${plan.defaultBranch}\`, reuse that feature PR and update its body; otherwise open one as below.`
     : `Run \`git fetch origin ${plan.defaultBranch}\` and create the feature branch from \`origin/${plan.defaultBranch}\`, named with a type
 prefix and the spec number, for example \`feat/${SPEC_NUMBER || line[0]}-<slug>\`. An earlier try at this step may have pushed it
@@ -718,7 +723,7 @@ status "blocked" with the reason; still push any commits worth keeping.`, {
 ${RULES}
 
 Branch \`${build.branch}\` is pushed with the ticket's commits; its base is \`${build.base}\`.
-${openPr ? `PR #${openPr.number} is already open for it: update that one.` : `An earlier try at this step may have opened one already: if \`gh api 'repos/${REPO}/pulls?state=open&head=${REPO.split('/')[0]}:${build.branch}'\` lists one, update that one instead of opening a second. That search finds only branches in ${REPO}. Never update a pull request whose branch is in a fork.`}
+${openPr ? `PR #${openPr.number} is already open for it: update that one.` : `An earlier try at this step may have opened one already: if \`gh api 'repos/${REPO}/pulls?state=open&head=${REPO.split('/')[0]}:${build.branch}' --hostname ${HOST}\` lists one, update that one instead of opening a second. That search finds only branches in ${REPO}. Never update a pull request whose branch is in a fork.`}
 Use the \`company-skills:authoring-pull-requests\` skill for the title and body, with two changes for a stack:
 its <base> is \`${build.base}\` for both the signature range and the PR, and a stacked branch is never
 re-signed by rebase (if a commit needs a new signature, record a deviation instead).
@@ -735,7 +740,7 @@ ${closesAll}
 closing keyword only while a pull request targets the default branch, and this PR merges with the whole stack.
 For a run without a feature PR, hold any claim about who closes this ticket until the named bottom PR is verified
 against GitHub's stack (or the planned default-branch PR before stack creation) and its body contains this closing line.
-Make no other linking call (no GraphQL, and no \`company-skills:linking-github-issues\` call), and never say this PR is linked.
+Make no other linking call, and never say this PR is linked.
 `}Keep it a draft. Request no review from anyone: the repository's automated reviewer reviews the PR once a
 person marks it ready.`, {
       label: `pr #${t.number}`, phase: 'Build', model: SONNET, schema: PR_SCHEMA,
@@ -761,9 +766,12 @@ function finishTicket(t) {
     const review = await tryRun(t.number, 'review', `Review pull request #${pr.number} of ${REPO} (ticket #${t.number}) independently.
 ${RULES}
 
-You did not write this code. Review only this ticket's own commits: the diff \`origin/${pr.base}...origin/${o.branch}\` at
-head ${head}. Keep the repository read-only apart from the findings handoff below. Do not commit, push, post to GitHub, or resolve threads.
-Use \`mattpocock-skills:code-review\` with the fixed point \`origin/${pr.base}\` and ticket #${t.number} as the
+You did not write this code. Use the shared \`checkout.py read ${pr.url || `https://${HOST}/${REPO}/pull/${pr.number}`} --path <new directory>\`
+to read the code in a detached worktree. Verify its head is ${head}. If the head changed, stop and record the
+mismatch. Use the shared \`checkout.py merge-base --base ${pr.base} --head ${head}\` to get the comparison point,
+then review only the diff from that merge base through ${head}. Follow using-github's worktree cleanup rules.
+Keep the code read-only. Do not commit, push, post to GitHub, or resolve threads.
+Use \`mattpocock-skills:code-review\` with that merge base and ticket #${t.number} as the
 spec. If \`mattpocock-skills:code-review\` cannot be loaded (the mattpocock-skills plugin is not installed),
 review the diff against ticket #${t.number} yourself: does it meet each acceptance criterion, and does it
 follow the repository's documented rules. Then record a deviation.
@@ -803,7 +811,7 @@ commit was reviewed. If the PR's head is no longer ${review.reviewedSha}, post t
 review-post offers for that case, and record a deviation. Do not change code, resolve threads or reply to them,
 request a review, or change the PR's draft state.
 Return in login the GitHub login, without the @, of the account the review was posted as (the review's author,
-or \`gh api user --jq .login\`), or an empty string if nothing was posted.
+or \`gh api user --hostname ${HOST} --jq .login\`), or an empty string if nothing was posted.
 ${reviewPath ? `The review's findings are in \`${reviewPath}\`: pass review-post that file's path, never the findings themselves.`
   : `Write the findings below to a file. ${FINDINGS_PATH}
 Return its absolute path as handoffPath if you wrote it, even if posting failed.
@@ -824,7 +832,7 @@ ${JSON.stringify(reviewFindings, null, 2)}`}`, {
     // The fix loop reads CI again during its audit. Take one snapshot for the report in case that loop fails.
     const snapshot = await tryRun(t.number, 'snapshot', `Check CI on pull request #${pr.number} of ${REPO}. Do not change anything, and do not request a review.
 Read CI once on the current head. Read the head SHA and its check runs with ordinary foreground gh api
-requests. Return the head, CI state and failing checks immediately, including when checks are still pending.
+requests with \`--hostname ${HOST}\`. Return the head, CI state and failing checks immediately, including when checks are still pending.
 Start no watcher, background command, timer or polling loop.`, {
       label: `snapshot #${t.number}.1`, phase: 'Review', model: HAIKU, schema: SNAPSHOT_SCHEMA,
     })
@@ -833,7 +841,7 @@ Start no watcher, background command, timer or polling loop.`, {
 
     // Fix: the fix loop works the PR's feedback through, round after round, under its own rules.
     // Always a URL: a bare number would be read against the checkout's repository, which may not be REPO.
-    const loopArgs = { pr: pr.url || `https://github.com/${REPO}/pull/${pr.number}`, skillsDir: A.skillsDir, rounds: MAX_FIX_ROUNDS }
+    const loopArgs = { pr: pr.url || `https://${HOST}/${REPO}/pull/${pr.number}`, skillsDir: A.skillsDir, rounds: MAX_FIX_ROUNDS }
     if (A.waitRounds != null) loopArgs.waitRounds = A.waitRounds
     let loop = null
     try {
@@ -933,7 +941,7 @@ origin host selection, preflight, signatures and publication. ${START}
 Worktrees reported by returned workers in this run: ${JSON.stringify(worktreesLeft)}.
 
 1. Before changing any ref, read each PR's current head, base, and stack. If any is already in a stack,
-   read the full ordered membership and trunk from \`gh api repos/${REPO}/stacks/<stack number>\`.
+   read the full ordered membership and trunk from \`gh api repos/${REPO}/stacks/<stack number> --hostname ${HOST}\`.
    If membership or the current top cannot be verified, stop before changing anything and report the missing evidence.
    Keep every existing member in its current position, including members outside this run. Append new
    PRs after the actual current top in the input's relative order. Derive new bases from that complete line.
@@ -950,12 +958,12 @@ Worktrees reported by returned workers in this run: ${JSON.stringify(worktreesLe
    On a conflict run \`git rebase --abort\`. Never resolve a conflict. Stop without publishing any branch.
 4. Prepare every rebase locally and verify every adjacent pair, the signatures, and the repository checks
    (${plan.checks.join(', ') || 'the repository checks'}). Before changing bases, publish all rewritten tips
-   together with one \`git push --atomic\` to origin and one explicit \`--force-with-lease\` per branch,
+   together with one \`git push --atomic\` to origin and one \`--force-with-lease=refs/heads/<branch>:<recorded commit>\` per branch,
    using the pre-rewrite OIDs. On refusal stop and record the diagnostic. Verify the published OIDs.
    Return a rebased headSha only for a verified published commit. Never publish a prefix on failure.
-5. For new members only, set each changed base using \`gh api --method PATCH repos/${REPO}/pulls/<number> -f base=<stackBase>\`.
-   Create the complete line using \`gh api --method POST repos/${REPO}/stacks\` or append new PRs using
-   \`gh api --method POST repos/${REPO}/stacks/<stack number>/add\` as the REST reference says.
+5. For new members only, set each changed base using \`gh api --method PATCH repos/${REPO}/pulls/<number> --hostname ${HOST} -f base=<stackBase>\`.
+   Create the complete line using \`gh api --method POST repos/${REPO}/stacks --hostname ${HOST}\` or append new PRs using
+   \`gh api --method POST repos/${REPO}/stacks/<stack number>/add --hostname ${HOST}\` as the REST reference says.
    On refusal stop changes, return "refused" and the diagnostic, and report each successful earlier change.
 6. Read back every pull request's \`stack\` field and the complete stack membership, including members outside
    this run. If the full stack or its top cannot be read back, record a deviation and return no verified members. Return each member's PR number, branch, base, draft state, stackNumber, size and position in order.

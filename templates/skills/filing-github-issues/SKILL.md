@@ -17,7 +17,7 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
-{% include "includes/github-write-route.md" %}
+Load the using-github skill for its GitHub rules. Run each write as one plain command with the target host after the endpoint, so the host can match it against permission rules.
 
 Use these commands:
 
@@ -26,9 +26,8 @@ Use these commands:
 - Read an issue's comments: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/comments?per_page=100'`
 - Read what closed an issue, such as a commit or a linked PR: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/timeline?per_page=100'`
 - Read the newest issues: `gh api 'repos/<owner>/<repo>/issues?state=all&sort=created&direction=desc&per_page=100' --jq '.[] | {number, title, html_url}'`
-- Read the labels, never to choose one for a new issue: `gh api --paginate 'repos/<owner>/<repo>/labels?per_page=100' --jq '.[].name'`
-- Confirm one label: `gh api 'repos/<owner>/<repo>/labels/<label>'`, with each space in the name written as `%20`. A 404 means that the label does not exist: leave it out, go on, and say so in the report
-- File an issue: `gh api --method POST repos/<owner>/<repo>/issues -F title=@<run directory>/title.txt -f 'labels[]=<label>' -F body=@<run directory>/body.md`, with one `-f 'labels[]=<label>'` for each label, and none when there are no labels
+- Confirm one label: `gh api 'repos/<owner>/<repo>/labels/<label>'`, with each space in the name written as `%20`. A 404 means that the label does not exist: leave it out and go on
+- File an issue: `gh api --method POST repos/<owner>/<repo>/issues -F title=@<run directory>/title.txt -f 'labels[]=<label>' -F body=@<run directory>/body.md`, with one `-f 'labels[]=<label>'` for each label
 - Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@<run directory>/body.md`
 - Reopen an issue, only when the request asks: `gh api --method PATCH repos/<owner>/<repo>/issues/<number> -f state=open`
 - Edit an issue's labels, only when the request asks: `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f 'labels[]=<label>'` adds one, and `gh api --method DELETE 'repos/<owner>/<repo>/issues/<number>/labels/<label>'` removes one
@@ -45,9 +44,9 @@ To check whether a write landed after a temporary failure, read the newest issue
 
 3. **Pick the right repo.** Skip this step when the request names a repository. Otherwise, a problem caused upstream gets its issue upstream. The consumer repo gets its own consumer-impact issue only when it needs its own mitigation. Cross-reference with the full `owner/repo#N` form so links work from both sides. Example: a bug in the SQL that `cipherstash/encrypt-query-language` ships is filed there; a `cipherstash/stack` issue is added only if stack must work around it.
 
-4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Apply only the labels that the request names, and confirm that each one exists. Never copy a label from another issue: a label such as `ready-for-agent` records a maintainer's triage decision about that issue alone. Never create a label. When the request names no labels, use none: a maintainer adds them at triage. A word that only describes the problem, such as "file this bug", does not name a label. When the request asked for a draft, stop here, and say that nothing was filed. Report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
+4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Apply only the labels that the request names, and confirm that each one exists. When the request asked for a draft, stop here, and say that nothing was filed. Report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
 
-5. **File.** File the issue with its title, its body, and any labels. Report the new issue's URL.
+5. **File.** File the issue with its title, body, and labels. Report the new issue's URL.
 
 6. **Leave back-links.** On each related issue named in the body, post a short comment that names the new issue (`owner/repo#N`). Readers of either issue then find the other. These comments are part of the filing the request asked for; list them in the report. A comment is only a mention. When the request asks for a stored link, such as a sub-issue, "blocked by", or "relates to", make it with the linking-github-issues skill.
 
@@ -81,11 +80,11 @@ Plain, always. Assume the reader joined yesterday:
 
 ## Report
 
-The new issue's URL, or, after a stop, the reason and what would let the skill go on. A draft request reports the draft and says that nothing was filed. Also give the repos and queries searched with what they found, the labels applied, the back-link comments posted, and any claim left as plausible. When the request named no labels, say that the issue has none for that reason. Name each label left out because it does not exist.
+The new issue's URL, or, after a stop, the reason and what would let the skill go on. A draft request reports the draft and says that nothing was filed. Also give the repos and queries searched with what they found, the labels applied, the back-link comments posted, and any claim left as plausible.
 
 ## Boundaries
 
 - Filing the issue and its back-link comments is the outcome this skill's request asks for. Reopen an issue, comment on an existing issue for any other reason, or edit labels only when the request asks.
-- Never create a label, and never add one to the new issue that the request does not name.
+- Never create a label.
 - Never file a duplicate of an open or closed issue. Stop and report it instead.
 - Never wait for a person. A missing input or a matching issue is a stop that names it.

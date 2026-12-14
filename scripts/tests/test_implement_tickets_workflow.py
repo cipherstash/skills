@@ -486,6 +486,20 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertEqual([c["label"] for c in r["calls"]], ["plan"])
         self.assertEqual(r["out"]["inScope"], [2])
 
+    def test_a_ready_target_without_children_builds_as_one_ticket(self):
+        r = run([ticket(424)], spec=424, plan_extra={"spec": None})
+        self.assertIsNone(r["error"])
+        self.assertEqual(labels(r, "build"), ["build #424"])
+        self.assertEqual(labels(r, "feature pr"), [])
+        self.assertEqual(by_ticket(r)[424]["base"], "main")
+        self.assertEqual(prompt(r, "pr #424").count("Closes #424"), 1)
+
+    def test_ineligible_children_leave_the_parent_out_of_the_build(self):
+        r = run([ticket(2, state="closed"), ticket(3, labels=())])
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["out"]["inScope"], [])
+        self.assertEqual(labels(r, "build"), [])
+
     # --- Feature PR first, and a one-ticket spec gets one PR into main (#251) --------------------
 
     def test_a_multi_ticket_spec_opens_the_feature_pr_before_any_build(self):
@@ -686,7 +700,7 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
         self.assertIn("company-skills:stacking-pull-requests", p)
         self.assertIn("--force-with-lease", p)
         self.assertIn("Never publish a prefix on failure", p)
-        self.assertIn("gh api --method PATCH repos/o/r/pulls/<number> -f base=<stackBase>", p)
+        self.assertIn("gh api --method PATCH repos/o/r/pulls/<number> --hostname github.com -f base=<stackBase>", p)
         self.assertIn("gh api --method POST repos/o/r/stacks", p)
         self.assertIn("repos/o/r/stacks/<stack number>/add", p)
         self.assertIn("read back every pull request's `stack` field", p.lower())
@@ -1294,6 +1308,14 @@ class ImplementTicketsWorkflowTest(unittest.TestCase):
                 self.assertIn(name, r["error"] or "")
                 self.assertEqual(r["calls"], [])
 
+    def test_review_reads_the_planned_head_in_a_detached_worktree(self):
+        r = run([ticket(2)], plan_extra={"host": "github.example"})
+        review = prompt(r, "review #2")
+        self.assertIn("checkout.py read https://example.test/pr/2 --path", review)
+        self.assertIn("Verify its head is b2", review)
+        self.assertIn("checkout.py merge-base --base main --head b2", review)
+        self.assertIn("--hostname github.example", prompt(r, "snapshot #2.1"))
+
     def test_the_plan_reads_github_over_rest(self):
         # IT-F12: cloud sessions retired the GitHub MCP tools and refuse GraphQL, so `gh issue` fails.
         text = " ".join(prompt(run([ticket(2)]), "plan").split())
@@ -1358,7 +1380,7 @@ class ImplementTicketsSkillTest(unittest.TestCase):
     def test_stops_without_a_spec_or_tickets(self):
         # With nobody present, a question is never answered: the missing input is a stop (ADR 0013).
         text = " ".join(self.SKILL.read_text().split())
-        self.assertIn("With no spec and no tickets, stop and say the run needs the spec issue number", text)
+        self.assertIn("With no spec and no tickets, stop and say the run needs an issue number or URL", text)
         self.assertNotIn("ask for the spec issue number", text)
 
     def test_codex_allows_implicit_selection(self):

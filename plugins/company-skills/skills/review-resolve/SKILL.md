@@ -6,6 +6,8 @@ argument-hint: "<PR number or URL> [handoff file path]"
 
 # review-resolve
 
+Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+
 Resolve the review threads that an audit showed the code at the PR's head now addresses. Invoking this skill is the request to resolve them. The audit's evidence decides which threads qualify. This skill never judges a thread itself.
 
 ## Inputs

@@ -621,8 +621,8 @@ class ReadOnlyTest(unittest.TestCase):
         self.assertIn("does not edit, stage, stash, check out, or reset anything in the user's working tree", skill)
         self.assertIn("does not post to a pull request", skill)
 
-    def test_the_branch_base_is_the_remote_tracking_ref(self):
-        self.assertIn("git merge-base refs/remotes/origin/<base branch> <branch>", section("references/target.md", "Branch"))
+    def test_the_branch_uses_the_shared_remote_merge_base(self):
+        self.assertIn("checkout.py merge-base --head <branch>", section("references/target.md", "Branch"))
         self.assertIn("refs/remotes/origin/<default branch>", section("references/target.md", "No target named"))
 
     def test_the_change_is_untrusted_data(self):

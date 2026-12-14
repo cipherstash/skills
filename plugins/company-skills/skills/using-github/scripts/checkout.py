@@ -2,6 +2,7 @@
 """The local git steps a pull request needs. Changes nothing on GitHub, and no worktree it did not create.
 
 Usage, from inside a clone:
+  checkout.py origin                            the host and repository identified by origin
   checkout.py default-branch                    the branch origin's HEAD names now, and its commit
   checkout.py merge-base [<PR>] [--base BRANCH] [--head COMMIT]
                                                 where a pull request, or a local commit, left its base branch
@@ -29,6 +30,10 @@ another worktree has the head branch checked out, `change` stops and names that 
 made something, such as when a hook fails, the script removes nothing, and the error names the worktree and the local
 branch this run created.
 
+For a comparison already pinned by the caller, pass the full commit SHA as --head to read or merge-base with
+a PR, and pass --base-commit to merge-base to pin the base too. The caller verifies the pinned head belongs to
+the pull request before calling. A commit that cannot be fetched stops the call.
+
 JSON goes to stdout on success. Exits 0 on success, 1 on a stop or a failed call, with the reason on stderr and
 nothing on stdout, and 2 on bad usage.
 """
@@ -38,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -67,6 +73,11 @@ def fetch(remote: str, ref: str) -> str:
     return git("rev-parse", "FETCH_HEAD")
 
 
+def origin_repo() -> dict:
+    repo, _ = origin()
+    return {"host": repo.host, "owner": repo.owner, "name": repo.name}
+
+
 def default_branch() -> dict:
     branch = commit = None
     for line in git("ls-remote", "--symref", "origin", "HEAD").splitlines():
@@ -84,17 +95,27 @@ def is_ancestor(old: str, new: str) -> bool:
     return subprocess.run(["git", "merge-base", "--is-ancestor", old, new], capture_output=True).returncode == 0
 
 
+def fetch_pinned(remote: str, sha: str) -> str:
+    if not re.fullmatch(r"[a-fA-F0-9]{40}", sha):
+        raise ValueError("a pinned commit must be a full commit SHA")
+    fetched = fetch(remote, sha)
+    if fetched != sha.lower():
+        raise ValueError(f"pinned commit {sha} resolved to {fetched}")
+    return fetched
+
+
 def merge_base(args: argparse.Namespace) -> dict:
     if args.pr:
         pull, node = read_pull(args.pr)
         remote = remote_for(pull.repo)
         base = args.base or node["base"]["ref"]
-        head = fetch_head(pull, node)
+        head = read_head(pull, node, args.head)
     else:
         remote = "origin"
         base = args.base or default_branch()["branch"]
         head = git("rev-parse", "--verify", f"{args.head or 'HEAD'}^{{commit}}")
-    base_commit = fetch(remote, f"refs/heads/{base}")
+    base_commit = (fetch_pinned(remote, args.base_commit) if args.base_commit
+                   else fetch(remote, f"refs/heads/{base}"))
     result = subprocess.run(["git", "merge-base", base_commit, head], capture_output=True, text=True)
     if result.returncode:
         raise ValueError(result.stderr.strip()
@@ -110,6 +131,10 @@ def fetch_head(pull, node: dict) -> str:
         raise ValueError(f"the pull request moved while it was fetched: GitHub said {head}, the fetch got {fetched}. "
                          "Run this again")
     return head
+
+
+def read_head(pull, node: dict, pinned: str | None) -> str:
+    return fetch_pinned(remote_for(pull.repo), pinned) if pinned else fetch_head(pull, node)
 
 
 def worktrees() -> dict[str, str | None]:
@@ -130,20 +155,27 @@ def local_commit(branch: str) -> str:
                           capture_output=True, text=True).stdout.strip()
 
 
-def add_worktree(path: Path, *args: str, new_branch: str | None = None, forward_to: str | None = None) -> None:
+def add_worktree(path: Path, *args: str, new_branch: str | None = None, forward_to: str | None = None, read_only: bool = False) -> None:
     """Make a worktree at path, where nothing is yet. An error says what was made before it, so that nothing this run
     made looks like someone else's."""
     try:
-        git("worktree", "add", "--quiet", *args)
+        if read_only:
+            subprocess.run(
+                ["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", *args],
+                env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"}, capture_output=True, text=True, check=True,
+            )
+        else:
+            git("worktree", "add", "--quiet", *args)
         if forward_to:
             git("merge", "--quiet", "--ff-only", forward_to, cwd=str(path))
-    except ValueError as exc:
+    except (ValueError, subprocess.CalledProcessError) as exc:
+        error = (exc.stderr.strip() or str(exc)) if isinstance(exc, subprocess.CalledProcessError) else str(exc)
         made = [f"the worktree {path}"] if os.path.lexists(path) else []
         if new_branch and local_commit(new_branch):
             made.append(f"the local branch {new_branch}")
         if not made:
-            raise
-        raise ValueError(f"{exc}\nThis run created {' and '.join(made)} before that failure, and removed nothing") from exc
+            raise ValueError(error) from exc
+        raise ValueError(f"{error}\nThis run created {' and '.join(made)} before that failure, and removed nothing") from exc
 
 
 def existing_worktree(path: Path, head: str, branch: str | None) -> bool:
@@ -165,10 +197,10 @@ def existing_worktree(path: Path, head: str, branch: str | None) -> bool:
 
 def read(args: argparse.Namespace) -> dict:
     pull, node = read_pull(args.pr)
-    head = fetch_head(pull, node)
+    head = read_head(pull, node, args.head)
     exists = existing_worktree(args.path, head, None)
     if not exists:
-        add_worktree(args.path, "--detach", str(args.path), head)
+        add_worktree(args.path, "--detach", str(args.path), head, read_only=True)
     return {"path": str(args.path), "head": head, "created": not exists}
 
 
@@ -210,20 +242,24 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="checkout.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("origin").set_defaults(run=lambda _: origin_repo())
     sub.add_parser("default-branch").set_defaults(run=lambda _: default_branch())
     base = sub.add_parser("merge-base")
     base.add_argument("pr", nargs="?", metavar="PR")
     base.add_argument("--base")
     base.add_argument("--head")
+    base.add_argument("--base-commit")
     base.set_defaults(run=merge_base)
     for name, run in (("read", read), ("change", change)):
         command = sub.add_parser(name)
         command.add_argument("pr", metavar="PR")
         command.add_argument("--path", required=True, type=lambda text: Path(os.path.abspath(text)))
+        if name == "read":
+            command.add_argument("--head")
         command.set_defaults(run=run)
     args = parser.parse_args(argv)
-    if args.command == "merge-base" and args.pr and args.head:
-        parser.error("--head goes with a local commit; a pull request has its own head")
+    if args.command == "merge-base" and args.base_commit and not args.pr:
+        parser.error("--base-commit requires a pull request")
     os.environ["GIT_TERMINAL_PROMPT"] = "0"  # Nobody is there to answer.
     try:
         result = args.run(args)

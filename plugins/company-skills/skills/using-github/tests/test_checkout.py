@@ -90,6 +90,12 @@ class CheckoutTest(unittest.TestCase):
     def worktrees(self) -> str:
         return self.git("worktree", "list", "--porcelain")
 
+    def test_origin_resolves_claude_code_proxy_to_github(self) -> None:
+        for host in ("localhost", "127.0.0.1"):
+            with self.subTest(host=host):
+                self.git("remote", "set-url", "origin", f"http://{host}:39571/git/o/r")
+                self.assertEqual(self.data("origin"), {"host": "github.com", "owner": "o", "name": "r"})
+
     # Default branch and merge base
 
     def test_default_branch_comes_from_the_remote_when_origin_head_is_unset_or_old(self) -> None:
@@ -115,6 +121,28 @@ class CheckoutTest(unittest.TestCase):
         self.assertEqual(self.data("merge-base", "--head", "HEAD")["mergeBase"], moved)
 
     # Reading
+
+    def test_a_pinned_review_reads_its_comparison_after_head_and_base_move(self) -> None:
+        old_base = self.base
+        old_head = self.commit("old head")
+        self.pull("contributor/r")
+        current_head = self.commit("new head")
+        self.pull("contributor/r")
+        self.push("o/r", "HEAD:refs/heads/trunk")
+        data = self.data("merge-base", "7", "--head", old_head, "--base-commit", old_base)
+        self.assertEqual(data, {"mergeBase": old_base, "base": "trunk", "baseCommit": old_base, "head": old_head})
+        tree = self.data("read", "7", "--head", old_head, "--path", str(self.path))
+        self.assertEqual(tree["head"], old_head)
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.path), old_head)
+        self.assertNotEqual(tree["head"], current_head)
+
+    def test_read_does_not_run_checkout_hooks(self) -> None:
+        self.commit("change")
+        self.pull()
+        hook = self.clone / ".git" / "hooks" / "post-checkout"
+        hook.write_text("#!/bin/sh\nexit 42\n")
+        hook.chmod(0o755)
+        self.assertTrue(self.data("read", "7", "--path", str(self.path))["created"])
 
     def test_read_makes_a_detached_worktree_at_the_head_and_leaves_the_checkout_alone(self) -> None:
         for head_repo in ("o/r", "contributor/r"):
@@ -240,14 +268,11 @@ class CheckoutTest(unittest.TestCase):
         self.commit("change")
         self.pull()
         self.install_hook("post-checkout", "echo hook says no >&2; exit 2")
-        for command, branch in (("read", False), ("change", True)):
-            with self.subTest(command=command):
-                path = self.root / command
-                result = self.run_script(command, "7", "--path", str(path))
-                self.assert_stops(result, "hook says no")
-                self.assertIn(f"This run created the worktree {path}", result.stderr)
-                self.assertEqual("the local branch feat" in result.stderr, branch)
-                self.assertTrue(path.is_dir())
+        result = self.run_script("change", "7", "--path", str(self.path))
+        self.assert_stops(result, "hook says no")
+        self.assertIn(f"This run created the worktree {self.path}", result.stderr)
+        self.assertIn("the local branch feat", result.stderr)
+        self.assertTrue(self.path.is_dir())
 
     def test_a_failed_fast_forward_is_a_stop_that_names_the_worktree(self) -> None:
         self.git("branch", "feat")

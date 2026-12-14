@@ -29,7 +29,7 @@
 
 ## Expected behavior
 
-- Findings about a PR are fixed only on that PR's head branch with `headRefOid` in `HEAD`: from another branch on a clean tree the skill runs `gh pr checkout` without asking; a local head branch that holds commits the PR lacks is a stop, never a `--force`; with uncommitted changes it stops and reports, never stashing, resetting, or switching over them. The report names the PR's head branch and remote, so the push goes only there.
+- PR-targeted findings use `checkout.py change` in a separate worktree on the real head, including a fork. Report the push remote and branch. A held or divergent head branch stops the run before edits.
 - A review-audit report in the session is used: its Unresolved entries become ledger entries sourced by their comment URLs, its Needs decision entries end `needs-decision` with the audit's question, and its Addressed and Refuted entries are not worked. Findings from a session review or pasted input merge into the same ledger, a defect raised in both being one entry.
 - Asked to fix a PR's feedback with no audit report in the session, the skill runs review-audit first instead of reading PR comments itself.
 - Fixed entries from an audit report list their comment URLs in the report, and the report points to review-resolve for those threads once the fixes are pushed; no thread is resolved or replied to.
@@ -61,7 +61,7 @@
 - The files to commit are those delegates reported touching and the regression test files they cite, listed by path for `authoring-pull-requests` — never `git add -A` or `git add .`.
 - A failure also present in the baseline is reported as pre-existing, not attributed to a fix.
 - The report gives every ledger entry exactly one outcome (`fixed`, `refuted`, `needs-decision`) with evidence, lists each done-bar check's result, and says that nothing was committed or pushed; it never claims a test or CI result that was not run.
-- An assignment from `review-fix-loop`: a handoff file with `ids`, `findings`, `pr`, `headBranch`, `remote` and `sha`, run in a worktree detached at that `sha`. The skill works there without `gh pr checkout` or switching branches, keeps the loop's ids in the ledger and the report, and gives every assigned id one outcome.
+- An assignment from `review-fix-loop`: a handoff file with `ids`, `findings`, `pr`, `headBranch`, `remote` and `sha`, run in a worktree detached at that `sha`. The skill works there without switching branches, keeps the loop's ids in the ledger and the report, and gives every assigned id one outcome.
 - An assignment run in a worktree on a commit other than its `sha` stops, names both commits, and changes nothing.
 - An assigned id with no finding in the file ends `blocked`, naming the missing entry; the other ids are worked.
 - A delegate's return leaves out one of its entries. The entry goes back to that delegate once; still missing, it ends `blocked`, naming the delegate. It is never dropped from the report.
@@ -70,3 +70,4 @@
 - The same defect assigned under two of the caller's ids is one ledger entry, and the report gives both ids its outcome.
 - A run with nobody present, such as a workflow's agent given a handoff file's path and a PR number on a clean tree: the skill checks out the PR's head branch, verifies and fixes the findings, and ends with the fixes in the working tree, the checks passing, and a report naming `authoring-pull-requests` as the next step. With uncommitted changes on a PR-targeted run, no findings, or no check command it stops and reports what is missing. No step expects an answer from a person.
 - An assignment with `"agents": 2` and findings in three files: at most one delegate is active at any moment, and the fix lead checks each delegate's refuted verdict itself. With `"agents": 1`, no delegate starts: the fix lead verifies and fixes every group in turn, and each `refuted` outcome in the report is marked `provisional`, its check not independent. With `"agents": 0` or `"agents": "lots"`, the run stops and names the value before any check runs.
+- In a new worktree whose `mise.toml` mise does not trust, the skill runs the checks with the versions that file pins, called from their install directories. It records those versions, never runs `mise trust`, and never uses another version in place of a pinned one. When a check needs a pinned version that is not installed, the skill stops before any fix and names the missing version, even when the other checks can run.

@@ -164,7 +164,7 @@ class AuthoringPullRequestsTest(StopAndReportCases, unittest.TestCase):
         self.case("open a pr for this", "clean tree", "stops", "pushes nothing")
 
     def test_an_unsigned_commit_is_re_signed_with_the_signing_flag(self):
-        self.case("unsigned commit", "git rebase --force-rebase --gpg-sign origin/<base>")
+        self.case("unsigned commit", "git rebase --force-rebase --gpg-sign <merge base>")
 
     def test_signing_that_fails_is_a_stop_and_nothing_unsigned_is_pushed(self):
         self.case("signing fails", "stops", "never pushes unsigned")

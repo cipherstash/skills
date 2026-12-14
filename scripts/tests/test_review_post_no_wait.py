@@ -87,10 +87,10 @@ class HostnamePlacementTest(unittest.TestCase):
 
     def test_posting_puts_hostname_after_the_endpoint(self):
         intro = flat(read(SKILL_DIR / "references/posting.md").split("\n## ", 1)[0])
-        self.assertIn("at the end of the call, after the endpoint", intro)
+        self.assertIn("after the endpoint", intro)
 
     def test_skill_puts_hostname_after_the_endpoint(self):
-        self.assertIn("at the end of the call, after the endpoint", flat(read(SKILL_DIR / "SKILL.md")))
+        self.assertIn("pulls/<number> --hostname <host>", flat(read(SKILL_DIR / "SKILL.md")))
 
     def test_readme_says_the_rules_rely_on_that_order(self):
         readme = flat(read(REPO / "README.md"))

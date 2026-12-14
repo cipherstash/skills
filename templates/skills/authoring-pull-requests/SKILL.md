@@ -23,7 +23,7 @@ Invoking this skill is the request to commit, push, and open or update the pull 
 
 For a pull request in a stack, follow stacking-pull-requests' own GitHub setup wherever it differs from this section.
 
-{% include "includes/github-write-route.md" %}
+Load the using-github skill for its GitHub rules. Run each write as one plain command with the target host after the endpoint, so the host can match it against permission rules.
 
 Use `git` for branches, commits, and pushes, and these commands for GitHub:
 
@@ -43,7 +43,7 @@ To check whether a write landed after a temporary failure, find the open PR agai
 
 ## 1. Branch
 
-1. Find the default branch name: `git symbolic-ref --short refs/remotes/origin/HEAD` prints `origin/<name>`; strip the `origin/`. If `origin/HEAD` is not set, use `git remote show origin` (its `HEAD branch:` line) or the repository's settings. Call the bare name (for example `main`) `<base>` below, run `git fetch origin <base>`, and compare against `origin/<base>` so a stale local branch never widens the range.
+1. Run `python3 <skill dir>/../using-github/scripts/checkout.py default-branch` from the clone. Use its `branch` as `<base>`.
 2. Never commit to `<base>`. If you are on it, create a branch first.
 3. Name the branch as a type-prefixed slug: `feat/…`, `fix/…`, `docs/…`, `chore/…`, `refactor/…`, `test/…` — for example `fix/prisma-null-ciphertext`. Reuse the current branch when it is already a feature branch for this work.
 
@@ -56,27 +56,9 @@ To check whether a write landed after a temporary failure, find the open PR agai
 
 ### Signed commits
 
-Every commit must be signed. Before each push, check the range:
+Apply the signature check in using-github before each push, using the merge base from `checkout.py merge-base --base <base>`. The addition-only path checks its range from the starting head. For a stack, use stacking-pull-requests.
 
-```bash
-git log --format='%h %G? %an %s' origin/<base>..HEAD
-```
-
-On a branch above the bottom of a GitHub stack, this range also lists the commits of the branches below. Re-sign a stack with stacking-pull-requests instead. The rebase below would replay the lower branches' commits onto `<base>`.
-
-- `N` means unsigned.
-- `U` means signed with a key that is not trusted. `E` means signed with a key that is not in the local keyring. This machine cannot fully verify `U` or `E` commits. Leave them alone.
-- Report any `B`, `X`, `Y`, or `R`.
-
-Re-sign only when every commit in the range is yours, or the user's work on this branch, and never on the path in [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request). If the range holds anyone else's commits, stop: rewrite and push nothing, and report each of those commits with its author. A request that explicitly says to re-sign them would let the skill go on. To re-sign, pass the signing flag explicitly, because `--force-rebase` alone keeps commits unsigned unless `commit.gpgsign` is set:
-
-```bash
-git rebase --force-rebase --gpg-sign origin/<base>
-git log --format='%h %G? %s' origin/<base>..HEAD   # confirm no N remains
-git push --force-with-lease
-```
-
-Always `--force-with-lease`, never bare `--force`. If signing itself fails (no key configured, agent locked), stop and report the error. Never push unsigned commits or disable signing.
+To re-sign a branch's own unsigned commits, first record its remote tip with `guard_push.py record <branch>` as using-github says. Re-sign them with `git rebase --force-rebase --gpg-sign <merge base>`. After the signature check passes, use `guard_push.py push-branch <lease file>`. The addition-only path never rewrites. Stop if signing fails or the unsigned work belongs to someone else.
 
 ## 3. Before opening the PR
 
@@ -113,7 +95,7 @@ The PR title follows the commit-subject convention.
 Another skill's run, such as `review-fix-loop`'s integration step, can hand over a worktree with fixes in it, detached at a pull request's head commit, and name the pull request, its head branch, the remote it pushes to, and the files to commit. The request is to add those fixes to that pull request as new commits. Sections 1, 4 and 5 do not apply: the branch exists, the pull request is open, and its title and body are not this path's to change.
 
 1. Check that `HEAD` is the head commit the caller named. Run the repository's own checks on the combined tree, as section 3 says. A check that fails only with the fixes in place is a stop: commit and push nothing, and report the failing output. A check that fails the same way without them is reported and does not stop the push.
-2. Commit the files the caller listed, by path, as signed commits under section 2's rules. Check that `git log --format='%h %G? %s' <head commit>..HEAD` shows no `N`. A signing failure is a stop: report the error and leave the changes in the worktree.
+2. Commit the files the caller listed, by path, as signed commits under section 2's rules. Run the using-github signature check from the starting head to `HEAD`. A signing failure is a stop: report the error and leave the changes in the worktree.
 3. Push with `git push <remote> HEAD:refs/heads/<branch>`. Never force-push, rebase or re-sign: this path only adds commits on top of what the branch holds, so no one else's commit is rewritten. If the push is refused because the branch has commits the worktree lacks, push nothing more: run `git fetch <remote> <branch>`, keep the commits as step 4 says, and report the refusal with the branch's new tip. The caller checks its fixes against the commits it lacks, and runs this path again from a worktree at that tip.
 4. Read back what the branch holds with `git ls-remote <remote> refs/heads/<branch>`. When it is `HEAD`, report that sha as the pushed commit. Otherwise, after a refused push, a failed check, or no reply, the skill keeps the commits on a local branch with `git branch <name> HEAD`, using the name the caller gave, and reports that branch, its commits, and why they were not pushed. It never reports a commit as pushed that it did not read back.
 

@@ -6,6 +6,8 @@ argument-hint: "[PR number, or path to a handoff file]"
 
 # review-fix
 
+Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+
 Turn code review findings into verified fixes. A finding is a claim, not a fact: every one earns a **verdict** backed by evidence before any code changes, and a confirmed behavioural defect goes **red first** — a regression test that fails on the current code — so the test outlives the fix.
 
 ## Inputs
@@ -27,10 +29,8 @@ For a run with findings to verify, run `git status --porcelain`, leaving out the
 
 Findings about a pull request — a review-audit report, or a review of a PR — are fixed only in a checkout of that PR. review-audit verifies in a temporary worktree it removes, so the user's tree may be on any branch; establish the checkout before step 1:
 
-- Run `gh pr view <PR> --json headRefName,headRefOid,headRepository,headRepositoryOwner,url`. For every PR-targeted fix, stop if the tree has uncommitted changes, including when the current branch is the PR’s head branch. Report the changed files and both branch names, and say that a clean tree lets the run continue.
-- The checkout is right when the current branch is the PR's head branch and `headRefOid` is `HEAD` or an ancestor of it — local commits on top are kept.
-- Otherwise run `gh pr checkout <PR>` without asking. It also sets up a fork's remote, and it fast-forwards a local copy of the head branch that is behind `headRefOid`. A local copy that cannot fast-forward, because it holds commits the PR's head lacks, is a stop: report both commits, and never pass `--force`.
-- Record the PR, its head branch, and the remote it pushes to; the report names them, so the push goes only there. Completion: `HEAD` is the PR's head branch and contains `headRefOid`.
+- From the clone, run `python3 <skill dir>/../using-github/scripts/checkout.py change <PR> --path <new worktree>`. It uses the PR's real head branch, including a fork's branch. On a refusal, report the diagnostic and stop before editing.
+- Work only in the returned worktree. Record its path, `head`, local `branch`, `pushRemote`, and `pushBranch`. Leave the worktree with the fixes for authoring-pull-requests, which commits and pushes the listed files to that remote and branch.
 
 An assignment from a caller, below, replaces these checkout steps.
 
@@ -44,7 +44,7 @@ A caller that owns a run, such as `review-fix-loop`, hands over an **assignment*
 - `sha`: the commit the findings were audited at;
 - `agents`, optional: the caller's agent budget for this run, a whole number of 1 or more. The fix lead holds one of those slots for the whole run, whether it is a subagent or the caller's session, so step 4 never has more than `agents` minus one delegates active at once, and never more than three. A value that is not a whole number of 1 or more is a stop that names it.
 
-The checkout is right when `HEAD` is `sha`, on a branch or detached at the assigned commit: never run `gh pr checkout` or switch branches for an assignment. A worktree on any other commit, or with uncommitted changes other than the handoff file, is a stop that names both commits or the changed files. An id in `ids` with no entry in `findings` ends `blocked`, naming the missing entry.
+The checkout is right when `HEAD` is `sha`, on a branch or detached at the assigned commit: keep the checkout the caller prepared for the assignment. A worktree on any other commit, or with uncommitted changes other than the handoff file, is a stop that names both commits or the changed files. An id in `ids` with no entry in `findings` ends `blocked`, naming the missing entry.
 
 This session is the fix lead for the assignment: it makes the ledger, assigns the groups to delegates, collects their results, checks their refutations, and runs the done bar on the combined tree. One assignment covers a whole round, so the caller starts no other fixer beside it.
 

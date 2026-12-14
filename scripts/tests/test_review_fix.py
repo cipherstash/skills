@@ -31,7 +31,7 @@ class ReviewFixTest(unittest.TestCase):
                 self.assertIsNone(re.search(gate, self.skill, re.I))
 
     def test_checks_out_the_pull_request_itself(self):
-        self.assertIn("gh pr checkout", self.skill)
+        self.assertIn("keep the checkout the caller prepared", self.skill)
 
     def test_never_commits_or_pushes_and_names_authoring_pull_requests_next(self):
         self.assertIn("never commits or pushes", self.skill)
@@ -51,9 +51,11 @@ class ReviewFixTest(unittest.TestCase):
         self.assertNotRegex(inputs, r"(?i)every run starts on a clean tree")
         self.assertNotRegex(inputs, r"(?i)any output is a stop")
 
-    def test_dirty_pr_stop_precedes_accepting_the_current_branch(self):
-        inputs = self.skill.split("The checkout is right", 1)[0]
-        self.assertIn("For every PR-targeted fix, stop if the tree has uncommitted changes", inputs)
+    def test_pr_fixes_use_a_separate_worktree_on_the_real_head(self):
+        inputs = self.skill.split("## An assignment", 1)[0]
+        self.assertIn("checkout.py change <PR> --path <new worktree>", inputs)
+        self.assertIn("Work only in the returned worktree", inputs)
+        self.assertIn("`pushRemote`, and `pushBranch`", inputs)
 
     def test_empty_merged_inputs_stop_before_checking_the_worktree(self):
         inputs = self.skill.split("git status --porcelain", 1)[0]
@@ -91,7 +93,7 @@ class ReviewFixTest(unittest.TestCase):
     def test_accepts_a_detached_checkout_at_the_assigned_sha(self):
         # Ticket #385: the loop prepares a detached worktree at the audited head; a standalone PR still checks out.
         self.assertIn("detached at the assigned commit", self.skill)
-        self.assertIn("gh pr checkout", self.skill)
+        self.assertIn("keep the checkout the caller prepared", self.skill)
 
     def test_every_assignment_gets_an_outcome_and_an_omitted_one_is_recovered(self):
         report = self.skill[self.skill.index("**Report.**"):]

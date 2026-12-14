@@ -1,12 +1,6 @@
-"""Tests that linking-github-issues reads a missing branch from GitHub's real error text (PR 239 review).
-
-GitHub's branches endpoint answers a missing branch with "Branch not found", so gh prints
-`gh: Branch not found (HTTP 404)`. A skill that names "Not Found (HTTP 404)" as the text to match leads an agent to
-read a free name as a failed check.
-"""
+"""A request to link a branch goes to the issue’s Development controls."""
 
 from pathlib import Path
-import re
 import unittest
 
 
@@ -15,17 +9,10 @@ SKILL = REPO / "plugins" / "company-skills" / "skills" / "linking-github-issues"
 
 
 class BranchCheckTest(unittest.TestCase):
-    def setUp(self):
-        text = re.sub(r"\s+", " ", SKILL.read_text(encoding="utf-8"))
-        self.rule = re.search(r"\*\*Checking for a branch\.\*\*(.+?)(?= - \*\*|$)", text).group(1)
-
-    def test_does_not_name_the_wrong_error_text(self):
-        self.assertNotIn("ends `Not Found (HTTP 404)`", self.rule)
-
-    def test_quotes_the_text_gh_prints_for_a_missing_branch(self):
-        self.assertIn("Branch not found (HTTP 404)", self.rule)
-        self.assertIn("ends `(HTTP 404)`", self.rule)
-
+    def test_reports_the_issue_control_for_linked_branches(self):
+        text = SKILL.read_text(encoding="utf-8")
+        self.assertIn("**Linked branch:** point to **Development** on the issue page", text)
+        self.assertIn("Report which branch operation was requested", text)
 
 if __name__ == "__main__":
     unittest.main()

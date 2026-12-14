@@ -19,7 +19,7 @@ REMOTE_RE = re.compile(
     r"^(?:(?P<scheme>https?|ssh|git)://(?:[^@/]+@)?(?P<host>[^/:]+)(?::\d+)?/|(?:[^@/:]+@)?(?P<scp>[^/:]+):)"
     r"(?P<owner>[^/]+)/(?P<name>[^/]+?)(?:\.git)?/?$")
 # How Claude Code cloud sessions and routines name origin: their own proxy to github.com.
-PROXY_RE = re.compile(r"^http://(?:[^@/]+@)?127\.0\.0\.1:\d+/git/(?P<owner>[^/]+)/(?P<name>[^/]+?)(?:\.git)?/?$")
+PROXY_RE = re.compile(r"^http://(?:[^@/]+@)?(?:127\.0\.0\.1|localhost):\d+/git/(?P<owner>[^/]+)/(?P<name>[^/]+?)(?:\.git)?/?$")
 GRAPHQL_REFUSED = "GraphQL is not available"
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {

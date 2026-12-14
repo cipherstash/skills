@@ -46,7 +46,7 @@ flowchart TD
   FP --> T
   subgraph T["Each ticket, at the same time as the others"]
     B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent<br/>(opens or updates the draft PR)"]
-    PR --> RV["Review agent<br/>runs code-review and the language review skills whole,<br/>one after another, with no delegates"]
+    PR --> RV["Review agent, own detached worktree<br/>runs code-review and the language review skills whole,<br/>one after another, with no delegates"]
     RV --> PO["Post agent<br/>(review-post)"]
     PO --> W["Status agent reads CI on the head"]
     W --> FL[["workflow(): review-fix-loop<br/>one loop at a time, given agents j,<br/>keeps j slots (j = free slots, up to 4)"]]

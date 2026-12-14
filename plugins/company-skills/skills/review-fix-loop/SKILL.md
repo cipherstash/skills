@@ -6,6 +6,8 @@ argument-hint: "<PR number or URL> [rounds <n>] [waits <n>] [reviewer <login>] [
 
 # review-fix-loop
 
+Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+
 When the person typed `/company-skills:review-fix-loop`, start the `review-fix-loop` workflow in this skill's `workflows/review-fix-loop.js`. Typing the command is their opt-in to a multi-agent run on one pull request. The Workflow tool does the work. This session does not.
 
 When this skill was chosen for a request without the typed command, or the host has no Workflow tool, as in Codex, never call the Workflow tool. A multi-agent run needs the person's explicit opt-in, and choosing a skill is not one. Run the rounds in this session instead, as [Running the rounds in this session](#running-the-rounds-in-this-session) says.

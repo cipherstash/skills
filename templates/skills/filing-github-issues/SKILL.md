@@ -17,7 +17,7 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
-{% include "includes/github-write-route.md" %}
+Load the using-github skill for its GitHub rules. Run each write as one plain command with the target host after the endpoint, so the host can match it against permission rules.
 
 Use these commands:
 

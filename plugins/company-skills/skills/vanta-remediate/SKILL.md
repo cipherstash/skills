@@ -6,6 +6,8 @@ argument-hint: "[CIP-XXXX ...] [dry run]"
 
 # vanta-remediate
 
+Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+
 Turn Todo Vanta issues in Linear into verified pull requests. A patch counts only when [scripts/deps.py](scripts/deps.py) shows that no lockfile in the repository still resolves a vulnerable version. The package manager exiting 0 is not enough: a transitive pin or a second lockfile routinely survives a bump.
 
 The run never asks a question, and behaves the same whether a person is present or not. When a decision belongs to a human, it leaves the evidence on the Linear issue and moves on. A request that names a package but neither an issue nor enough to find one (no matching open `[Vanta] Remediate` issue, and the repo or the fix version missing) is reported as **skipped**, and no work starts on it. The report names the package, says the search for a matching open `[Vanta] Remediate` issue found none, names what is missing (the repo, the fix version, or both), says no work started, and says that an issue id, or the missing repo or fix version, would let it go on.
@@ -66,7 +68,7 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
 
 2. **Measure the default branch.**
    - Find a clone: `$VANTA_REPOS_BASE/<repo name>` whose `origin` is the repo, else `git clone https://github.com/<owner/repo>.git <checkout-tmp>/<repo name>`. Never patch the user's checkout or its branches.
-   - Run `git -C <clone> fetch origin`, and read the default branch from `git -C <clone> ls-remote --symref origin HEAD` (the `ref: refs/heads/<default>` line).
+   - Run `git -C <clone> fetch origin`, and run `checkout.py default-branch` from that clone and record its `branch` as `<default>`.
    - Create a measurement worktree: `workspace.py --clone <clone> --path <fresh path under checkout-tmp> --detach origin/<default> --create --run-id <id>`. Measure in it, then `--cleanup` it.
    - Run `gate.py --claim already-fixed --ref-kind default` with every check from that measurement.
      - `already-fixed`: mark the issue **Done** with a comment carrying the deps.py summaries, the commit sha (`git -C <clone> rev-parse origin/<default>`), and the `Advisory set:` value. Vanta clears it on its next scan, and vanta-triage reports it as awaiting rescan until then. Outcome **already fixed**.
@@ -97,7 +99,7 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
    - Run the ecosystem's lockfile consistency check from ecosystems.md. CI runs the test suites, so don't run them locally.
    - Commit any changes in the worktree; a resumed branch that already passes has none. The commit message is `fix(deps): patch <package> to <landed version(s)>`. Leave out the Linear id: some repos are open source, and the branch name already carries the id, which Linear's GitHub integration links on.
    - `git -C <path> status --porcelain` must print nothing, so what is measured is what will be pushed.
-   - Measure the worktree. List the branch's changes with `git -C <path> diff --name-only $(git -C <path> merge-base origin/<default> HEAD) HEAD`, which covers commits a human pushed as well as this run's.
+   - Measure the worktree. From the worktree run `checkout.py merge-base --base <default>`, then list the branch's changes with `git diff --name-only <mergeBase> HEAD`, which covers commits a human pushed as well as this run's.
    - Run `gate.py --claim opened --ref-kind fix-branch --diff-files <those files>` with every check from that measurement. Only manifests, lockfiles, and requirements or constraints files (the dependency files deps.py reads) may change.
    - On a failure, the outcome is **blocked**.
      - Comment the gate's reasons and the deps.py output.

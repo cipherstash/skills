@@ -2,6 +2,8 @@
 
 Read this in steps 1 and 2: how each kind of target becomes a base and a head, what to do when there is none, and how to build and remove the temporary worktree the context tools run in. It starts from golang-review's `target.md`, with the Go file list replaced by Rust's.
 
+Load the using-github skill for its rules. Its shared scripts are in `<skill dir>/../using-github/scripts/`.
+
 ## Contents
 
 - [Git filter guard](#git-filter-guard)
@@ -39,20 +41,13 @@ For a snapshot, inspect the path and each parent without following symlinks. Rea
 
 ## Pull request
 
-{% include "includes/review-pr-lookup.md" %}
-2. In a local clone of that repository, fetch the head and the base tip from the PR's own repository, since `origin` may be a fork. Fetch them one at a time and read each SHA straight after its fetch, because `FETCH_HEAD` keeps only the last fetch: `git fetch https://<host>/<owner>/<repo>.git pull/<number>/head`, then `git rev-parse FETCH_HEAD^{commit}` for the head; the same with `<base branch>` for the base tip. Then read the repository's default branch: `base.repo.default_branch` in the `pull_request_read` or `gh api repos/<owner>/<repo>/pulls/<number>` response, or `gh api repos/<owner>/<repo> --jq .default_branch`. Fetch it the same way for the default tip. `checks.md` reads the review's own inputs where the base meets the default tip. When the base branch is the default branch, the default tip is the base tip. Fetching writes only to `.git`, not the working tree. Check that the fetched head equals the head commit; if it does not, the PR moved during the fetch, so read it again.
-3. The base is `git merge-base <head commit> <base tip SHA>`, which gives the same diff GitHub shows.
-4. Without a local clone, read the diff (`pull_request_read` method `get_diff`, or `gh pr diff <url>`) and the head versions of the files it touches (`get_file_contents` at the head SHA). Review from those alone, and cite head-commit CI evidence only for findings.
+1. Run `read.py pr <PR>` for the URL, base branch and head commit. Record the resolved URL.
+2. Inside a clone, use `checkout.py merge-base <PR>` for the comparison, and `checkout.py read <PR> --path <scratch worktree>` for the detached review tree. Compare the returned head against the metadata. Stop if the head moved. Use `checkout.py default-branch` for the default tip when the pull request's base repository is at origin. For another base repository, read its `.default_branch` over REST and fetch the branch from that repository. Record the default tip for the check suite.
+3. Without a clone, read the diff using `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> -H 'Accept: application/vnd.github.diff'` and the touched file contents from `repos/<owner>/<repo>/contents/<path>?ref=<head>`. Review from that evidence and report the unavailable local checks.
 
 ## Branch
 
-The head is the branch's tip commit. The base is `git merge-base refs/remotes/origin/<base branch> <branch>`, written with the full remote-tracking ref, not the bare branch name: a bare `main` names the local branch, which can be behind the remote, so the diff would count other people's commits as part of the change, and a clone may have no local `main` at all. Use the local branch only when `git rev-parse --verify refs/remotes/origin/<base branch>` fails, and record which ref the base came from. The base branch is the one the user named, or else the default branch, found by the first of these that works:
-
-1. `git symbolic-ref --short refs/remotes/origin/HEAD`, with `origin/` stripped. It fails with `not a symbolic ref` when `origin/HEAD` was never set, as in a repository that added its remote after `git init`.
-2. The `HEAD branch:` line of `git remote show origin`, which asks the remote.
-3. A local `main` or `master`, whichever exists.
-
-If none of these gives a branch, treat the target as unidentifiable.
+The head is the branch's tip commit. Get the base with using-github's `checkout.py merge-base --head <branch>`. Pass `--base <branch>` when the user names a base. If the base cannot be resolved, treat the target as unidentifiable.
 
 ## Commit range or commit
 
@@ -96,7 +91,7 @@ The new worktree has no `target/` directory, and the review never builds one. A 
 
 1. Apply the [Git filter guard](#git-filter-guard). Proceed only when it permits a worktree. Use the status recorded at target resolution.
 2. Choose a directory outside the repository: the host's scratch directory, or one from `mktemp -d`.
-3. Create the worktree at the head: `GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null worktree add --detach <dir>/rust-review-<short head SHA> <head commit>`. This writes only under `.git/worktrees/`.
+3. For a pull request, use the detached worktree made in [Pull request](#pull-request). For other targets, create the worktree at the head: `GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null worktree add --detach <dir>/rust-review-<short head SHA> <head commit>`. This adds a worktree record under `.git/worktrees/`.
 4. For uncommitted changes, create it at `HEAD` instead. Then copy the changes in with `git -c diff.noprefix=false diff --no-color --no-ext-diff --no-textconv --binary HEAD | GIT_LFS_SKIP_SMUDGE=1 git -C <worktree> -c core.hooksPath=/dev/null apply --binary`, and copy each untracked file from `git ls-files --others --exclude-standard -z` to the same path in the worktree, copying a symlink as a symlink (`cp -P`), never the file it points to. The flags keep the user's git config, such as `diff.noprefix`, `color.diff`, an external diff tool or a `textconv` driver, out of the patch. A patch file is applied the same way. If `apply` fails, remove the worktree, review the snapshot by reading alone and report why the patch did not apply.
 5. Remove it on every exit from here on, including a stop: `git worktree remove --force <worktree>`. Do not run `git worktree prune`, which also deletes the records of the user's other worktrees whose directories are missing, such as ones on an unmounted drive. Remove the temporary directory from `checks.md` with it.
 6. Before the report, run `git status --porcelain` again for the user's tree. Any difference from step 1 is reported, with the paths.

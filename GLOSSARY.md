@@ -56,6 +56,10 @@ _Avoid_: Base (for the whole stack; each pull request has its own base)
 A git worktree this session created for itself or a subagent it started. The session must have the path from its own command or agent result, and any subagent using it must have returned. That record carries across runs in the same session. A skill may detach its own worktree with `git switch --detach`, which loses nothing, and never removes, resets, cleans or stashes it. Every other worktree is someone else's, including one an earlier session created, and having a stack branch checked out there is a stop (ADR 0020).
 _Avoid_: Agent worktree, temporary worktree (a path under `.claude/worktrees/` does not make a worktree yours)
 
+**Adopted worktree**:
+An existing linked worktree that an implement-tickets run builds its one ticket in, on the branch already checked out there. The request assigned it, or the session started in it. The tool or person that made it still owns it, so it is never an own worktree. The run may commit there and fast-forward its branch. It never removes, resets, cleans, stashes or detaches it, and never advises removing it. The main checkout is never adopted (ADR 0028).
+_Avoid_: Own worktree, borrowed worktree, existing worktree (alone)
+
 ## Vanta tracking issues
 
 **Tracking issue**:

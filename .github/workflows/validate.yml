@@ -49,6 +49,9 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/validate.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check published skills use the shared GitHub rules
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check_skill_github.py
       # Fetches each pinned git-subdir source and checks it has no nested
       # plugin.json, which Claude Code refuses, and that each vendored copy
       # still matches its upstream commit.
@@ -92,7 +95,7 @@ jobs:
       - name: Check relative links and anchors
         if: ${{ !cancelled() }}
         run: |
-          git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' ':(exclude)templates/includes/github-write-route.md' ':(exclude)templates/includes/review-pr-lookup.md' > "$RUNNER_TEMP/markdown-files"
+          git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' > "$RUNNER_TEMP/markdown-files"
           mapfile -d '' files < "$RUNNER_TEMP/markdown-files"
           echo "Checking ${#files[@]} Markdown files"
           npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"' "${files[@]}"

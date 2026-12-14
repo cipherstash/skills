@@ -20,7 +20,7 @@ CALLERS = {
     "review-cross-check": "read.py feedback",
     "review-fix-loop": "read.py\" feedback",
     "review-resolve": "resolve_threads.py",
-    "stacking-pull-requests": "guard_push.py",
+    "stacking-pull-requests": "checkout.py origin",
     "vanta-remediate": "read.py prs",
 }
 
@@ -43,6 +43,14 @@ class OneSharedCopyTest(unittest.TestCase):
             with self.subTest(skill=skill):
                 text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
                 self.assertRegex(text, r"`origin`.*from the person's clone, never from a skill's directory")
+
+    def test_language_review_targets_load_using_github_before_selecting_a_route(self):
+        for language in ("golang", "rust", "typescript"):
+            with self.subTest(language=language):
+                target = SKILLS / f"{language}-review" / "references" / "target.md"
+                intro, _, _ = target.read_text(encoding="utf-8").partition("## Pull request")
+                self.assertIn("Load the using-github skill", intro)
+                self.assertIn("<skill dir>/../using-github/scripts/", intro)
 
     def test_every_sibling_path_names_a_script_that_exists(self):
         for path in sorted(SKILLS.rglob("*")):
@@ -95,8 +103,7 @@ class ContributingTest(unittest.TestCase):
     def commands(self):
         """Each shared script's command as a skill runs it, with and without quotes round the path."""
         for operation in ("read.py feedback 42", "checkout.py read 42 --path /tmp/tree", "resolve_threads.py 42 --head abc",
-                          "guard_push.py push-branch lease", "guard_push.py push lease", "guard_push.py submit lease",
-                          "guard_push.py sync lease"):
+                          "guard_push.py push-branch lease"):
             script, _, rest = operation.partition(" ")
             path = f"{INSTALLED}/stacking-pull-requests/../using-github/scripts/{script}"
             yield operation, f"python3 {path} {rest}", f'python3 "{path}" {rest}'
@@ -111,18 +118,18 @@ class ContributingTest(unittest.TestCase):
                     self.assertIn(operation.split()[0], matches[0])
         self.assertNotIn("stacking-pull-requests/scripts", self.text)
 
-    def test_the_claude_code_example_asks_before_the_guarded_submit(self):
+    def test_the_claude_code_example_asks_before_opening_the_pull_request(self):
         example = json.loads(re.search(r"```json\n(.*?)```", self.text, re.S)[1])
         rules = [rule[len("Bash("):-1] for rule in example["permissions"]["ask"] if rule.startswith("Bash(")]
-        for command in self.submit_commands():
+        for command in self.create_commands():
             with self.subTest(command=command):
                 self.assertTrue(any(fnmatchcase(command, rule) for rule in rules))
 
-    def test_the_codex_example_prompts_before_the_guarded_submit(self):
+    def test_the_codex_example_prompts_before_opening_the_pull_request(self):
         rules = []
         exec(re.search(r"```python\n(prefix_rule.*?)```", self.text, re.S)[1],  # The example is a list of calls.
              {"prefix_rule": lambda **rule: rules.append(rule)})
-        for command in self.submit_commands():
+        for command in self.create_commands():
             with self.subTest(command=command):
                 tokens = shlex.split(command.replace(INSTALLED, "/absolute/path/to/skills"))
                 self.assertTrue(any(
@@ -131,13 +138,9 @@ class ContributingTest(unittest.TestCase):
                         for token, expected in zip(tokens, rule["pattern"]))
                     for rule in rules if rule["decision"] == "prompt"))
 
-    def submit_commands(self):
-        """Every guarded submission in stacking-pull-requests, as its SKILL.md writes it."""
-        text = (SKILLS / "stacking-pull-requests" / "SKILL.md").read_text(encoding="utf-8")
-        found = re.findall(r'python3 "<skill dir>/[^"]*guard_push\.py" submit "<lease file>"', text)
-        self.assertTrue(found)
-        return [command.replace("<skill dir>", f"{INSTALLED}/stacking-pull-requests") for command in found]
-
+    def create_commands(self):
+        for endpoint in ("repos/{owner}/{repo}/pulls", "repos/<owner>/<repo>/pulls"):
+            yield f"gh api --method POST {endpoint} -F draft=true"
 
 if __name__ == "__main__":
     unittest.main()

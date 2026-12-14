@@ -867,7 +867,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             self.assertIn("You run in your own git worktree", text, label)
             self.assertIn("git branch --show-current", text, label)
             self.assertIn("Never check out `feat/x` itself", text, label)
-            self.assertIn("Do not run `gh pr checkout`", text, label)
+            self.assertIn("Keep the workflow checkout in this worktree", text, label)
             self.assertNotIn("check out the pull request's head branch", text, label)
             self.assertIn("Never change the session's own working directory", text, label)
             self.assertIn("switch this worktree back to the branch it started on", text, label)
@@ -2843,7 +2843,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
     def test_permissions_are_read_from_github_over_rest_only(self):
         text = prompt(run({"audit r1": audit("h0", finding("F1", "k1"))}), "permissions r1")
         self.assertIn("gh api repos/o/r/collaborators/<login>/permission --jq .permission", text)
-        self.assertIn("GraphQL", text)
+        self.assertIn("GitHub's REST API only", text)
         self.assertNotIn("gh pr ", text)
         self.assertNotIn("gh api graphql", text)
 
@@ -2912,8 +2912,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # review workflow that widens the trust for the one above it.
         r = run({"audit r1": audit("h0")})
         read = prompt(r, "pr")
-        self.assertIn("git merge-base <base.sha> origin/<default branch>", read)
-        self.assertIn("default_branch", read)
+        self.assertIn("checkout.py merge-base --base <default branch> --head <base.sha>", read)
+        self.assertIn("checkout.py default-branch", read)
 
     def test_the_review_workflows_are_read_from_the_base_commit_not_the_head(self):
         trust = prompt(run({"audit r1": audit("h0")}), "trust")
@@ -3052,7 +3052,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         r = run(reviewer="my-bot")
         text = prompt(r, "permissions reviewer")
         self.assertIn("gh api repos/o/r/collaborators/<login>/permission", text)
-        self.assertIn("GraphQL", text)
+        self.assertIn("GitHub's REST API only", text)
         self.assertIn("- @my-bot", text)
 
     def test_the_reviewer_is_not_checked_in_a_repository_with_no_automated_reviewer(self):
@@ -4181,7 +4181,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
                         self.assertNotIn(cmd, c["prompt"], f"{c['label']} runs {cmd}")
                 read = prompt(r, "pr")
                 # args.pr can be a bare number, so the repository comes from the origin remote.
-                self.assertIn("git remote get-url origin", read)
+                self.assertIn("using-github/scripts/checkout.py", read)
                 self.assertIn("gh api repos/<owner>/<name>/pulls/<number>", read)
 
     def test_no_step_detaches_or_switches_the_sessions_checkout(self):

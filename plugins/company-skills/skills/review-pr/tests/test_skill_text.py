@@ -247,7 +247,7 @@ class RunDirectoryTest(unittest.TestCase):
 
     def test_checkouts_stay_outside_the_working_tree(self):
         self.assertTrue(states(settings(), r"`<checkouts>`", r"\boutside every working tree\b", r"`mktemp -d`"))
-        added = re.findall(r"`git worktree add --detach (\S+)", SKILL)
+        added = re.findall(r"`checkout\.py read <PR URL> --head <pinned head> --path (\S+)", SKILL)
         self.assertEqual(len(added), 2)
         for path in added:
             with self.subTest(path=path):

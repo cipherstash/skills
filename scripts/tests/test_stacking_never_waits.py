@@ -30,89 +30,28 @@ def skill_section(heading):
     return flat(section(read(SKILL_DIR / "SKILL.md"), heading))
 
 
-class OtherAuthorsCommitsTest(unittest.TestCase):
-    def test_the_cherry_pick_path_stops_on_someone_elses_commits(self):
+class RewriteSafetyTest(unittest.TestCase):
+    def test_rebase_checks_original_tips_and_author(self):
         text = skill_section("2. Check before every rebase or push")
-        self.assertIn("git log --format='%h %an <%ae> %s' <recorded commit>..<fetched commit>", text)
-        self.assertIn("If any of them is not the user's or yours, stop before the cherry-pick", text)
+        self.assertIn("before the first rewrite", text)
+        self.assertIn("Stop on another author's unsigned commit", text)
 
-    def test_the_rebase_path_says_an_unsigned_commit_of_theirs_stops_at_the_signature_check(self):
-        text = skill_section("2. Check before every rebase or push")
-        self.assertIn("their commits keep their author and signature. If one is unsigned, the signature check", text)
-        self.assertNotIn("git merge --no-edit", text)
-
-    def test_the_signature_check_shows_authors(self):
-        text = skill_section("2. Check before every rebase or push")
-        self.assertIn("git log --format='%h %G? %an %s' origin/<base>..<top branch>", text)
-
-    def test_reorder_checks_authors_before_it_rewrites(self):
+    def test_reorder_prepares_the_replacement_before_unstacking(self):
         text = flat(section(read(SKILL_DIR / "references/restructuring.md"), "Reorder, rename, or remove a branch"))
-        self.assertIn("every commit that the rewrite will copy is the user's or yours", text)
+        self.assertLess(text.index("Prepare the new line"), text.index("After the new line is prepared"))
+        self.assertIn("stop before modifying GitHub", text)
 
+    def test_github_commits_are_preserved_after_merge(self):
+        text = skill_section("8. After the bottom pull request merges")
+        self.assertIn("If a local branch has unpublished work, keep it", text)
+        self.assertIn("Preserve the old tip", text)
+        self.assertIn("until the new branch and diff have been verified", text)
 
-class ReorderConflictTest(unittest.TestCase):
-    def setUp(self):
-        self.text = flat(section(read(SKILL_DIR / "references/restructuring.md"), "Reorder, rename, or remove a branch"))
-
-    def test_rewrites_the_branches_before_it_unstacks(self):
-        self.assertLess(self.text.index("Change the branches with git"), self.text.index("Run `gh stack unstack`"))
-
-    def test_a_conflict_restores_the_branches_and_stops_before_unstack(self):
-        self.assertIn("If the rewrite conflicts", self.text)
-        self.assertIn("stop before `gh stack unstack`", self.text)
-
-
-class KeepGitHubsCommitsTest(unittest.TestCase):
-    def setUp(self):
-        self.text = skill_section("8. After the bottom pull request merges")
-
-    def test_detaches_its_own_worktree_and_stops_on_anyone_elses_before_any_reset(self):
-        self.assertIn("If a worktree other than the current one has a stack branch checked out, clean or not, detach it "
-                      "when it is yours, or stop before any reset when it is someone else's", self.text)
-        self.assertIn("(#worktrees-that-are-yours)", self.text)
-
-    def test_a_failed_switch_stops_before_the_reset(self):
-        self.assertIn("git switch <branch> && git reset --keep <fetched tip>", self.text)
-        self.assertIn("If either command fails, stop before the next branch", self.text)
-
-    def test_the_new_session_record_accepts_the_commit_before_the_last_fetch(self):
-        self.assertIn("origin/<branch>@{1}", self.text)
-
-    def test_only_verified_resets_advance_post_merge_leases(self):
-        reset = self.text.index("git reset --keep <fetched tip>")
-        verify = self.text.index("verify that `git rev-parse HEAD` equals the fetched tip", reset)
-        self.assertIn("update only that branch's lease to that exact OID", self.text[verify:])
-
-    def test_rewritten_branches_use_the_repeatable_checks(self):
-        checks = "#checks-before-each-rebase-or-push"
-        procedure = skill_section("2. Check before every rebase or push")
-        record, repeated = procedure.split("### Checks before each rebase or push")
-        self.assertIn("### Record the starting tips once", record)
-        self.assertIn("git ls-remote --refs origin", repeated)
-        for heading in ("5. Push and open the pull requests", "6. Update the stack after a change lower down",
-                        "7. Sync when the trunk moves", "8. After the bottom pull request merges"):
+    def test_a_concurrent_stack_change_stops(self):
+        text = read(SKILL_DIR / "references/rest.md")
+        for heading in ("Add pull requests to the top", "Unstack"):
             with self.subTest(heading=heading):
-                self.assertIn(checks, skill_section(heading))
-        restructure = read(SKILL_DIR / "references/restructuring.md")
-        for heading in ("Re-sign a branch in a stack", "Reorder, rename, or remove a branch"):
-            with self.subTest(heading=heading):
-                self.assertIn(checks, section(restructure, heading))
-
-    def test_the_new_session_stop_says_what_would_let_the_run_go_on(self):
-        self.assertIn("git log --oneline origin/<base>..<branch>", self.text)
-
-
-class BoundedRetryTest(unittest.TestCase):
-    def test_the_lock_retry_has_a_bound(self):
-        self.assertNotIn("Wait, then try again.", skill_section("Boundaries"))
-        self.assertIn("up to three times", skill_section("Boundaries"))
-
-    def test_the_exit_code_table_bounds_every_retry(self):
-        table = read(SKILL_DIR / "references/commands.md")
-        row4 = next(line for line in table.splitlines() if line.startswith("| 4 |"))
-        row8 = next(line for line in table.splitlines() if line.startswith("| 8 |"))
-        self.assertIn("stop and report", row4)
-        self.assertIn("stop and report", row8)
+                self.assertIn("On HTTP 409, stop", section(text, heading))
 
 
 class StopWordingTest(unittest.TestCase):
@@ -123,12 +62,6 @@ class StopWordingTest(unittest.TestCase):
     def test_github_behavior_does_not_address_the_user(self):
         self.assertNotIn("to the user", read(SKILL_DIR / "references/github-behavior.md"))
         self.assertNotIn("tell the user", read(SKILL_DIR / "references/github-behavior.md"))
-
-
-class InputsTest(unittest.TestCase):
-    def test_merge_method_input_states_the_default_and_the_stop(self):
-        inputs = skill_section("Inputs")
-        self.assertIn("With neither, the only method the repository allows", inputs)
 
 
 class ReadmeTest(unittest.TestCase):
@@ -190,16 +123,13 @@ class WorktreesThatAreYoursTest(unittest.TestCase):
 
     def test_every_worktree_check_uses_the_one_rule(self):
         step2 = skill_section("2. Check before every rebase or push")
-        self.assertIn("detach it when it is yours, and stop when it is someone else's", step2)
-        step3 = skill_section("3. Create the stack")
-        self.assertIn("neither the current one nor [yours](#worktrees-that-are-yours)", step3)
-        self.assertNotIn("one you created in this run", step3)
-        rest = flat(section(read(SKILL_DIR / "references/rest.md"), "What changes without `gh stack`"))
+        self.assertIn("[Worktrees that are yours](#worktrees-that-are-yours)", step2)
+        rest = flat(section(read(SKILL_DIR / "references/rest.md"), "Before changing branches"))
         self.assertIn("detach it when it is yours, and stop when it is someone else's", rest)
         self.assertIn("../SKILL.md#worktrees-that-are-yours", rest)
 
     def test_the_report_names_each_worktree_it_detached(self):
-        self.assertIn("each worktree of yours that you detached", skill_section("Report"))
+        self.assertIn("retained worktree", skill_section("Report"))
 
 
 if __name__ == "__main__":

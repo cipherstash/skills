@@ -1,9 +1,4 @@
-"""Tests that stacking-pull-requests can build a stack over GitHub's REST API (ticket #250).
-
-Where `gh stack` cannot run, such as a cloud session that refuses GraphQL, the skill must still build a real
-GitHub stack, not only set each pull request's base. These tests read the skill's text, as
-test_stacking_never_waits.py does.
-"""
+"""Contracts for building a GitHub stack with REST and leased Git pushes."""
 
 import re
 import unittest
@@ -63,24 +58,21 @@ class BasesTest(unittest.TestCase):
                         text.index("gh api --method POST repos/{owner}/{repo}/stacks "))
 
 
-class ChoosingTest(unittest.TestCase):
-    def test_submit_and_merge_need_graphql(self):
-        self.assertIn("`gh stack submit` and `gh stack merge` need GitHub's GraphQL API", skill())
+class RouteTest(unittest.TestCase):
+    def test_host_and_repository_come_from_shared_origin_resolution(self):
+        text = skill_section("1. Check the tools")
+        self.assertIn("using-github/scripts/checkout.py origin", text)
+        self.assertIn("Keep `origin` as the Git remote", text)
+        self.assertIn("use that host as `origin_host`", text)
 
-    def test_chooses_gh_stack_only_where_it_runs(self):
-        text = skill()
-        self.assertIn("Use `gh stack` where it is installed, or installs, and GraphQL works", text)
-        self.assertIn("Otherwise use GitHub's REST API", text)
-
-    def test_checks_graphql_before_installing(self):
-        text = flat(section(read(f"{SKILL_DIR}/SKILL.md"), "1. Check the tools"))
-        self.assertLess(text.index("gh api graphql"), text.index("gh extension install github/gh-stack"))
+    def test_merging_stays_in_github(self):
+        self.assertIn("press **Merge**", rest_section("Merge"))
+        self.assertNotIn("--method PUT", rest_section("Merge"))
 
 
 class NoChainTest(unittest.TestCase):
     def test_no_boundary_excludes_implement_tickets(self):
         self.assertNotIn("implement-tickets", description())
-        self.assertNotIn("implement-tickets", flat(section(read(f"{SKILL_DIR}/SKILL.md"), "Boundaries")))
 
     def test_the_skill_never_says_chain(self):
         root = REPO
@@ -121,14 +113,12 @@ class RestPathSafetyTest(unittest.TestCase):
 
     def test_the_signing_check_runs_on_the_rest_path(self):
         text = skill_section("1. Check the tools")
-        self.assertNotIn("Skip items 2 and 3", text)
-        self.assertIn("Skip item 2", text)
-        self.assertIn("stop before any rebase and report it", text)
-        self.assertNotIn("git merge", text)
+        self.assertIn("commit.gpgsign` is `true`", text)
+        self.assertIn("Stop before changing any branch", text)
 
     def test_unstack_handles_409_and_422(self):
         text = rest_section("Unstack")
-        self.assertIn("GitHub answers 409", text)
+        self.assertIn("On HTTP 409, stop", text)
         self.assertIn("On 422 or any other refusal, stop and report GitHub's message", text)
 
     def test_the_spec_stack_is_not_tied_to_this_repository(self):
@@ -162,10 +152,10 @@ class RestPathSafetyTest(unittest.TestCase):
     def test_only_a_removal_from_the_top_unstacks(self):
         text = rest_section("Unstack")
         self.assertNotIn("A request to reorder, rename, or remove a pull request is the request to unstack", text)
-        self.assertIn("remove pull requests from the top of the stack is the request to unstack", text)
+        self.assertIn("Prepare the replacement line before changing", text)
 
     def test_merge_report_says_one_press_can_stop_partway(self):
-        self.assertIn("unless a required check fails partway or a merge queue splits them", rest_section("Merge"))
+        self.assertIn("a required check can fail partway or a merge queue can split the group", rest_section("Merge"))
 
 
 class RebaseNotMergeTest(unittest.TestCase):
@@ -178,7 +168,7 @@ class RebaseNotMergeTest(unittest.TestCase):
         self.assertNotIn("git merge --no-edit", text)
 
     def test_never_merges_one_stack_branch_into_another(self):
-        self.assertIn("never merge one stack branch into another", rest_section("What changes without `gh stack`"))
+        self.assertIn("never merge one stack branch into another", rest_section("Before changing branches"))
 
     def test_update_rebases_from_the_top_with_update_refs(self):
         text = rest_section("Update the stack after a change lower down")
@@ -192,7 +182,7 @@ class RebaseNotMergeTest(unittest.TestCase):
         self.assertLess(text.index("signature check"), text.index("git push --atomic"))
 
     def test_a_conflict_aborts_and_stops(self):
-        text = rest_section("What changes without `gh stack`")
+        text = rest_section("Before changing branches")
         self.assertIn("run `git rebase --abort` and stop", text)
         self.assertIn("Never resolve the conflict yourself", text)
 
@@ -206,7 +196,7 @@ class RebaseNotMergeTest(unittest.TestCase):
         self.assertIn("git branch <branch> <recorded commit>", rest_section("Update the stack after a change lower down"))
 
     def test_needs_update_refs_and_free_worktrees(self):
-        text = rest_section("What changes without `gh stack`")
+        text = rest_section("Before changing branches")
         self.assertIn("Git 2.38 or later", text)
         self.assertIn("git worktree list", text)
 
@@ -216,10 +206,10 @@ class BehaviorCasesTest(unittest.TestCase):
         self.cases = flat(read(f"{SKILL_DIR}/tests/prompts.md"))
 
     def test_a_cloud_thread_stacks_over_rest(self):
-        self.assertIn("A cloud thread, where `gh api graphql --hostname \"$origin_host\"` is refused", self.cases)
+        self.assertIn("Claude Code's proxy as origin", self.cases)
 
     def test_bases_that_do_not_line_up(self):
-        self.assertIn("whose bases do not line up", self.cases)
+        self.assertIn("confirm the bases", self.cases)
 
 
 if __name__ == "__main__":

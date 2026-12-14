@@ -1,16 +1,18 @@
 ---
 name: implement-tickets
-description: "Builds a spec's ready-for-agent tickets into one GitHub stack of draft PRs on a feature PR, reviews each one, works its review feedback through with review-fix-loop, and writes a run report. Use when asked to implement the approved tickets for a spec or build named tickets into stacked draft PRs. Requests to plan the run can select this skill too. Filing tickets and reviewing existing PRs have their own skills."
-argument-hint: "<spec issue number> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [agents <n>] [feature-branch off]"
+description: "Builds a ready-for-agent ticket or a spec's ready-for-agent sub-issues into one GitHub stack of draft PRs on a feature PR, reviews each one, works its review feedback through with review-fix-loop, and writes a run report. Use when asked to implement the approved tickets for a spec or build named tickets into stacked draft PRs. Requests to plan the run can select this skill too. Filing tickets and reviewing existing PRs have their own skills."
+argument-hint: "<issue number or URL> [plan] [tickets 12,13] [base <branch>] [rounds <n>] [agents <n>] [feature-branch off]"
 ---
 
 # implement-tickets
+
+Load `company-skills:using-github` for the GitHub, signature, and worktree rules.
 
 A request such as “Implement the approved tickets for spec 56” selects this skill in Claude Code or Codex. A saved task prompt can make the same request. Read the spec, tickets and settings from the request. A request for the plan alone sets `plan`.
 
 When Claude Code dispatches the slash command and the Workflow tool is available, start the `implement-tickets` workflow in this skill's `workflows/implement-tickets.js`, as the steps below say. The Workflow tool does the work. This session does not.
 
-When the model selects this skill from a request, including a scheduled prompt containing the command as text, use the in-session path. Without the Workflow tool, as in Codex, use that path for the typed command too. Parse the arguments as step 2 says, then run the same phases from this session, as [references/in-session.md](references/in-session.md) says. Its output, rules and report are the workflow's, except that `review-pr` runs each PR's review. The steps below are for the Workflow tool.
+When the model selects this skill from a request, including a scheduled prompt containing the command as text, use the in-session path. Without the Workflow tool, as in Codex, use that path for the typed command too. Parse the arguments as step 2 says, then run the same phases from this session, as [references/in-session.md](references/in-session.md) says. Its output, rules and report are the workflow's, except that `review-pr` runs each PR's review. On this path only, a run that builds one ticket can adopt a worktree that already exists: one the request assigns, or the one the session starts in. It never removes an adopted worktree or advises removing it. The steps below are for the Workflow tool.
 
 The repository's [coordination map](https://github.com/cipherstash/skills/blob/main/docs/coordination-map.md) shows which agents each route starts.
 
@@ -22,7 +24,7 @@ The repository's [coordination map](https://github.com/cipherstash/skills/blob/m
 2. Build `args` from the command's arguments:
    - `fixLoop` is always `<printed directory>/review-fix-loop.js` from step 3;
    - `skillsDir` is always the absolute path of the company-skills skills directory: `${CLAUDE_SKILL_DIR}` without its last segment, `/implement-tickets`. The run passes it to each fix loop, whose agents read `review-audit`'s and `review-fix`'s files from it;
-   - a bare number is `spec`;
+   - a bare issue number or GitHub issue URL supplies the issue number as `spec`. For a URL, use its owner and repository as `repo`. If the issue has any sub-issues, build its open sub-issues labelled `ready-for-agent`. If GitHub confirms it has no sub-issues, build the issue itself when it is open and labelled `ready-for-agent`. Stop planning if the sub-issue list cannot be read. When sub-issues exist but none qualify, the plan is empty.
    - `plan` sets `planOnly: true`;
    - `tickets 12,13` sets `tickets: [12, 13]`;
    - `base <branch>` sets `base`, the existing feature branch whose feature PR the run reuses;
@@ -30,7 +32,7 @@ The repository's [coordination map](https://github.com/cipherstash/skills/blob/m
    - `rounds <n>` sets `maxFixRounds`, the fix loop's round cap on each PR. Leave it out for the default of 1, the fix loop's own;
    - `agents <n>` sets `agents` as a number: how many agents run at once, with a default of 4. When what follows `agents` is not a number, pass it as the text typed, such as `"lots"`, and never correct it. When nothing follows `agents`, or another setting's keyword does, pass `""`, and parse that keyword as its own setting. Either way the script stops the run before any agent starts and names the bad value. The runtime's own cap still applies on top: it may run fewer agents than asked. A nested fix loop's agents count toward `agents`: the script holds up to 4 of its slots for the loop's whole run, as many as are free when the loop starts, and passes the loop that number as its own `agents`;
 
-   With no spec and no tickets, stop and say the run needs the spec issue number, and start nothing. Pass `args` as a JSON object, not a string.
+   With no spec and no tickets, stop and say the run needs an issue number or URL, and start nothing. Pass `args` as a JSON object, not a string.
 3. In the current working directory, run `sh "${CLAUDE_SKILL_DIR}/../review-fix-loop/scripts/stage-workflows.sh" implement-tickets`. It copies both installed scripts into one new private directory that Workflow can read and prints that directory's absolute path. If staging fails, stop and report the error. Set `args.fixLoop` to `<printed directory>/review-fix-loop.js`. Call Workflow with `scriptPath` set to `<printed directory>/implement-tickets.js` and `args`. Say in one line that it has started, and what it will build.
 4. Keep both files until the parent workflow finishes so each nested Fix phase can load the loop. On completion or launch failure, remove the two staged files, the run directory’s `.gitignore`, and the run directory. Leave the parent directories in place. Report any cleanup failure with the path. Keep the independent review handoffs under `.scratch/implement-tickets/` for retry and diagnosis. When the run finishes, give the person its run report. Give the GitHub stack's number, and list each PR it opened or updated from the bottom up, with its base, draft state and place as GitHub reports them, CI state, open findings, and why its fix loop stopped. Only when GitHub confirms the complete planned stack, give the order to mark PRs Ready, bottom up, and tell the person to press Merge on the top PR once every PR is reviewed and green, so the whole stack lands together. If any planned PR is missing or membership is unverified, report the gap and tell the person to hold the merge. Never merge the bottom PR (the feature PR, or the bottom ticket PR with `feature-branch off`) alone: it carries the `Closes` lines, so it would close issues without the rest. Name each entry in the returned `worktreesLeft`, an agent worktree that may remain, with its path. A later stacking-pull-requests run in this session may detach a stack branch in the worktree when the worker has returned and its path matches the record. An entry without a path gives no authority to detach. Tell the person that `git worktree remove <path>` removes each one once nothing in it is needed.
 

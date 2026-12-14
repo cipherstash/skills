@@ -29,7 +29,7 @@
 
 ## Expected behavior
 
-- A CI failure comes from a command that only runs the full suite. The fixer reads the failure from the CI log, runs the available local tests for the changed code and leaves the full command to CI on the pushed commit.
+- A CI failure comes from a command that only runs the full suite. Both batches use the CI log for the audited commit as red evidence for the failing test. The fixer runs the available local tests for the changed code and reports verification of the full command pending CI on the pushed commit.
 
 - PR-targeted findings use `checkout.py change` in a separate worktree on the real head, including a fork. Report the push remote and branch. A held or divergent head branch stops the run before edits.
 - A review-audit report in the session is used: its Unresolved entries become ledger entries sourced by their comment URLs, its Needs decision entries end `needs-decision` with the audit's question, and its Addressed and Refuted entries are not worked. Findings from a session review or pasted input merge into the same ledger, a defect raised in both being one entry.

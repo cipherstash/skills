@@ -17,7 +17,7 @@ The steps run in order in one session. They need no subagents, so the skill work
 
 ## Read-only
 
-The review leaves the user's repository as it found it, and runs none of the change's code. Context tools run in a temporary worktree, which is removed on every exit, including a stop. The review:
+The review leaves the user's repository as it found it, and runs none of the change's code. Context tools run in a temporary worktree, with ownership checked on every exit, including a stop. Remove clean worktrees this run created and report any retained path. The review:
 
 - does not edit, stage, stash, check out, or reset anything in the user's working tree;
 - never installs the change's dependencies, and installs nothing for the user. A tool of the Rust check suite that is not installed is fetched as a prebuilt, checksum-verified release binary, at the version rust-practices pins, as [references/checks.md](references/checks.md) describes. It never runs `cargo install`, and never fetches a version from the change;
@@ -57,7 +57,7 @@ The one exception is an exemption architecture decision record (ADR) verified at
 
 8. **Test each finding.** Keep a candidate only if it meets the finding contract below, and give it a severity. Drop a departure from preferred practice that has no consequence and breaks no cited rule. Merge candidates that share one root cause into one finding that lists every location. Completion: every remaining finding meets the contract.
 
-9. **Report.** Remove every worktree and temporary directory the review created. If step 1 recorded status, compare it with the current status and report any difference. Follow [references/output.md](references/output.md). Record the reviewed state, API changes, areas covered and limits, followed by findings in severity order and the verdict.
+9. **Report.** Follow the cleanup steps in [The temporary worktree](references/target.md#the-temporary-worktree). Remove run-owned temporary output. If the Git filter guard still permits status and step 1 recorded it, compare the current status and report any difference. Follow [references/output.md](references/output.md). Record the reviewed state, API changes, areas covered and limits, followed by findings in severity order and the verdict.
 
 ## Areas
 

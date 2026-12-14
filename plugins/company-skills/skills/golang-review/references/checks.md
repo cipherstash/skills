@@ -111,7 +111,7 @@ These tools read source and run none of it, but read each one's configuration be
      GOFLAGS=-modcacherw GOWORK=off GOTOOLCHAIN=local go install <package>@<version>
    ```
 
-   `go install` with a version builds the tool as its own module and ignores the module's `go.mod`, so `go.mod` and `go.sum` stay as they are. The separate module cache keeps the tool's modules out of the user's cache, and `-modcacherw` lets `git worktree remove --force` delete it. This command leaves `GOPROXY` and `GOSUMDB` as the go command has them, not `off`. So it downloads the tool and checks it against the checksum database. When it succeeds, run the tool as `<worktree>/.golang-review-tools/bin/<tool>`, with the settings for every go command, `GOPROXY=off` included.
+   `go install` with a version builds the tool as its own module and ignores the module's `go.mod`, so `go.mod` and `go.sum` stay as they are. The separate module cache keeps the tool's modules out of the user's cache, and `-modcacherw` makes the run-owned cache writable for cleanup. This command leaves `GOPROXY` and `GOSUMDB` as the go command has them, not `off`. So it downloads the tool and checks it against the checksum database. When it succeeds, run the tool as `<worktree>/.golang-review-tools/bin/<tool>`, with the settings for every go command, `GOPROXY=off` included.
 4. If the fetch fails, skip the tool. Do not download a toolchain.
 
 `semgrep` is not a Go tool, so it is never fetched. It runs only when it is installed.

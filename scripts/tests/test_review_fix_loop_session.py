@@ -117,10 +117,10 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
     def test_in_session_publishes_through_authoring_pull_requests_without_rewriting(self):
         # Ticket #385: one integration step pushes new signed commits with authoring-pull-requests, never a rewrite.
         text = self.in_session()
-        self.assertIn("`company-skills:authoring-pull-requests`", text)
+        self.assertIn("Publish through the integration agent", text)
         reference = " ".join((SKILL_DIR / "references" / "fix-round.md").read_text().split())
         self.assertIn("Adding commits to an existing pull request", reference)
-        self.assertIn("never its re-sign path", reference)
+        self.assertIn("fast-forward push", reference)
         self.assertIn("git ls-remote", reference)
 
     def test_in_session_keeps_the_callers_agent_budget_across_nested_skills(self):
@@ -201,10 +201,10 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
     def test_in_session_keeps_commits_a_push_did_not_take(self):
         # PR #301 review: a refused push followed by removing the worktree lost the fix commits.
         text = self.in_session()
-        self.assertIn("git branch review-fix-loop/pr-<number>-r<round> HEAD", text)
+        self.assertIn("verified pushed commit or recovery branch", text)
         self.assertIn("references/verification.md#when-someone-else-pushed-meanwhile", text)
-        self.assertLess(text.index("git branch review-fix-loop/pr-<number>-r<round> HEAD"),
-                        text.index("remove each fix worktree"))
+        self.assertLess(text.index("verified pushed commit or recovery branch"),
+                        text.index("checkout.py remove-clean"))
 
     def test_in_session_never_calls_a_head_clean_with_ci_running_or_untrusted(self):
         # PR #301 review: CI still running, or failing only in untrusted checks, ended as nothing open.
@@ -293,13 +293,13 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertNotIn("is merged and pushed once more", publish)
         authoring = " ".join((SKILL_DIR.parent / "authoring-pull-requests" / "SKILL.md").read_text().split())
         self.assertNotIn("merge `FETCH_HEAD`", authoring)
-        self.assertIn("push nothing more", authoring)
+        self.assertIn("On a non-fast-forward refusal, fetch the new tip", authoring)
 
     def test_in_session_a_round_that_pushes_nothing_stops_only_when_nothing_went_back_to_the_audit(self):
         # Review of #392 (ticket #387): a round that pushed nothing because the branch moved goes on.
         front = " ".join(self.SKILL.read_text().split("---")[1].split())
         self.assertIn("a round pushes nothing and sends nothing back to the audit", front)
-        self.assertIn("sends nothing back to the audit", self.in_session())
+        self.assertIn("If nothing was pushed or returned to audit", self.in_session())
 
     def test_in_session_a_merge_conflict_stops_the_run_whatever_is_open(self):
         # Review of #392: step 3 stopped at a conflict only when nothing kept the run going.

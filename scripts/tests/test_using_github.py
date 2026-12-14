@@ -13,7 +13,7 @@ import unittest
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "plugins" / "company-skills" / "skills"
 SHARED = SKILLS / "using-github" / "scripts"
-SCRIPTS = ("read.py", "checkout.py", "resolve_threads.py", "guard_push.py")
+SCRIPTS = ("read.py", "checkout.py", "resolve_threads.py", "guard_push.py", "signatures.py")
 INSTALLED = "/home/me/plugins/company-skills/skills"
 CALLERS = {
     "review-audit": "read.py feedback",
@@ -87,10 +87,8 @@ class SupportingSkillTest(unittest.TestCase):
             with self.subTest(place=place):
                 self.assertIn("2.48", text)
 
-    def test_cleanup_checks_for_ignored_files_before_it_removes_a_worktree(self):
-        check = self.text.find("status --porcelain --ignored")
-        self.assertNotEqual(check, -1)
-        self.assertLess(check, self.text.find("worktree remove"))
+    def test_cleanup_uses_the_shared_worktree_command(self):
+        self.assertIn("checkout.py remove-clean <path>", self.text)
 
 
 class ContributingTest(unittest.TestCase):
@@ -103,7 +101,7 @@ class ContributingTest(unittest.TestCase):
     def commands(self):
         """Each shared script's command as a skill runs it, with and without quotes round the path."""
         for operation in ("read.py feedback 42", "checkout.py read 42 --path /tmp/tree", "resolve_threads.py 42 --head abc",
-                          "guard_push.py push-branch lease"):
+                          "guard_push.py push-branch lease", "guard_push.py push-stack leases", "signatures.py main HEAD"):
             script, _, rest = operation.partition(" ")
             path = f"{INSTALLED}/stacking-pull-requests/../using-github/scripts/{script}"
             yield operation, f"python3 {path} {rest}", f'python3 "{path}" {rest}'

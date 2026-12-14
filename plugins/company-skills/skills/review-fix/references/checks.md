@@ -4,7 +4,9 @@ Read this for step 3 of review-fix, which takes the baseline, and for step 5, wh
 
 ## Baseline
 
-Fix the done bar: the checks the repo's `AGENTS.md` / `CLAUDE.md` names, or absent those, the test, lint, and type-check commands its CI config runs, or absent those, the test command its build manifest defines. Finding no check, stop: report that the run needs a check command, and where it looked — success over an empty bar proves nothing. Run the bar on the untouched tree and record each check's result and, for a red check, the individual failures it reports; with a pull request open, add the failures of the completed CI run for the checked-out commit — a run for an older commit, or one still in progress, is not a baseline.
+For a fix-loop assignment with `checks: ci`, use the supplied CI results for the audited commit as the baseline. Record pending or missing results and proceed. Run only regression tests the round adds or changes, red before each fix and green afterwards. Report full-suite verification as pending CI on the pushed head. A finding with no test still needs the evidence and reason the fix brief requires.
+
+For a standalone run or an assignment with local checks, fix the done bar: the checks the repo's `AGENTS.md` / `CLAUDE.md` names, or absent those, the test, lint, and type-check commands its CI config runs, or absent those, the test command its build manifest defines. Finding no check, stop: report that the run needs a check command, and where it looked — success over an empty bar proves nothing. Run the bar on the untouched tree and record each check's result and, for a red check, the individual failures it reports; with a pull request open, add the failures of the completed CI run for the checked-out commit — a run for an older commit, or one still in progress, is not a baseline.
 
 ## A new worktree
 
@@ -12,4 +14,4 @@ A new git worktree holds only tracked files: no installed dependencies, build ou
 
 ## A later run
 
-Run the done bar. Rerun a new failure once; one that does not reproduce is flaky — report it, do not return it. A failure also present in the baseline is pre-existing: report it, do not return it.
+For CI assignments, confirm the round’s regression tests pass on the combined tree. For local checks, run the entire done bar. Rerun a new failure once; one that does not reproduce is flaky — report it, do not return it. A failure also present in the baseline is pre-existing: report it, do not return it.

@@ -5,6 +5,10 @@ Run in the target repository with Python 3 and Git.
 
   record BRANCH [BRANCH ...]   Write one branch=oid line per branch to stdout.
   push-branch LEASE_FILE      Force-push the one branch in the file with plain git.
+  push-stack LEASE_FILE [PREPARED_FILE]
+                              Push all recorded branches to origin in one atomic push. By default use
+                              same-named local branches. PREPARED_FILE supplies branch=commit lines
+                              for exactly the leased branches when rebases were prepared detached.
 
 For a single branch, record and push-branch both take these options. Pass the
 same ones to each:
@@ -86,24 +90,37 @@ def read_leases(lease_file):
     return expected
 
 
-def push_branch(args):
-    positions, remote, source = parse_options(args, ("--remote", "--source"))
-    if len(positions) != 1:
-        raise ValueError("push-branch takes one lease file")
+def push(args, *, stack):
+    positions, remote, source = parse_options(args, () if stack else ("--remote", "--source"))
+    if len(positions) not in ((1, 2) if stack else (1,)):
+        raise ValueError("supply one lease file")
     expected = read_leases(positions[0])
-    if len(expected) != 1:
+    if not stack and len(expected) != 1:
         raise ValueError("push-branch takes one branch")
-    (ref, oid), = expected.items()
-    new = subprocess.check_output(
-        ["git", "rev-parse", "--verify", f"{source or ref}^{{commit}}"], text=True).strip()
-    # A pre-push hook can print to stdout, which holds only the next lease.
-    status = subprocess.run(["git", "push", f"--force-with-lease={ref}:{oid}", remote, f"{new}:{ref}"],
-                            stdout=sys.stderr).returncode
+    prepared = read_leases(positions[1]) if len(positions) == 2 else None
+    if prepared is not None and (prepared.keys() != expected.keys() or not all(prepared.values())):
+        raise ValueError("prepared commits must cover exactly the recorded branches")
+    updates = {}
+    for ref in expected:
+        commit = prepared[ref] if prepared is not None else source or ref
+        updates[ref] = subprocess.check_output(
+            ["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], text=True).strip()
+    cmd = ["git", "push"]
+    if stack:
+        cmd.append("--atomic")
+    cmd.extend(f"--force-with-lease={ref}:{oid}" for ref, oid in expected.items())
+    cmd.append(remote)
+    cmd.extend(f"{new}:{ref}" for ref, new in updates.items())
+    # Hooks can write to stdout, which holds only the verified next leases.
+    status = subprocess.run(cmd, stdout=sys.stderr).returncode
     if status:
         return status
-    if remote_tips(remote, [ref]).get(ref) != new:
-        raise ValueError(f"{remote} does not have {new} at {ref} after the push")
-    print(f"{ref[len('refs/heads/'):]}={new}")
+    actual = remote_tips(remote, updates)
+    for ref, new in updates.items():
+        if actual.get(ref) != new:
+            raise ValueError(f"{remote} does not have {new} at {ref} after the push")
+    for ref, new in updates.items():
+        print(f"{ref[len('refs/heads/'):]}={new}")
     return 0
 
 
@@ -111,11 +128,13 @@ def run_guard(args):
     if args[:1] == ["record"]:
         return record(args[1:])
     if args[:1] == ["push-branch"]:
-        return push_branch(args[1:])
+        return push(args[1:], stack=False)
+    if args[:1] == ["push-stack"]:
+        return push(args[1:], stack=True)
     if args == ["--help"]:
         print(__doc__)
         return 0
-    raise ValueError("expected record or push-branch; see --help")
+    raise ValueError("expected record, push-branch or push-stack; see --help")
 
 
 if __name__ == "__main__":

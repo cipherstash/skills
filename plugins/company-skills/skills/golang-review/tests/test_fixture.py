@@ -850,7 +850,7 @@ class SnapshotCopyTest(unittest.TestCase):
             if shutil.which(tool) is None:
                 self.skipTest(f"{tool} is not on PATH")
         text = (SKILL / "references" / "target.md").read_text(encoding="utf-8")
-        step = re.search(r"(?m)^4\. For uncommitted changes.*$", text)
+        step = re.search(r"(?m)^\d+\. For an uncommitted snapshot.*$", text)
         self.assertIsNotNone(step)
         command = re.search(r"copy the changes in with `([^`]+)`", step.group(0))
         self.assertIsNotNone(command)

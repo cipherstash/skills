@@ -17,7 +17,7 @@ The steps run in order in one session. They need no subagents, so the skill work
 
 ## Read-only
 
-The review leaves the user's repository as it found it, and runs none of the change's code. Context tools run in a temporary worktree, which is removed on every exit, including a stop. The review:
+The review leaves the user's repository as it found it, and runs none of the change's code. Context tools run in a temporary worktree, with ownership checked on every exit, including a stop. Remove clean worktrees this run created and report any retained path. The review:
 
 - does not edit, stage, stash, check out, or reset anything in the user's working tree;
 - never installs the change's dependencies, and installs nothing for the user: no `pnpm install`, `npm install`, `npm ci`, or `yarn install`. A tool of the TypeScript check suite that is not installed is fetched into the temporary worktree at the version typescript-practices pins, with install scripts off. It is never fetched at a version from the change. A check that needs the change's dependencies is a limit;
@@ -55,7 +55,7 @@ The one exception is an exemption architecture decision record (ADR) at the base
 
 8. **Test each finding.** Keep a candidate only if it meets the finding contract below, and give it a severity. Drop a departure from preferred practice that has no consequence and breaks no cited rule. Merge candidates that share one root cause into one finding that lists every location. Completion: every remaining finding meets the contract.
 
-9. **Report.** Remove the worktrees the review made, if any. Compare `git status --porcelain` with the record from step 1, and report any difference. Then read [references/output.md](references/output.md) now, even if you read it earlier, and write the report in its shape: its headings, in its order, every section that `references/output.md` keeps. It starts with the reviewed state, the TypeScript version, and the compiler settings. Report exported API changes when in scope. Coverage and limits follow, with the files read for each area, listed by path, and every area not reviewed with its reason. Then come the findings, most severe first, and a one-line list of the next steps that apply. Last comes the verdict, with a short summary, and nothing after it. Nothing comes before the title either. Completion: no worktree is left and the report ends with its verdict.
+9. **Report.** Follow the cleanup steps in [The temporary worktree](references/target.md#the-temporary-worktree). Compare `git status --porcelain` with the record from step 1, and report any difference. Then read [references/output.md](references/output.md) now, even if you read it earlier, and write the report in its shape: its headings, in its order, every section that `references/output.md` keeps. It starts with the reviewed state, the TypeScript version, and the compiler settings. Report exported API changes when in scope. Coverage and limits follow, with the files read for each area, listed by path, and every area not reviewed with its reason. Then come the findings, most severe first, and a one-line list of the next steps that apply. Last comes the verdict, with a short summary, and nothing after it. Nothing comes before the title either. Completion: retained worktrees are accounted for and the report ends with its verdict.
 
 ## Areas
 

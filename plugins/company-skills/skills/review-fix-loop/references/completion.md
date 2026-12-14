@@ -6,7 +6,7 @@ Read this for steps 3 and 6 of [Running the rounds in this session](../SKILL.md#
 
 At each audit, read with `gh api` (REST), for the audited head:
 
-- the pull request, `repos/<owner>/<name>/pulls/<number>`, for `draft`, `mergeable` and `mergeable_state`. While `mergeable` is `null`, GitHub is still working it out: read it again once, a minute later;
+- the pull request, `repos/<owner>/<name>/pulls/<number>`, for `draft`, `mergeable` and `mergeable_state`. While `mergeable` is `null`, GitHub is still working it out: read it again once within the current deadline using a cancellable host wait. Without one, report mergeability as unknown;
 - the check runs, `repos/<owner>/<name>/commits/<sha>/check-runs`, and the commit statuses, `repos/<owner>/<name>/commits/<sha>/status`;
 - the workflows at the base commit, `repos/<owner>/<name>/contents/.github/workflows?ref=<base commit>`, and each file's `on:` triggers. The base commit is the merge base with the default branch, as in [Trusted feedback](../SKILL.md#trusted-feedback).
 
@@ -28,7 +28,7 @@ A failing check the run does not trust, as [Trusted feedback](../SKILL.md#truste
 
 A head with no check runs and no commit statuses is one of two cases.
 
-- **No CI applies.** No workflow at the base commit runs on this pull request's events, once its branch and path filters are read, and the repository has no other CI that posts statuses. Run the repository's local checks, as its `AGENTS.md` or `CONTRIBUTING.md` names them, in a worktree detached at the head, outside the person's checkout. When they pass, CI is `not applicable, local checks passed`, and the run can stop with `nothing open`. A local check that fails is caused by the pull request, as above.
+- **No CI applies.** No workflow at the base commit runs on this pull request's events, once its branch and path filters are read, and the repository has no other CI that posts statuses. Run the repository's local checks, as its `AGENTS.md` or `CONTRIBUTING.md` names them, in a worktree detached at the head, outside the person's checkout. When they pass, CI is `not applicable, local checks passed`. This result on the exact pushed commit supplies the same evidence for its fixes and resolutions as passing CI. It never substitutes for expected CI that is missing, pending or unreadable. A local check that fails is caused by the pull request, as above.
 - **CI is missing.** A workflow at the base commit should have run for the event that made this head, and after the round's wait there is still no check run, or the run cannot explain why there is none, for example Actions is disabled or delayed. The stop is `CI missing`, never `nothing open`, and the report names the workflows that should have run.
 
 ## Waiting for the automated review
@@ -55,7 +55,7 @@ A session gives a review due on its starting head up to 30 minutes from the trig
 - in step 6, for the review due on each commit the run pushed;
 - before the run ends, within the same post-push deadline if the run pushed, for every due review that has not landed: the one due on the last head, or, when none is due there, the one due on the head the run started on, whose findings still apply to the code.
 
-Read status immediately. If CI or a due review is pending, use a host-owned wait that ends when the run is cancelled and wake by the deadline. Read status again after waking. If the host cannot guarantee cancellation, take one foreground snapshot and return the outstanding work as pending. Start no Monitor, shell loop, background command or detached timer. When the attestation or other new trusted feedback lands, audit it from step 1 on the same head before deciding the stop. When the applicable deadline passes with no attestation, the review is `timed out`: the report says how long the run waited, on which head, and names the reviewed head when known.
+Read status immediately. Count each CI-only wait against `waits` when it starts, even when it returns early. On reaching the cap, report pending checks and finish partial. If CI or a due review is pending, use a host-owned wait that ends when the run is cancelled and wake by the deadline. Read status again after waking. If the host cannot guarantee cancellation, take one foreground snapshot and return the outstanding work as pending. Start no Monitor, shell loop, background command or detached timer. When the attestation or other new trusted feedback lands, audit it from step 1 on the same head before deciding the stop. When the applicable deadline passes with no attestation, the review is `timed out`: the report says how long the run waited, on which head, and names the reviewed head when known.
 
 The run never adds a reviewer, posts a comment to start a review, or reruns the review workflow, even after a timeout. A review workflow's own failing check is never rerun as a transient failure.
 

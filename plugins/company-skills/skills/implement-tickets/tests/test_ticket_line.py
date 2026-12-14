@@ -83,6 +83,60 @@ class Case(unittest.TestCase):
                 data["tickets"][str(n)] = {"branch": f"feat/{n}", "pr": 100 + n, "base": entry["base"], "status": "open"}
 
 
+class FeatureFirstTest(Case):
+    feature = {"number": 50, "branch": "feat/spec", "base": "main"}
+
+    def separate(self, listed, **settings):
+        data = self.planned(listed, feature=self.feature, featureBranch="first", **settings)
+        self.build_all(data)
+        return data
+
+    def test_nothing_to_merge_with_no_eligible_tickets(self):
+        data = self.planned([ticket(2, state="closed")], featureBranch="first")
+        self.assertEqual(self.ok("merge", data)["merge"], "hold")
+
+    def test_separate_feature_is_the_trunk_and_never_a_stack_member(self):
+        data = self.separate([ticket(2), ticket(3)])
+        self.assertEqual(data["layout"]["stackSize"], 2)
+        entries = self.ok("entries", data)
+        self.assertTrue(entries["complete"])
+        self.assertEqual([(e["pr"], e["stackBase"]) for e in entries["entries"]],
+                         [(102, "feat/spec"), (103, "feat/2")])
+        data["stack"] = {"number": 9, "action": "created", "separateFeature": self.feature,
+                         "bottomClosuresVerified": True, "members": [
+                             {"number": e["pr"], "branch": e["branch"], "base": e["stackBase"],
+                              "position": e["place"], "size": 2, "stackNumber": 9} for e in entries["entries"]]}
+        self.assertEqual(self.ok("merge", data)["merge"], "feature-first")
+        data["stack"]["members"][0]["base"] = "main"
+        self.assertEqual(self.ok("merge", data)["merge"], "hold")
+
+    def test_a_single_ticket_requires_both_destinations_and_closing_lines_verified(self):
+        data = self.separate([ticket(2)])
+        data["stack"] = {"bottomClosuresVerified": True}
+        self.assertEqual(self.ok("merge", data)["merge"], "hold")
+        data["stack"]["separateFeature"] = self.feature
+        self.assertEqual(self.ok("merge", data)["merge"], "feature-first")
+        data["stack"]["bottomClosuresVerified"] = False
+        self.assertEqual(self.ok("merge", data)["merge"], "hold")
+
+    def test_existing_feature_trunk_is_preserved_without_a_new_setting(self):
+        stack = {"kind": "feature-first", "bottomBranch": "feat/2", "bottomPr": 102,
+                 "feature": self.feature, "members": [{"number": 102, "branch": "feat/2", "base": "feat/spec"}]}
+        data = self.planned([ticket(3)], feature=self.feature, stack=stack)
+        self.assertTrue(data["layout"]["featureFirst"])
+        self.assertEqual(data["layout"]["reuseBranch"], "feat/spec")
+        self.assertEqual(self.build_all(data), {3: "feat/2"})
+        self.assertEqual([e["pr"] for e in self.ok("entries", data)["entries"]], [102, 103])
+        for settings in ({"featureBranch": False}, {"base": "other"}):
+            self.stops("layout", progress([ticket(3)], stack=stack, **settings), "does not match")
+
+    def test_existing_feature_bottom_cannot_be_moved_into_a_different_shape(self):
+        stack = {"kind": "feature", "bottomBranch": "feat/spec", "bottomPr": 50}
+        self.stops("layout", progress([ticket(3)], stack=stack, featureBranch="first"), "membership")
+        stack["standalone"] = True
+        self.assertTrue(self.ok("layout", progress([ticket(3)], stack=stack, featureBranch="first"))["featureFirst"])
+
+
 class LayoutTest(Case):
     def test_the_line_is_blockers_first_then_ticket_number(self):
         self.assertEqual(self.ok("layout", progress([ticket(5, [3]), ticket(4, [3]), ticket(3), ticket(2)]))["line"],
@@ -109,14 +163,14 @@ class LayoutTest(Case):
         self.assertTrue(out["featurePr"])
         self.assertIsNone(out["bottomTicket"])
         self.assertEqual(out["stackSize"], 3)
-        self.assertEqual(out["closes"], ["Closes #1", "Closes #2", "Closes #3"])
+        self.assertEqual(out["issueNumbers"], [1, 2, 3])
 
     def test_one_ticket_gets_one_pr_that_carries_every_closes_line(self):
         for tickets in ([ticket(2)], [ticket(2), ticket(3, labels=[])]):
             out = self.ok("layout", progress(tickets))
             self.assertFalse(out["featurePr"])
             self.assertEqual((out["bottomTicket"], out["stackSize"]), (2, 1))
-            self.assertEqual(out["closes"], ["Closes #1", "Closes #2"])
+            self.assertEqual(out["issueNumbers"], [1, 2])
 
     def test_feature_branch_off_puts_the_closes_lines_on_the_bottom_ticket(self):
         out = self.ok("layout", progress([ticket(3, [2]), ticket(2)], featureBranch=False))
@@ -126,7 +180,7 @@ class LayoutTest(Case):
     def test_an_issue_that_is_its_own_ticket_is_closed_once(self):
         # A target with no sub-issues is the ticket, so Plan returns no spec for it.
         data = self.ok("layout", progress([ticket(424)], plan_extra={"spec": None}, spec=424))
-        self.assertEqual((data["line"], data["featurePr"], data["closes"]), ([424], False, ["Closes #424"]))
+        self.assertEqual((data["line"], data["featurePr"], data["issueNumbers"]), ([424], False, [424]))
 
     def test_base_reuses_a_feature_branch_even_for_one_ticket(self):
         out = self.ok("layout", progress([ticket(2)], base="feat/1-old"))
@@ -303,7 +357,7 @@ class StackTest(Case):
         lined = [(50, "feat/1-spec", "main"), (102, "feat/2", "feat/1-spec"), (103, "feat/3", "feat/2")]
         members = [{"number": n, "branch": branch, "base": base, "draft": True, "stackNumber": 7, "size": 3, "position": i}
                    for i, (n, branch, base) in enumerate(lined, 1)]
-        data["stack"] = {"number": 7, "action": action, "rebases": list(rebases), "members": change(members), **stack}
+        data["stack"] = {"number": 7, "action": action, "rebases": list(rebases), "bottomClosuresVerified": True, "members": change(members), **stack}
         return data
 
     def test_a_complete_read_back_allows_the_merge_instruction(self):
@@ -313,6 +367,7 @@ class StackTest(Case):
         conflict = {"branch": "feat/3", "onto": "feat/2", "result": "conflict"}
         cases = {
             "refused": self.stacked(action="refused"),
+            "issue lines unverified": self.stacked(bottomClosuresVerified=False),
             "short": self.stacked(change=lambda m: m[:2]),
             "base": self.stacked(change=lambda m: [*m[:2], {**m[2], "base": "main"}]),
             "order": self.stacked(change=lambda m: [m[0], m[2], m[1]]),
@@ -335,7 +390,7 @@ class StackTest(Case):
         data = self.planned([ticket(8)], base="feat/1-old")
         self.build_all(data)
         lined = [(50, "feat/1-old", "main"), (104, "feat/4", "feat/1-old"), (108, "feat/8", "feat/4")]
-        data["stack"] = {"number": 7, "action": "added", "rebases": [], "members": [
+        data["stack"] = {"number": 7, "action": "added", "rebases": [], "bottomClosuresVerified": True, "members": [
             {"number": n, "branch": branch, "base": base, "stackNumber": 7, "size": 3, "position": i}
             for i, (n, branch, base) in enumerate(lined, 1)]}
         self.assertEqual(self.ok("merge", data)["merge"], "stack")
@@ -353,9 +408,12 @@ class StackTest(Case):
     def test_one_pull_request_into_the_default_branch_merges_alone(self):
         data = self.planned([ticket(2)])
         self.build_all(data)
+        self.assertEqual(self.ok("merge", data)["merge"], "hold")
+        data["stack"] = {"bottomClosuresVerified": True}
         self.assertEqual(self.ok("merge", data)["merge"], "single")
         outside = self.planned([ticket(2, [9])], [{"number": 9, "state": "open", "openPrBranch": "feat/9"}])
         self.build_all(outside)
+        outside["stack"] = {"bottomClosuresVerified": True}
         self.assertEqual(self.ok("merge", outside)["merge"], "hold")
 
     def test_a_head_the_stack_changed_is_listed_until_it_is_verified(self):

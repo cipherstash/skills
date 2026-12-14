@@ -130,8 +130,8 @@ class RestPathSafetyTest(unittest.TestCase):
 
     def test_a_refused_push_stops(self):
         text = rest_section("Push rebased branches")
-        self.assertIn("someone else pushed to a branch, and nothing was pushed", text)
-        self.assertIn("Never push again over their commits", text)
+        self.assertIn("On failure, stop", text)
+        self.assertIn("Keep a refused lease in the report", text)
 
     def test_existing_pull_requests_keep_their_trunk(self):
         self.assertIn("the trunk is the bottom one's current base, not the default branch", rest_section("Create a stack"))
@@ -147,7 +147,7 @@ class RestPathSafetyTest(unittest.TestCase):
 
     def test_remote_branches_are_fetched_before_they_are_read(self):
         self.assertIn("3. Run `git fetch origin`", rest_section("Create a stack"))
-        self.assertIn("Run `git fetch origin`", rest_section("Update the stack after a change lower down"))
+        self.assertIn("Fetch the trunk and each branch from origin", skill_section("2. Check before every rebase or push"))
 
     def test_only_a_removal_from_the_top_unstacks(self):
         text = rest_section("Unstack")
@@ -174,12 +174,12 @@ class RebaseNotMergeTest(unittest.TestCase):
         text = rest_section("Update the stack after a change lower down")
         self.assertIn("git rebase --update-refs <fixed branch>", text)
         self.assertIn("git rebase --update-refs origin/<base>", text)
-        self.assertLess(text.index("Record each branch's `git rev-parse origin/<branch>`"), text.index("git rebase --update-refs"))
+        self.assertLess(text.index("record their original tips"), text.index("git rebase --update-refs"))
 
     def test_push_is_atomic_with_a_recorded_lease(self):
         text = rest_section("Push rebased branches")
-        self.assertIn("git push --atomic origin --force-with-lease=refs/heads/<branch>:<recorded commit>", text)
-        self.assertLess(text.index("signature check"), text.index("git push --atomic"))
+        self.assertIn("guard_push.py\" push-stack", text)
+        self.assertLess(text.index("outgoing signatures"), text.index("push-stack"))
 
     def test_a_conflict_aborts_and_stops(self):
         text = rest_section("Before changing branches")
@@ -193,7 +193,7 @@ class RebaseNotMergeTest(unittest.TestCase):
         self.assertLess(text.index("same author and subject"), text.index("git rebase --onto <branch below> <fork>"))
 
     def test_update_creates_missing_local_branches(self):
-        self.assertIn("git branch <branch> <recorded commit>", rest_section("Update the stack after a change lower down"))
+        self.assertIn("create any missing local tracking branches at their fetched tips", skill_section("2. Check before every rebase or push"))
 
     def test_needs_update_refs_and_free_worktrees(self):
         text = rest_section("Before changing branches")

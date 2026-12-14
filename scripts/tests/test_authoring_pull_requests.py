@@ -35,12 +35,13 @@ class AddingToAnExistingBranchTest(unittest.TestCase):
             with self.subTest(rewrite=rewrite):
                 self.assertNotIn(rewrite, self.section)
 
-    def test_checks_the_combined_tree_before_the_push(self):
-        self.assertIn("repository's own checks", self.section)
+    def test_uses_ci_with_a_local_fallback(self):
+        self.assertIn("leave full checks to CI on the pushed commit", self.section)
+        self.assertIn("exact combined tree or run missing checks locally", self.section)
 
     def test_reports_the_pushed_commit_or_the_kept_work(self):
         self.assertIn("git ls-remote", self.section)
-        self.assertIn("keeps the commits on a local branch", self.section)
+        self.assertIn("git branch <recovery branch> HEAD", self.section)
 
     def test_the_force_push_rules_elsewhere_exclude_this_path(self):
         text = flat((SKILL_DIR / "SKILL.md").read_text(encoding="utf-8"))

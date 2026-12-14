@@ -6,63 +6,33 @@ user-invocable: false
 
 # using-github
 
-The GitHub rules and scripts that other company skills share. This skill has no outcome of its own. The skill that loaded it says what to do, and these rules say how. When the request itself names using-github, run the script it asks for under these rules. Otherwise, with no other skill at work, choose the skill for the request from the list in the description, and do nothing from here.
-
-Find the directory this skill loaded from, and call it `<skill dir>`. Another skill reaches the same scripts at `<its own skill dir>/../using-github/scripts/`.
+Use this skill for the calling skill’s GitHub operations. A direct request must name an operation. Run the scripts with Python 3.9+ from the target clone. Use `<skill dir>/scripts/` here and `<calling skill dir>/../using-github/scripts/` in a caller.
 
 ## Reach GitHub
 
-- Use `gh api` over REST for every GitHub call. `gh` is a prerequisite, authenticated for the repository. Where `gh` is missing, stop and say so by name. Use no GitHub MCP (Model Context Protocol) server.
-- Use REST for commands. Only the shared review thread scripts handle reading and writing resolution, including in Claude Code cloud sessions.
-- Where REST cannot do something else, such as marking a draft ready, do not do it. Report what is left and where a person can do it.
-- A bare pull request number means the repository at the clone's `origin` remote. A full URL overrides it. Run the scripts from inside the person's clone, never from a skill's directory: that directory can be in a clone of another repository, and the number would then mean that repository's pull request. With neither a number nor a URL, stop and say the pull request is missing.
-- Name the host on every call, with `--hostname <host>` after the endpoint.
-- Name the pull request you resolved, by its URL, in the report.
-- Create and edit pull requests, issues, and comments with plain `gh api` commands, never from a script. A person's permission rules match the command's text.
-
-## When a call fails
-
-| What happened | What to do |
-| --- | --- |
-| Access refusal: the login lacks permission or its token has expired, such as HTTP 401, 403 or 404 | Stop and report GitHub's error. Never switch to another route, account, or token |
-| Denied action: a person, or a permission rule on the host, says no | Stop there. Never reach the same result another way |
-| A temporary failure on a read, such as HTTP 502 or a network error | Try the read once more. The scripts do this themselves |
-| A temporary failure on a write | Check whether the write landed before you repeat it |
-
-Run no `gh auth status` first. That check can fail in a cloud session where `gh` works, so the first real call is the test.
-
-Never wait for a person. A stop takes no further action, and reports what you found, what you had already done, and what would let the run go on.
+- Use authenticated `gh api` over REST. Put `--hostname <host>` after the endpoint. Only the shared review-thread scripts handle thread resolution through other endpoints.
+- A PR number selects the repository at the clone’s `origin`. A full URL selects its own host and repository. Stop on a missing target and report the resolved URL when available.
+- Create or edit PRs, issues and comments with plain commands so host permission rules match the write.
+- Use the first real call to check access. On a missing `gh`, access refusal or denied action, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
+- Retry a temporary read failure once (the scripts already do). After a temporary write failure, read back the result before retrying. On a stop, report completed work and what would let the run resume.
 
 ## Scripts
 
-Each needs Python 3.9 or later. `--help` prints the full contract: every field, and what each exit status means. Each prints its result only when it is complete. On a non-zero exit, report the error.
+Use `--help` for arguments, output fields and exit status. Report a non-zero exit.
 
 | Script | What it does | Writes to GitHub |
 | --- | --- | --- |
 | `read.py` | Reads a pull request (`pr`), a repository's pull requests (`prs`), review feedback (`feedback`), reviews (`reviews`), comments (`comments`), and check runs (`checks`), to the last page. Needs `gh` 2.48 or later | No |
 | `checkout.py` | Resolves the remote repository (`origin`), finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`) | No |
 | `resolve_threads.py` | Resolves review threads, after checking the pull request's head and any new replies. Needs `gh` 2.48 or later | Yes |
-| `guard_push.py` | Force-pushes one branch (`push-branch`) over its recorded commit only | Yes |
-
-For example:
-
-```bash
-python3 "<skill dir>/scripts/read.py" feedback 42
-python3 "<skill dir>/scripts/checkout.py" read https://github.com/cipherstash/skills/pull/42 --path "<new directory>"
-```
+| `signatures.py` | Checks the outgoing commit range locally | No |
+| `guard_push.py` | Pushes one branch (`push-branch`) or an atomic stack (`push-stack`) with the recorded leases | Yes |
 
 ## Worktrees
 
-- Never check out, stash, reset, or clean the person's working tree. Read or change a pull request's code in a worktree from `checkout.py`.
-- `checkout.py` reports `created`. When it is true, this run made the worktree. When `checkout.py` fails and its error says that this run created a worktree or a branch, those are this run's too.
-- Once nothing in a worktree this run made is needed, delete by name the untracked files you wrote there, such as build output. A file that a Git hook, another program, or a person put there is not yours: leave it. Then remove the worktree only when no untracked or ignored file is left:
-
-  ```bash
-  left="$(git -C "<path>" status --porcelain --ignored)" && test -z "$left" && git worktree remove "<path>"
-  ```
-
-  If it fails, leave the worktree, and report its path and the files in it. `git worktree remove` alone deletes ignored files without a warning.
-- `checkout.py change` also reports `branchCreated`. When it is true, this run made the local branch. After you remove the worktree, delete that branch, or a later `change` stops on its old commits once the author rewrites the pull request. This deletes it only when the remote branch has all its commits:
+- Use `checkout.py read` or `change` for PR work. Leave the person’s checkout and pre-existing worktrees alone unless explicitly assigned. If another worktree holds the branch, report its path.
+- Track `created` and `branchCreated`, including resources named in an error. Once finished with a worktree this run created, remove its own temporary files by name and run `checkout.py remove-clean <path>`. Report any remaining files, including ignored files.
+- After removing the worktree, delete a branch this run created only when its published branch contains every local commit:
 
   ```bash
   git fetch --quiet --no-tags "<pushRemote>" "refs/heads/<pushBranch>" &&
@@ -70,19 +40,11 @@ python3 "<skill dir>/scripts/checkout.py" read https://github.com/cipherstash/sk
     git branch -D "<branch>"
   ```
 
-  If it fails, leave the branch and report its name.
-- When `created` is false, the worktree was there before. Leave it as you found it, unless the calling skill says that it is this run's to use.
-- When `checkout.py` stops because another worktree has the branch, report that worktree's path. Never get past it with another clone.
+  On failure, keep the branch and report its name.
 
 ## Signatures
 
-Every commit a skill pushes is signed. Before each push, read `git log --format='%h %G? %an %s' <merge base>..HEAD`:
-
-- `N` is unsigned. Sign it when it is your own new commit. Stop when it is someone else's.
-- `U` and `E` are signed with a key this machine cannot verify. Leave them alone.
-- `B`, `X`, `Y`, and `R` go in the report.
-
-When signing fails, stop and report the error. Never push unsigned commits, and never turn signing off.
+Before each push, run `signatures.py <base> [<head>]` for the outgoing range. It reports each commit and fails on an unsigned commit. Sign your own new commits and check again. Stop on someone else’s unsigned commit or a signing failure. Leave `U` and `E` signatures in place and report `B`, `X`, `Y` or `R`.
 
 ## Pushes
 
@@ -92,6 +54,4 @@ Push new commits to a branch with a plain `git push <remote> HEAD:refs/heads/<br
 2. Rewrite the branch.
 3. Push with `python3 "<skill dir>/scripts/guard_push.py" push-branch "<lease file>"`. For a fork, pass `--remote` and `--source` to both commands, with `pushRemote` and `branch` from `checkout.py change`, and `pushBranch` as `<branch>`.
 
-A refused push means the remote branch no longer has the recorded commit. Stop, and report the recorded commit and the branch's commit now. Never record again to get past it. Every force-push lease must name the ref and the exact expected commit.
-
-stacking-pull-requests gives the steps for a stack.
+If a push fails, report Git’s error and compare the recorded and current tips. Keep the original lease. For atomic stack publication, use `guard_push.py push-stack <lease file>` as stacking-pull-requests describes.

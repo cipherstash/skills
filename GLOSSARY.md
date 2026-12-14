@@ -33,11 +33,11 @@ Two or more pull requests that GitHub links in one line as one stack, created wi
 _Avoid_: Chain. Setting each pull request's base to the branch below it, without a GitHub stack, does not make a stack. implement-tickets built such chains before ADR 0015.
 
 **Feature branch**:
-A branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. It is a convention, and a spec does not need one (ADR 0016). When it has one, its feature PR is the bottom of the spec's stack, and each ticket PR sits on the one below it.
+A branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. It is a convention, and a spec does not need one (ADR 0016). Its feature PR can be the bottom stack member, or the branch can serve as the ticket stack’s trunk.
 _Avoid_: Integration branch
 
 **Feature PR**:
-The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket: the Closes lines for the spec and its tickets. The person merges the whole stack from the top PR, so the feature PR is not merged into `main` on its own. With no feature branch, the bottom ticket PR has the Closes lines instead. A feature PR is not a release PR.
+The pull request from a feature branch into `main`. It uses `Closes #N` for the spec or a ticket once evidence for the published work covers all its acceptance criteria, and `Refs #N` otherwise. It either merges with the tickets as the stack’s bottom member, or merges separately after the tickets land on its branch. With no feature branch, the bottom ticket PR carries the same issue lines. A feature PR is not a release PR.
 _Avoid_: Integration PR, main PR
 
 **Release**:
@@ -49,8 +49,11 @@ The one pull request that release-please keeps open against `main`. It collects 
 _Avoid_: Feature PR, version bump PR
 
 **Trunk**:
-GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. The stacks that implement-tickets builds have the trunk `main`. Other stacks, such as a language's stack on its own branch, can have another trunk.
+GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. For implement-tickets the trunk is the default branch, or the feature branch when the tickets land there first.
 _Avoid_: Base (for the whole stack; each pull request has its own base)
+
+**Adopted worktree**:
+A linked checkout the request assigns to a ticket. The person or tool that created it keeps ownership. The session builds there and, after publication, updates its clean branch from the saved commit to the verified new head. The assignment persists on resume. Neither cleanup nor removal advice applies to it ([ADR 0031](docs/adr/0031-adopt-assigned-ticket-worktrees.md)).
 
 **Own worktree**:
 A git worktree this session created for itself or a subagent it started. The session must have the path from its own command or agent result, and any subagent using it must have returned. That record carries across runs in the same session. A skill may detach its own worktree with `git switch --detach`, which loses nothing, and never removes, resets, cleans or stashes it. Every other worktree is someone else's, including one an earlier session created, and having a stack branch checked out there is a stop (ADR 0020).

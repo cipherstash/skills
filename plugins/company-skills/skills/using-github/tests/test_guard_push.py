@@ -101,6 +101,43 @@ class BranchPushGuardTest(unittest.TestCase):
         self.git("commit", "-q", "--amend", "--allow-empty", "-m", message)
         return self.git("rev-parse", "HEAD")
 
+    def test_stack_pushes_rewritten_and_new_branches_together(self):
+        lease = self.record("topic", "upper")
+        lower = self.rewrite()
+        self.git("switch", "-c", "upper")
+        self.commit("upper")
+        upper = self.git("rev-parse", "HEAD")
+        result = self.guarded("push-stack", lease)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["topic=" + lower, "upper=" + upper])
+        self.assertEqual((self.remote_tip("topic"), self.remote_tip("upper")), (lower, upper))
+
+    def test_stack_can_publish_detached_commits_without_moving_checked_out_branches(self):
+        lease = self.record("topic", "upper")
+        self.git("switch", "--detach")
+        lower = self.rewrite()
+        self.commit("upper")
+        upper = self.git("rev-parse", "HEAD")
+        prepared = self.cwd / "prepared"
+        prepared.write_text("topic=" + lower + "\n")
+        self.assertNotEqual(self.guarded("push-stack", lease, prepared).returncode, 0)
+        self.assertEqual(self.remote_tip(), self.base)
+        prepared.write_text("topic=" + lower + "\nupper=" + upper + "\n")
+        result = self.guarded("push-stack", lease, prepared)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.remote_tip(), self.remote_tip("upper")), (lower, upper))
+        self.assertEqual(self.git("rev-parse", "topic"), self.base)
+
+    def test_stale_stack_lease_moves_no_branches(self):
+        lease = self.record("topic", "upper")
+        self.git("push", "origin", "topic:upper")
+        self.rewrite()
+        self.git("branch", "upper")
+        result = self.guarded("push-stack", lease)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual((self.remote_tip("topic"), self.remote_tip("upper")), (self.base, self.base))
+
     def test_single_branch_force_push_replaces_the_recorded_commit(self):
         lease = self.record("topic")
         new = self.rewrite()

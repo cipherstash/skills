@@ -371,6 +371,21 @@ TRIGGERS = "templates/includes/check-suite-triggers.md"
 SKILLS_WITH_TRIGGERS = ("golang-practices", "typescript-practices")
 
 
+class SharedGitInstructionsTest(unittest.TestCase):
+    def test_callers_render_the_shared_git_instructions(self):
+        language_targets = [f"{lang}-review/references/target.md" for lang in ("golang", "rust", "typescript")]
+        callers = {
+            "github-write": ["authoring-pull-requests/SKILL.md", "filing-github-issues/SKILL.md"],
+            "review-target-pr-and-branch": language_targets,
+            "review-target-worktree": language_targets,
+        }
+        for include, paths in callers.items():
+            for path in paths:
+                with self.subTest(include=include, path=path):
+                    template = (REPO / "templates/skills" / path).read_text()
+                    self.assertIn('{% include "includes/' + include + '.md" %}', template.splitlines())
+
+
 class SharedTriggerPolicyTests(unittest.TestCase):
     """The Go and TypeScript check guides take their trigger rules from one shared include."""
 

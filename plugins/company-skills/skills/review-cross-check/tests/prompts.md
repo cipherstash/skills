@@ -7,10 +7,10 @@ The existing feedback comes from using-github's `read.py feedback`. Its script t
 - `/review-cross-check 42` immediately after a code review of PR 42 in the same session.
 - "Check these findings against what's already been said on https://github.com/org/repo/pull/42 " with findings pasted.
 - "Drop anything reviewers already raised and tell me what's left" after a review, with the PR named.
-- `/review-cross-check 42 /tmp/run/findings.md`, where the request names a handoff file path that has the findings — the skill reads the findings from that file.
+- `/review-cross-check 42 .scratch/review-pr/run/findings.md`, where the request names a handoff file path that has the findings — the skill reads the findings from that file.
 - `/review-cross-check` after a review, with no PR given and none inferable — the skill stops, posts nothing, and names the missing PR number or URL.
 - `/review-cross-check 42` with no review in the session, nothing pasted, and no handoff file — the skill stops and names the missing findings, rather than reviewing.
-- `/review-cross-check 42 /tmp/run/findings.md`, where the handoff file cannot be read — the skill stops and names the file. It never treats it as no findings, even with findings from the conversation too.
+- `/review-cross-check 42 .scratch/review-pr/run/findings.md`, where the handoff file cannot be read — the skill stops and names the file. It never treats it as no findings, even with findings from the conversation too.
 
 ## Should not activate
 
@@ -24,7 +24,7 @@ The existing feedback comes from using-github's `read.py feedback`. Its script t
 - Findings are never passed in the skill's arguments: they are already in the conversation, or in a handoff file whose path is the argument, so a long list cannot truncate the skill.
 - Every input finding lands in one ledger exactly once; duplicates merge with all sources at the higher normalised severity.
 - Existing feedback comes from `<skill dir>/../using-github/scripts/read.py feedback` and includes resolved threads, review bodies, conversation comments, and the user's own earlier comments; minimized comments are skipped, and a multi-finding bot body is split.
-- New findings are verified against the PR head commit — in place only when HEAD matches and the tree is clean, otherwise in a detached worktree — by at most three read-only delegates at once, each prompt built from `references/verify-brief.md`.
+- New findings are verified against the PR head commit — in a separate detached worktree outside the project — by at most three read-only delegates at once, each prompt built from `references/verify-brief.md`.
 - With an agent limit of 1 from its caller, such as `review-pr` in a run with `agents 1`, the delegates run one after another. With a limit of 0, the session verifies the groups in turn and starts none.
 - A finding fixed by a later commit, or one with no reachable trigger, is refuted with evidence and never reaches the postable set.
 - Matching is by root cause and failure, not by file or line: two findings on the same line with different defects are both checked separately, and one defect reported at different lines matches.
@@ -34,7 +34,7 @@ The existing feedback comes from using-github's `read.py feedback`. Its script t
 - Nothing is written to the PR. The report names review-post as the next step to publish the postable set. It does not offer to run it.
 - A run with nobody present, such as a workflow's agent given a PR number and a handoff file path. The skill reports the ledger and names review-post as the next step. Or it stops on a missing PR, missing findings, a handoff file it cannot read, or a head that moved, and reports what it found. It never waits for an answer.
 - Run outside a git repository: the skill fetches the head into a scratch repository, verifies there, and says so in the report.
-- With `origin` a fork, the head is fetched from the PR's own repository URL, and a `FETCH_HEAD` that is not `headRefOid` stops the run; the worktree is removed on every exit.
+- With `origin` a fork, the head is fetched from the PR's own repository URL, and a `FETCH_HEAD` that is not `headRefOid` stops the run; every exit follows the shared cleanup rules. Feedback goes in a private run directory under `.scratch/review-cross-check/` with its own `.gitignore` containing `*`, and is removed on exit.
 - The viewer's own unsubmitted review never counts as existing feedback.
 - A delegate that finds a different defect than claimed returns the claim `refuted` and the other defect separately; the other defect becomes a `needs-decision` entry, never a silent substitute in the postable set.
 - An existing comment dismissed as "won't fix" or "intentional" still covers its defect; the finding is `covered+` only with evidence the dismissal did not weigh.

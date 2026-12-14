@@ -8,13 +8,14 @@ Commands, each printing one JSON object on stdout. None writes the progress file
   layout    Reads `settings` and `plan`. Prints the run's layout, which the session saves as `layout`:
             line           the tickets to build, bottom first: blockers first, then ticket number
             skipped        [{ticket, why}]: closed, or without the ready-for-agent label when no tickets were named
-            featurePr      whether a feature PR sits at the bottom; reuseBranch is its existing branch, or null
+            featurePr      whether to open or reuse a feature PR; reuseBranch is its existing branch, or null
+            featureFirst   merge the tickets onto the feature branch before merging its separate PR
             base           the branch an unblocked ticket builds on when there is no feature PR
             bottomTicket   the ticket whose PR is the bottom one and carries every closing line, or null
             bottomPr       the bottom PR of an existing ticket stack, or null
             members        an existing ticket stack's members, bottom first
             stackSize      how many PRs the complete line has
-            closes         the closing lines for the bottom PR
+            issueNumbers   the spec and ticket numbers to reference until their acceptance criteria are verified
             blockers       {ticket: {state, openPrBranch}} for the blockers outside the run
             decisions      what to add to the ledger
   frontier  Reads `plan`, `layout`, `feature` and `tickets`. Prints {ready, waiting, notBuilt}. `ready` lists the tickets
@@ -28,12 +29,12 @@ Commands, each printing one JSON object on stdout. None writes the progress file
             the one its fix loop finished on nor one verified since, as {ticket, pr, branch, from, to}. `ticket` is null for a PR outside the run.
 
 The progress file's keys:
-  settings  {spec, tickets, base, featureBranch, plan}; a setting that was not given is left out
+  settings  {spec, tickets, base, featureBranch (false or "first"), plan}; a setting that was not given is left out
   plan      the Plan brief's return
   layout    this script's `layout` output
   feature   {number, branch}, once the feature PR is open
   tickets   {"<number>": {status, branch, pr, base, fixed, verified}}; status is building, open or not built
-  stack     {number, action, rebases, members, bottomClosuresVerified}, the Stack brief's return, and `verified`,
+  stack     {number, action, rebases, members, bottomClosuresVerified, separateFeature}, the Stack brief's return, and `verified`,
             {"<pr>": <sha>}, for the PRs that belong to no ticket of the run
 Every commit is a full 40-character sha. Other keys are ignored.
 
@@ -87,13 +88,12 @@ def build_line(tickets: dict[int, dict]) -> list[int]:
     return line
 
 
-def check_members(stack: dict, settings: dict, default: str) -> list[dict]:
+def check_members(stack: dict, trunk: str) -> list[dict]:
     """The existing ticket stack's members, when they are one unbroken line that matches the request."""
     members = stack.get("members") or []
-    bases = [default, *(m["branch"] for m in members)]
+    bases = [trunk, *(m["branch"] for m in members)]
     ok = (
         members
-        and not settings.get("base")
         and (members[0]["number"], members[0]["branch"]) == (stack["bottomPr"], stack["bottomBranch"])
         and len({m["number"] for m in members}) == len({m["branch"] for m in members}) == len(members)
         and all(m["base"] == base for m, base in zip(members, bases))
@@ -139,15 +139,30 @@ def layout(data: dict) -> dict:
 
     stack = plan.get("existingStack") or {"kind": "unknown"}
     kind = stack.get("kind")
-    if kind not in ("none", "feature", "ticket") or (kind != "none" and not (stack.get("bottomBranch") and stack.get("bottomPr"))):
+    if kind not in ("none", "feature", "feature-first", "ticket") or (kind != "none" and not (stack.get("bottomBranch") and stack.get("bottomPr"))):
         raise Stop("The existing spec stack could not be verified. Nothing was built.")
     if kind == "feature" and (settings.get("featureBranch") is False
                               or settings.get("base") not in (None, stack["bottomBranch"])):
         raise Stop(f"The spec already uses feature PR #{stack['bottomPr']} on {stack['bottomBranch']}. Nothing was built.")
-    members = check_members(stack, settings, default) if kind == "ticket" else []
-
-    reuse = settings.get("base") or (stack["bottomBranch"] if kind == "feature" else None)
-    feature = bool(line) and (bool(reuse) or (kind == "none" and len(line) > 1 and settings.get("featureBranch") is not False))
+    requested = settings.get("featureBranch")
+    separate = stack.get("feature") or {}
+    first = requested == "first" or kind == "feature-first"
+    if kind == "feature-first":
+        if (requested is False or not separate.get("number") or not separate.get("branch")
+                or separate["branch"] == default or separate.get("base") != default
+                or settings.get("base") not in (None, separate["branch"])):
+            raise Stop("The requested layout does not match the verified separate feature PR. Nothing was built.")
+    if kind == "ticket" and (settings.get("base") or first):
+        raise Stop("The requested layout does not match the existing ticket stack. Nothing was built.")
+    if kind == "feature" and first and stack.get("standalone") is not True:
+        raise Stop("The feature PR already belongs to a stack or its membership is unknown. Nothing was built.")
+    reuse = settings.get("base") or (stack["bottomBranch"] if kind == "feature" else separate.get("branch"))
+    if first and reuse == default:
+        raise Stop("A separate feature branch must differ from the default branch.")
+    members = check_members(stack, separate["branch"] if first else default) if kind in ("ticket", "feature-first") else []
+    if first and members and any(m["number"] == separate["number"] or m["branch"] == separate["branch"] for m in members):
+        raise Stop("The feature PR must be outside the ticket stack.")
+    feature = bool(line) and (first or bool(reuse) or (kind == "none" and len(line) > 1 and requested is not False))
     placed = {m["number"] for m in members}
     new = [n for n in line if (own_open_pr(plan, scope[n]) or {}).get("number") not in placed]
     spec = (plan.get("spec") or {}).get("number") or settings.get("spec")
@@ -155,13 +170,14 @@ def layout(data: dict) -> dict:
         "line": line,
         "skipped": skipped,
         "featurePr": feature,
+        "featureFirst": first,
         "reuseBranch": reuse if feature else None,
         "base": members[-1]["branch"] if members else default,
         "bottomTicket": line[0] if line and not feature and not members else None,
         "bottomPr": stack["bottomPr"] if members else None,
         "members": members,
-        "stackSize": len(members) + len(new) + (1 if feature else 0),
-        "closes": [f"Closes #{n}" for n in dict.fromkeys(([spec] if spec else []) + line)],
+        "stackSize": len(members) + len(new) + (1 if feature and not first else 0),
+        "issueNumbers": list(dict.fromkeys(([spec] if spec else []) + line)),
         "blockers": {str(n): state for n, state in blockers.items()},
         "decisions": decisions,
     }
@@ -225,7 +241,7 @@ def frontier(data: dict) -> dict:
             base = members[mine["number"]]["base"]
         ready.append({
             "ticket": n,
-            "base": base or (feature["branch"] if feature else lay["base"]),
+            "base": base or (feature["branch"] if feature and not members else lay["base"]),
             "continue": {"pr": mine["number"], "branch": mine["branch"]} if mine else None,
             "decision": decision,
         })
@@ -238,7 +254,7 @@ def entries(data: dict) -> dict:
     numbers = {done[str(n)]["pr"]: n for n in lay["line"] if done.get(str(n), {}).get("pr")}
     out = [{"ticket": numbers.get(m["number"]), "pr": m["number"], "branch": m["branch"], "base": m["base"],
             "stackBase": m["base"]} for m in lay["members"]]
-    if feature:
+    if feature and not lay.get("featureFirst"):
         out.append({"ticket": None, "pr": feature["number"], "branch": feature["branch"],
                     "base": plan["defaultBranch"], "stackBase": plan["defaultBranch"]})
     missing = []
@@ -248,7 +264,7 @@ def entries(data: dict) -> dict:
             missing.append(n)
         elif ticket["pr"] not in {e["pr"] for e in out}:
             out.append({"ticket": n, "pr": ticket["pr"], "branch": ticket["branch"], "base": ticket.get("base"),
-                        "stackBase": out[-1]["branch"] if out else ticket.get("base")})
+                        "stackBase": out[-1]["branch"] if out else (feature["branch"] if feature else ticket.get("base"))})
     return {
         "complete": not missing and len(out) == lay["stackSize"],
         "missing": missing,
@@ -264,36 +280,47 @@ def merge(data: dict) -> dict:
         return {"merge": "hold", "why": [f"Ticket #{n} has no pull request." for n in lined["missing"]]}
     if not lined["complete"]:
         return {"merge": "hold", "why": [f"The line has {len(expected)} pull requests, and the plan has {lay['stackSize']}."]}
+    if not expected:
+        return {"merge": "hold", "why": ["No ticket pull requests are in scope."]}
     closures = []
-    if lay["members"] and (data.get("stack") or {}).get("bottomClosuresVerified") is not True:
-        closures = [f"The closing lines on the bottom PR #{lay['bottomPr']} are not verified."]
+    first = lay.get("featureFirst", False)
+    feature = data.get("feature") or {}
+    trunk = feature["branch"] if first else default
+    stack = data.get("stack") or {}
+    if first and stack.get("separateFeature") != {"number": feature["number"], "branch": trunk, "base": default}:
+        closures.append("The separate feature PR into the default branch is not verified.")
+    if stack.get("bottomClosuresVerified") is not True:
+        closing_pr = feature["number"] if first else expected[0]["pr"]
+        closures.append(f"The issue lines on PR #{closing_pr} into the default branch are not verified.")
     if lay["stackSize"] == 1:
         if closures:
             return {"merge": "hold", "why": closures}
-        if expected[0]["base"] == default:
-            return {"merge": "single", "why": []}
-        return {"merge": "hold", "why": [f"PR #{expected[0]['pr']} targets {expected[0]['base']}, not {default}."]}
+        if expected[0]["base"] == trunk:
+            return {"merge": "feature-first" if first else "single", "why": []}
+        return {"merge": "hold", "why": [f"PR #{expected[0]['pr']} targets {expected[0]['base']}, not {trunk}."]}
 
-    stack, why = data.get("stack") or {}, []
+    why = []
     members = stack.get("members") or []
     if not stack.get("number") or stack.get("action") == "refused":
         why.append("GitHub has no verified stack for this line.")
     for rebase in stack.get("rebases") or []:
         if rebase["result"] not in ("rebased", "up to date"):
             why.append(f"The rebase of {rebase['branch']} ended as {rebase['result']}.")
-    below = default
+    below = trunk
     for place, m in enumerate(members, 1):
         if (m.get("stackNumber"), m.get("size"), m.get("position")) != (stack.get("number"), len(members), place):
             why.append(f"GitHub does not report PR #{m['number']} at place {place} of {len(members)} in the stack.")
         if not m.get("branch") or m.get("base") != below:
             why.append(f"PR #{m['number']} targets {m.get('base')}, not {below}.")
         below = m.get("branch")
+    if first and any(m["number"] == feature["number"] or m.get("branch") == trunk for m in members):
+        why.append("The separate feature PR appears in the ticket stack.")
     wanted = [(e["pr"], e["branch"]) for e in expected]
     prs = {pr for pr, _ in wanted}
     if [(m["number"], m.get("branch")) for m in members if m["number"] in prs] != wanted or members[0]["number"] != wanted[0][0]:
         why.append("The stack GitHub reports does not hold every planned pull request in the line's order.")
     why += closures
-    return {"merge": "hold" if why else "stack", "why": why}
+    return {"merge": "hold" if why else ("feature-first" if first else "stack"), "why": why}
 
 
 def changed(data: dict) -> dict:

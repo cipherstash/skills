@@ -72,7 +72,7 @@ class SkillTest(Phrases):
     def test_the_merge_instruction_follows_the_scripts_answer(self):
         result = section(self.SKILL, "The result")
         self.assert_phrases(result, "`stack`:", "`single`:", "`hold`:", "press Merge on the top PR",
-                            "hold the merge", "the exact head", "`git worktree remove <path>`")
+                            "hold the merge", "the exact head", "`checkout.py remove-clean <path>`")
 
 
 class InSessionTest(Phrases):
@@ -167,12 +167,12 @@ class BriefsTest(Phrases):
                             "`checkout.py origin`", "confirms that the complete list is empty", "cannot be read completely", "Return every ticket in scope, including closed")
 
     def test_the_feature_pr_preserves_what_is_there(self):
-        self.assert_phrases(self.brief("Feature PR"), "git commit --allow-empty", "as a draft", "merge-base --is-ancestor",
-                            "--ff-only", "preserve every existing ticket and closing line", "bottom first",
+        self.assert_phrases(self.brief("Feature PR"), "git commit --allow-empty", "as a draft", "continue_branch.py <default branch> <feature branch>",
+                            "preserve every existing ticket and its order", "bottom first",
                             "presses Merge on the top pull request")
 
     def test_the_build_continues_a_pushed_branch_and_is_done_only_when_pushed(self):
-        self.assert_phrases(self.brief("Build"), "+refs/heads/<branch>:refs/remotes/origin/<branch>", "`blocked`",
+        self.assert_phrases(self.brief("Build"), "continue_branch.py <base> <branch>", "`blocked`",
                             "git ls-remote --heads origin", "`mattpocock-skills:tdd`", "record a deviation",
                             "read back from origin", "Open no pull request")
 
@@ -182,11 +182,10 @@ class BriefsTest(Phrases):
 
     def test_the_stack_is_published_whole_or_not_at_all(self):
         stack = self.brief("Stack")
-        self.assert_phrases(stack, "git rebase --onto <prepared tip below> <original fork>", "git rebase --abort",
-                            "Never resolve a conflict", "git push --atomic", "--force-with-lease=refs/heads/<branch>:<recorded commit>",
-                            "Never publish part of the line", "Never open a second stack", "`refused`",
-                            "`bottomClosuresVerified`", "another person's worktree")
-        self.assertLess(stack.index("git push --atomic"), stack.index("--method PATCH"))
+        self.assert_phrases(stack, "rebase.updateRefs=false rebase --onto", "Abort this run's conflicting rebase",
+                            "guard_push.py", "push-stack", "Never open a second stack", "`refused`",
+                            "`bottomClosuresVerified`", "unassigned worktree")
+        self.assertLess(stack.index("push-stack"), stack.index("--method PATCH"))
         self.assertLess(stack.index("--method PATCH"), stack.index("--method POST repos/<repo>/stacks"))
 
     def test_the_stack_brief_returns_what_the_script_reads(self):

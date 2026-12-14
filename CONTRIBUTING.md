@@ -61,9 +61,11 @@ The shared GitHub scripts live in the `using-github` skill, and each kind of acc
 | Pattern | What it can do |
 | --- | --- |
 | `python3 *using-github/scripts/read.py*` | Reads GitHub only, so it is safe to allow by its exact path |
-| `python3 *using-github/scripts/checkout.py*` | Reads GitHub, and makes local worktrees and branches |
+| `python3 *using-github/scripts/checkout.py*` | Reads GitHub, creates local branches, and creates or removes local worktrees |
+| `python3 *using-github/scripts/signatures.py*` | Reads local commit signatures |
 | `python3 *using-github/scripts/resolve_threads.py*` | Resolves review threads |
 | `python3 *using-github/scripts/guard_push.py* push-branch *` | Force-pushes one branch |
+| `python3 *using-github/scripts/guard_push.py* push-stack *` | Atomically pushes stack branches over their recorded tips |
 
 In Claude Code, write one as `Bash(<pattern>)`, under `ask` or `deny`. A skill reaches the scripts through its own directory, as `<skill dir>/../using-github/scripts/`, and can put quotes round the path. A rule with using-github's own path misses that command. These patterns match it, with or without the quotes, wherever the plugin is installed. The first `*` also matches any other text, so never use these patterns under `allow`. There, write the path exactly as the skill runs it, quotes included, such as `Bash(python3 /absolute/path/to/skills/review-audit/../using-github/scripts/read.py *)`, with one rule for each skill.
 
@@ -281,7 +283,7 @@ The validator checks this repository's packaging contract, skill metadata, size 
 
 ## Generated guides
 
-Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup instructions. PR authoring and issue filing share the rule for reaching GitHub. Each skill supplies its own commands.
+Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup and worktree instructions. PR authoring and issue filing share how to prepare GitHub writes. The using-github skill owns the Git commands for outgoing signatures, fast-forward pushes and leased rewrites.
 
 - A template's path under `templates/skills/` mirrors its guide's path under `plugins/company-skills/skills/`. Every Markdown file under `templates/skills/` is a template, and renders to that path.
 - Shared text lives in `templates/includes/`. A template pulls it in with `{% include "includes/<name>.md" %}` on a line of its own.
@@ -331,7 +333,7 @@ The link and anchor check runs remark-validate-links at the versions in `package
 
 ```sh
 npm ci
-git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' ':(exclude)templates/includes/github-write.md' ':(exclude)templates/includes/review-target-pr-and-branch.md' ':(exclude)templates/includes/review-target-worktree.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
 
 Keep ordinary Markdown and unused includes in the link check. If you add or retire a shared include, update the workflow path list and the command above so only includes used by rendered guides are excluded.

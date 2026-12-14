@@ -95,7 +95,7 @@ jobs:
       - name: Check relative links and anchors
         if: ${{ !cancelled() }}
         run: |
-          git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' > "$RUNNER_TEMP/markdown-files"
+          git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' ':(exclude)templates/includes/github-write.md' ':(exclude)templates/includes/review-target-pr-and-branch.md' ':(exclude)templates/includes/review-target-worktree.md' > "$RUNNER_TEMP/markdown-files"
           mapfile -d '' files < "$RUNNER_TEMP/markdown-files"
           echo "Checking ${#files[@]} Markdown files"
           npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"' "${files[@]}"

@@ -16,7 +16,7 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 
 ## Constraints
 
-- Edit only owned files. Run only the tests covering owned files; the orchestrator runs the full check suite.
+- Edit only owned files. Follow the lead’s check policy. In a CI-backed fix round, run only new or changed regression tests. Otherwise run only tests covering owned files; the lead verifies the combined tree under the assigned check policy.
 - Never stage, commit, or push. Other agents share this working tree and git index.
 - **Verify batch:** write verdicts and red regression tests only; edit no other file.
 - **Fix batch:** make each confirmed entry's red test pass, and fix confirmed entries with no test. Do not repeat verification the assignment already carries.

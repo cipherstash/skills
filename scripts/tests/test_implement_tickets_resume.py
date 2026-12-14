@@ -34,7 +34,14 @@ class InSessionResumeTests(unittest.TestCase):
     def test_stack_skips_incomplete_and_single_pr_lines(self):
         text = REFERENCE.read_text()
         self.assertIn("A planned ticket has no pull request. The Stack phase cannot publish the complete line.", text)
-        self.assertIn("With one entry, skip Stack", text)
+        self.assertIn("With one entry, skip the rebase and publication", text)
+        self.assertIn("Still do step 7", text)
+
+    def test_old_layout_is_rebuilt_before_writing_issue_lines(self):
+        text = REFERENCE.read_text().split("## Resuming", 1)[1]
+        self.assertIn("saved layout has `closes` instead of `issueNumbers`", text)
+        self.assertIn("rerun Plan and `ticket_line.py layout` before any write", text)
+        self.assertIn("clear `stack.bottomClosuresVerified`", text)
 
     def test_common_directory_command_returns_an_absolute_shared_path(self):
         command = re.search(r"`(git rev-parse [^`]*--git-common-dir)`", REFERENCE.read_text())[1].split()

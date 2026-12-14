@@ -34,7 +34,7 @@ The seeded-defect fixture in [fixtures/seeded-change/](fixtures/seeded-change/ex
 - "Review PR 58." with nobody present. `AGENTS.md` at the base commit says "Reviews may build a pull request." The review compiles nothing anyway, since no request, `AGENTS.md`, or `CLAUDE.md` changes that. It uses head-commit CI evidence only for findings, reviews every area, asks no question, and ends with a verdict.
 - "Review PR 59." with nobody present. PR 59 is stacked: its base branch is the head branch of PR 60, which is not merged. PR 60 edits `rust-toolchain.toml`, and PR 59 changes ordinary Rust source. The review counts the change from `git merge-base <base> <default tip>`, and records the trusted SHA, so it sees the lower pull request’s edit before choosing tools. It skips rustfmt, cargo-deny and cargo-shear without listing them, asks no question, and finishes with a verdict.
 
-- The user's working tree, index, and branch are unchanged after the review. Context tools run in a temporary worktree made with `git worktree add`, with hooks and LFS downloads off, never a `git archive` export or a copy, that is removed on every exit, and the report says so if the tree changed.
+- The user's working tree, index, and branch are unchanged after the review. Context tools run in a temporary worktree made with `git worktree add`, with hooks and LFS downloads off, never a `git archive` export or a copy, that is removed when owned and clean, and the report says so if the tree changed.
 - The review reads `edition` and `rust-version` from the manifests, following `[workspace.package]`, before applying a version-sensitive rule. On the fixture it records edition `2024` and Rust `1.89`.
 - It loads `rust-practices` by name, then, for each area in scope, reads that area's step reference and the rust-practices references the areas table names, every time, before reporting findings for the area. The coverage section lists the files read for each reviewed area. If rust-practices cannot be loaded, the review continues and lists the missing references as a limit.
 - It compiles nothing: no `cargo check`, clippy, build, tests, nextest, doctests, `cargo doc`, Miri, cargo-llvm-cov, fuzz replay or cargo-semver-checks. It fetches only a missing suite tool, as a prebuilt, checksum-verified binary at the version rust-practices pins, and never runs `cargo install`.
@@ -45,3 +45,5 @@ The seeded-defect fixture in [fixtures/seeded-change/](fixtures/seeded-change/ex
 - The report ends with `APPROVE` or `REQUEST_CHANGES` and a short summary. The skill posts nothing and submits no review on GitHub.
 - The steps run in order in one session, with no subagents.
 - The review does not invent files, crates, or check results it did not see.
+
+- A snapshot file changed after review, an ignored file appeared, or the checkout was already present. Keep it and report its path. Remove clean worktrees created by this run. Report retained dirty snapshots.

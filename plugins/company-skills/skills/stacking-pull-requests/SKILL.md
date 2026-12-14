@@ -16,14 +16,15 @@ The bottom pull request targets the stack's trunk.
 GitHub's [reference on stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests) says the trunk is the default branch unless you choose another, such as a release branch or a long-lived feature branch.
 Each pull request above it targets the branch of the pull request below it.
 
-A spec's ticket PRs form one stack, in one of two ways:
+Choose the trunk and membership from the request:
 
-- **No feature branch:** `<default branch> ← PR 1 ← PR 2`. The bottom ticket PR targets the default branch.
-- **With a feature branch:** `<default branch> ← feature PR ← PR 1 ← PR 2`. The feature PR is the bottom pull request, from the feature branch into the default branch.
+| Requested result | Stack from bottom to top | Merge order |
+| --- | --- | --- |
+| Land tickets directly on the default branch | Ticket PRs targeting the default branch, then one another | Merge the top ticket |
+| Land the feature and tickets together | Feature PR targeting the default branch, then ticket PRs | Merge the top ticket |
+| Collect tickets on the feature branch first | Ticket PRs with the feature branch as trunk. Keep its PR to the default branch outside the stack | Merge the top ticket, then the separate feature PR when ready |
 
-Either way, the person presses Merge on the top pull request, and everything lands in the default branch.
-Merge a spec's stack only from the top. Its bottom pull request has the spec's `Closes` lines, so it must not merge without the rest.
-The skill that builds the spec, such as implement-tickets, puts them there.
+For a spec, keep its closing lines on the PR into the default branch that delivers the work. With a feature branch, that is the feature PR.
 
 When pull requests are in a stack, GitHub:
 
@@ -73,6 +74,8 @@ A worktree is yours when this session created it, either itself or for a subagen
 Examples are `git worktree add`, an Agent call with worktree isolation, and a workflow step with `isolation: 'worktree'`.
 Match the path to your own command or a returned subagent's result. A path in `worktreesLeft` from an earlier run in this session counts when the worker has returned. An entry with no path cannot establish ownership.
 
+When implement-tickets supplies a verified ticket-to-worktree assignment, keep that checkout attached. Use its Stack brief to prepare the rewrite detached and restore the assigned branch after publication. The assignment lasts for that ticket run only.
+
 Every other worktree is someone else's.
 That includes the person's, another session's, and one an earlier session created, even under `.claude/worktrees/`.
 A worktree's path or branch name never makes it yours.
@@ -83,7 +86,7 @@ When a worktree of yours has a stack branch checked out, free the branch and go 
 2. Run `git -C <path> status --porcelain`, and keep its lines for the report.
 3. Run `git -C <path> switch --detach`. The worktree stays on the same commit, and Git leaves its uncommitted and ignored files where they are, so the detach loses nothing. If it fails, such as during a cherry-pick or a rebase in that worktree, stop, and report the path, the branch, and Git's message. Never abort that cherry-pick or rebase, because it may contain resolved conflicts.
 4. Leave the worktree in place. Never remove, reset, clean, or stash it. `git worktree remove` deletes ignored files such as `.env`, and the other commands can discard changes.
-5. Report the path, the branch it had checked out, and the lines from item 2. Say that `git worktree remove <path>` removes it once nothing in it is needed.
+5. Report the path, the branch it had checked out, and the lines from item 2. Say that `checkout.py remove-clean <path>` removes it once nothing in it is needed.
 
 When someone else's worktree has a stack branch checked out, stop before you rebase, sync, push, or reset any branch.
 Report the worktree's path, its branch, and `git -C <path> status --porcelain`.
@@ -98,7 +101,7 @@ Whoever works there would find out only when their next push fails.
 - **The work**: the change to split, or the branches that already exist, in order from the bottom. With no branches named and no change to split, stop and report that you need the branches, in order from the bottom.
 - **An existing stack**, if any: a stack number, pull request number, or branch.
 - **Draft or ready**: draft unless the person asks to open a pull request ready. A person marks an existing draft ready in GitHub.
-- **The trunk**: the branch the bottom pull request targets. For an existing stack, it is the bottom pull request's base. For pull requests that exist but are not in a stack, it is the bottom one's current base, unless the request names a trunk. For a new stack, it is a branch the request calls the base, target, or trunk, such as "stack these with feat/42-parser as the base". A branch to be stacked is never the trunk. With none named, it is the default branch.
+- **The trunk**: the branch the bottom pull request targets. For an existing stack, it is the bottom pull request's base. For pull requests that exist but are not in a stack, it is the bottom one's current base, unless the request names a trunk. For a new stack, it is a branch the request calls the base, target, or trunk, such as "stack these with feat/42-parser as the base". For tickets landing on the feature branch first, use that branch as trunk and keep its PR outside the stack. With none named, it is the default branch.
 - **Signatures after GitHub's rebase**: keep GitHub's commits. Re-sign with the user's key only when the request, the project's `AGENTS.md`, or its `CLAUDE.md` says so.
 
 ## 1. Check the tools
@@ -113,7 +116,9 @@ For a new stack without a named trunk, use using-github's `checkout.py default-b
 
 ### Record the starting tips once
 
-Fetch origin and read each branch and the trunk. Record each remote tip with `git ls-remote --refs origin refs/heads/<branch>` before the first rewrite. A new branch's tip must be absent. Use the recorded tips for the whole operation, including rebases and the leased push. A fresh fetch does not replace the record.
+Fetch the trunk and each branch from origin. Pin the trunk commit. Create a private run directory under `.scratch/stacking-pull-requests/` at the worktree root, with `*` in its own `.gitignore`. Use it for the lease file and REST payloads. Remove the run's files on exit.
+
+Before editing and before the first rewrite, run `python3 "<skill dir>/../using-github/scripts/guard_push.py" record <branch> [<branch> ...] > "<lease file>"` with the stack branches in order. For existing remote branches, first create any missing local tracking branches at their fetched tips. Check each recorded tip against the fetched tip and the local branch before a rewrite. A proposed new branch needs an empty recorded tip. Keep the original leases through the push.
 
 ### Checks before each rebase or push
 

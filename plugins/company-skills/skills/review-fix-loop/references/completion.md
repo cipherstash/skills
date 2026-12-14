@@ -1,4 +1,4 @@
-# Deciding when the session's run is complete
+# Deciding when a run is complete
 
 Read this for steps 3 and 6 of [Running the rounds in this session](../SKILL.md#running-the-rounds-in-this-session), and before the run ends at any stop: how the run reads CI on the head, when it waits for the automated review, and whether its result is `complete` or `partial` (ADR 0024).
 

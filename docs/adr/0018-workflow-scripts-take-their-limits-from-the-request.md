@@ -1,6 +1,6 @@
 # Workflow scripts take their limits from the request
 
-Status: accepted, 2026-12-03. Workflow audit of #220.
+Status: accepted, 2026-12-03. Workflow audit of #220. Partly superseded 2026-12-14 by [ADR 0029](0029-the-session-coordinates-ticket-builds-and-fix-loops.md): there are no workflow scripts, queues or workflow resumes. The `agents` setting and its default of 4, the rule for continuing an open pull request, and the rule on permission prompts still hold, for the session.
 
 implement-tickets and review-fix-loop are Claude Code workflow scripts. A person starts each one by typing its command, and the skill passes the command's settings to the script in the Workflow tool's `args` object, as JSON values. An audit against the Claude Code workflow documentation on 2 December 2026 raised questions about how these scripts run. This ADR records the answers.
 

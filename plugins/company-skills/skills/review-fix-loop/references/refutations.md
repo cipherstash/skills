@@ -1,10 +1,10 @@
-# Refutations and the agent budget in the session
+# Refutations and the agent budget
 
 Read this for every round of [Running the rounds in this session](../SKILL.md#running-the-rounds-in-this-session): how many agents the run may have active, how a refuted finding is checked, when its thread gets a reply, and what goes to a person (ADR 0024).
 
 ## The agent budget
 
-The run takes `agents <n>` from the request, a whole number of 1 or more, and 4 when the request names none, as in the workflow (ADR 0018). A value that is not a whole number of 1 or more is a stop that names it, before the run reads the pull request. A caller that runs the loop, such as `implement-tickets`, keeps that many of its own slots for the run and passes the number.
+The run takes `agents <n>` from the request, a whole number of 1 or more, and 4 when the request names none. A value that is not a whole number of 1 or more is a stop that names it, before the run reads the pull request. A caller that runs the loop, such as `implement-tickets`, passes a number within its own budget and starts nothing else in those slots until the run returns.
 
 The run never has more than `agents` agents active at once, counting every agent a skill it runs starts for it. One rule counts them all: an agent holds a slot while it does a step's work, and this session is one of them. It holds a slot whenever it does a step's work itself, as a skill's lead or as the integration agent, and while it reads GitHub or writes handoff files. It holds none only while it waits for a subagent it started, which holds the slot instead. So:
 

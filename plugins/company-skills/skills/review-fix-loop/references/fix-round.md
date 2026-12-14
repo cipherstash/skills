@@ -1,10 +1,10 @@
-# Fixing and publishing a round in the session
+# Fixing and publishing a round
 
 Read this for steps 4 and 5 of [Running the rounds in this session](../SKILL.md#running-the-rounds-in-this-session): what the round sends to `review-fix`, and how its fixes reach the pull request (ADR 0024).
 
 ## What a round fixes
 
-A round's eligible findings are the confirmed trusted findings in the audit at or above the severity setting, within the scope setting, and trusted failing CI. In the session the severity setting is `minor` unless the request names another, so every confirmed defect the pull request's own change introduces is eligible, minor ones included, and severity only sets the order of work. Pre-existing findings, those that fail at the merge base too, are eligible only with `scope all`. Otherwise the run report and the summary comment list them under their own heading, apart from the open findings about the change, each with its stable id and source links.
+A round's eligible findings are the confirmed trusted findings in the audit at or above the severity setting, within the scope setting, and trusted failing CI. The severity setting is `minor` unless the request names another, so every confirmed defect the pull request's own change introduces is eligible, minor ones included, and severity only sets the order of work. Pre-existing findings, those that fail at the merge base too, are eligible only with `scope all`. Otherwise the run report and the summary comment list them under their own heading, apart from the open findings about the change, each with its stable id and source links.
 
 A finding from an unverified author, one that needs a person's decision the audit carried, or one whose source comment is still unreadable after its retry, as [audit-and-resolution.md](audit-and-resolution.md#source-comments-the-run-could-not-read) says, is never eligible.
 

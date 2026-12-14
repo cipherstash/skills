@@ -56,7 +56,7 @@ class HandOffTest(unittest.TestCase):
     def test_the_fix_loop_gets_no_findings_and_the_trust_note_stays(self):
         steps = flat(section("Steps"))
         self.assertIn("reads the posted review from GitHub and applies its own trust rules", steps)
-        self.assertIn("Note whether the account the review was posted as is trusted", steps)
+        self.assertRegex(steps, r"posting account is not one the loop trusts, record a deviation")
 
 
 class RecordTest(unittest.TestCase):
@@ -69,7 +69,7 @@ class RecordTest(unittest.TestCase):
 
     def test_a_missing_or_partial_review_is_a_deviation_on_its_ticket_and_reaches_the_report(self):
         self.assertRegex(review_step(), r"`partial`.*`not reviewed`.*record a deviation on this ticket")
-        report = flat(section("Steps")).split("6. Report.", 1)[1]
+        report = flat(section("Steps")).split("7. Report.", 1)[1]
         self.assertRegex(report, r"give each ticket's review: its status[^.]*what was missing")
 
     def test_without_the_plugin_of_the_spec_reviewer_the_review_is_partial(self):
@@ -114,7 +114,7 @@ class BudgetTest(unittest.TestCase):
         self.assertIn("Run one review at a time", self.budget)
 
     def test_the_fix_loop_keeps_to_the_same_cap(self):
-        self.assertIn("with the round cap and the run's `agents`", flat(section("Steps")))
+        self.assertIn("`rounds` set to the run's round cap and `agents` to the number from", flat(section("Steps")))
         self.assertIn("after every build and review has returned", flat(section("Steps")))
 
     def test_every_agent_the_review_starts_counts(self):

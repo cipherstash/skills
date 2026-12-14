@@ -1,4 +1,4 @@
-# Publishing the result and recovering a run in the session
+# Publishing the result and recovering a run
 
 Read this before the run ends, at any stop, and whenever a write to GitHub gives no clear answer: what the session's run returns, how it keeps one current summary on the pull request, and how it checks a write before it tries it again (ADR 0024).
 

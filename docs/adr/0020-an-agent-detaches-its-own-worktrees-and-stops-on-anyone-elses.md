@@ -1,6 +1,6 @@
 # An agent detaches its own worktrees and stops on anyone else's
 
-Status: accepted, 2026-12-05. A stacking-pull-requests run that stopped on worktrees its own session had made.
+Status: accepted, 2026-12-05. A stacking-pull-requests run that stopped on worktrees its own session had made. Amended 2026-12-14 by [ADR 0029](0029-the-session-coordinates-ticket-builds-and-fix-loops.md): implement-tickets runs from the session, which records each worktree its agents leave in the run's progress file.
 
 stacking-pull-requests stopped whenever another worktree had a stack branch checked out.
 gh-stack rebases a branch that is checked out in another clean worktree. `git rebase --update-refs` leaves such a branch behind.

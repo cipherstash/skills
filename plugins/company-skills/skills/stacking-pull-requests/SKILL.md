@@ -23,7 +23,7 @@ A spec's ticket PRs form one stack, in one of two ways:
 
 Either way, the person presses Merge on the top pull request, and everything lands in the default branch.
 Merge a spec's stack only from the top. Its bottom pull request has the spec's `Closes` lines, so it must not merge without the rest.
-The workflow that builds the spec, such as implement-tickets, puts them there.
+The skill that builds the spec, such as implement-tickets, puts them there.
 
 When pull requests are in a stack, GitHub:
 

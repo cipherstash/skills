@@ -28,7 +28,7 @@ A failing check the run does not trust, as [Trusted feedback](../SKILL.md#truste
 
 A head with no check runs and no commit statuses is one of two cases.
 
-- **No CI applies.** No workflow at the base commit runs on this pull request's events, once its branch and path filters are read, and the repository has no other CI that posts statuses. Run the repository's local checks, as its `AGENTS.md` or `CONTRIBUTING.md` names them, in a worktree detached at the head, outside the person's checkout. When they pass, CI is `not applicable, local checks passed`, and the run can stop with `nothing open`. A local check that fails is caused by the pull request, as above.
+- **No CI applies.** No workflow at the base commit runs on this pull request's events, once its branch and path filters are read, and the repository has no other CI that posts statuses. CI is `not applicable, full suite unverified`, and the stop is `no CI`, never `nothing open`.
 - **CI is missing.** A workflow at the base commit should have run for the event that made this head, and after the round's wait there is still no check run, or the run cannot explain why there is none, for example Actions is disabled or delayed. The stop is `CI missing`, never `nothing open`, and the report names the workflows that should have run.
 
 ## Waiting for the automated review
@@ -64,7 +64,7 @@ The run never adds a reviewer, posts a comment to start a review, or reruns the 
 The run report and the summary comment give three outcomes, each on its own:
 
 - **Feedback**: what is open, fixed, refuted, needs a decision or is unverified, as the other references say.
-- **CI** on the final head: `passed`, `not applicable, local checks passed`, `still running`, `failing, caused by the pull request`, `failing, unrelated`, `failing, not trusted`, `missing` or `merge conflict`, with the checks that were rerun.
+- **CI** on the final head: `passed`, `not applicable, full suite unverified`, `still running`, `failing, caused by the pull request`, `failing, unrelated`, `failing, not trusted`, `missing` or `merge conflict`, with the checks that were rerun.
 - **Review**: `reviewed`, with the reviewed head; `not expected`, with why (a draft, no review workflow, a reviewer not trusted, or a workflow that does not run on the event); `unverified, eligibility unknown` when a required policy could not be read, `pending` when the host could only check once, or `timed out` at the deadline, with the minutes waited.
 
-The run's result is `complete` only when no feedback the run must work is open, CI is `passed` or `not applicable, local checks passed`, and the review is `reviewed` or `not expected`. Any other outcome makes it `partial`, even when the feedback is done, so a caller never takes the head as clean.
+The run's result is `complete` only when no feedback the run must work is open, CI is `passed`, and the review is `reviewed` or `not expected`. Any other outcome makes it `partial`, even when the feedback is done, so a caller never takes the head as clean.

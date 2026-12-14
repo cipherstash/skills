@@ -1,0 +1,3 @@
+- Run the local tests for the code you changed.
+- Verify the full suite with CI after the push. Do not run it locally.
+- If CI fails, fix it or report it as open. If CI did not run, or runs only some checks, say what is unverified.

@@ -415,5 +415,18 @@ class SharedTriggerPolicyTests(unittest.TestCase):
         self.assertNotIn("does not yet state every case, such as path-filtered triggers", contributing)
 
 
+class SharedChecksRuleTests(unittest.TestCase):
+    """Every skill that checks a change states one rule: local tests for the change, the full suite in CI."""
+
+    def test_each_skill_renders_the_shared_checks_rule_once(self):
+        rule = (REPO / "templates/includes/checks.md").read_text("utf-8")
+        for guide in ("review-fix/references/checks.md", "review-fix-loop/SKILL.md", "authoring-pull-requests/SKILL.md"):
+            with self.subTest(guide=guide):
+                template = (REPO / "templates/skills" / guide).read_text("utf-8")
+                self.assertEqual(template.splitlines().count('{% include "includes/checks.md" %}'), 1)
+                rendered = (REPO / "plugins/company-skills/skills" / guide).read_text("utf-8")
+                self.assertEqual(rendered.count(rule), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

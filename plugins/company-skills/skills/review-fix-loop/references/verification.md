@@ -35,7 +35,7 @@ This one procedure covers every way the branch can move under the round. When `g
 - **Materially changed.** The code the finding's evidence cites changed at the new tip in another way, or the round's change no longer applies cleanly there. That change is left out too, and the finding goes back to the audit: the next round's audit judges it again on the new head, and it is not counted as a fix that came back.
 - **Unaffected.** The change still applies and the code it fixes is as the audit saw it. It is kept.
 
-The integration agent applies the kept changes in that worktree and hands it to `authoring-pull-requests`, naming the new tip as the head commit, so its checks run again on the combined tree before the push. Once that push is read back, it deletes the local branch the refused push kept. It checks against a moved branch once per round: a second refusal keeps the round's commits on the local branch, as below.
+The integration agent applies the kept changes in that worktree and hands it to `authoring-pull-requests`, naming the new tip as the head commit, so the local tests for the changed code run again on the combined tree before the push. Once that push is read back, it deletes the local branch the refused push kept. It checks against a moved branch once per round: a second refusal keeps the round's commits on the local branch, as below.
 
 A round whose branch moved sends its findings back to the audit: the next round's audit starts on the new tip, to settle the findings that went back to the audit and verify the ones the new commits fixed. So when nothing is kept and the round pushes nothing, the run does not stop at step 5.
 

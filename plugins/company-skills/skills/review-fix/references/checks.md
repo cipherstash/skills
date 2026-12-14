@@ -1,10 +1,20 @@
+<!-- Generated from templates/skills/review-fix/references/checks.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # The done bar and its baseline
 
 Read this for step 3 of review-fix, which takes the baseline, and for step 5, which runs the done bar on the fixed tree.
 
+## The rule
+
+- Run the local tests for the code you changed.
+- Verify the full suite with CI after the push. Do not run it locally.
+- If CI fails, fix it or report it as open. If CI did not run, or runs only some checks, say what is unverified.
+
+The done bar is the local tests for the changed code. When a finding is a failing CI check, it also includes that check's command.
+
 ## Baseline
 
-Fix the done bar: the checks the repo's `AGENTS.md` / `CLAUDE.md` names, or absent those, the test, lint, and type-check commands its CI config runs, or absent those, the test command its build manifest defines. Finding no check, stop: report that the run needs a check command, and where it looked — success over an empty bar proves nothing. Run the bar on the untouched tree and record each check's result and, for a red check, the individual failures it reports; with a pull request open, add the failures of the completed CI run for the checked-out commit — a run for an older commit, or one still in progress, is not a baseline.
+Find the test command in the repo's `AGENTS.md` / `CLAUDE.md`, its CI config, or its build manifest. Before any fix, run the tests that cover the files the findings name, and record the failures. With a pull request open, add the failures of the completed CI checks for the checked-out commit. When no test covers the code, say so in the report and go on.
 
 ## A new worktree
 

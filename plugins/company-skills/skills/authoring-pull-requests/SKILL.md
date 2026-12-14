@@ -65,9 +65,15 @@ To re-sign a branch's own unsigned commits, first record its remote tip with `gu
 ## 3. Before opening the PR
 
 1. If the repository has its own PR checklist (CONTRIBUTING.md, AGENTS.md, a repo-local skill), follow it — it adds to these rules. Read it from the file each time; do not work from memory.
-2. Run the repository's own lint, build, and test commands, found in that checklist, the README, the package manifest, `Makefile`, or `justfile`. Do not assume a toolchain (`pnpm`, `cargo`, `mise`, …) the repository does not use. Scope them to the changed package when the repository supports it.
-3. If a check fails, fix it, or record the failure for the Verification section. Never omit it.
+2. Check the change, as [Checks](#checks) says. Find the test command in that checklist, the README, the package manifest, `Makefile`, or `justfile`. Do not assume a toolchain (`pnpm`, `cargo`, `mise`, …) the repository does not use.
+3. If a test fails, fix it, or record the failure for the Verification section. Never omit it.
 4. Look for a PR template (`.github/pull_request_template.md` or `.github/PULL_REQUEST_TEMPLATE/`). If one exists, fill it in, mapping the sections below onto its headings.
+
+### Checks
+
+- Run the local tests for the code you changed.
+- Verify the full suite with CI after the push. Do not run it locally.
+- If CI fails, fix it or report it as open. If CI did not run, or runs only some checks, say what is unverified.
 
 ## 4. PR body
 
@@ -96,7 +102,7 @@ The PR title follows the commit-subject convention.
 
 Another skill's run, such as `review-fix-loop`'s integration step, can hand over a worktree with fixes in it, detached at a pull request's head commit, and name the pull request, its head branch, the remote it pushes to, and the files to commit. The request is to add those fixes to that pull request as new commits. Sections 1, 4 and 5 do not apply: the branch exists, the pull request is open, and its title and body are not this path's to change.
 
-1. Check that `HEAD` is the head commit the caller named. Run the repository's own checks on the combined tree, as section 3 says. A check that fails only with the fixes in place is a stop: commit and push nothing, and report the failing output. A check that fails the same way without them is reported and does not stop the push.
+1. Check that `HEAD` is the head commit the caller named. Run the local tests for the changed code, unless the caller already ran them on this same tree. A test that fails only with the fixes in place is a stop: commit and push nothing, and report the failing output. A test that fails the same way without them is reported and does not stop the push.
 2. Commit the files the caller listed, by path, as signed commits under section 2's rules. Run the using-github signature check from the starting head to `HEAD`. A signing failure is a stop: report the error and leave the changes in the worktree.
 3. Push with `git push <remote> HEAD:refs/heads/<branch>`. Never force-push, rebase or re-sign: this path only adds commits on top of what the branch holds, so no one else's commit is rewritten. If the push is refused because the branch has commits the worktree lacks, push nothing more: run `git fetch <remote> <branch>`, keep the commits as step 4 says, and report the refusal with the branch's new tip. The caller checks its fixes against the commits it lacks, and runs this path again from a worktree at that tip.
 4. Read back what the branch holds with `git ls-remote <remote> refs/heads/<branch>`. When it is `HEAD`, report that sha as the pushed commit. Otherwise, after a refused push, a failed check, or no reply, the skill keeps the commits on a local branch with `git branch <name> HEAD`, using the name the caller gave, and reports that branch, its commits, and why they were not pushed. It never reports a commit as pushed that it did not read back.

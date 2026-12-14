@@ -36,7 +36,7 @@ class AddingToAnExistingBranchTest(unittest.TestCase):
                 self.assertNotIn(rewrite, self.section)
 
     def test_checks_the_combined_tree_before_the_push(self):
-        self.assertIn("repository's own checks", self.section)
+        self.assertIn("local tests for the changed code", self.section)
 
     def test_reports_the_pushed_commit_or_the_kept_work(self):
         self.assertIn("git ls-remote", self.section)

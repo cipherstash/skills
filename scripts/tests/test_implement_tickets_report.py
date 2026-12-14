@@ -59,6 +59,7 @@ class ReportDeliveryTests(unittest.TestCase):
             ("`published` or `fallback`", "open a new log"),
             ("One artifact has the name", "Publish nothing"),
             ("Several artifacts have the name", "Publish nothing"),
+            ("No attributable artifact was found, and a partial fallback file exists beside the saved log", "rebuild the complete file"),
             ("No artifact was found, and a complete fallback file exists", "Publish nothing"),
             ("A complete search found no artifact, and there is no fallback file", "publish under the same name"),
             ("The search could not run, failed or was incomplete, and there is no fallback file",

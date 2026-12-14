@@ -107,7 +107,7 @@ In an adopted worktree:
       - Give the stack as GitHub reports it, and the merge instructions only when the read-back stack holds every planned PR, as the workflow's Report step says. When the complete line is one verified PR into the default branch, say to mark that PR Ready and merge it once it is reviewed and green. If the planned line is incomplete or unverified, name the gap and say to hold the merge.
    3. Save the run status, problem counts, and whether the run finished its steps or stopped early before choosing a delivery method. When the host's Artifact tool is unavailable, go straight to the fallback in item 5. Otherwise save the delivery status as `publishing` in the progress file.
    4. Publish the report. Make at most one publish call here. As soon as the call returns a link, save `published` with that link, before any other action. A call that fails or times out can still have created the report, so search for it once, as [Report delivery](#report-delivery) says. If the search finds it, save `published` with its link. If it finds no match or cannot settle the question, use the fallback, and in the second case say that a published copy may exist.
-   5. When delivery needs a local file, save `fallback pending` with the intended absolute path before writing run-report step 5's complete Markdown report there. Give the person the fallback Markdown file’s absolute path, then save `fallback` with that path in the progress file once the path is handed over.
+   5. Record any publication and recovery errors in the log. Reconcile the final status and problem counts with the log and refresh them in the progress file before closing or handing over a recovered report. When delivery needs a local file, save `fallback pending` with the intended absolute path before writing run-report step 5's complete Markdown report there. Give the person the fallback Markdown file’s absolute path, then save `fallback` with that path in the progress file once the path is handed over.
    6. Finish the reply with the supporting details first: what SKILL.md's step 4 lists, with the same merge instructions as the report, the adopted worktree's details, and the progress file's path. Leave that file in place. End with run-report step 6's closing: the status, the problem counts and the report link or, when publishing failed, the error and the full report. Write nothing after it.
 
 ### The agent budget
@@ -149,7 +149,7 @@ When a run resumes, or its context was compacted during the Report step, act on 
 | Delivery status | Action |
 | --- | --- |
 | `pending` | Nothing was published. Continue the run with its saved log |
-| `fallback pending` | Use the saved path. If the file is missing or incomplete, recreate the complete report from the saved log. Hand over its absolute path and record `fallback`. Publish nothing for that run. Continue with the delivered-state row below |
+| `fallback pending` | Use the saved path. If the file is missing or incomplete, recreate the complete report from the saved log. Refresh the saved status and counts from the reconciled log. Hand over its absolute path and record `fallback`. Publish nothing for that run. Continue with the delivered-state row below |
 | `publishing` | Search for the report, as below, before anything else |
 | `published` or `fallback` | The report was delivered. On resume, read the conversation for this run's closing message. If it is missing or uncertain, give it with the saved link or path. If the run finished its steps, stop. When resuming unfinished steps from an early stop, or for a new request, choose a new report name, open a new log, and give the earlier report's link or path in the reply, because an interruption may have kept it from the person |
 
@@ -161,11 +161,12 @@ To search, list the person's own artifacts with the host's artifact tools, throu
 | --- | --- |
 | One artifact has the name | Save `published` with its link. Publish nothing for that run |
 | Several artifacts have the name | Save `published` with the newest one's link. Publish nothing for that run. List every link and say they are copies of one report |
+| No attributable artifact was found, and a partial fallback file exists beside the saved log | Save `fallback pending` with its path and rebuild the complete file from that log. Follow the handover for that state. Publish nothing |
 | No artifact was found, and a complete fallback file exists | Deliver that file as the Report step says. Publish nothing for that run. If the search was not complete, say that a published copy may exist |
 | A complete search found no artifact, and there is no fallback file | Save `pending`, continue the run with its saved log, and publish under the same name |
 | The search could not run, failed or was incomplete, and there is no fallback file | The result is ambiguous. Record why the search was incomplete and say that a published copy may exist. Deliver the complete local report as Report item 5 directs. Publish nothing for that run |
 
-After recovering a published link or handing over a fallback path, the earlier run's report is complete. If the progress file says that run finished its steps, give its closing message, as the Report step says, and stop. If it stopped early, choose a new report name, open a new log and continue the work. Give the earlier report's link or path in the new report too.
+Record any delivery or search errors and refresh the saved status and counts from the reconciled log. After recovering a published link or handing over a fallback path, the earlier run's report is complete. If the progress file says that run finished its steps, give its closing message, as the Report step says, and stop. If it stopped early, choose a new report name, open a new log and continue the work. Give the earlier report's link or path in the new report too.
 
 ## Resuming
 

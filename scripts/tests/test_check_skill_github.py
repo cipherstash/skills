@@ -40,6 +40,7 @@ class CheckSkillGitHubTest(unittest.TestCase):
     def test_banned_forms_in_a_new_skill(self):
         for source in (
             "gh pr view 42",
+            'gh "pr" view 42',
             "gh issue list",
             "gh repo view",
             "gh search issues",
@@ -51,6 +52,7 @@ class CheckSkillGitHubTest(unittest.TestCase):
             "github/gh-stack",
             "gh api graphql -f query=example",
             "gh api --hostname github.com -X POST /graphql",
+            '["gh", "api", "--hostname", "github.com", "graphql"]',
             "client.graphql(query)",
             'gh("api", "graphql", "--hostname", host)',
             "curl https://api.github.com/graphql",

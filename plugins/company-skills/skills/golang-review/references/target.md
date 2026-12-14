@@ -4,6 +4,8 @@
 
 Read this in steps 1 and 2: how each kind of target becomes a base and a head, what to do when there is none, and how to build and remove the temporary worktree the context tools run in.
 
+Load the using-github skill for its rules. Its shared scripts are in `<skill dir>/../using-github/scripts/`.
+
 ## Contents
 
 - [What to record](#what-to-record)
@@ -26,8 +28,8 @@ Read this in steps 1 and 2: how each kind of target becomes a base and a head, w
 
 ## Pull request
 
-1. Load the using-github skill. Run `read.py pr <PR>` for the URL, base branch and head commit. Record the resolved URL.
-2. Inside a clone, use `python3 <skill dir>/../using-github/scripts/checkout.py merge-base <PR>` for the comparison, and `checkout.py read <PR> --path <scratch worktree>` for the detached review tree. Compare the returned head against the metadata. Stop if the head moved. Use `checkout.py default-branch` for the default tip when the pull request's base repository is at origin. For another base repository, read its `.default_branch` over REST and fetch the branch from that repository. Record the default tip for the check suite.
+1. Run `read.py pr <PR>` for the URL, base branch and head commit. Record the resolved URL.
+2. Inside a clone, use `checkout.py merge-base <PR>` for the comparison, and `checkout.py read <PR> --path <scratch worktree>` for the detached review tree. Compare the returned head against the metadata. Stop if the head moved. Use `checkout.py default-branch` for the default tip when the pull request's base repository is at origin. For another base repository, read its `.default_branch` over REST and fetch the branch from that repository. Record the default tip for the check suite.
 3. Without a clone, read the diff using `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> -H 'Accept: application/vnd.github.diff'` and the touched file contents from `repos/<owner>/<repo>/contents/<path>?ref=<head>`. Review from that evidence and report the unavailable local checks.
 
 ## Branch

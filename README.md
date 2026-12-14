@@ -83,7 +83,7 @@ These commands can push commits and update pull requests. Replace the example nu
 
 | Task | Example command |
 | --- | --- |
-| Build and review a ready ticket or a spec’s approved sub-issues | Claude Code: `/company-skills:implement-tickets 123` · Codex: `$implement-tickets 123` |
+| Build and review a ready ticket or stack a spec’s approved sub-issues | Claude Code: `/company-skills:implement-tickets 123` · Codex: `$implement-tickets 123` |
 | Run the same review and fix rounds as a multi-agent workflow | Claude Code: `/company-skills:review-fix-loop 456` |
 
 <details>

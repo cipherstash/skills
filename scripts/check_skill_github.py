@@ -18,9 +18,10 @@ THREAD_FIXTURES = {
     Path("using-github/tests/test_resolve_threads.py"),
 }
 
-# Match both shell commands and argument lists in scripts.
-ARG = r"""(?:\s+|["']\s*,\s*["'])"""
-CLI = re.compile(rf"\bgh{ARG}(?:pr|issue|repo|search|stack)\b")
+# Match both shell words and quoted argument lists in scripts.
+ARGV_SEP = r"""["']\s*,\s*["']"""
+SHELL_SEP = r"""["']?\s+["']?"""
+CLI = re.compile(rf"\bgh(?:{ARGV_SEP}|{SHELL_SEP})(?:pr|issue|repo|search|stack)\b")
 MCP = re.compile(
     r"\b(?:mcp__github(?:__\w+)?|mcp__codex_apps__github(?:_\w+)?|"
     r"github/gh-stack|pull_request_read|issue_read|issue_write|sub_issue_write|get_file_contents|"
@@ -28,9 +29,10 @@ MCP = re.compile(
     r"list_pull_requests|create_pull_request|update_pull_request)\b",
 )
 GRAPHQL = re.compile(
-    rf"""\bapi{ARG}["']?/?graphql\b|(?:https?://[^/\s"']+)?/api/graphql\b"""
+    rf"""\bapi(?:{ARGV_SEP}|{SHELL_SEP})/?graphql\b|(?:https?://[^/\s"']+)?/api/graphql\b"""
     r"""|https?://[^/\s"'<>]+/graphql\b|\.graphql\s*\("""
-    r"""|\bgh[ \t]+api[ \t]+-[^\n`]*?[ \t]+["']?/?graphql\b""",
+    r"""|\bgh["']?[ \t]+["']?api["']?[ \t]+["']?-[^\n`]*?[ \t]+["']?/?graphql\b"""
+    rf"""|\bapi{ARGV_SEP}-[^"'\n]+(?:{ARGV_SEP}[^"'\n]+)*?{ARGV_SEP}/?graphql\b""",
 )
 LEASE = re.compile(r"""(?<![\w-])--force-with-lease\b(?!=([^\s`"'<>:]|<[^>\n]+>)+:)""")
 

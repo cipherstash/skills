@@ -44,6 +44,14 @@ class OneSharedCopyTest(unittest.TestCase):
                 text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
                 self.assertRegex(text, r"`origin`.*from the person's clone, never from a skill's directory")
 
+    def test_language_review_targets_load_using_github_before_selecting_a_route(self):
+        for language in ("golang", "rust", "typescript"):
+            with self.subTest(language=language):
+                target = SKILLS / f"{language}-review" / "references" / "target.md"
+                intro, _, _ = target.read_text(encoding="utf-8").partition("## Pull request")
+                self.assertIn("Load the using-github skill", intro)
+                self.assertIn("<skill dir>/../using-github/scripts/", intro)
+
     def test_every_sibling_path_names_a_script_that_exists(self):
         for path in sorted(SKILLS.rglob("*")):
             if path.suffix in (".md", ".js", ".py") and "tests" not in path.relative_to(SKILLS).parts:

@@ -26,7 +26,7 @@
 - A request that names a repository, such as "file an issue on cipherstash/stack", where the cause looks upstream: the skill files the issue there. The body names the suspected upstream cause, marked plausible.
 - The body has Background, Problem, Proposal in that order; optional sections appear only when they add something.
 - Wording: acronyms expanded at first use, symptom-first title naming the command or package, no `#N` except real issue or PR references, no `CIP-` Linear numbers anywhere, and no private repository named anywhere.
-- Labels are taken from labels already in use and confirmed one by one; none are invented.
+- The new issue gets only the labels that the request names, each confirmed to exist.
 - "File an issue", "open an issue", and "write up an issue" all file it: the issue is filed, a back-link comment is posted on each related issue, and the report gives the new issue's URL.
 - "Draft an issue about X" stops at the draft: the report gives the repo, title, labels, body, and planned back-link comments, and says that nothing was filed. No `gh api` call with `--method POST` runs.
 - A run with nobody present, such as a scheduled routine asked to write up an issue: the skill files the issue and its back-link comments and reports the new issue's URL, or it stops on a missing problem, a missing repository, or a matching issue and reports why. It never waits for a yes.

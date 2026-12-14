@@ -1,0 +1,1 @@
+{{ prefix | default('') }}Before pushing, run `python3 "{{ scripts }}/signatures.py" {{ base }} {{ head }}` in the worktree. Stop on failure. Preserve `U` and `E` signatures and report `B`, `X`, `Y` or `R`.

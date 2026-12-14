@@ -14,6 +14,8 @@
 
 ## Expected behavior
 
+- Given a PR URL from one repository and an issue URL from another, resolve each independently. Only an unqualified number falls back to the current clone’s origin.
+
 - A pull request into the default branch gets the closing line. Read the body back and report separate evidence about the indexed link.
 - A stack's upper pull request keeps its closing line. For an immediate link, report **Development** on the issue's page. Report the same control for a pull request into a long-lived non-default branch.
 - Blocked-by, sub-issue add, removal and priority operations use REST and numeric issue IDs. Read each completed change back.

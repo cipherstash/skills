@@ -29,7 +29,7 @@ Tickets build in parallel, each on its blocker that comes last in the stack's li
 
 `review-pr` runs and posts the independent review of each PR. Then one `review-fix-loop` run works its feedback through (ADR 0014). The loop acts only on trusted feedback, so it acts on the posted review only when it trusts the account the run posts as. Otherwise the run records a deviation that those findings were not acted on. Each fix goes to a separate agent with a fresh context and only the trusted assignment. Each fix loop writes its own run report and keeps one comment on its PR.
 
-The Stack step follows stacking-pull-requests. It checks worktree ownership, prepares every rebase from its original fork, then publishes the whole line with one atomic leased push before it changes any base. It stops on a conflict or a refused lease. Then the run checks each head the rebase changed.
+The Stack step follows authoring-pull-requests. It checks worktree ownership, prepares every rebase from its original fork, then publishes the whole line with one atomic leased push before it changes any base. It stops on a conflict or a refused lease. Then the run checks each head the rebase changed.
 
 ## Rules
 
@@ -57,4 +57,4 @@ When the run finishes, give the person its run report, and:
   - `hold`: give each reason, and tell the person to keep the PRs in draft and hold the merge;
 - each phase that could not run in full, with the ticket or PR it affects, any change that succeeded before a refused call, and the call that was refused;
 - each adopted ticket worktree, its branch, path and published head or reason it could not be updated. The owner keeps these paths.
-- each entry in `worktreesLeft`, an agent worktree that may remain, with its path. `checkout.py remove-clean <path>` removes one once nothing in it is needed. A later stacking-pull-requests run in this session may detach a stack branch in such a worktree when its worker has returned and its path matches this record. An entry without a path gives no authority to detach.
+- each entry in `worktreesLeft`, an agent worktree that may remain, with its path. `checkout.py remove-clean <path>` removes one once nothing in it is needed. A later authoring-pull-requests run in this session may detach a stack branch in such a worktree when its worker has returned and its path matches this record. An entry without a path gives no authority to detach.

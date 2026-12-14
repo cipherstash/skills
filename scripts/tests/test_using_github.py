@@ -16,12 +16,12 @@ SHARED = SKILLS / "using-github" / "scripts"
 SCRIPTS = ("read.py", "checkout.py", "resolve_threads.py", "guard_push.py", "signatures.py")
 INSTALLED = "/home/me/plugins/company-skills/skills"
 CALLERS = {
-    "review-audit": "read.py feedback",
-    "review-cross-check": "read.py feedback",
-    "review-fix-loop": "read.py\" feedback",
-    "review-resolve": "resolve_threads.py",
-    "stacking-pull-requests": "checkout.py origin",
-    "vanta-remediate": "read.py prs",
+    "review-audit/SKILL.md": "read.py feedback",
+    "review-cross-check/SKILL.md": "read.py feedback",
+    "review-fix-loop/SKILL.md": "read.py\" feedback",
+    "review-resolve/SKILL.md": "resolve_threads.py",
+    "authoring-pull-requests/references/stack.md": 'checkout.py" origin',
+    "vanta-remediate/SKILL.md": "read.py prs",
 }
 
 
@@ -33,9 +33,9 @@ class OneSharedCopyTest(unittest.TestCase):
                 self.assertEqual(found, [SHARED] if name in SCRIPTS else [])
 
     def test_each_skill_runs_the_shared_copy_by_sibling_path(self):
-        for skill, command in CALLERS.items():
-            with self.subTest(skill=skill):
-                text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+        for guide, command in CALLERS.items():
+            with self.subTest(guide=guide):
+                text = (SKILLS / guide).read_text(encoding="utf-8")
                 self.assertRegex(text, r"/\.\./using-github/scripts/" + re.escape(command))
 
     def test_each_skill_given_a_pull_request_number_runs_the_script_from_the_persons_clone(self):
@@ -103,7 +103,7 @@ class ContributingTest(unittest.TestCase):
         for operation in ("read.py feedback 42", "checkout.py read 42 --path /tmp/tree", "resolve_threads.py 42 --head abc",
                           "guard_push.py push-branch lease", "guard_push.py push-stack leases", "signatures.py main HEAD"):
             script, _, rest = operation.partition(" ")
-            path = f"{INSTALLED}/stacking-pull-requests/../using-github/scripts/{script}"
+            path = f"{INSTALLED}/authoring-pull-requests/../using-github/scripts/{script}"
             yield operation, f"python3 {path} {rest}", f'python3 "{path}" {rest}'
 
     def test_one_permission_pattern_in_the_table_matches_each_command_as_a_skill_runs_it(self):
@@ -114,7 +114,7 @@ class ContributingTest(unittest.TestCase):
                     matches = [pattern for pattern in patterns if fnmatchcase(command, pattern)]
                     self.assertEqual(len(matches), 1, matches)
                     self.assertIn(operation.split()[0], matches[0])
-        self.assertNotIn("stacking-pull-requests/scripts", self.text)
+        self.assertNotIn("authoring-pull-requests/scripts", self.text)
 
     def test_the_claude_code_example_asks_before_opening_the_pull_request(self):
         example = json.loads(re.search(r"```json\n(.*?)```", self.text, re.S)[1])

@@ -38,7 +38,7 @@ flowchart TD
   PR --> RV["Session runs review-pr, one PR at a time<br/>(starts its own reviewers and verifiers in the slots<br/>of agents that are free, and posts one review)"]
   RV --> W["Read CI once"]
   W --> FL["Session runs review-fix-loop, one PR at a time,<br/>after every build and review has returned<br/>(a fresh fix agent per round)"]
-  FL --> SY["Stack step, own worktree<br/>(stacking-pull-requests, only with more than one PR)"]
+  FL --> SY["Stack step, own worktree<br/>(authoring-pull-requests, only with more than one PR)"]
   SY --> VH["For each head the rebase changed, one at a time:<br/>session runs review-audit, read-only, and reads CI"]
   VH --> RR["Run report"]
 ```

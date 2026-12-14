@@ -1,8 +1,10 @@
 ---
 name: using-github
-description: "Supports other company skills with the one copy of their GitHub rules and scripts: how to reach GitHub, what to do when a call fails, how to check signatures and push, and the scripts that read pull requests, check out their code, resolve threads, and guard force-pushes. Load it only when another skill or the request names it. Not for a request about GitHub itself, such as opening a pull request (authoring-pull-requests), filing an issue (filing-github-issues), reviewing (review-pr), or stacking (stacking-pull-requests)."
+description: "Supports other company skills with the one copy of their GitHub rules and scripts: how to reach GitHub, what to do when a call fails, how to check signatures and push, and the scripts that read pull requests, check out their code, resolve threads, and guard force-pushes. Load it only when another skill or the request names it. Not for a request about GitHub itself, such as opening a pull request (authoring-pull-requests), filing an issue (filing-github-issues), reviewing (review-pr), or stacking (authoring-pull-requests)."
 user-invocable: false
 ---
+
+<!-- Generated from templates/skills/using-github/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
 
 # using-github
 
@@ -11,7 +13,8 @@ Use this skill for the calling skill’s GitHub operations. A direct request mus
 ## Reach GitHub
 
 - Use authenticated `gh api` over REST. Put `--hostname <host>` after the endpoint. Only the shared review-thread scripts handle thread resolution through other endpoints.
-- A PR number selects the repository at the clone’s `origin`. A full URL selects its own host and repository. Stop on a missing target and report the resolved URL when available.
+- A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
+  Stop on a missing target and report the resolved URL when available.
 - Create or edit PRs, issues and comments with plain commands so host permission rules match the write.
 - Use the first real call to check access. On a missing `gh`, access refusal or denied action, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
 - Retry a temporary read failure once (the scripts already do). After a temporary write failure, read back the result before retrying. On a stop, report completed work and what would let the run resume.
@@ -44,14 +47,20 @@ Use `--help` for arguments, output fields and exit status. Report a non-zero exi
 
 ## Signatures
 
-Before each push, run `signatures.py <base> [<head>]` for the outgoing range. It reports each commit and fails on an unsigned commit. Sign your own new commits and check again. Stop on someone else’s unsigned commit or a signing failure. Leave `U` and `E` signatures in place and report `B`, `X`, `Y` or `R`.
+Before pushing, run `python3 "<skill dir>/scripts/signatures.py" <base> <head>` in the worktree. Stop on failure. Preserve `U` and `E` signatures and report `B`, `X`, `Y` or `R`.
+Sign your own unsigned commits and check again. Stop on another author’s unsigned commit or a signing failure.
 
 ## Pushes
 
-Push new commits to a branch with a plain `git push <remote> HEAD:refs/heads/<branch>`. Force-push only when the calling skill rewrites a branch, and always over a recorded commit:
+From the worktree, push with `git push <remote> HEAD:refs/heads/<branch>`.
+Compare the SHA from `git ls-remote <remote> refs/heads/<branch>` with the local `HEAD`. Report publication only on a match. On refusal or an unverified tip, preserve the local commits and report the error and observed tip.
 
-1. Before the first edit or rewrite, record the branch's commit on the remote: `python3 "<skill dir>/scripts/guard_push.py" record <branch> > "<lease file>"`. It stops when the local branch lacks that commit.
-2. Rewrite the branch.
-3. Push with `python3 "<skill dir>/scripts/guard_push.py" push-branch "<lease file>"`. For a fork, pass `--remote` and `--source` to both commands, with `pushRemote` and `branch` from `checkout.py change`, and `pushBranch` as `<branch>`.
+For an authorised rewrite, choose the branch to publish and its source. For a fork, pass `--remote <pushRemote> --source <local branch>` to both guard commands.
 
-If a push fails, report Git’s error and compare the recorded and current tips. Keep the original lease. For atomic stack publication, use `guard_push.py push-stack <lease file>` as stacking-pull-requests describes.
+Before the first edit or rewrite, record the remote tips with `python3 "<skill dir>/scripts/guard_push.py" record <branch> > "<lease file>"`. Keep these original leases through publication.
+
+After the rewrite, verify the signatures.
+
+Publish with `python3 "<skill dir>/scripts/guard_push.py" push-branch "<lease file>"`. Use the verified tips it returns. On refusal, stop and compare the recorded and current remote tips.
+
+For a stack, follow the atomic publication procedure in authoring-pull-requests.

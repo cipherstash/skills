@@ -4,6 +4,8 @@ description: "Posts a finished code review to a GitHub pull request as one comme
 argument-hint: "<PR number or URL> [handoff file path]"
 ---
 
+<!-- Generated from templates/skills/review-post/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # review-post
 
 Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
@@ -29,9 +31,13 @@ With no review in the session, nothing pasted, no handoff file, and no stated re
 
 ## Steps
 
+A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
+
 1. **Ledger.** One entry per finding. Normalise severity to critical/major/minor — P0, blocker, or critical → critical; P1, major, or high → major; anything else, or unstated, → minor — keeping the original wording. The same defect reported twice is one entry listing both sources, at the higher severity. An entry is **blocking** when it is critical or a source called it blocking. Order blocking first, then by severity. A deviation is never a ledger entry. Completion: every input finding is in exactly one entry.
 
-2. **Resolve the PR.** Run `python3 <skill dir>/../using-github/scripts/read.py pr <PR>`. Record the resolved URL, its host, owner, repository and number, and the head commit, `headRefOid`. Use the resolved repository and host for each REST call. A non-zero exit stops the run with the error. Compare the reviewed commit with `headRefOid`: when they differ or it is `unknown`, stop. Report the reviewed commit and the head, and name re-verifying the findings at head (review-cross-check) as the next step. Only when the request explicitly asks for a **summary-only attestation** go on to post one, naming the reviewed commit and the current head, every entry as a summary bullet. With the reviewed commit `unknown`, that attestation reads `Reviewed commit unknown`; with no findings as well, stop and name the reviewed commit as missing. Completion: host, owner, repo, number, and head recorded, and the reviewed commit equals head or the request asked for the summary-only attestation.
+2. **Resolve the PR.** Run `python3 <skill dir>/../using-github/scripts/read.py pr <PR>`. Record the resolved URL, its host, owner, repository and number, and the head commit, `headRefOid`. Use the resolved repository and host for each REST call. A non-zero exit stops the run with the error.
+   Compare the resolved `headRefOid` with the reviewed commit. On a mismatch or an unknown reviewed commit, stop unless the request explicitly asks for the summary-only attestation below.
+   On that stop, report both commits and name review-cross-check as the next step. For an explicitly requested **summary-only attestation**, post one naming the reviewed commit and the current head, every entry as a summary bullet. With the reviewed commit `unknown`, that attestation reads `Reviewed commit unknown`; with no findings as well, stop and name the reviewed commit as missing. Completion: host, owner, repo, number, and head recorded, and the reviewed commit equals head or the request asked for the summary-only attestation.
 
 3. **Place.** Read the diff with `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> -H 'Accept: application/vnd.github.diff'`; when it is too large, page `gh api --paginate repos/<owner>/<repo>/pulls/<number>/files --hostname <host>` and read each file's `patch`, a file without one being outside the diff. Each entry is exactly one of:
    - **reply** — its reply target is a review thread comment (`#discussion_r<id>`).

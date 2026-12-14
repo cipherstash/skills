@@ -4,6 +4,8 @@ description: "Reviews one GitHub pull request with independent reviewers, each i
 argument-hint: "<PR number or URL> [report-only] [only <reviewer,...>] [agents <n>] [base <sha> head <sha>]"
 ---
 
+<!-- Generated from templates/skills/review-pr/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # review-pr
 
 Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
@@ -53,33 +55,42 @@ Confirm the session can start agents with fresh context: the Agent tool in Claud
 
 ### 2. Pin the comparison
 
+A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
+
 Use using-github's `read.py pr <PR>` to resolve the pull request. A non-zero exit is a stop with its error. A closed or merged pull request is a stop that says so. Record:
 
 - the URL, host, owner, repo, and number, parsed from `url`; use them for every later call, never the working directory's remote;
 - the **pinned base**, `baseRefOid`, and the **pinned head**, `headRefOid`;
 - the base branch, `baseRefName`, and the **linked issues**: those the body closes (`Closes #n`, `Fixes #n`, `Resolves #n`, and their other forms), and those linked in GitHub's sidebar, read from the pull request's timeline over REST: `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline --hostname <host>`, each `connected` event's issue, less any with a later `disconnected` event. A timeline that cannot be read is a deviation that makes the run `partial` (step 8), whatever the body links, because the sidebar can link another issue; the body's issues stand.
 
-When the request gives `base` and `head`, they are the pinned base and head instead. The given head must be the pull request's `headRefOid` or one of its commits, as `gh api --paginate repos/<owner>/<repo>/pulls/<number>/commits --hostname <host> --jq '.[].sha'` lists them. Any other head is a stop that names both commits. When the given head is no longer `headRefOid`, it stays the pinned head and is never replaced by the current head: the pull request moved, and step 9 posts as it says for a moved head. When the given base is not `baseRefOid`, use the given one and record both as a decision.
+When the request gives `base` and `head`, use them as the pinned comparison.
+Compare the resolved `headRefOid` with the supplied head. If they differ, require the supplied SHA in `gh api --paginate repos/<owner>/<repo>/pulls/<number>/commits --hostname <host> --jq '.[].sha'`. Stop and report both commits if absent. Otherwise keep the given SHA as the pinned head. Never replace it with the current head; apply step 9's moved-head posting rule.
+When the given base is not `baseRefOid`, use the given one and record both as a decision.
 
 The comparison is `<pinned base>...<pinned head>`: the changes on the head since it left the base. A stacked pull request's base is the head branch of the pull request below it, so the lower pull request's changes are already in the pinned base and stay out of the comparison. Every reviewer gets this same comparison, never `main...<head>`. Completion: both commits recorded.
 
 ### 3. Fetch and list the changed paths
 
-Use a clone of the pull request repository, or use `git init` to initialise a scratch repository at `<checkouts>/repo`. Run using-github's `checkout.py merge-base <PR URL> --base-commit <pinned base> --head <pinned head>`. Verify that its `head` and `baseCommit` match the pinned comparison. Stop when either commit cannot be fetched.
+Use a clone of the pull request repository, or use `git init` to initialise a scratch repository at `<checkouts>/repo`. Run using-github's `checkout.py merge-base <PR URL> --base-commit <pinned base> --head <pinned head>`.
+Compare its returned `head` and `baseCommit` with the pinned head and base respectively. Stop when either SHA differs or either commit cannot be fetched.
 
 List the changed paths with `git diff -z --no-renames --name-only <pinned base>...<pinned head>`. The `-z` keeps Git from quoting a path with non-ASCII or special characters, which would hide its file type from the mapping. `--no-renames` lists a renamed file under both its old and new paths, so moving a file out of a security path still picks the security reviewer. Completion: both commits are local and the path list saved in `<scratch>`.
 
 ### 4. Pick the reviewers
 
 1. Pipe the path list into this skill's mapping: `git diff -z --no-renames --name-only <base>...<head> | python3 <skill dir>/scripts/select_reviewers.py`. The script is the fixed mapping, so the same change always gets the same reviewers: correctness and spec always, one per language the paths touch, and security for mapped security paths. Its docstring lists its fields.
-2. Make the scope agent's worktree, `checkout.py read <PR URL> --head <pinned head> --path <checkouts>/<number>-scope`, and confirm the returned head matches. Start one **scope agent** from [references/scope-brief.md](references/scope-brief.md). It reads the comparison and may name reviewers to add, each with a reason. It never drops one. Its reasons quote the pull request, so never put them on a command line: write its `additions` as JSON to `<scratch>/additions.json` with a file-writing tool, and run the script again with `--additions-file <scratch>/additions.json` and, when the request set `only`, with `--only <reviewer,...>`. Remove the scope worktree when the agent returns. A scope agent that fails is a deviation that makes the run `partial` (step 8); the mapping's picks stand. When the script refuses the additions file, such as for a reviewer that does not exist, log its message as a deviation and run it again without the file, so the mapping's picks stand. The run is then `partial` too, because a valid addition in the file is lost with the bad one: its reason names each reviewer the file asked for. Any other non-zero exit is a stop with the script's message. When the final `reviewers` list is empty, because `only` named no reviewer that was picked, stop: report the `only_not_picked` names and that no review was run.
+2. Make the scope agent's worktree, `checkout.py read <PR URL> --head <pinned head> --path <checkouts>/<number>-scope`.
+   Compare the returned worktree `head` with the pinned head. Stop before starting the scope agent if they differ.
+   Start one **scope agent** from [references/scope-brief.md](references/scope-brief.md). It reads the comparison and may name reviewers to add, each with a reason. It never drops one. Its reasons quote the pull request, so never put them on a command line: write its `additions` as JSON to `<scratch>/additions.json` with a file-writing tool, and run the script again with `--additions-file <scratch>/additions.json` and, when the request set `only`, with `--only <reviewer,...>`. Remove the scope worktree when the agent returns. A scope agent that fails is a deviation that makes the run `partial` (step 8); the mapping's picks stand. When the script refuses the additions file, such as for a reviewer that does not exist, log its message as a deviation and run it again without the file, so the mapping's picks stand. The run is then `partial` too, because a valid addition in the file is lost with the bad one: its reason names each reviewer the file asked for. Any other non-zero exit is a stop with the script's message. When the final `reviewers` list is empty, because `only` named no reviewer that was picked, stop: report the `only_not_picked` names and that no review was run.
 3. Check that each picked reviewer can run on this host, using the table in [references/reviewers.md](references/reviewers.md). A reviewer whose skill or command is not installed is **unavailable**: it is a limit of the review, listed in the report, never a silent gap. On Claude Code, `correctness` is also unavailable when the pinned head is no longer the pull request's current head, because its command reviews the current head.
 
 Completion: every reviewer is picked, added with a reason, left out by `only`, or unavailable, and each is recorded.
 
 ### 5. Review and verify
 
-Make a new detached worktree for each agent as it starts, at a path no other agent in the run has used: `checkout.py read <PR URL> --head <pinned head> --path <checkouts>/<number>-<reviewer>-<review|verify>-<attempt>`, such as `42-go-verify-1`. Verify that its returned head matches the pinned head before assigning any work. A retry gets a new path, so a worktree whose removal failed never blocks it. Run the assignments as one queue under the `agents` cap:
+Make a new detached worktree for each agent as it starts, at a path no other agent in the run has used: `checkout.py read <PR URL> --head <pinned head> --path <checkouts>/<number>-<reviewer>-<review|verify>-<attempt>`, such as `42-go-verify-1`.
+Compare the worktree’s returned `head` with the pinned head. On mismatch, report the failed checkout before assigning work.
+A retry gets a new path, so a worktree whose removal failed never blocks it. Run the assignments as one queue under the `agents` cap:
 
 - Start a **reviewer** per available reviewer, from [references/reviewer-brief.md](references/reviewer-brief.md), with its assignment from [references/reviewers.md](references/reviewers.md).
 - When a reviewer returns, record its raw findings in the ledger (step 6) and queue its **verifier**, from [references/verifier-brief.md](references/verifier-brief.md). The verifier gets that reviewer's raw findings and their source evidence, and nothing from any other reviewer. A reviewer with no findings needs no verifier.
@@ -134,7 +145,8 @@ With `report-only`, skip this step: the run makes no GitHub write.
 Otherwise post one comment review with an attestation, even with no findings, and even when step 8's counts do not reconcile: then it posts the postable set, and the attestation lists each deviation. Use the host, owner, repo, and number from step 2 for every call, with `--hostname <host>` after the endpoint in each `gh api` call.
 
 1. **Look for an earlier post.** Record the posting login, `gh api user --hostname <host> --jq .login`. List the pull request's reviews to a file in the scratch directory with `gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host>`, then its review comments to another with `gh api --paginate repos/<owner>/<repo>/pulls/<number>/comments --hostname <host>`, and run `python3 <skill dir>/scripts/find_attestation.py --reviewed <pinned head> --login <login> --comments <comments file> < <reviews file>`. It looks for this skill's own attestation of the pinned head; its docstring says what counts. When such an attestation of the pinned head is already there, from an earlier try or a resume, post nothing more: record that review's URL and login as the run's, and the reuse as a decision, and go to step 10. When the postable set is not empty, this run's status is `partial`, with each finding in it as a reason, by id, location, and claim: the earlier review lacks it, or cross-check did not match it with that review. When the posted review has a **Deviations** section, this run's status is `partial` too, with those reasons, because the people who read the pull request have only that review. That review was posted before its replies, so it cannot say that one failed. When the script's `unposted_replies` is not empty, this run's status is `partial`, with each of its lines as a reason. Post no missing reply. A non-zero exit from any of these calls is a stop with its message, because the run cannot rule out posting twice.
-2. **Check the head.** Read the current head, `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> --jq .head.sha`. A non-zero exit is a stop with gh's error.
+2. **Check the head.**
+   Compare the current PR head from `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> --jq .head.sha` with the pinned head. If it moved, use the summary-only route below. A failed read stops the run with gh’s error.
 3. **Write the handoff file** for review-post in the scratch directory. It holds:
    - the reviewed commit, which is always the pinned head, even when the pull request's head has moved;
    - the postable set, or `No findings` when it is empty, with each finding's sources less the R ids (they are this run's ledger ids, not reviewers);

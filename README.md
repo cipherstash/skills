@@ -59,8 +59,7 @@ You can also describe your task in your own words. Both agents can select a matc
 | --- | --- |
 | File a GitHub issue after checking for duplicates | [`filing-github-issues`](plugins/company-skills/skills/filing-github-issues/SKILL.md) |
 | Link issues, branches, and pull requests | [`linking-github-issues`](plugins/company-skills/skills/linking-github-issues/SKILL.md) |
-| Create a branch, sign commits, and open a draft pull request | [`authoring-pull-requests`](plugins/company-skills/skills/authoring-pull-requests/SKILL.md) |
-| Build or update a stack of pull requests that depend on each other | [`stacking-pull-requests`](plugins/company-skills/skills/stacking-pull-requests/SKILL.md) |
+| Open or update a draft pull request, build a stack, or sync its branches | [`authoring-pull-requests`](plugins/company-skills/skills/authoring-pull-requests/SKILL.md) |
 | Review a pull request with independent reviewers and verifiers, in Codex or Claude Code | Type `/company-skills:review-pr 42` in Claude Code or `$review-pr 42` in Codex, adding `report-only` to post nothing, to run [`review-pr`](plugins/company-skills/skills/review-pr/SKILL.md) |
 | Check which review comments still apply to the latest commit | [`review-audit`](plugins/company-skills/skills/review-audit/SKILL.md) |
 | Compare new findings with feedback already on the pull request | [`review-cross-check`](plugins/company-skills/skills/review-cross-check/SKILL.md) |
@@ -98,7 +97,7 @@ These commands can push commits and update pull requests. Replace the example nu
 | `review-fix` | Verify findings and fix confirmed defects, ending with the fixes in the working tree and the checks passing; run `authoring-pull-requests` to commit and push them | Explicit or automatic |
 | `golang-review` | Review a Go change against a ten-area checklist, from error handling and concurrency to security, dependencies and breaking changes, ending in a verdict. It runs none of the change's code. `go vet`, `gofmt`, `go mod tidy -diff` and an exported-API comparison give it context | Explicit or automatic |
 | `filing-github-issues` | File well-structured GitHub issues on CipherStash repos; stops at a draft only when you ask for one, and stops on a matching open or closed issue instead of filing a duplicate | Explicit or automatic |
-| `authoring-pull-requests` | Branch, commit, and open draft pull requests with a consistent structure; opens ready only when you ask, and stops, pushing nothing, when signing fails or a range to re-sign holds someone else's commits | Explicit or automatic |
+| `authoring-pull-requests` | Publish signed commits to a draft PR or build and maintain a stack. The skill opens ready only when you ask and stops before pushing when signing fails or a range to re-sign holds someone else's commits | Use `/company-skills:authoring-pull-requests` in Claude Code or `$authoring-pull-requests` in Codex, or ask to publish a PR or sync a stack |
 | `plain-language` | Write, rewrite, and review prose in plain language (ISO 24495 and GOV.UK), with a bundled checker; stops when the text is missing, and takes the conservative reader when the reader is unclear | Explicit or automatic |
 | `implement-tickets` | Build a `ready-for-agent` ticket or a spec's approved sub-issues into one GitHub stack of draft PRs, review each one, work its feedback through with `review-fix-loop`, and write a run report | Pass an issue number or URL in Claude Code or Codex, or ask to implement the issue |
 | `review-fix-loop` | Work one PR's review feedback through in rounds. From the first audit, resolve eligible threads before fixing confirmed findings within `severity` and `scope` (every severity about the change by default) and failing CI. Push and check CI and any due review. Publish a run report and one summary comment on the PR, updated on each run and marked `complete` or `partial` | Type `/company-skills:review-fix-loop <PR number>` in Claude Code or `$review-fix-loop <PR number>` in Codex, or ask to keep working a PR's feedback until it is clean |
@@ -115,7 +114,7 @@ These commands can push commits and update pull requests. Replace the example nu
 
 `rust-review` also runs none of the change’s code. It uses CI results from the reviewed commit as evidence for findings. It needs Git for local reviews and Python 3.9 or later and authenticated `gh` for pull requests. Its optional context tools are rustfmt from the stable Rust toolchain, cargo-deny, cargo-shear, and semgrep. It uses cargo-deny’s RustSec advisory database and semgrep’s `p/rust` ruleset only when the request allows network access. It reviews by reading when it cannot use those tools.
 
-`stacking-pull-requests` uses Git and authenticated `gh` for GitHub's REST endpoints. It needs Git 2.38 or later to rebase. A person merges a verified stack from its top pull request.
+A request to publish fixes to one PR updates its head branch. Ask to sync the stack to rebase dependent branches. Stack operations use authenticated `gh` and need Git 2.38 or later to rebase. A person merges a verified stack from its top pull request.
 
 `linking-github-issues` uses authenticated `gh` for closing lines, blocked-by links, and sub-issues. When a link needs the GitHub web page, it lists the link and the control a person can use.
 
@@ -224,6 +223,7 @@ In Claude routine prompts, request `company-skills:rust-practices` by its full n
 
 | Old name | New name | Notes |
 | --- | --- | --- |
+| `stacking-pull-requests` | `authoring-pull-requests` | Select the old name explicitly for stack requests. The first release after the combined skill ships removes the alias |
 | `address-code-review` | `review-fix` | Same task |
 | `audit-pr-feedback` | `review-audit` | Same task |
 | `cross-check-review-findings` | `review-cross-check` | Produces a report. Run `review-post` to publish the findings |

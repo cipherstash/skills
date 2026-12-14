@@ -1,6 +1,8 @@
+<!-- Generated from templates/skills/authoring-pull-requests/references/rest.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Build a stack over GitHub's REST API
 
-Use these REST commands with the repository and host resolved in step 1 of SKILL.md. See [GitHub's REST page on stacks](https://docs.github.com/en/rest/pulls/stacks).
+Use these REST commands with the repository and host resolved in step 1 of stack.md. See [GitHub's REST page on stacks](https://docs.github.com/en/rest/pulls/stacks).
 
 ## Contents
 
@@ -18,19 +20,19 @@ Use these REST commands with the repository and host resolved in step 1 of SKILL
 - There is no local record of the stack. Use `git` for the branches, and `gh api` for the pull requests and the stack.
 - A change lower down moves up by rebase, as GitHub's [page on managing stacked pull requests](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/managing-stacked-pull-requests) describes. GitHub needs a linear history between the branches of a stack, so never merge one stack branch into another.
 - The rebase uses `git rebase --update-refs`, which needs Git 2.38 or later. Run `git version`. On an older Git, stop before any rebase, and report the version.
-- Git signs the commits a rebase writes only when `commit.gpgsign` is `true`. Step 1 of SKILL.md checks that setting, and stops before any rebase when it is not `true`.
-- `git rebase --update-refs` does not move a branch that is checked out in another worktree. Before any rebase, run `git worktree list`. If another worktree has a branch of this stack checked out, detach it when it is yours, and stop when it is someone else's, as [Worktrees that are yours](../SKILL.md#worktrees-that-are-yours) in SKILL.md says.
+- Git signs the commits a rebase writes only when `commit.gpgsign` is `true`. Step 1 of stack.md checks that setting, and stops before any rebase when it is not `true`.
+- `git rebase --update-refs` does not move a branch that is checked out in another worktree. Before any rebase, run `git worktree list`. If another worktree has a branch of this stack checked out, detach it when it is yours, and stop when it is someone else's, as [Worktrees that are yours](stack.md#worktrees-that-are-yours) in stack.md says.
 - If a rebase conflicts, run `git rebase --abort` and stop. The abort puts the branches of that rebase back as they were. Never resolve the conflict yourself. Push nothing, and report the branch, the commits, and the files that conflict.
 - Push every branch you changed in one call, with a lease on each, as [Push rebased branches](#push-rebased-branches) says. Never write a bare `--force`.
-- After the bottom pull request merges, GitHub rebases the rest of the stack itself. [Keep GitHub's commits](../SKILL.md#keep-githubs-commits) in SKILL.md says how to move the local branches onto GitHub's commits.
-- Before each push, run the signature check in step 2 of SKILL.md.
-- `gh` fills in `{owner}` and `{repo}` from `GH_REPO`. On every call, pass `--hostname "$origin_host"` after the endpoint using the host from step 1 of SKILL.md.
+- After the bottom pull request merges, GitHub rebases the rest of the stack itself. [Keep GitHub's commits](stack.md#keep-githubs-commits) in stack.md says how to move the local branches onto GitHub's commits.
+- Before each push, run the signature check in step 2 of stack.md.
+- `gh` fills in `{owner}` and `{repo}` from `GH_REPO`. On every call, pass `--hostname "$origin_host"` after the endpoint using the host from step 1 of stack.md.
 
 ## Create a stack
 
 When the pull requests already exist, skip items 1 and 2 and start at item 3.
 
-1. Record the new branches’ absence as [step 2](../SKILL.md#2-check-before-every-rebase-or-push) says. Create the first one from `origin/<base>` with `git switch --no-track -c <first branch> origin/<base>`, and each branch above it from the branch below. Commit each part of the change on its own branch, then push them together with an empty lease per branch as [Push rebased branches](#push-rebased-branches) says.
+1. Record the new branches’ absence as [step 2](stack.md#2-check-before-every-rebase-or-push) says. Create the first one from `origin/<base>` with `git switch --no-track -c <first branch> origin/<base>`, and each branch above it from the branch below. Commit each part of the change on its own branch, then push them together with an empty lease per branch as [Push rebased branches](#push-rebased-branches) says.
 2. Open each pull request as a draft, from the bottom up. Follow authoring-pull-requests for its title, body, and permission-matching command form:
 
    ```bash
@@ -49,7 +51,7 @@ When the pull requests already exist, skip items 1 and 2 and start at item 3.
    When the pull requests already exist, the trunk is the bottom one's current base, not the default branch. If the request names a trunk and it differs from that base, stop before any change, and report both branches.
 4. Line up the bases. Each pull request's base must be the head branch of the pull request below it, and the bottom one's base must be the trunk. GitHub refuses to change the base of a pull request that is in a stack, so set every base before you create the stack.
 
-   First check every pair, from the bottom up, before you change anything: run `git merge-base --is-ancestor origin/<branch below> origin/<branch>`. Exit 0 means the branch holds every commit of the branch below, and exit 1 means it needs a rebase. Any other exit is a stop. If any pair needs a rebase and `commit.gpgsign` is not `true`, stop before any change, as step 1 of SKILL.md says.
+   First check every pair, from the bottom up, before you change anything: run `git merge-base --is-ancestor origin/<branch below> origin/<branch>`. Exit 0 means the branch holds every commit of the branch below, and exit 1 means it needs a rebase. Any other exit is a stop. If any pair needs a rebase and `commit.gpgsign` is not `true`, stop before any change, as step 1 of stack.md says.
 
    If any pair needs a rebase, rebase before you change any base:
 
@@ -114,7 +116,7 @@ Run the second command for every pull request, and report what it prints.
 
 Use these steps for a fix on any branch of the stack, and when the trunk moves.
 
-1. Prepare local branches and record their original tips as [step 2](../SKILL.md#2-check-before-every-rebase-or-push) says. Stop on a local or fetched tip that differs from its lease.
+1. Prepare local branches, record their original tips, and verify the leases as [step 2](stack.md#2-check-before-every-rebase-or-push) requires.
 2. Commit the fix on the branch it belongs in, as a new commit. Do not amend or squash a commit that is already on GitHub, so reviewers can see the fix on its own.
 3. Rebase from the top branch. `--update-refs` moves every branch between it and the fixed branch too:
 
@@ -134,9 +136,7 @@ No base changes, so the stack on GitHub stays as it was. GitHub's [reference on 
 
 After checking the outgoing signatures and branch pairs, push the recorded branches together:
 
-```bash
-python3 "<skill dir>/../using-github/scripts/guard_push.py" push-stack "<lease file>"
-```
+Publish with `python3 "<skill dir>/../using-github/scripts/guard_push.py" push-stack '<lease file>'`. Use the verified tips it returns. On refusal, stop and compare the recorded and current remote tips.
 
 The command uses one atomic push to origin with each branch's original lease, including absence for a new branch. It reads back the remote tips on success. On failure, stop and report the diagnostic and observed tips. Keep a refused lease in the report alongside the remote changes.
 
@@ -161,4 +161,4 @@ Follow [Restructure a stack](restructuring.md) for a reorder, rename, or removal
 
 ## Merge
 
-Report the top pull request's URL and where to press **Merge**, as step 9 of SKILL.md says. Read the stack back after a merge and check each pull request's state, since a required check can fail partway or a merge queue can split the group.
+Report the top pull request's URL and where to press **Merge**, as step 9 of stack.md says. Read the stack back after a merge and check each pull request's state, since a required check can fail partway or a merge queue can split the group.

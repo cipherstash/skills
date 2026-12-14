@@ -1,11 +1,17 @@
 ---
 name: linking-github-issues
-description: Makes and verifies the links GitHub's REST API supports between issues and pull requests. Use for closing links, blocked-by links, sub-issues and their order, duplicates, relates-to links, and linked branches. When REST cannot store a requested link, report where a person can make it. Use filing-github-issues to file an issue and stacking-pull-requests for a stack.
+description: Makes and verifies the links GitHub's REST API supports between issues and pull requests. Use for closing links, blocked-by links, sub-issues and their order, duplicates, relates-to links, and linked branches. When REST cannot store a requested link, report where a person can make it. Use filing-github-issues to file an issue and authoring-pull-requests for a stack.
 ---
+
+<!-- Generated from templates/skills/linking-github-issues/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
 
 # linking-github-issues
 
-Load the using-github skill for its GitHub rules. Take each issue or pull request's repository from its URL or, for a bare number, from the clone's `origin`. Report a missing repository or link type and stop. Name each requested link, whether it was made, and the result of its read-back. When the link needs a person, name the issue or pull request URL and the relevant control.
+Use the host and repository from each issue or PR URL independently. For a bare number without an explicit repository:
+
+From the target clone, run `python3 "<skill dir>/../using-github/scripts/checkout.py" origin`. Use the returned `host`, `owner` and `name` for that clone.
+
+Report a missing repository or link type and stop. Name each requested link, whether it was made, and the result of its read-back. When the link needs a person, name the issue or pull request URL and the relevant control.
 
 ## Pull requests that close issues
 
@@ -34,6 +40,6 @@ Write the matching plain REST command. For example, `gh api --method POST repos/
 - **Relates to:** point to the issue sidebar's relationships controls.
 - **Duplicate:** the target of a duplicate closure needs the duplicate control on the issue's page. Report the intended target and that marking it duplicate closes the issue. Make a standalone closure only when the request authorises one separately from the link.
 - **Linked branch:** point to **Development** on the issue page to create, link or unlink the branch. Report which branch operation was requested.
-- **Pull request dependency:** two dependent pull requests can form a GitHub stack with stacking-pull-requests. A comment can record a dependency when asked.
+- **Pull request dependency:** two dependent pull requests can form a GitHub stack with authoring-pull-requests. A comment can record a dependency when asked.
 
 For a request with several links, make and verify those supported by REST and list each remaining link with its GitHub location. If a call is refused, stop under using-github's failure rules.

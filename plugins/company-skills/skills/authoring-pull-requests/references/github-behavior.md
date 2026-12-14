@@ -53,7 +53,7 @@ The changelog of 6 October 2026 says this replaced one merge commit for the whol
 A run two days later found the old behaviour. A group merge in `cipherstash/stack` on 8 October 2026 made one merge commit, `6f388478c`, for four pull requests, and its title named only the top pull request, #1110.
 No run since has checked which behaviour holds now.
 To be sure of one merge commit for each pull request, merge them one at a time from the bottom.
-This does not apply to a spec's stack, which merges only from the top, as SKILL.md's [What a stack is](../SKILL.md#what-a-stack-is) says.
+This does not apply to a spec's stack, which merges only from the top, as stack.md's [What a stack is](stack.md#what-a-stack-is) says.
 
 GitHub's pages disagree on whether a group merge is all or nothing.
 The troubleshooting page says that a failure stops the merge at that pull request, and the pull requests below it that merged stay merged.
@@ -83,7 +83,7 @@ Nobody had checked these in a run when this skill was written:
 
 - `github.base_ref` is not named on GitHub's page on CI for stacks. It probably matches `github.event.pull_request.base.ref`, the pull request's own base, but no run has checked it.
 - Does GitHub's API accept auto-merge for a stacked pull request yet? On 1 December 2026 it still refused it for a stacked pull request in `cipherstash/skills`, with "Auto-merge is not supported for stacked pull requests". The changelog of 6 October 2026 said the feature was rolling out.
-- Does the **Rebase stack** button sign its commits? The pages disagree. The reference page says the rebase generates signed commits, and the merging page and the changelog of 6 October 2026 say GitHub creates signed replacement commits. The page on managing stacks says commits from a server-side rebase are not signed. Either way, GitHub's commits never carry the user's signature, so the boundaries in SKILL.md still rule out the button.
+- Does the **Rebase stack** button sign its commits? The pages disagree. The reference page says the rebase generates signed commits, and the merging page and the changelog of 6 October 2026 say GitHub creates signed replacement commits. The page on managing stacks says commits from a server-side rebase are not signed. Either way, GitHub's commits never carry the user's signature, so the boundaries in stack.md still rule out the button.
 - When a merge from higher up lands several pull requests at once, do the `Closes` lines of the pull requests above the bottom close their issues?
 - How does the ruleset setting `require_extra_approval_for_unattributed_changes` treat the rebase that GitHub runs after a merge?
 

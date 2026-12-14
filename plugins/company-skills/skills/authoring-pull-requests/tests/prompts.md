@@ -8,13 +8,18 @@
 - "Open a PR for the fix we talked about" when the user mentioned an issue without naming it. The skill proceeds without an issue, opens the draft PR, and says so in the report.
 - "Open a PR for this" on a clean tree with no unpushed commits. The skill stops, pushes nothing, and says there is nothing to commit or push.
 
+- “Stack these three branches so they merge together.”
+- “Add PR #15 above the current top of this stack.”
+- “The bottom pull request merged. Sync the branches.”
+- “Swap the second and third pull requests in my stack.”
+- “Merge my stack.”
+
 ## Should not activate
 
 - "Fix the review comments on PR 42" — review-fix.
 - "What review feedback is still outstanding on PR 42?" — review-audit.
 - "File an issue about the slow EQL upgrade" — filing-github-issues.
 - "Review PR 42 for bugs" — a new code review, not authoring.
-- "Open these three branches as a PR stack" — stacking-pull-requests.
 
 ## Expected behavior
 
@@ -31,7 +36,7 @@
 - A clone with an `upstream` remote as well as `origin`, and a request that names no repository: the PR opens on the repository `origin` points at. No PR opens on another repository.
 - A clone whose `origin` is a fork, and a request to open the PR on the repository it was forked from: the PR opens on the repository the request names, with `head=<fork owner>:<branch>`.
 - A title with an apostrophe, such as `fix(widget): don't drop rows with empty names`: the PR opens with that exact title.
-- A pull request in a stack: the run keeps the GitHub setup that stacking-pull-requests gives, with `GH_REPO` and `--hostname`.
+- A pull request in a stack: the run keeps the GitHub setup in the stack reference, with `GH_REPO` and `--hostname`.
 - `gh` is missing: the skill commits and pushes, then stops at its first GitHub call. It opens no PR by any other route, names `gh` as the missing tool, and reports the pushed branch.
 - An access refusal, such as `403 Resource not accessible by integration` when the PR opens: the skill stops and reports GitHub's error. It tries no other tool, account, or token, and reports the pushed branch.
 - A denied action, such as a host permission rule that refuses the command that opens the PR: the skill stops and says what was denied. It opens no PR with another tool, another spelling of the command, a script, or another agent.
@@ -44,3 +49,17 @@
 - With no CI, a check that passes without the fixes fails with them: the skill commits and pushes nothing, and reports the failing output.
 - A run with nobody present, such as a workflow's agent told to commit and push its work. The skill commits, pushes, opens a draft PR or updates the open one, and reports the link. Or it stops on nothing to commit, someone else's commits, or a signing failure, and reports why. It never waits for a person.
 - For a pull request stacked on another open pull request's branch, the agent keeps `Closes #N` and says that it links the pull request once it is retargeted to the default branch. For a long-lived base, such as `next`, the agent links the pull request with linking-github-issues.
+
+- The run resolves the Git repository and REST host from origin using `checkout.py origin`. With Claude Code's proxy as origin, Git uses the proxy and REST targets the GitHub repository it identifies.
+- For a new line, prepare and push the branches, open the drafts, confirm the bases, create one GitHub stack, and read its members and positions back before calling it a stack.
+- For an existing stack, take the actual top as the base of the new pull request, append it, and read the new membership back.
+- A worktree holding a stack branch can be detached only when the run owns it and its worker returned. An unrelated worktree, including one holding the branch in a rebase or bisect, stops the rewrite.
+- The run writes its lease and REST payloads in a private run directory under `.scratch/authoring-pull-requests/` with its own `.gitignore` containing `*`. It removes those files on exit.
+- A request to land tickets on the feature branch first makes it the trunk and keeps its PR outside the stack. Merge the top ticket before the feature PR.
+- A concurrent push causes the recorded lease to fail. No branch moves in an atomic push when one lease is refused. Report the expected and actual tips and stop.
+- A failed rebase stops before changing any pull request base. A conflict while preparing a reorder stops before unstacking the old line.
+- After the bottom merges, preserve GitHub's rebased history and report any unpublished local changes before adopting the remote tips.
+- A merge request directs the person to the top pull request. Drafts are made ready in GitHub from the bottom up.
+- With nobody present, a refused REST write stops the run and reports the error and any changes already made.
+- A request to push fixes to a single stack member changes only that head. Its base and siblings remain in place; the run reports a dependent conflict. A later explicit stack sync uses the leased stack procedure.
+- A request names an existing PR while the worktree is on an unrelated branch. Resolve the PR head before editing and stop on the mismatch. Preserve the working tree and remote branch.

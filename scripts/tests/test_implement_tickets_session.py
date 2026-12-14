@@ -129,7 +129,7 @@ class InSessionTest(Phrases):
 
     def test_resume_ties_evidence_to_the_current_head(self):
         text = section(self.REF, "Resuming")
-        self.assert_phrases(text, "counts only when its recorded head is the PR's head now",
+        self.assert_phrases(text, "with the head recorded for that step",
                             "continued, never rebuilt or opened again",
                             "check GitHub for this run's posted review of the current head first",
                             "If no such review is there, run `review-pr` on the current head")
@@ -164,7 +164,7 @@ class BriefsTest(Phrases):
 
     def test_the_plan_reads_github_over_rest_and_looks_for_an_existing_stack(self):
         self.assert_phrases(self.brief("Plan"), "change nothing", "/dependencies/blocked_by", "/sub_issues", "`unknown`",
-                            "`checkout.py origin`", "confirms that the complete list is empty", "cannot be read completely", "Return every ticket in scope, including closed")
+                            'checkout.py" origin', "confirms that the complete list is empty", "cannot be read completely", "Return every ticket in scope, including closed")
 
     def test_the_feature_pr_preserves_what_is_there(self):
         self.assert_phrases(self.brief("Feature PR"), "git commit --allow-empty", "as a draft", "continue_branch.py <default branch> <feature branch>",
@@ -179,6 +179,19 @@ class BriefsTest(Phrases):
     def test_the_pull_request_step_reuses_its_own_and_never_a_forks(self):
         self.assert_phrases(self.brief("Pull request"), "pulls?state=open&head=<owner>:<branch>", "branch is in a fork",
                             "never re-signed by rebase", "`Closes #<n>`", "Make no other linking call", "Keep it a draft")
+
+    def test_each_publisher_has_its_own_commands(self):
+        for phase, branch in (("Feature PR", "<feature branch>"), ("Build", "<branch>")):
+            with self.subTest(phase=phase):
+                brief = self.brief(phase)
+                signature = brief.index('signatures.py" <merge base> HEAD')
+                push = brief.index(f"git push origin HEAD:refs/heads/{branch}")
+                readback = brief.index(f"git ls-remote origin refs/heads/{branch}")
+                self.assertLess(signature, push)
+                self.assertLess(push, readback)
+        stack = self.brief("Stack")
+        self.assertLess(stack.index('guard_push.py" record'), stack.index('rebase --onto'))
+        self.assertLess(stack.index('signatures.py" <prepared parent> <prepared tip>'), stack.index('push-stack'))
 
     def test_the_stack_is_published_whole_or_not_at_all(self):
         stack = self.brief("Stack")

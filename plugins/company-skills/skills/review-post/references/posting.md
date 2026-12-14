@@ -1,10 +1,13 @@
+<!-- Generated from templates/skills/review-post/references/posting.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Posting the review
 
 Read this at the Post step, after the draft is shown. `<host>`, `<owner>`, `<repo>`, `<number>`, and the head come from the Resolve step. Add `--hostname <host>` to every `gh api` call after the endpoint, so a POST still starts `gh api --method POST` and a `permissions.ask` rule matches it. A non-zero exit not covered below stops the run with gh's error shown.
 
 ## 1. Re-check the head
 
-Run `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> --jq .head.sha`. A head that moved since the Resolve step is a stop — the draft covers an older commit. Post nothing, report the reviewed commit and the new head, and name re-verifying the findings there (review-cross-check) as the next step. The same holds for a summary-only attestation the request asked for: its `Head is now` line no longer holds, so stop the same way. Never switch `commit_id` silently.
+Compare the current PR head from `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> --jq .head.sha` with the head recorded at the Resolve step. If the head moved, post nothing. Report the reviewed commit and the new head and name review-cross-check as the next step.
+The same holds for a summary-only attestation the request asked for: its `Head is now` line no longer holds, so stop the same way. Never switch `commit_id` silently.
 
 ## 2. Build the payload
 

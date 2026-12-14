@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/review-pr/references/scope-brief.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Scope brief
 
 Build the scope agent's prompt from this file at step 4. Fill the bracketed fields in **Assignment**, then paste everything from **Assignment** to the end unchanged. The agent sees neither the conversation nor the skill, so this brief is all it knows.
@@ -12,6 +14,8 @@ Build the scope agent's prompt from this file at step 4. Fill the bracketed fiel
 - **Reviewers already picked, with why:** [each picked reviewer and its reason]
 
 ## Task
+
+Compare `git rev-parse --verify HEAD` in the target worktree with the head commit in the assignment. On mismatch or a failed read, stop before reviewing code and report the expected commit and the observed commit or error.
 
 Read the changed files in the comparison with `git diff [pinned base]...[pinned head]` in the worktree. Decide whether the change needs a reviewer that is not picked yet. The reviewers you can add are `correctness`, `spec`, `go`, `typescript`, `python`, `rust`, and `security`.
 

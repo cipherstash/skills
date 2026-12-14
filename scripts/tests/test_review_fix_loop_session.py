@@ -33,7 +33,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         text = self.in_session()
         before = text[:text.index("Each round:")]
         for stop in ("closed or merged", "Name both repositories", "head repository is gone or cannot be read",
-                     "cannot push to its head branch", "`maintainer_can_modify`", "push it there, never to origin"):
+                     "cannot push to its head branch", "`maintainer_can_modify`", "only when its push URL identifies the head repository"):
             with self.subTest(stop=stop):
                 self.assertIn(stop, before)
 

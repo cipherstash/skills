@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/review-cross-check/references/verify-brief.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Verify brief
 
 Build every delegate prompt from this file. Fill the bracketed fields in **Assignment**, then paste everything from **Assignment** to the end unchanged. A delegate sees neither the conversation nor the skill, so this brief is all it knows.
@@ -12,6 +14,8 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 - **Findings, verbatim and in ledger order:** [id, file:line, claim, failure scenario, severity, sources — for each finding]
 
 ## Constraints
+
+Compare `git rev-parse --verify HEAD` in the target worktree with the head commit in the assignment. On mismatch or a failed read, stop before reviewing code and report the expected commit and the observed commit or error.
 
 - Read-only. Edit, stage, commit, and push nothing in the tree; other agents read it concurrently. Reproductions and scratch tests go in a temporary directory outside it.
 - Judge the code at the head commit. A finding may have been written against an earlier commit; locate its code at head by content, not line number.

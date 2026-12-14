@@ -128,7 +128,7 @@ class SharedFilesTest(unittest.TestCase):
         number, _, body = build_step("Stack the pull requests")
         tests_on_hosts, _, _ = build_step("Test on both hosts")
         self.assertGreater(number, tests_on_hosts)
-        for phrase in ("stacking-pull-requests", "feature PR at the bottom", "set every base", "press Merge on the top PR"):
+        for phrase in ("authoring-pull-requests", "feature PR at the bottom", "set every base", "press Merge on the top PR"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, body)
         self.assertNotIn("bump", body.lower())

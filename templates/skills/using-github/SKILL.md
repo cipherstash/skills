@@ -1,0 +1,73 @@
+---
+name: using-github
+description: "Supports other company skills with the one copy of their GitHub rules and scripts: how to reach GitHub, what to do when a call fails, how to check signatures and push, and the scripts that read pull requests, check out their code, resolve threads, and guard force-pushes. Load it only when another skill or the request names it. Not for a request about GitHub itself, such as opening a pull request (authoring-pull-requests), filing an issue (filing-github-issues), reviewing (review-pr), or stacking (authoring-pull-requests)."
+user-invocable: false
+---
+
+# using-github
+
+Use this skill for the calling skill’s GitHub operations. A direct request must name an operation. Run the scripts with Python 3.9+ from the target clone. Use `<skill dir>/scripts/` here and `<calling skill dir>/../using-github/scripts/` in a caller.
+
+## Reach GitHub
+
+- Use authenticated `gh api` over REST. Put `--hostname <host>` after the endpoint. Only the shared review-thread scripts handle thread resolution through other endpoints.
+{% with mode='target', prefix='- ' %}
+{% include "includes/repo-resolution.md" %}
+{% endwith %}
+  Stop on a missing target and report the resolved URL when available.
+- Create or edit PRs, issues and comments with plain commands so host permission rules match the write.
+- Use the first real call to check access. On a missing `gh`, access refusal or denied action, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
+- Retry a temporary read failure once (the scripts already do). After a temporary write failure, read back the result before retrying. On a stop, report completed work and what would let the run resume.
+
+## Scripts
+
+Use `--help` for arguments, output fields and exit status. Report a non-zero exit.
+
+| Script | What it does | Writes to GitHub |
+| --- | --- | --- |
+| `read.py` | Reads a pull request (`pr`), a repository's pull requests (`prs`), review feedback (`feedback`), reviews (`reviews`), comments (`comments`), and check runs (`checks`), to the last page. Needs `gh` 2.48 or later | No |
+| `checkout.py` | Resolves the remote repository (`origin`), finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`) | No |
+| `resolve_threads.py` | Resolves review threads, after checking the pull request's head and any new replies. Needs `gh` 2.48 or later | Yes |
+| `signatures.py` | Checks the outgoing commit range locally | No |
+| `guard_push.py` | Pushes one branch (`push-branch`) or an atomic stack (`push-stack`) with the recorded leases | Yes |
+
+## Worktrees
+
+- Use `checkout.py read` or `change` for PR work. Leave the person’s checkout and pre-existing worktrees alone unless explicitly assigned. If another worktree holds the branch, report its path.
+- Track `created` and `branchCreated`, including resources named in an error. Once finished with a worktree this run created, remove its own temporary files by name and run `checkout.py remove-clean <path>`. Report any remaining files, including ignored files.
+- After removing the worktree, delete a branch this run created only when its published branch contains every local commit:
+
+  ```bash
+  git fetch --quiet --no-tags "<pushRemote>" "refs/heads/<pushBranch>" &&
+    git merge-base --is-ancestor "refs/heads/<branch>" FETCH_HEAD &&
+    git branch -D "<branch>"
+  ```
+
+  On failure, keep the branch and report its name.
+
+## Signatures
+
+{% with scripts='<skill dir>/scripts', base='<base>', head='<head>' %}
+{% include "includes/git-signatures.md" %}
+{% endwith %}
+Sign your own unsigned commits and check again. Stop on another author’s unsigned commit or a signing failure.
+
+## Pushes
+
+{% with remote='<remote>', branch='<branch>' %}
+{% include "includes/git-push.md" %}
+{% endwith %}
+
+For an authorised rewrite, choose the branch to publish and its source. For a fork, pass `--remote <pushRemote> --source <local branch>` to both guard commands.
+
+{% with scripts='<skill dir>/scripts', operation='record', arguments='<branch> > "<lease file>"' %}
+{% include "includes/git-lease.md" %}
+{% endwith %}
+
+After the rewrite, verify the signatures.
+
+{% with scripts='<skill dir>/scripts', operation='push-branch', arguments='"<lease file>"' %}
+{% include "includes/git-lease.md" %}
+{% endwith %}
+
+For a stack, follow the atomic publication procedure in authoring-pull-requests.

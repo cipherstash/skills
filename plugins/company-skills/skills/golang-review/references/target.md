@@ -28,9 +28,13 @@ Load the using-github skill for its rules. Its shared scripts are in `<skill dir
 
 ## Pull request
 
-1. Run `read.py pr <PR>`. Record the URL, base branch and head commit.
-2. In a clone, run `checkout.py merge-base <PR>` and `checkout.py read <PR> --path <scratch worktree>`. Stop if either head differs from the recorded head. Record the default tip for the check suite with `checkout.py default-branch` when the base repository is origin. Otherwise read the base repository's `.default_branch` over REST and fetch that branch there.
-3. Without a clone, read the diff with `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> -H 'Accept: application/vnd.github.diff'` and the touched files from `repos/<owner>/<repo>/contents/<path>?ref=<head>`. Report unavailable local checks.
+1. A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
+   Record the resolved URL, base branch, base commit and head commit from `read.py pr <PR>`.
+2. In a clone, run `checkout.py merge-base <PR>` and `checkout.py read <PR> --path <scratch worktree>`.
+   Compare the `head` returned by each command with the recorded PR head commit. If either differs, stop before reviewing and report both commits.
+   Record the default tip for the check suite with `checkout.py default-branch` when the base repository is origin. Otherwise read the base repository's `.default_branch` over REST and fetch that branch there.
+3. Without a clone, read the diff with `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> -H 'Accept: application/vnd.github.diff'` and the touched files from `repos/<owner>/<repo>/contents/<path>?ref=<head>`. Read the PR again after fetching the diff.
+   Compare the latest `pr.headRefOid` with the recorded PR head commit. If it moved, discard the diff and report both commits. Also discard the diff if the PR base commit changed. Report unavailable local checks.
 
 ## Branch
 
@@ -72,5 +76,7 @@ Use `git worktree add` for a detached checkout. A `git archive` export is not a 
 1. Record the user's working-tree status. For a PR use [Pull request](#pull-request) and record the script’s `created` result. If it returns an existing worktree, leave it alone and obtain a fresh path before preparing a snapshot or running tools that write files.
 2. For other targets, choose a fresh path outside the repository and run `GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null worktree add --detach <dir>/golang-review-<short head SHA> <head commit>`. Use the same checkout options at the base commit for tools that need a base tree. Record each path this run created and its initial HEAD. Report any files stored as LFS pointers as a limit.
 3. For an uncommitted snapshot, start at `HEAD` and copy the changes in with `git -c diff.noprefix=false diff --no-color --no-ext-diff --no-textconv --binary HEAD | GIT_LFS_SKIP_SMUDGE=1 git -C <worktree> -c core.hooksPath=/dev/null apply --binary`. Check both commands succeeded. Copy untracked paths from `git ls-files --others --exclude-standard -z` without following symlinks in either tree. Copy a symlink as a symlink (`cp -P`). For a supplied patch, follow [Diff](#diff). If application fails, review by reading alone and report the limit.
-4. On every exit, leave pre-existing worktrees alone. For a path this run created, verify it is still the same detached worktree at its initial HEAD. Remove known run-owned tool output only. Preserve a dirty snapshot or any path whose ownership is uncertain.
+4. On every exit, leave pre-existing worktrees alone. For a path this run created, first confirm it is still the same linked worktree and is detached.
+   Compare `git rev-parse --verify HEAD` in the target worktree with the initial worktree commit recorded at creation. If it differs or ownership is uncertain, keep the worktree intact and report its path.
+   After a match in an owned checkout, remove only known run-owned tool output. Preserve dirty snapshots.
 5. For an owned worktree ready to remove, run `python3 <skill dir>/../using-github/scripts/checkout.py remove-clean <worktree>`. Report each retained path and the reason, including copied snapshot files. Do not run `git worktree prune`. Compare the user's final status with the initial status and report any differences.

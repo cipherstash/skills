@@ -33,7 +33,7 @@ Write the instructions the agent should follow.
 - Write imperative steps with explicit inputs, outputs, decision points, and stopping conditions. Preserve explicit user instructions and authorization boundaries.
 - Keep `SKILL.md` concise—preferably below 500 lines—and move branch-specific detail into focused files under `references/`. Link each reference directly from `SKILL.md`, keep references one level deep, and state when to read each one. Start any reference longer than 100 lines with a table of contents. Use forward-slash relative paths.
 - Add `scripts/` only for deterministic or repeated mechanics. Document inputs, outputs, dependencies, and failure behavior, then execute tests for every changed script.
-- Run a shared GitHub script from its one copy, in the `using-github` skill, by sibling path: `<skill dir>/../using-github/scripts/<script>` (ADR 0027). This exception covers those scripts only. Name any other skill instead of reading its files. Write the path as code, not as a Markdown link. Never copy one of these scripts into another skill. Load `using-github` by name for its rules.
+- Run a shared GitHub script from its one copy, in the `using-github` skill, by sibling path: `<skill dir>/../using-github/scripts/<script>` (ADR 0027). This exception covers those scripts only. Name any other skill instead of reading its files. Write the path as code, not as a Markdown link. Never copy one of these scripts into another skill. Render the Git commands a worker needs into its brief so it can execute them without loading another skill.
 - Put generated-output templates and other copied resources in `assets/`.
 - Add `agents/openai.yaml` only when the skill needs Codex UI metadata, explicit-only invocation, or declared tool dependencies.
 - Never have a skill wait for a person. The next section says what to write instead.
@@ -54,7 +54,7 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 
 An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
 
-In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with `gh api --method POST repos/<owner>/<repo>/pulls`, with the target repository's own name. The filing-github-issues skill files an issue with `gh api --method POST repos/<owner>/<repo>/issues`, so to be asked first add `Bash(gh api --method POST repos/*/issues *)`. The stacking-pull-requests skill opens its pull requests with `gh api --method POST repos/{owner}/{repo}/pulls` and links their stack with a separate REST call.
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with `gh api --method POST repos/<owner>/<repo>/pulls`, with the target repository's own name. The filing-github-issues skill files an issue with `gh api --method POST repos/<owner>/<repo>/issues`, so to be asked first add `Bash(gh api --method POST repos/*/issues *)`. For a stack, authoring-pull-requests opens its pull requests with `gh api --method POST repos/{owner}/{repo}/pulls` and links their stack with a separate REST call.
 
 The shared GitHub scripts live in the `using-github` skill, and each kind of access has its own pattern to match in Claude Code:
 
@@ -283,7 +283,7 @@ The validator checks this repository's packaging contract, skill metadata, size 
 
 ## Generated guides
 
-Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup and worktree instructions. PR authoring and issue filing share how to prepare GitHub writes. The using-github skill owns the Git commands for outgoing signatures, fast-forward pushes and leased rewrites.
+Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup and worktree instructions. PR authoring and issue filing share how to prepare GitHub writes. Shared includes render signature checks, pushes and leases directly into publishing briefs. The scripts live in using-github. Render repository selection with `repo-resolution.md` at the target lookup. Render pinned-head comparisons with `verify-head.md`; supply the expected commit and the action for a mismatch at each call site. The fix loop and fixer render the same assignment and result contract.
 
 - A template's path under `templates/skills/` mirrors its guide's path under `plugins/company-skills/skills/`. Every Markdown file under `templates/skills/` is a template, and renders to that path.
 - Shared text lives in `templates/includes/`. A template pulls it in with `{% include "includes/<name>.md" %}` on a line of its own.
@@ -333,7 +333,7 @@ The link and anchor check runs remark-validate-links at the versions in `package
 
 ```sh
 npm ci
-git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' ':(exclude)templates/includes/github-write.md' ':(exclude)templates/includes/review-target-pr-and-branch.md' ':(exclude)templates/includes/review-target-worktree.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
+git ls-files -z -- '*.md' ':(exclude)templates/skills/' ':(exclude)templates/includes/check-suite-triggers.md' ':(exclude)templates/includes/github-write.md' ':(exclude)templates/includes/git-signatures.md' ':(exclude)templates/includes/git-push.md' ':(exclude)templates/includes/git-lease.md' ':(exclude)templates/includes/review-fix-handoff.md' ':(exclude)templates/includes/repo-resolution.md' ':(exclude)templates/includes/verify-head.md' ':(exclude)templates/includes/review-target-pr-and-branch.md' ':(exclude)templates/includes/review-target-worktree.md' | xargs -0 npx --no-install remark --frail --quiet --no-stdout --use remark-frontmatter --use remark-gfm --use 'remark-validate-links=repository:"none/none"'
 ```
 
 Keep ordinary Markdown and unused includes in the link check. If you add or retire a shared include, update the workflow path list and the command above so only includes used by rendered guides are excluded.

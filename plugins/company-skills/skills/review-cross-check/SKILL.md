@@ -4,6 +4,8 @@ description: Verifies new code review findings (this session's or pasted from pa
 argument-hint: "<PR number or URL> [handoff file path]"
 ---
 
+<!-- Generated from templates/skills/review-cross-check/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # review-cross-check
 
 Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
@@ -30,11 +32,15 @@ This skill writes nothing to the PR; posting is review-post's job.
 
 ## Steps
 
+A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
+
 1. **Ledger.** Merge the new findings into one ledger: an id minted here (N1, N2, …), file:line, claim, failure scenario, severity, sources. Normalise severity to critical/major/minor — P0, blocker, or critical → critical; P1, major, or high → major; P2 and below, minor, nit, or nitpick → minor — keeping the original wording. The same defect reported twice is one entry listing both sources, at the higher severity. Order most-severe first. Completion: every input finding appears in exactly one entry.
 
-2. **Fetch.** Create a private run directory under `.scratch/review-cross-check/` at the working tree root. Put `*` in the run directory’s `.gitignore`. Outside a working tree, use `mktemp -d`. Use this directory as `<scratch>` for the feedback JSON and remove it on exit. Run the using-github skill's script as `python3 <skill dir>/../using-github/scripts/read.py feedback <PR>` and save its JSON to a scratch file — `read.py --help` documents its fields; it needs `gh` authenticated for the PR's host. A bare number means the repository at the current directory's `origin`, so run the script from the person's clone, never from a skill's directory. A non-zero exit stops the run with gh's error shown to the user. Record the head commit, `pr.headRefOid`. Completion: the JSON is saved and the head commit recorded.
+2. **Fetch.** Create a private run directory under `.scratch/review-cross-check/` at the working tree root. Put `*` in the run directory’s `.gitignore`. Outside a working tree, use `mktemp -d`. Use this directory as `<scratch>` for the feedback JSON and remove it on exit. Run the using-github skill's script as `python3 <skill dir>/../using-github/scripts/read.py feedback <PR>` and save its JSON to a scratch file — `read.py --help` documents its fields; it needs `gh` authenticated for the PR's host. A non-zero exit stops the run with gh's error shown to the user. Record the head commit, `pr.headRefOid`. Completion: the JSON is saved and the head commit recorded.
 
-3. **Tree at head.** Run using-github's `checkout.py read <PR> --path <new external worktree>` and compare its `head` with the feedback snapshot. Put the checkout outside the working tree so project tools cannot discover a second copy of the source. Outside a clone, initialise a temporary repository there and use the resolved PR URL. Stop and report both commits when they differ. Follow using-github's worktree cleanup on every exit. Completion: a separate tree at exactly the head commit, and its path recorded.
+3. **Tree at head.** Run using-github's `checkout.py read <PR> --path <new external worktree>`. Put the checkout outside the working tree so project tools cannot discover a second copy of the source. Outside a clone, initialise a temporary repository there and use the resolved PR URL.
+   Compare the checkout’s returned `head` with `pr.headRefOid` in the feedback snapshot. On a mismatch, stop and report both commits.
+   Follow using-github's worktree cleanup on every exit. Completion: a separate tree at exactly the head commit, and its path recorded.
 
 4. **Existing feedback.** Build a second ledger from the JSON: every review thread — resolved ones included, marked resolved — every review body, and every conversation comment, the user's own earlier comments included. Split an item carrying several findings — a bot body listing nitpicks — into one entry each; skip items carrying none — approvals, praise, summaries, bot status. Each entry: an id (E1, E2, …), source URL, author, path:line — `originalLine` once a thread is outdated, with its `diffHunk` — the claim, its fix if one is suggested, the replies that bear on it, resolved or not. The viewer's unsubmitted review is excluded by the script. Existing entries are not verified here; auditing them is review-audit's job. Completion: every item is an entry source or skipped as carrying no finding.
 

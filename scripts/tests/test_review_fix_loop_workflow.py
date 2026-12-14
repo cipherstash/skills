@@ -867,7 +867,7 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
             self.assertIn("You run in your own git worktree", text, label)
             self.assertIn("git branch --show-current", text, label)
             self.assertIn("Never check out `feat/x` itself", text, label)
-            self.assertIn("Do not run `gh pr checkout`", text, label)
+            self.assertIn("Keep the workflow checkout in this worktree", text, label)
             self.assertNotIn("check out the pull request's head branch", text, label)
             self.assertIn("Never change the session's own working directory", text, label)
             self.assertIn("switch this worktree back to the branch it started on", text, label)
@@ -2912,8 +2912,8 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         # review workflow that widens the trust for the one above it.
         r = run({"audit r1": audit("h0")})
         read = prompt(r, "pr")
-        self.assertIn("git merge-base <base.sha> origin/<default branch>", read)
-        self.assertIn("default_branch", read)
+        self.assertIn("checkout.py merge-base --base <default branch> --head <base.sha>", read)
+        self.assertIn("checkout.py default-branch", read)
 
     def test_the_review_workflows_are_read_from_the_base_commit_not_the_head(self):
         trust = prompt(run({"audit r1": audit("h0")}), "trust")

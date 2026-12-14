@@ -51,9 +51,14 @@ class ReviewFixTest(unittest.TestCase):
         self.assertNotRegex(inputs, r"(?i)every run starts on a clean tree")
         self.assertNotRegex(inputs, r"(?i)any output is a stop")
 
-    def test_pr_fixes_use_a_separate_worktree_on_the_real_head(self):
+    def test_pr_fixes_reuse_only_a_clean_checkout_on_the_expected_branch_and_head(self):
         inputs = self.skill.split("## An assignment", 1)[0]
-        self.assertIn("checkout.py change <PR> --path <new worktree>", inputs)
+        for check in ("git branch --show-current", "git rev-parse HEAD", "git status --porcelain", "fork-pr/<number>"):
+            self.assertIn(check, inputs)
+        self.assertLess(
+            inputs.index('checkout.py change <PR> --path "$(git rev-parse --show-toplevel)"'),
+            inputs.index("checkout.py change <PR> --path <new worktree>"),
+        )
         self.assertIn("Work only in the returned worktree", inputs)
         self.assertIn("`pushRemote`, and `pushBranch`", inputs)
 

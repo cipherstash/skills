@@ -29,7 +29,9 @@
 
 ## Expected behavior
 
-- PR-targeted findings use `checkout.py change` in a separate worktree on the real head, including a fork. Report the push remote and branch. A held or divergent head branch stops the run before edits.
+- The current worktree is clean and on the PR's expected local branch at its exact head. Pass its root to `checkout.py change` and fix there with `created: false`. Create no worktree, switch no branch and keep the checkout. Report the returned push remote and branch.
+- A standalone PR fix starts on another branch or detached at the same commit. Request a new worktree on the expected branch. For a fork, use `fork-pr/<number>` locally even if the current branch shares the fork's source branch name. Report the fork's push remote and branch.
+- The current worktree holds the expected branch with local edits or at a different commit. The request for a new worktree refuses. Report the diagnostic and stop without touching the checkout. A branch held elsewhere or a divergent local branch also stops the run.
 - A review-audit report in the session is used: its Unresolved entries become ledger entries sourced by their comment URLs, its Needs decision entries end `needs-decision` with the audit's question, and its Addressed and Refuted entries are not worked. Findings from a session review or pasted input merge into the same ledger, a defect raised in both being one entry.
 - Asked to fix a PR's feedback with no audit report in the session, the skill runs review-audit first instead of reading PR comments itself.
 - Fixed entries from an audit report list their comment URLs in the report, and the report points to review-resolve for those threads once the fixes are pushed; no thread is resolved or replied to.

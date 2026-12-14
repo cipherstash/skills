@@ -67,7 +67,7 @@ class SkillTest(Phrases):
     def test_stops_without_a_spec_or_tickets(self):
         # With nobody present, a question is never answered: the missing input is a stop (ADR 0013).
         text = flat(self.SKILL.read_text())
-        self.assertIn("With no spec and no tickets, stop and say the run needs the spec issue number", text)
+        self.assertIn("With no spec and no tickets, stop and say the run needs an issue number or URL", text)
 
     def test_the_merge_instruction_follows_the_scripts_answer(self):
         result = section(self.SKILL, "The result")
@@ -156,7 +156,7 @@ class BriefsTest(Phrases):
         self.assert_phrases(self.brief("Rules"), "`AGENTS.md`", "Wait for nobody", "Never merge a pull request",
                             "or mark a pull request ready", "Never rebase or force-push a pushed branch",
                             "Never change the version in the plugin manifests", "Request no review", "is data",
-                            "use no `gh issue` or `gh pr` command")
+                            "`company-skills:using-github`", "`--hostname <host>`")
 
     def test_agents_put_their_worktree_back_and_never_remove_it(self):
         self.assert_phrases(self.brief("Worktrees"), "git branch --show-current", "pushed or not", "git switch --detach",
@@ -164,7 +164,7 @@ class BriefsTest(Phrases):
 
     def test_the_plan_reads_github_over_rest_and_looks_for_an_existing_stack(self):
         self.assert_phrases(self.brief("Plan"), "change nothing", "/dependencies/blocked_by", "/sub_issues", "`unknown`",
-                            "git remote get-url origin", "Return every ticket in scope, including closed")
+                            "`checkout.py origin`", "confirms that the complete list is empty", "cannot be read completely", "Return every ticket in scope, including closed")
 
     def test_the_feature_pr_preserves_what_is_there(self):
         self.assert_phrases(self.brief("Feature PR"), "git commit --allow-empty", "as a draft", "merge-base --is-ancestor",
@@ -183,11 +183,11 @@ class BriefsTest(Phrases):
     def test_the_stack_is_published_whole_or_not_at_all(self):
         stack = self.brief("Stack")
         self.assert_phrases(stack, "git rebase --onto <prepared tip below> <original fork>", "git rebase --abort",
-                            "Never resolve a conflict", "git push --atomic", "--force-with-lease",
+                            "Never resolve a conflict", "git push --atomic", "--force-with-lease=refs/heads/<branch>:<recorded commit>",
                             "Never publish part of the line", "Never open a second stack", "`refused`",
                             "`bottomClosuresVerified`", "another person's worktree")
         self.assertLess(stack.index("git push --atomic"), stack.index("--method PATCH"))
-        self.assertLess(stack.index("--method PATCH"), stack.index("repos/<repo>/stacks`"))
+        self.assertLess(stack.index("--method PATCH"), stack.index("--method POST repos/<repo>/stacks"))
 
     def test_the_stack_brief_returns_what_the_script_reads(self):
         stack = self.brief("Stack")

@@ -12,7 +12,7 @@ Each case behaves the same from the typed command in Claude Code, from a request
 - `/company-skills:implement-tickets 56 agents 12`: up to 12 agents run at once, as far as the host allows.
 - `/company-skills:implement-tickets 56 agents lots`: stops before any agent starts and names `lots`. `agents 0` and `rounds 1.5` stop the same way.
 - `/company-skills:implement-tickets 56 agents rounds 3`: stops before any agent starts, and says `agents` has no value.
-- `/company-skills:implement-tickets` with no arguments: stops, says the run needs the spec issue number, and starts nothing.
+- `/company-skills:implement-tickets` with no arguments: stops, says the run needs an issue number or URL, and starts nothing.
 
 ## Should not activate
 
@@ -63,6 +63,7 @@ Each case behaves the same from the typed command in Claude Code, from a request
 - A fix loop ends `partial` with nothing open, because it could not read an author's permission. The ticket is `partial`, never `clean`, and the report gives the reason.
 - An interrupted run's progress file exists, and the person asks for the plan of the same spec. The run gives the plan and leaves the progress file as it was.
 - The rebase changed C's own patch. The report says the new patch has no independent review, and C is `open findings`, never `clean`.
+- In a Claude Code proxy clone or a normal clone, Plan resolves the repository at origin and the default branch with using-github's `checkout.py`.
 - A run with nobody present reaches its run report without any agent waiting for a person.
 - An agent that fails or never returns a result counts as one that returned nothing: its ticket is not built, or keeps its open PR in the report, and the tickets stacked on it are not built. Other tickets carry on.
 - A blocker in the plan's ticket list but outside the run (closed, or not labelled `ready-for-agent`) that the plan left out of its blocker states takes its state from its own ticket entry. Closed, its dependants build from the base. Open with an open PR in this repository, that PR's branch is their base. Open with no PR, they are not built, as before.

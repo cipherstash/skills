@@ -123,6 +123,11 @@ class LayoutTest(Case):
         self.assertFalse(out["featurePr"])
         self.assertEqual((out["bottomTicket"], out["stackSize"]), (2, 2))
 
+    def test_an_issue_that_is_its_own_ticket_is_closed_once(self):
+        # A target with no sub-issues is the ticket, so Plan returns no spec for it.
+        data = self.ok("layout", progress([ticket(424)], plan_extra={"spec": None}, spec=424))
+        self.assertEqual((data["line"], data["featurePr"], data["closes"]), ([424], False, ["Closes #424"]))
+
     def test_base_reuses_a_feature_branch_even_for_one_ticket(self):
         out = self.ok("layout", progress([ticket(2)], base="feat/1-old"))
         self.assertTrue(out["featurePr"])

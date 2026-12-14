@@ -6,6 +6,8 @@ argument-hint: "<PR number or URL> [rounds <n>] [waits <n>] [reviewer <login>] [
 
 # review-fix-loop
 
+Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+
 This session coordinates the rounds. The typed `/company-skills:review-fix-loop` command, a request that selects this skill, and `$review-fix-loop` in Codex all follow these same instructions. `implement-tickets` runs the skill the same way on each pull request it opens.
 
 The repository's [coordination map](https://github.com/cipherstash/skills/blob/main/docs/coordination-map.md) shows which agents the run starts.
@@ -34,10 +36,10 @@ Keywords and their values are in any case. The counts are whole numbers of at le
 
 ## Running the rounds in this session
 
-Before round 1, read `repos/<owner>/<name>/pulls/<number>` with `gh api`, and stop with the reason when:
+Before round 1, read `repos/<owner>/<name>/pulls/<number>` with `gh api`, on the pull request's own host, and stop with the reason when:
 
 - the pull request is closed or merged;
-- the working directory is a clone of neither the pull request's repository nor its head repository. Name both repositories;
+- the working directory, as using-github's `checkout.py origin` resolves it, is a clone of neither the pull request's repository nor its head repository. Name both repositories;
 - its head repository is gone or cannot be read;
 - this account cannot push to its head branch. It can when it has write access to the head repository, or when the pull request comes from a fork and `maintainer_can_modify` is `true`.
 

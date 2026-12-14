@@ -21,8 +21,8 @@ Take the settings from the request or the typed command:
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| a bare number, or “spec 56” | `spec`, the spec's issue number | none |
-| `tickets 12,13` | build these tickets, whatever their labels | the spec's open `ready-for-agent` tickets |
+| an issue number or URL, or “spec 56” | `spec`, the target issue. A URL gives its own repository. A bare number means the repository at the clone's `origin` | none |
+| `tickets 12,13` | build these tickets, whatever their labels | the target's open `ready-for-agent` sub-issues, or the target itself when it has no sub-issues |
 | `plan` | give the plan and stop | off |
 | `base <branch>` | reuse this feature branch and its feature PR | none |
 | `feature-branch off` | no feature PR: the bottom ticket PR carries every `Closes` line | a feature PR for a spec with more than one ticket |
@@ -31,7 +31,7 @@ Take the settings from the request or the typed command:
 
 Settings are in any order, and keywords in any case. Issue numbers, `rounds` and `agents` are whole numbers of at least 1. Check them before anything else. Stop, and name the value, when:
 
-- there is no spec and no ticket: the run needs the spec's issue number;
+- there is no spec and no ticket: the run needs an issue number or URL;
 - a number is not a whole number of at least 1, such as `agents lots`. Never correct it;
 - a keyword has no value, as when another keyword follows it;
 - a word is none of these settings;
@@ -65,7 +65,7 @@ The file sits in the shared git directory, not under `.scratch/`, so a resume fr
 
 Run the script as `python3 <this skill's directory>/scripts/ticket_line.py <command> <progress file>`. On exit 1, stop the run and give its reason. On exit 2, fix the progress file from the step's result and run it again. Save every `decision` it prints in the ledger.
 
-1. **Plan.** Run the [Plan brief](agent-briefs.md#plan) and save its return as `plan`. A request for the plan alone writes the same keys to a new file under `.scratch/implement-tickets/<run>/` instead, with `*` in that directory's `.gitignore`, and removes the directory at the end. It never touches the progress file, which an interrupted run may need. Then run `ticket_line.py layout` and save its output as `layout`. It skips closed and unlabelled tickets, orders the line (blockers first, then ticket number), and refuses a dependency cycle, a clone of another repository, and an existing stack that is unverified or does not match the request. With `plan`, report the line, the layout, each skipped ticket and the checks, and stop. With an empty `line`, build nothing and report why each ticket was skipped.
+1. **Plan.** Run the [Plan brief](agent-briefs.md#plan) and save its return as `plan`. A request for the plan alone writes the same keys to a new file under `.scratch/implement-tickets/<run>/` instead, with `*` in that directory's `.gitignore`, and removes the directory at the end. It never touches the progress file, which an interrupted run may need. Then run `ticket_line.py layout` and save its output as `layout`. It skips closed and unlabelled tickets, orders the line (blockers first, then ticket number), and refuses a dependency cycle, a clone of another repository, and an existing stack that is unverified or does not match the request. Stop before `layout` when Plan could not read the target's sub-issues completely. For a target that is its own ticket, the progress file keeps the target's number in its name. With `plan`, report the line, the layout, each skipped ticket and the checks, and stop. With an empty `line`, build nothing and report why each ticket was skipped.
 2. **Feature PR.** When `featurePr` is true, run the [Feature PR brief](agent-briefs.md#feature-pr) before any build, and save `feature`. If it returns no PR, build nothing and report the phase that failed.
 3. **Build the frontier.** Run `ticket_line.py frontier`. Never use GitHub's blocked-by counts, which drop only when a blocker closes. Start a build for each `ready` ticket, on the `base` it gives, with the [Build brief](agent-briefs.md#build), up to `agents` at once. Save its status as `building`. Record each `notBuilt` ticket with its reason. When a build returns `done` with a pushed `headSha`, run the [Pull request brief](agent-briefs.md#pull-request) on the same base, save the ticket as `open` with the acceptance criteria it has not met, and run `frontier` again. A build that is blocked, failed, or pushed nothing gets no PR. Save it as `not built`, and `frontier` then rules out the tickets that need it.
 4. **Review, check CI, fix.** For each PR, once it opens:

@@ -161,7 +161,7 @@ def layout(data: dict) -> dict:
         "bottomPr": stack["bottomPr"] if members else None,
         "members": members,
         "stackSize": len(members) + len(new) + (1 if feature else 0),
-        "closes": [f"Closes #{n}" for n in ([spec] if spec else []) + line],
+        "closes": [f"Closes #{n}" for n in dict.fromkeys(([spec] if spec else []) + line)],
         "blockers": {str(n): state for n, state in blockers.items()},
         "decisions": decisions,
     }

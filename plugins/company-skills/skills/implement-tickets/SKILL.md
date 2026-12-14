@@ -6,18 +6,22 @@ argument-hint: "<issue number or URL> [plan] [tickets 12,13] [base <branch>] [ro
 
 # implement-tickets
 
+Load `company-skills:using-github` for the GitHub, signature, and worktree rules.
+
 This session coordinates the run. The typed `/company-skills:implement-tickets` command, a request such as “Implement the approved tickets for spec 56”, a saved task prompt, and `$implement-tickets` in Codex all follow these same instructions.
 
 The repository's [coordination map](https://github.com/cipherstash/skills/blob/main/docs/coordination-map.md) shows which agents the run starts.
 
 Read [references/in-session.md](references/in-session.md) before the first step, and follow it. It has the settings and their checks, the progress file, the steps, the agent budget and how a run resumes. [references/agent-briefs.md](references/agent-briefs.md) has the brief for each step.
 
-1. **Read the request.** Take the spec, the tickets and the settings from it, as [Settings](references/in-session.md#settings) says. With no spec and no tickets, stop and say the run needs the spec issue number, and start nothing. A request for the plan alone sets `plan`.
+1. **Read the request.** Take the spec, the tickets and the settings from it, as [Settings](references/in-session.md#settings) says. With no spec and no tickets, stop and say the run needs an issue number or URL, and start nothing. A request for the plan alone sets `plan`.
 2. **Say in one line** what the run will build.
 3. **Run the steps**: plan, feature PR, builds, review and fix of each PR, stack, verification of the heads the stack changed, and report.
 4. **Give the result**, as [The result](#the-result) says.
 
 ## What the run builds
+
+The target is an issue number or a GitHub issue URL. When the issue has sub-issues, the run builds the open ones labelled `ready-for-agent`. When GitHub confirms it has none, the run builds the issue itself, if it is open and has that label.
 
 For a spec with more than one ticket, the run first creates a feature branch whose first commit is an empty one, and opens its feature PR into `main` as a draft, before any ticket is built. The feature PR closes the spec and every ticket and lists them in the stack's order. Ticket PRs never change the version in the plugin manifests. Each keeps its own `Closes #N` and says the feature PR closes it. A spec with one ticket gets one pull request into `main`. With `feature-branch off`, the bottom ticket PR targets `main` and carries every `Closes` line (ADR 0016).
 
@@ -25,7 +29,7 @@ Tickets build in parallel, each on its blocker that comes last in the stack's li
 
 `review-pr` runs and posts the independent review of each PR. Then one `review-fix-loop` run works its feedback through (ADR 0014). The loop acts only on trusted feedback, so it acts on the posted review only when it trusts the account the run posts as. Otherwise the run records a deviation that those findings were not acted on. Each fix goes to a separate agent with a fresh context and only the trusted assignment. Each fix loop writes its own run report and keeps one comment on its PR.
 
-The Stack step follows stacking-pull-requests' REST path. It checks worktree ownership, prepares every rebase from its original fork, then publishes the whole line with one atomic leased push before it changes any base. It stops on a conflict or a refused lease. Then the run checks each head the rebase changed.
+The Stack step follows stacking-pull-requests. It checks worktree ownership, prepares every rebase from its original fork, then publishes the whole line with one atomic leased push before it changes any base. It stops on a conflict or a refused lease. Then the run checks each head the rebase changed.
 
 ## Rules
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -40,12 +41,40 @@ def review(id_: int, login: str = "cipherstash-agent", body: str | None = None, 
     }
 
 
-def run(stdin: str, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], input=stdin, capture_output=True, text=True)
+TARGET = "https://github.com/o/r/pull/7#discussion_r900"
+IN_REPLY = [f"`src/db.rs:10` **major** on [this comment]({TARGET})", f"`src/lib.rs:7` **minor** on [this comment]({TARGET})"]
 
 
-def find(reviews, reviewed: str = PINNED, login: str = "cipherstash-agent") -> dict:
-    out = run(json.dumps(reviews), "--reviewed", reviewed, "--login", login)
+def with_replies(listed: list[str] = IN_REPLY, count: int | None = None) -> str:
+    """An attestation whose findings were all placed in reply, as review-post's summary template writes it."""
+    total = len(listed) if count is None else count
+    body = attestation().replace("No findings.\n", f"**Findings ({total}):** {total} minor — {total} in reply.\n")
+    if listed:
+        items = "".join(f"{n}. {text}\n" for n, text in enumerate(listed, 1))
+        body += f"\n**In reply ({len(listed)}):** each posted after this review, on the comment it adds to.\n\n{items}"
+    return body
+
+
+def reply(number: int, review_id: int = 11, login: str = "cipherstash-agent", tail: str = "") -> dict:
+    url = f"https://github.com/o/r/pull/7#pullrequestreview-{review_id}"
+    return {
+        "id": 1000 + number,
+        "in_reply_to_id": 900,
+        "user": {"login": login},
+        "body": f"**minor** Also on retry.\n\n<sub>Source: code-review · m · reply {number} of [review]({url})</sub>{tail}",
+    }
+
+
+def run(stdin: str, *args: str, comments: str = "[]") -> subprocess.CompletedProcess:
+    with tempfile.TemporaryDirectory() as scratch:
+        path = Path(scratch) / "comments.json"
+        path.write_text(comments, encoding="utf-8")
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), "--comments", str(path), *args], input=stdin,
+                              capture_output=True, text=True)
+
+
+def find(reviews, reviewed: str = PINNED, login: str = "cipherstash-agent", comments=()) -> dict:
+    out = run(json.dumps(reviews), "--reviewed", reviewed, "--login", login, comments=json.dumps(list(comments)))
     if out.returncode != 0:
         raise AssertionError(out.stderr)
     return json.loads(out.stdout)
@@ -82,6 +111,39 @@ class FindsItsOwnReview(unittest.TestCase):
         self.assertTrue(find([review(11)], login="@CipherStash-Agent")["found"])
 
 
+class NamesTheRepliesThatWereNotPosted(unittest.TestCase):
+    """review-post posts its replies after the review, so the review cannot say that one of them failed."""
+
+    def unposted(self, *comments: dict, body: str | None = None) -> list[str]:
+        found = find([review(11, body=with_replies() if body is None else body)], comments=comments)
+        return found["review"]["unposted_replies"]
+
+    def test_names_the_finding_whose_reply_is_not_on_the_pull_request(self):
+        self.assertEqual(self.unposted(reply(1)), [f"reply 2 of 2: {IN_REPLY[1]}"])
+
+    def test_a_review_whose_replies_all_posted_names_none(self):
+        self.assertEqual(self.unposted(reply(2), reply(1)), [])
+        self.assertEqual(self.unposted(body=attestation()), [])
+
+    def test_a_reply_counts_after_github_changes_its_line_endings(self):
+        self.assertEqual(self.unposted(reply(1, tail="\r\n"), reply(2), body=with_replies().replace("\n", "\r\n")), [])
+
+    def test_only_the_posting_accounts_replies_to_this_review_count(self):
+        for name, other in (("another review", reply(1, review_id=12)), ("another account", reply(1, login="a-person")),
+                            ("a quoted footer", reply(1, tail="\n\nThis is fixed."))):
+            with self.subTest(name=name):
+                self.assertEqual(self.unposted(other, reply(2)), [f"reply 1 of 2: {IN_REPLY[0]}"])
+
+    def test_a_reply_the_review_counts_but_does_not_list_is_unknown_not_posted(self):
+        # An attestation from before review-post listed its replies gives only their count.
+        [line] = self.unposted(body=with_replies(listed=[], count=1))
+        self.assertRegex(line, r"^reply 1 of 1: .*does not list")
+
+    def test_numbered_lines_outside_the_in_reply_section_are_not_replies(self):
+        body = with_replies() + "\n**Deviations (1):** not findings.\n\n3. `R3` has no outcome.\n"
+        self.assertEqual(self.unposted(reply(1), reply(2), body=body), [])
+
+
 class ReadsEveryPage(unittest.TestCase):
     def test_an_empty_page_is_a_pull_request_with_no_reviews(self):
         self.assertFalse(find([])["found"])
@@ -110,6 +172,16 @@ class RefusesWhatItCannotRead(unittest.TestCase):
 
     def test_a_page_that_is_not_a_list_of_reviews_is_refused(self):
         self.assertRefused('{"message": "Bad credentials"}', "--reviewed", PINNED, "--login", "a")
+
+    def test_review_comments_it_cannot_read_are_refused(self):
+        for comments in ("", "gh: Not Found (HTTP 404)", '{"message": "Bad credentials"}'):
+            with self.subTest(comments=comments):
+                out = run("[]", "--reviewed", PINNED, "--login", "a", comments=comments)
+                self.assertEqual((out.returncode, out.stdout), (2, ""))
+                self.assertIn("review comments", out.stderr)
+
+    def test_a_missing_review_comments_file_is_refused(self):
+        self.assertRefused("[]", "--reviewed", PINNED, "--login", "a", "--comments", "/nonexistent/comments.json")
 
     def test_the_reviewed_commit_must_be_a_full_sha(self):
         self.assertRefused("[]", "--reviewed", PINNED[:7], "--login", "a")

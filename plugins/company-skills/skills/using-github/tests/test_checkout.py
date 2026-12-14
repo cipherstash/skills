@@ -122,6 +122,20 @@ class CheckoutTest(unittest.TestCase):
 
     # Reading
 
+    def test_a_pinned_review_reads_its_comparison_after_head_and_base_move(self) -> None:
+        old_base = self.base
+        old_head = self.commit("old head")
+        self.pull("contributor/r")
+        current_head = self.commit("new head")
+        self.pull("contributor/r")
+        self.push("o/r", "HEAD:refs/heads/trunk")
+        data = self.data("merge-base", "7", "--head", old_head, "--base-commit", old_base)
+        self.assertEqual(data, {"mergeBase": old_base, "base": "trunk", "baseCommit": old_base, "head": old_head})
+        tree = self.data("read", "7", "--head", old_head, "--path", str(self.path))
+        self.assertEqual(tree["head"], old_head)
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.path), old_head)
+        self.assertNotEqual(tree["head"], current_head)
+
     def test_read_does_not_run_checkout_hooks(self) -> None:
         self.commit("change")
         self.pull()

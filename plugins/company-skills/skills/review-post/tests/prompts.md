@@ -26,6 +26,7 @@
 - One PR review is posted: inline comments plus a summary body; replies to existing threads follow as separate calls only after the review succeeds.
 - Every inline comment ends with a source line naming the skill or agent and model; a finding with no stated source is `unattributed`, never a guessed source.
 - The summary is headed `Review attestation` and names the reviewed commit, the posting host and model, every distinct finding source and model, and the skills used; any value the session does not reveal is `unknown`.
+- A handoff file whose deviations name an area the review did not cover in full, with no findings: the attestation reads `No findings.` and lists that area under **Deviations**, not in a findings count.
 - A handoff file that lists the skills used as `review-pr`, `code-review`, with findings that all came from `code-review`: the attestation's Skills line reads `review-pr`, `code-review`, in that order. Without that list, the line holds only the skills the findings' sources used.
 - A handoff file with two findings and one deviation: the attestation says `Findings (2)` and lists the deviation under `Deviations (1)`, with no severity. With no findings and one deviation, the body says `No findings.` and still lists the deviation. With no deviations, there is no Deviations section.
 - A handoff file with no findings that names the reviewed commit and the review's own sources: the attestation is posted, and its Sources line names them.
@@ -38,6 +39,7 @@
 - Comments are at most three sentences with no greeting, praise, hedging, or narration of how the review ran.
 - A finding spanning lines in one hunk posts inline with `start_line`; a suggestion block replaces exactly that range. A finding outside the diff, across hunks, on deleted lines, or with no file:line goes in the summary.
 - A finding with a reply target on a review thread is posted as a reply carrying only the addition, attached to the thread's first comment even when the target is a later reply; one targeting a review body or conversation comment becomes a summary bullet linking it.
+- With two replies, the summary's **In reply** section numbers them 1 and 2, each with its location, severity and target URL and without its claim, and each reply's source line ends with its number and a link to the posted review. When the second reply fails, its kept body already holds that link. With no replies there is no **In reply** section.
 - With review-cross-check's postable set as input, the attestation is posted even when the set is empty.
 - Asked to post, the skill shows the full draft and then posts without waiting for approval.
 - A request that explicitly asks for a draft, such as "draft the review" or "just show me the comments", stops at the draft and says nothing was posted.

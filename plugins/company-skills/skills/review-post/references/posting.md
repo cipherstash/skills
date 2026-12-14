@@ -58,7 +58,7 @@ Retry once: after moving comments to the summary, or after a timeout or 5xx when
 
 ## 5. Post the replies
 
-Only after the review has posted, list the reviews again with step 4's command, whether the first POST succeeded or a retry did. When there is any other review whose `id` is not in `reviews-before.txt`, besides the one this run posted, someone else reviewed while this one posted: stop, even with no replies to post. Post no reply, report both reviews' URLs and each reply body's path, and name re-verifying the findings against the PR's feedback (review-cross-check) as the next step.
+Only after the review has posted, write each reply's body to its file, with the review's `html_url` in place of `<review URL>` in its source line. A reply posted later from that file, with the same account, then still counts as this review's. Then list the reviews again with step 4's command, whether the first POST succeeded or a retry did. When there is any other review whose `id` is not in `reviews-before.txt`, besides the one this run posted, someone else reviewed while this one posted: stop, even with no replies to post. Post no reply, report both reviews' URLs and each reply body's path, and name re-verifying the findings against the PR's feedback (review-cross-check) as the next step.
 
 Otherwise post each reply. A reply attaches to the thread's first comment; the target may be any comment in the thread, so resolve it first:
 

@@ -155,7 +155,7 @@ class AuthoringPullRequestsTest(StopAndReportCases, unittest.TestCase):
     skill = "authoring-pull-requests"
 
     def test_opens_a_draft_and_ready_only_when_the_request_says_so(self):
-        self.case("draft: true", "only when the request explicitly")
+        self.case("draft=true", "only when the request explicitly")
 
     def test_someone_elses_commits_in_the_range_to_re_sign_is_a_stop(self):
         self.case("someone else's commits", "stops", "reports")
@@ -172,8 +172,11 @@ class AuthoringPullRequestsTest(StopAndReportCases, unittest.TestCase):
     def test_an_issue_mentioned_but_not_named_is_not_a_question(self):
         self.case("without naming it", "proceeds without", "says so")
 
-    def test_never_merges_closes_or_marks_ready_unless_the_request_asks(self):
-        self.case("never merges, closes, or marks", "unless the request asks")
+    def test_never_merges_or_closes_unless_the_request_asks(self):
+        self.case("never merges or closes", "unless the request asks")
+
+    def test_a_request_to_mark_an_open_draft_ready_is_left_to_a_person(self):
+        self.case("mark pr 42 ready", "still a draft", "a person marks it ready", "no call")
 
     def test_readme_says_draft_is_the_default_and_names_the_stops(self):
         row = flat(readme_row(self.skill))

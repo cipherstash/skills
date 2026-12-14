@@ -58,7 +58,7 @@ Company skills run in unattended runs, started by a schedule, a routine, or a wo
 
 An approval a team wants goes in the request, such as "draft the issue and show me first", or in the host's permission settings. It never goes in a skill's text. A permission rule applies to every skill and every prompt alike, and the host enforces it.
 
-In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands and tools it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with the GitHub MCP server's `create_pull_request` tool. That skill uses `gh api --method POST repos/{owner}/{repo}/pulls` when the host lacks a required MCP tool. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
+In Claude Code, add `permissions.ask` rules to the project's `.claude/settings.json`, and Claude Code asks before it opens a pull request. A rule matches only the commands it names, so name every route a skill takes. The authoring-pull-requests skill opens a pull request with `gh api --method POST repos/<owner>/<repo>/pulls`, with the target repository's own name. The filing-github-issues skill files an issue with `gh api --method POST repos/<owner>/<repo>/issues`, so to be asked first add `Bash(gh api --method POST repos/*/issues *)`. The stacking-pull-requests skill can open pull requests with a guarded `gh stack submit`, and, where `gh stack` cannot run, with `gh api --method POST repos/{owner}/{repo}/pulls`.
 
 The shared GitHub scripts live in the `using-github` skill, and each kind of access has its own pattern to match in Claude Code:
 
@@ -78,7 +78,7 @@ A Codex rule takes no `*`. It compares each word of the command exactly, after t
 
 The guard takes the operation name before the lease file, so the same submission rule applies to every stack.
 
-The MCP tool's name contains the name your settings give the GitHub server, `github` in the example below. A route the rules do not name, such as `gh api` with the method or endpoint written another way, still opens a pull request with no question. A `permissions.deny` rule blocks the command or tool instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
+A route the rules do not name, such as `gh api` with the method or endpoint written another way, still opens a pull request with no question. A `permissions.deny` rule blocks the command instead. In a run with nobody present, nobody can answer an `ask` rule, so use `deny` for an action such a run must never take.
 
 ```json
 {
@@ -87,14 +87,17 @@ The MCP tool's name contains the name your settings give the GitHub server, `git
       "Bash(gh pr create *)",
       "Bash(gh stack submit *)",
       "Bash(python3 *using-github/scripts/guard_push.py* submit *)",
-      "Bash(gh api --method POST repos/{owner}/{repo}/pulls *)",
-      "mcp__github__create_pull_request"
+      "Bash(gh api --method POST repos/*/pulls *)"
     ]
   }
 }
 ```
 
-In Codex, add `prompt` rules to a `.rules` file, such as `~/.codex/rules/default.rules`, or `.codex/rules/` in a trusted project. Use `decision = "forbidden"` to block the command instead. A `.rules` file covers shell commands only, so these rules do not stop a pull request that an MCP tool opens.
+In Codex, add `prompt` rules to a `.rules` file, such as `~/.codex/rules/default.rules`, or `.codex/rules/` in a trusted project. Use `decision = "forbidden"` to block the command instead. A `.rules` file covers shell commands only.
+
+Codex compares a rule with a command's arguments one by one, from the first, and [its rules](https://developers.openai.com/codex/rules) take no wildcard inside an argument. In the last rule below, replace `<owner>/<repo>` with a repository's own name, and add one entry for each repository. To be asked before an issue is filed, add the same rule with `repos/<owner>/<repo>/issues`.
+
+Codex checks the commands in a script one by one only when the script is made of plain words. With a redirection, such as a heredoc, or a variable, it treats the whole script as one `bash -lc` call, which no rule below matches. The authoring-pull-requests and filing-github-issues skills therefore write each title and body to a file first, and run each write as one plain command. These Codex rules do not cover stacking-pull-requests when it sets variables in the same command, as its steps say to. This comes from each host's documentation. Nobody has run these rules against the skills' commands.
 
 ```python
 prefix_rule(
@@ -116,7 +119,7 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls"],
+    pattern = ["gh", "api", "--method", "POST", ["repos/{owner}/{repo}/pulls", "repos/<owner>/<repo>/pulls"]],
     decision = "prompt",
     justification = "A person approves each pull request before it opens.",
 )
@@ -307,7 +310,7 @@ The validator checks this repository's packaging contract, skill metadata, size 
 
 ## Generated guides
 
-Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup instructions. PR authoring, issue filing, and Vanta remediation share GitHub route selection. Each skill supplies its own commands.
+Some published guides are rendered from templates, so several guides can reuse the same wording. Go and TypeScript share check-suite triggers. The language reviews share PR lookup instructions. PR authoring and issue filing share the rule for reaching GitHub. Each skill supplies its own commands.
 
 - A template's path under `templates/skills/` mirrors its guide's path under `plugins/company-skills/skills/`. Every Markdown file under `templates/skills/` is a template, and renders to that path.
 - Shared text lives in `templates/includes/`. A template pulls it in with `{% include "includes/<name>.md" %}` on a line of its own.

@@ -19,31 +19,48 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
-Use the GitHub MCP tools when the host provides the tools required for the requested work. If a required tool is missing, use the authenticated `gh` CLI for the run and report the fallback. Stop and report when a step needs the GitHub API and neither route is available, or when the selected route refuses authentication or permission.
+Reach GitHub only with `gh api`, GitHub's REST API through the `gh` command line tool (ADR 0026). `gh`, authenticated for the target repository, is a prerequisite. Use no other GitHub tool or connector, even when the host offers one, and no other `gh` command. Run no `gh auth status` check first: it can fail where `gh` works, so the first real call is the test.
 
-Use `search_issues`, `issue_read`, `get_label`, `issue_write`, and `add_issue_comment`. With the CLI, use these REST commands, which also work where the host refuses GraphQL:
+Run each write as one plain command, with no heredoc, redirection, variable, or other command joined to it. A host's permission rules can then match it.
 
-- Search: `gh api --method GET search/issues -f 'q=repo:<owner>/<repo> is:issue <symptom>'`
+Some calls do not go through. The first three cases below are stops: make no more GitHub calls, and report what was done and what was not. They stop only a step that calls GitHub, so a request that needs Git alone still finishes:
+
+- **`gh` is missing.** Stop and name `gh` as the missing tool.
+- **Access refusal.** GitHub turns the call down because the login lacks the access: a 401, a 403, or a 404 for the target repository itself. A 404 for something else is an answer, such as a label that does not exist. On a refusal, stop and report GitHub's error as it stands. Never try another route, account, or token.
+- **Denied action.** A person, or a permission rule on the host, says no to the command. Stop, and never reach the same result another way, such as with another tool, another spelling of the command, a script, or another agent.
+- **Temporary failure.** The call meets a 5xx or a network error. Retry a read once, then stop. Never repeat a write before you check whether the first one landed, with the read named below for that write.
+
+Use these commands:
+
+- Search: `gh api --method GET search/issues -f 'q=repo:<owner>/<repo> is:issue <symptom>'`. A 422 that says the repository `cannot be searched` is an access refusal, not a bad query or an empty result
 - Read an issue: `gh api repos/<owner>/<repo>/issues/<number>`
+- Read an issue's comments: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/comments?per_page=100'`
+- Read what closed an issue, such as a commit or a linked PR: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/timeline?per_page=100'`
+- Read the newest issues: `gh api 'repos/<owner>/<repo>/issues?state=all&sort=created&direction=desc&per_page=100' --jq '.[] | {number, title, html_url}'`
 - Read the labels: `gh api --paginate 'repos/<owner>/<repo>/labels?per_page=100' --jq '.[].name'`
-- File an issue: `gh api --method POST repos/<owner>/<repo>/issues -f 'title=<title>' -f 'labels[]=<label>' -F body=@-`, with one `-f 'labels[]=<label>'` for each label
-- Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@-`
+- Confirm one label: `gh api 'repos/<owner>/<repo>/labels/<label>'`, with each space in the name written as `%20`. A 404 means that the label does not exist: leave it out and go on
+- File an issue: `gh api --method POST repos/<owner>/<repo>/issues -F title=@<run directory>/title.txt -f 'labels[]=<label>' -F body=@<run directory>/body.md`, with one `-f 'labels[]=<label>'` for each label
+- Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments -F body=@<run directory>/body.md`
+- Reopen an issue, only when the request asks: `gh api --method PATCH repos/<owner>/<repo>/issues/<number> -f state=open`
+- Edit an issue's labels, only when the request asks: `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f 'labels[]=<label>'` adds one, and `gh api --method DELETE 'repos/<owner>/<repo>/issues/<number>/labels/<label>'` removes one
 
-A body goes in on standard input, from a heredoc with a quoted delimiter (`<<'EOF'`), so the shell leaves its backticks alone.
+Write each body to `<run directory>/body.md` first, and the title to `<run directory>/title.txt`, with no newline at its end. `<run directory>` is a new directory under `.scratch/filing-github-issues/` at the working tree root, with `*` in its `.gitignore`, or one from `mktemp -d` outside a working tree. Use its absolute path, and remove the directory when the run ends, even when it ends in a stop.
+
+To check whether a write landed after a temporary failure, read the newest issues for one with the exact title you filed, because search results can lag. Read the comments for one you posted, and read the issue for a changed state or label.
 
 ## Steps
 
-1. **Search for existing coverage.** Search open *and* closed issues in the target repo *and* each sibling repo the problem might belong to (an upstream library, a consumer of it, a shared SDK). Call `search_issues` with `owner`, `repo`, the symptom in plain words, and `fields: ["number", "title", "state", "state_reason", "html_url", "labels"]`; try two or three wordings. An open or closed issue that covers the problem is a stop: file nothing. Read a closed match with `issue_read` first, and check *why* it closed (a linked PR, a shipped release, a silent close). Report the issue, its state, and why it closed. Say that a request to reopen it, comment on it, or file anyway would let the skill go on. Reopen an issue, comment on one, or edit its labels only when the request asks for that. Completion: each searched repo and query is listed, with any matches and their state.
+1. **Search for existing coverage.** Search open *and* closed issues in the target repo *and* each sibling repo the problem might belong to (an upstream library, a consumer of it, a shared SDK). Search for the symptom in plain words; try two or three wordings. An open or closed issue that covers the problem is a stop: file nothing. Read a closed match first, with its comments and what closed it, and check *why* it closed (a linked PR, a shipped release, a silent close). Report the issue, its state, and why it closed. Say that a request to reopen it, comment on it, or file anyway would let the skill go on. Reopen an issue, comment on one, or edit its labels only when the request asks for that. Completion: each searched repo and query is listed, with any matches and their state.
 
 2. **Verify every mechanical claim** against the code or the installed package before asserting it, and cite `file:line` (or the command and its output). Sort claims into **verified** (you read or ran it) and **plausible** (inferred, not checked). Never present a plausible claim as verified. Completion: every claim in the draft is one or the other.
 
 3. **Pick the right repo.** Skip this step when the request names a repository. Otherwise, a problem caused upstream gets its issue upstream. The consumer repo gets its own consumer-impact issue only when it needs its own mitigation. Cross-reference with the full `owner/repo#N` form so links work from both sides. Example: a bug in the SQL that `cipherstash/encrypt-query-language` ships is filed there; a `cipherstash/stack` issue is added only if stack must work around it.
 
-4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Pick labels from those already in use: read them off the issues found in step 1, and confirm each with `get_label`. Never invent a label. When the request asked for a draft, stop here, and say that nothing was filed. Report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
+4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Pick labels from those already in use: read them off the issues found in step 1, and confirm each one. Never invent a label. When the request asked for a draft, stop here, and say that nothing was filed. Report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
 
-5. **File.** Call `issue_write` with `method: "create"`, `owner`, `repo`, `title`, `body`, and `labels`. Report the new issue's URL.
+5. **File.** File the issue with its title, body, and labels. Report the new issue's URL.
 
-6. **Leave back-links.** On each related issue named in the body, post a short comment with `add_issue_comment` that names the new issue (`owner/repo#N`). Readers of either issue then find the other. These comments are part of the filing the request asked for; list them in the report. A comment is only a mention. When the request asks for a stored link, such as a sub-issue, "blocked by", or "relates to", make it with the linking-github-issues skill.
+6. **Leave back-links.** On each related issue named in the body, post a short comment that names the new issue (`owner/repo#N`). Readers of either issue then find the other. These comments are part of the filing the request asked for; list them in the report. A comment is only a mention. When the request asks for a stored link, such as a sub-issue, "blocked by", or "relates to", make it with the linking-github-issues skill.
 
 ## Structure
 
@@ -71,7 +88,7 @@ Plain, always. Assume the reader joined yesterday:
 - Titles are symptom-first and name the command or package. For example, `` `stash eql upgrade` silently deletes search indexes — save and restore them `` beats "Improve EQL upgrade robustness".
 - Write `#N` **only** for a real GitHub issue or PR. GitHub autolinks every `#N`, so "step #2 of the plan" links to issue 2. Write "step 2" or "item 3" instead. Use `owner/repo#N` for anything in another repo.
 - **Never** reference internal Linear issues (`CIP-…` numbers) anywhere on GitHub: issues, PRs, comments, or commit messages. Linear is private and some repos are public. GitHub references are fine.
-- **Never** name a private repository anywhere on GitHub: issues, PRs, comments, or commit messages, `owner/repo#N` references included. The name alone can reveal unreleased work. Check a repository's visibility before naming it (`gh api repos/<owner>/<repo> --jq .private`), and when you cannot check, leave the name out.
+- **Never** name a private repository anywhere on GitHub: issues, PRs, comments, or commit messages, `owner/repo#N` references included. The name alone can reveal unreleased work. Check a repository's visibility before naming it (`gh api repos/<owner>/<repo> --jq .private`). A 404 means that you cannot check. When you cannot check, leave the name out and go on.
 
 ## Report
 

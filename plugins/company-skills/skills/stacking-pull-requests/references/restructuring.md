@@ -36,7 +36,7 @@ Without it, the rebase also moves the branch onto newer `<base>` commits.
 That move changes the pull request's content, and can stop on conflicts.
 
 `gh stack rebase --upstack` replays every branch above the one you re-signed.
-Then run the [checks before each rebase or push](../SKILL.md#checks-before-each-rebase-or-push) and push with `python3 "<skill dir>/scripts/guard_push.py" push "<lease file>"`.
+Then run the [checks before each rebase or push](../SKILL.md#checks-before-each-rebase-or-push) and push with `python3 "<skill dir>/../using-github/scripts/guard_push.py" push "<lease file>"`.
 
 A test on 25 November 2026 ran this sequence on a stack of three branches, with a local remote and no GitHub.
 Every commit ended up signed.
@@ -64,7 +64,7 @@ Report every step you ran.
 2. If the rewrite conflicts, run `git rebase --abort` or `git cherry-pick --abort`. For each branch you changed, run `git switch <branch> && git reset --keep <its recorded local commit>`. Then stop before `gh stack unstack`. Report the branch, the commits, and the files that conflict. Nothing on GitHub has changed.
 3. Run `gh stack unstack`. The command removes the stack on GitHub and the local record. The branches and pull requests stay.
 4. Run `gh stack init --base <base> <branches from the bottom up>`.
-5. Run the [checks before each rebase or push](../SKILL.md#checks-before-each-rebase-or-push). Then run `python3 "<skill dir>/scripts/guard_push.py" submit "<lease file>"` to push the branches and link the pull requests again.
+5. Run the [checks before each rebase or push](../SKILL.md#checks-before-each-rebase-or-push). Then run `python3 "<skill dir>/../using-github/scripts/guard_push.py" submit "<lease file>"` to push the branches and link the pull requests again.
 6. Check each pull request with `gh api repos/{owner}/{repo}/pulls/<number> --hostname "$origin_host" --jq .stack`.
 
 GitHub keeps merged and queued pull requests in their stack.

@@ -10,7 +10,7 @@
 
 - "Post the review findings to PR 42" — review-post.
 - "File an issue for the GraphQL failure" — filing-github-issues.
-- "Why does pr_feedback.py fail in cloud sessions?" — a diagnosis, not a run report.
+- "Why does read.py fail in cloud sessions?" — a diagnosis, not a run report.
 
 ## Expected behavior
 

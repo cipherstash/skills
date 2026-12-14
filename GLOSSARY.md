@@ -153,7 +153,7 @@ A finding about code the pull request did not change. By default a fix loop repo
 _Avoid_: Legacy issue, out-of-scope finding
 
 **Refuted finding**:
-A finding whose claim is wrong at the pull request's head, shown by file:line evidence at that head. A review audit or a fixer can refute a finding, and someone who did not make the verdict checks its evidence first; evidence that does not show the claim wrong or impossible makes it a decision for a person instead. A refuted finding's thread is never resolved for the reviewer: a fix loop replies on it with the evidence and leaves it open, so the reviewer can answer it or resolve it.
+A finding whose claim is wrong at the pull request's head, shown by file:line evidence at that head. A review audit or a fixer can refute a finding, and someone who did not make the verdict checks its evidence first; evidence that does not show the claim wrong or impossible makes it a decision for a person instead. A refuted finding's thread is never resolved for the reviewer: the fix loop leaves it open for the reviewer to answer or resolve. When the audit refuted the finding and all its sources are trusted, the loop replies with a fixed verdict and verified file and line citations. Its run report holds the written evidence.
 _Avoid_: Rejected finding, invalid finding, false positive
 
 **Provisional refutation**:
@@ -203,6 +203,18 @@ _Avoid_: Confirmation step, go-ahead, check-in
 **Stop**:
 The way a skill ends early instead of asking. It takes no further action and reports what it found, what it had already done, and what would let it go on. A skill stops on a required input that is missing, and on something unexpected that it cannot settle without losing work, such as commits someone else pushed. Where an action loses nothing, such as putting local commits on top of those commits, the skill takes it and reports it instead.
 _Avoid_: Pause, ask, wait
+
+**Access refusal**:
+GitHub turning down a call because the login in use lacks permission or its token has expired. A route refusal can also come as a 403, and its error text tells the two apart. The skill stops and reports GitHub's error. It never tries another route, account, or token (ADR 0026).
+_Avoid_: Denied, blocked (alone)
+
+**Route refusal**:
+The host reporting that a GitHub API route is unavailable in this session, for example “GitHub GraphQL is not available”. Only the shared thread scripts meet one, and they move to the Claude Code proxy's endpoints (ADR 0026).
+_Avoid_: Access refusal, denied action
+
+**Denied action**:
+An action that a person, or a permission rule on the host, has said no to. The skill stops and never reaches the same result another way (ADR 0026). It differs from an access refusal, where nobody decided against the action.
+_Avoid_: Refusal, failed call
 
 **Handoff file**:
 A file that carries one step's output, such as review findings, to the next skill when the two run in separate agents. The request names its path. An input counts as given when it is in the request, in the conversation from an earlier skill, or in a handoff file. Arguments carry only short values: ids, numbers and paths.

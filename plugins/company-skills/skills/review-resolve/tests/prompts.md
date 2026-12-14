@@ -1,6 +1,6 @@
 # Behavior cases
 
-`test_resolve_threads.py` covers `scripts/resolve_threads.py` against a fake `gh`: `python3 -m unittest discover -s tests` from the skill directory.
+The threads are resolved by using-github's `resolve_threads.py`. Its script tests are in that skill's `tests/`.
 
 ## Should activate
 
@@ -29,15 +29,16 @@
 - A thread whose comments cannot be read is not resolved, and its call is reported as failed.
 - A report with no fetch time, from before the audit gave one, is re-audited before any thread is resolved.
 - If the head moves again between the re-audit and the resolve calls, the skill resolves nothing, stops, and reports the new head.
-- A report with node ids such as `PRRT_...`, from where GraphQL works, is handed to a run where GitHub refuses GraphQL, at the same head. The script exits 3 with `api_mismatch` true and resolves nothing. The skill runs review-audit here and resolves from the new report's REST ids. A report with REST ids from a cloud session, resolved where GraphQL works, is handled the same way.
+- A report made where GraphQL works resolves the same threads, by the same ids, in a Claude Code routine, where GraphQL is refused, and the reverse.
 - A report that gives the head as a short sha, such as `d65850c`, is current when the PR's head starts with it. A prefix under 7 characters is treated as stale.
 - If the script cannot read the PR's head at the resolve step, it exits 1 with nothing on stdout. The skill stops, reports gh's error, and reports that nothing was resolved.
+- "42", when the skill's own directory is in a clone of another repository: the script runs from the person's clone, and reads that repository's pull request 42.
 - Refuted threads are listed with their evidence and left open. Without a request for replies, nothing is posted.
-- "Resolve the fixed threads on PR 42 and reply to the refuted ones": each refuted thread gets one reply, under its first comment, whose body is the audit's evidence for it. The refuted thread is not resolved.
-- In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the head is read over REST, each thread is resolved through `POST pulls/<n>/ccr/comments/<id>/resolve`, and replies use the REST replies route.
+- "Resolve the fixed threads on PR 42 and reply to the refuted ones": each refuted thread gets one reply, under its first comment, with the entry marker, the fixed verdict and only verified file and line citations. For evidence containing a credential, an outside link and a real location, only the location appears after the verdict. A range or column citation in a tracked file such as `app/[id]/page.tsx:4:2` gives its starting line, `app/[id]/page.tsx:4`. The report retains the full evidence. If every candidate is absent from the audited head or has an invalid line, the reply says no verified citation is available. The refuted thread is not resolved.
+- In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, each thread is resolved through the proxy's endpoint. Where that fails too, the report says each call failed, with the error, and calls no thread resolved.
 - Every call's result is in the report: resolved, failed with gh's error, or succeeded without the response confirming it. An explicit false resolution state counts as a failed call and yields exit 1. An absent state stays unconfirmed. A failed call does not stop the other calls.
 - A named handoff file that is missing, or is not a review-audit report for this PR, is a stop that names the file. Nothing is resolved.
 - On an enterprise host, every gh call passes `--hostname`.
 - The report names review-fix as the next step when Unresolved entries remain.
 - A run with nobody present, such as a workflow's agent given PR 42 and a handoff file path: the skill checks the head, resolves the addressed threads, and reports each call's result. With a stale report it re-audits first. With no PR given it stops and names the missing PR number or URL. No step depends on a person's answer: the request to resolve is the yes.
-- "Reply to the refuted ones" on a thread this account already replied on, with the marker for that entry and no newer comment from anyone else: nothing is posted, and the report lists the entry as already replied, even though this audit words the evidence differently. Once the reviewer comments on the thread after that reply, the next run posts one new reply.
+- "Reply to the refuted ones" on a thread this account already replied on, with the marker for that entry and no newer comment: nothing is posted, and the report lists the entry as already replied, even though this audit words the evidence differently. Once the reviewer, or anyone with write access, comments on the thread after that reply, the next run posts one new reply. A later comment from anyone else posts nothing.

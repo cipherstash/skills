@@ -95,7 +95,7 @@ class WantedApprovalTest(unittest.TestCase):
         # open them too. No skill uses gh pr create, but a person's own request to an agent can.
         example = self.text.split("```json", 1)[1].split("```", 1)[0]
         for rule in ('"Bash(gh pr create *)"', '"Bash(gh stack submit *)"',
-                     '"Bash(python3 /absolute/path/to/stacking-pull-requests/scripts/guard_push.py submit *)"',
+                     '"Bash(python3 *using-github/scripts/guard_push.py* submit *)"',
                      '"Bash(gh api --method POST repos/*/pulls *)"'):
             with self.subTest(rule=rule):
                 self.assertIn(rule, example)
@@ -104,7 +104,7 @@ class WantedApprovalTest(unittest.TestCase):
         self.assertIn("A rule matches only the commands it names", self.text)
 
     def test_the_codex_example_says_it_covers_shell_commands_only(self):
-        self.assertIn('prefix_rule( pattern = ["python3", "/absolute/path/to/stacking-pull-requests/scripts/guard_push.py", "submit"], decision = "prompt",', self.text)
+        self.assertIn('prefix_rule( pattern = ["python3", "/absolute/path/to/skills/stacking-pull-requests/../using-github/scripts/guard_push.py", "submit"], decision = "prompt",', self.text)
         self.assertIn('prefix_rule( pattern = ["gh", "stack", "submit"], decision = "prompt",', self.text)
         self.assertIn('prefix_rule( pattern = ["gh", "api", "--method", "POST", ["repos/{owner}/{repo}/pulls", "repos/<owner>/<repo>/pulls"]],', self.text)
         self.assertIn("covers shell commands only", self.text)

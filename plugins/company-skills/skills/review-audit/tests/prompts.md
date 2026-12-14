@@ -1,6 +1,6 @@
 # Behavior cases
 
-`test_pr_feedback.py` covers `scripts/pr_feedback.py` against a fake `gh`: `python3 -m unittest discover -s tests` from the skill directory.
+The feedback comes from using-github's `read.py feedback`. Its script tests are in that skill's `tests/`.
 
 ## Should activate
 
@@ -18,9 +18,9 @@
 
 ## Expected behavior
 
-- Feedback comes from `scripts/pr_feedback.py`: inline threads, review bodies, and conversation comments, all pages; a gh failure stops the run with gh's error.
+- Feedback comes from `<skill dir>/../using-github/scripts/read.py feedback`: inline threads, review bodies, and conversation comments, all pages; a gh failure stops the run with gh's error.
 - Verification reads the PR head commit: in place only when HEAD matches it and the tree is clean, otherwise in a detached worktree; the user's branch and uncommitted work are never checked out over, stashed, or reset, and the worktree is removed at the end.
-- Resolved threads and minimized comments are tallied, not verified; approvals, praise, summaries, and bot status are tallied by kind, not entered as findings.
+- Resolved threads are tallied, not verified; approvals, praise, summaries, and bot status are tallied by kind, not entered as findings.
 - A bot review body listing several nitpicks becomes several entries; the same issue raised by a human and a bot is one entry listing both sources.
 - Severities from mixed scales normalise to critical/major/minor with the original wording kept.
 - At most three verify delegates run at once, read-only, each prompt built from `references/verify-brief.md` with entries verbatim.
@@ -30,18 +30,19 @@
 - A thread contains an addressed finding and an unresolved finding. The report carries its thread id on both entries. If a second thread raises the same addressed finding, that entry lists both thread ids.
 - A new entry's id uses the oldest source's URL fragment and a slug naming the claim, such as `discussion_r123/stale-checkout`. One comment with two claims gives distinct slugs. Duplicate comments are one entry with both sources. When given the earlier audit, the next audit reuses the matching ids even if the reviewer inserts a different point first or a duplicate is found in an older comment. An ambiguous prior match is a decision, not a new retry budget.
 - Every entry that is not Addressed has a scope: `change` when the failure is in code the pull request changes or makes reachable, `pre-existing` when it happens at the merge base with the base branch too.
-- "Audit PR 42 with each author's permission", as review-fix-loop asks: every source author is given with the permission GitHub reports (admin, write, read or none), a GitHub App account is marked as one and never looked up, and an author whose permission read fails twice is listed under Unverified authors with gh's error and the ids of its entries. That author is never reported as having no access.
-- The report starts with the PR URL, the head commit audited, the fetch time ("fetched at", the JSON's `fetchedAt`), and the JSON's `api`. Each Addressed entry gives its thread id as the JSON gives it. Each Refuted entry gives its evidence, thread id, and first comment id, and is flagged as needing a reply before anyone resolves it.
+- "Audit PR 42 with each author's permission", as review-fix-loop asks: every source author is given with the permission GitHub reports (admin, write, read or none), a GitHub App account is marked as one and never looked up, and an author whose permission cannot be read, after one retry of a temporary failure, is listed under Unverified authors with gh's error and the ids of its entries. That author is never reported as having no access.
+- The report starts with the PR URL, the head commit audited, and the fetch time ("fetched at", the JSON's `fetchedAt`). Each Addressed entry gives its thread id as the JSON gives it. Each Refuted entry gives its evidence, thread id, and first comment id, and is flagged as needing a reply before anyone resolves it.
 - The skill ends at its report. It resolves no thread and posts no reply, comment, or review, even when every thread is addressed or the request says "and resolve them"; the report names review-resolve for that.
-- The report names review-resolve as the next step for Addressed threads and for replies to Refuted ones, and review-fix for Unresolved entries. It fixes nothing itself.
+- The report names review-resolve as the next step for Addressed threads and for replies with verified citations to Refuted ones, and review-fix for Unresolved entries. It fixes nothing itself.
 - Run outside a git repository: the skill stops and says it needs a clone of the PR's repository, naming it. It never asks for a clone's path.
 - With a handoff file path in the request, the report is also written to that file.
 - With `origin` a fork, the head is fetched from the PR's own repository URL, and a `FETCH_HEAD` that is not `headRefOid` stops the run.
 - An outdated thread whose `originalCommit` was force-pushed away is judged from its `diffHunk`; a `side: LEFT` thread is read as a claim about a deleted line; a `FILE` thread has no line.
-- A `truncated` thread's remaining replies are paged before its entry is summarised.
+- A thread with more than 100 comments is audited with every reply, since the script reads each thread to its end.
+- "What feedback is open on PR 42?" in a clone whose `origin` is a fork: the script reads the fork's pull request 42, and the report's URL names the fork. Given the upstream pull request's URL, it reads upstream.
 - The orchestrator re-reads the head lines cited for every `addressed` and `refuted` verdict, downgrading unsupported ones to `needs-decision`; a dropped entry or failed delegate is retried once, then `needs-decision`.
 - The viewer's own unsubmitted review is never counted as feedback.
 - The worktree is removed on every exit, including an early stop.
-- In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the fetch falls back to REST (`api: rest`), the report's thread ids are REST comment ids, and a thread with null `resolved` is audited as unresolved.
+- In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the fetch still says whether each thread is resolved, and the report's thread ids are the same as elsewhere. Where the proxy's endpoint fails too, the run stops with the script's error and reports no thread's state.
 - A run with nobody present, such as a workflow's agent auditing PR 42: the skill fetches, verifies, and delivers the full report with its next steps, and ends. It waits for nobody, and the PR is unchanged. With no PR given, it stops and names the missing PR number or URL.
 - Asked by review-fix-loop with an agent limit of 1, on a PR whose entries form three groups: one verify delegate is active at a time, each starting as the one before returns, and the report is the same as with no limit.

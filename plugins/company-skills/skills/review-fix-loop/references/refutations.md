@@ -27,19 +27,19 @@ A fixer's refutation whose evidence does not hold up, at the fix lead's check or
 
 The next audit verifies the finding again, since its thread is still open. When it lists the finding as refuted, the refutation is audit-checked, and the reply below applies. When it lists it as unresolved, the audit disputes the fixer's refutation: that is a decision for a person, with the fixer's evidence and the audit's. An entry the audit itself lists under **Needs decision** is one too.
 
-A finding that waits for a person's decision is never sent to `review-fix` again in the run, until one of these changes it: a trusted person answers on its thread, a trusted comment brings new evidence about its claim, or the code it cites changes in a later head. The run report and the summary comment give each decision with both sides' evidence and the head it was made at, so a later run can apply the same rule.
+A finding that waits for a person's decision is never sent to `review-fix` again in the run, until one of these changes it: a trusted person answers on its thread, a trusted comment brings new evidence about its claim, or the code it cites changes in a later head. The run report gives the question, both sides' evidence and the head where the decision was recorded. The summary comment records the decision status and head for the next run.
 
 ## Replying to refuted threads
 
-After step 2 of each round, take the audit's **Refuted** entries whose every source is trusted and that have a thread. An entry with an untrusted or unverified source, or with no thread, gets no reply and is listed in the run report on its own. Write the audit report with **Addressed, can resolve** emptied and only those entries under **Refuted** to `.scratch/review-fix-loop/pr-<number>/reply-r<round>.md`, and run `company-skills:review-resolve` with that file, asking it to reply to the refuted ones. It posts the audit's evidence once under each thread's first comment, and posts nothing on a thread it already replied on unless someone else has commented there since.
+After step 2 of each round, take the audit's **Refuted** entries whose every source is trusted across the whole run and that have a thread containing one of their source comments. Carry the earlier sources forward even if a later gather omits one or returns the same finding under a new id. An entry with an untrusted or unverified source, or with no thread, gets no reply and is listed in the run report on its own. Write the audit report with **Addressed, can resolve** emptied and only those entries under **Refuted** to `.scratch/review-fix-loop/pr-<number>/reply-r<round>.md`, and run `company-skills:review-resolve` with that file, asking it to reply to the refuted ones. It posts its marker, a fixed verdict and verified file and line citations once under each thread's first comment, and posts nothing on a thread it already replied on unless the reviewer, or someone with write access, has commented there since.
 
 The thread stays open, for the reviewer to answer or resolve. A mixed thread, where the run fixed some claims and the audit refuted another, also stays open: it gets the refutation's reply, and the report lists each claim's outcome under that thread. A refutation with its reply posted, or already there, needs nothing more from the run: its open thread does not make the run partial. A reply that failed is open, with gh's error.
 
 ## Reporting refutations
 
-The run report and the summary comment have a **Refuted, with evidence** section. It lists each refuted finding by id, with its source links and evidence, and says which:
+The run report and the summary comment have a **Refuted, with evidence** section. The report keeps each finding's full evidence and source links. The summary uses the fields in [The summary comment](recovery-and-summary.md#the-summary-comment). Both distinguish findings that:
 
 - the audit refuted, with the reply posted, already there, failed, or not posted and why;
 - the last fix round's fixer refuted and no audit checked, with who checked it, or that the check was not independent.
 
-Decisions for a person from a weak refutation or a dispute are listed apart, with the question and both sides' evidence.
+The run report lists decisions from weak refutations or disputes separately, with the question and both sides' evidence.

@@ -164,10 +164,10 @@ The [command and exit code reference](references/commands.md) lists the commands
 
 ### Record the starting tips once
 
-Before any edit or rewrite, run `git fetch origin`. Run the bundled [push guard](scripts/guard_push.py) from the target repository with Python 3. Its installed path is `<skill dir>/scripts/guard_push.py`. Here and below, substitute the installed skill directory’s literal absolute path for `<skill dir>`. Create a private run directory under `.scratch/stacking-pull-requests/` at the working tree root and put `*` in that run directory’s `.gitignore`. Remove the run directory after the operation ends. Use a new file in that directory for `<lease file>` and use its literal absolute path in every shell call:
+Before any edit or rewrite, run `git fetch origin`. Run the using-github skill's push guard from the target repository with Python 3. Its installed path is `<skill dir>/../using-github/scripts/guard_push.py`. Here and below, substitute the installed skill directory’s literal absolute path for `<skill dir>`. Create a private run directory under `.scratch/stacking-pull-requests/` at the working tree root and put `*` in that run directory’s `.gitignore`. Remove the run directory after the operation ends. Use a new file in that directory for `<lease file>` and use its literal absolute path in every shell call:
 
 ```bash
-python3 "<skill dir>/scripts/guard_push.py" record <bottom branch> <next branch> <top branch> > "<lease file>"
+python3 "<skill dir>/../using-github/scripts/guard_push.py" record <bottom branch> <next branch> <top branch> > "<lease file>"
 ```
 
 On the CLI path it reads the branch tips directly from origin. The REST path uses the explicit Git leases in its reference. For every existing remote branch it requires the local branch to contain that exact tip. If it fails, stop before rewriting or pushing and report the branch and commits. Recover a missing branch at the fetched tip, or bring the remote work into the local branch before starting over. A successful record writes one `branch=OID` line per branch to the lease file, including `branch=` for an absent branch. Keep the file across shell calls, fetches and rewrites. When a lease advances, update only that branch’s line. If you add a new stack branch, record its lease before editing it and append that entry.
@@ -210,7 +210,7 @@ Use the saved leases when repeating these checks before each rebase, push, submi
    - Run every `gh stack push`, `gh stack submit`, and `gh stack sync` in this skill and its references through the guard. Each invocation uses the installed script, the operation name, and the saved lease file. For example:
 
      ```bash
-     python3 "<skill dir>/scripts/guard_push.py" submit "<lease file>"
+     python3 "<skill dir>/../using-github/scripts/guard_push.py" submit "<lease file>"
      ```
 
      The script supplies `--auto` for submit and `--remote origin` for all three operations. Run the displayed command directly so the host can match its submission permission rule. The extension can fetch again before it constructs its own leases. The guard installs a command-scoped pre-push hook that checks the remote OIDs advertised to the actual push against the saved leases. Git checks those advertised OIDs again when updating the refs. The guard preserves existing client hooks and enables the CLI's default atomic push even when `GH_STACK_NO_ATOMIC` was set. If the guard, Git, or an existing hook refuses an update, stop and report the branch and error.
@@ -288,7 +288,7 @@ Open the pull requests yourself, then link them.
 This order keeps the titles and bodies that authoring-pull-requests asks for.
 
 1. Run the [checks before each rebase or push](#checks-before-each-rebase-or-push).
-2. Push every branch: `python3 "<skill dir>/scripts/guard_push.py" push "<lease file>"`.
+2. Push every branch: `python3 "<skill dir>/../using-github/scripts/guard_push.py" push "<lease file>"`.
 3. Open each pull request as a draft, from the bottom up, as authoring-pull-requests says, with two changes. Set each pull request's base to the branch below it, and the bottom one's base to `<base>`. In each body, give the pull request's position in the stack, and name the pull requests below and above it.
    Give every pull request a `Closes #N` line for its issue.
    GitHub reads the line only while the pull request targets the default branch, as the [page on linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) says.
@@ -298,7 +298,7 @@ This order keeps the titles and bodies that authoring-pull-requests asks for.
 
    After any pull request in the stack merges, check each issue as step 9 says.
    Make no other linking call, unless the person needs the links sooner, or no pull request will ever carry them: then use the linking-github-issues skill, which also covers pull requests into a branch that is not the default.
-4. Link them into a stack: `python3 "<skill dir>/scripts/guard_push.py" submit "<lease file>"`. `submit` finds the open pull requests and creates the stack on GitHub. `submit` does not change their titles or bodies.
+4. Link them into a stack: `python3 "<skill dir>/../using-github/scripts/guard_push.py" submit "<lease file>"`. `submit` finds the open pull requests and creates the stack on GitHub. `submit` does not change their titles or bodies.
 5. Check that every pull request is in the stack:
 
    ```bash
@@ -330,7 +330,7 @@ gh stack checkout <branch to change>
 gh stack rebase --upstack --remote origin
 ```
 
-Then run the [checks before each rebase or push](#checks-before-each-rebase-or-push), push with `python3 "<skill dir>/scripts/guard_push.py" push "<lease file>"`, and return to the top with `gh stack top`.
+Then run the [checks before each rebase or push](#checks-before-each-rebase-or-push), push with `python3 "<skill dir>/../using-github/scripts/guard_push.py" push "<lease file>"`, and return to the top with `gh stack top`.
 
 If a rebase stops on a conflict, it exits with code 3 and lists the files.
 Fix the files, run `git add`, then run `gh stack rebase --continue`.
@@ -338,10 +338,10 @@ To undo the whole rebase, run `gh stack rebase --abort`.
 
 ## 7. Sync when the trunk moves
 
-If you have no saved leases for this operation, [record the starting tips once](#record-the-starting-tips-once). Run the [checks before each rebase or push](#checks-before-each-rebase-or-push), then `python3 "<skill dir>/scripts/guard_push.py" sync "<lease file>"`.
+If you have no saved leases for this operation, [record the starting tips once](#record-the-starting-tips-once). Run the [checks before each rebase or push](#checks-before-each-rebase-or-push), then `python3 "<skill dir>/../using-github/scripts/guard_push.py" sync "<lease file>"`.
 `sync` fetches, rebases the whole stack onto `<base>`, and pushes.
 
-- If `sync` stops on a conflict, it restores every branch and exits with code 3. Run `gh stack rebase --remote origin` to repeat the rebase, and resolve the conflict. `gh stack rebase` does not push. Then run the [checks before each rebase or push](#checks-before-each-rebase-or-push) and push with `python3 "<skill dir>/scripts/guard_push.py" push "<lease file>"`.
+- If `sync` stops on a conflict, it restores every branch and exits with code 3. Run `gh stack rebase --remote origin` to repeat the rebase, and resolve the conflict. `gh stack rebase` does not push. Then run the [checks before each rebase or push](#checks-before-each-rebase-or-push) and push with `python3 "<skill dir>/../using-github/scripts/guard_push.py" push "<lease file>"`.
 - If `sync` prints `Sync aborted`, the local stack and the stack on GitHub have diverged, and nothing changed. `sync` still exits with code 0, so check the output for that message, then stop and report it.
 
 ## 8. After the bottom pull request merges
@@ -375,7 +375,7 @@ That was seen in a test without GitHub, so check the output of `gh stack view --
 
 ### Use the user's signatures
 
-First follow **Keep GitHub's commits** above to preserve local work and adopt the server tips. Use the leases updated after the verified resets. Re-sign from the lowest branch needing the user's signature, following the [re-sign steps](references/restructuring.md#re-sign-a-branch-in-a-stack), including their author and signature checks. Then run the [checks before each rebase or push](#checks-before-each-rebase-or-push) and `python3 "<skill dir>/scripts/guard_push.py" sync "<lease file>" --prune`.
+First follow **Keep GitHub's commits** above to preserve local work and adopt the server tips. Use the leases updated after the verified resets. Re-sign from the lowest branch needing the user's signature, following the [re-sign steps](references/restructuring.md#re-sign-a-branch-in-a-stack), including their author and signature checks. Then run the [checks before each rebase or push](#checks-before-each-rebase-or-push) and `python3 "<skill dir>/../using-github/scripts/guard_push.py" sync "<lease file>" --prune`.
 
 Publishing the signed replacements starts CI again on each changed pull request.
 `--prune` deletes the local branch of the merged pull request.

@@ -1,6 +1,6 @@
 # Stack operations target origin
 
-Status: accepted, 2026-12-07.
+Status: accepted, 2026-12-07. Amended 2026-12-13 by [ADR 0026](0026-skills-reach-github-through-gh-rest.md): stacks use REST and `git`, not the gh-stack extension. The rule that `origin` selects the repository stays.
 
 The stacking skill takes a clone with the target GitHub repository at `origin`. An unattended checkout can succeed while using two different repositories. In a test with two remotes, gh-stack read the stack and pull requests from one repository and fetched the branches from the other. Both remotes had the expected branch names but contained different commits.
 

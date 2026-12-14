@@ -32,7 +32,7 @@ The Stack step follows stacking-pull-requests' REST path. It checks worktree own
 These apply to this session and every agent it starts:
 
 - Never merge a PR, mark one ready, or change its tickets while the run is going. Its PRs are drafts.
-- Never request a review, and never wait for one. Before each fix loop, check CI once on the current head and go on even if checks are still running.
+- Never request a review, and never wait for one outside a fix loop, which waits only for a review the repository triggers itself. Before each fix loop, check CI once on the current head and go on even if checks are still running.
 - Wait for nobody. Start no background polling process or timer, so that nothing keeps running when the run is interrupted.
 - When an agent that a step must have cannot run, say which phase and PR it affects and report the run as partial.
 
@@ -45,7 +45,7 @@ To carry on after a run stopped, repeat the request or command. It resumes from 
 When the run finishes, give the person its run report, and:
 
 - the GitHub stack's number, and each PR it opened or updated from the bottom up, with its base, draft state and place as GitHub reports them;
-- for each PR, the exact head, the commit its review covered, CI on that head, open findings, and why its fix loop stopped. Say what is still pending, and say when the stack's rebase changed the head after the review;
+- for each PR, the exact head, the commit its review covered, CI on that head, acceptance criteria not met, open findings, findings that need a person, and why its fix loop stopped. Say what is still pending, and say when the stack's rebase changed the head after the review;
 - the merge instruction, from `ticket_line.py merge`:
   - `stack`: give the order to mark PRs Ready, bottom up, and tell the person to press Merge on the top PR once every PR is reviewed and green, so the whole stack lands together. Never merge the bottom PR (the feature PR, or the bottom ticket PR with `feature-branch off`) alone: it carries the `Closes` lines, so it would close issues without the rest;
   - `single`: the person marks the PR Ready and merges it once it is reviewed and green;

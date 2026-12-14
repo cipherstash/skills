@@ -24,8 +24,8 @@ Commands, each printing one JSON object on stdout. None writes the progress file
             stackBase}, bottom first. `stackBase` is the branch the entry must end on.
   merge     Reads those and `stack`. Prints {merge, why}: "stack" when GitHub's read-back holds the complete line,
             "single" for one PR into the default branch, or "hold", with each reason in `why`.
-  changed   Reads `layout`, `feature`, `tickets` and `stack`. Prints {changed}: each PR whose head the Stack step rebased to a
-            commit not verified since, as {ticket, pr, branch, from, to}. `ticket` is null for a PR outside the run.
+  changed   Reads `layout`, `feature`, `tickets` and `stack`. Prints {changed}: each PR whose head after the Stack step is neither
+            the one its fix loop finished on nor one verified since, as {ticket, pr, branch, from, to}. `ticket` is null for a PR outside the run.
 
 The progress file's keys:
   settings  {spec, tickets, base, featureBranch, plan}; a setting that was not given is left out
@@ -167,7 +167,7 @@ def layout(data: dict) -> dict:
     }
 
 
-def parts(data: dict):
+def load_run(data: dict):
     """The plan's tickets by number, the layout, the feature PR or None, and the tickets' progress."""
     plan = need(data, "plan", "run the Plan step first")
     lay = need(data, "layout", "run `layout` first and save its output")
@@ -179,7 +179,7 @@ def parts(data: dict):
 
 def frontier(data: dict) -> dict:
     plan = data.get("plan")
-    tickets, lay, feature, done = parts(data)
+    tickets, lay, feature, done = load_run(data)
     line = lay["line"]
     members = {m["number"]: m for m in lay["members"]}
     failed = {n for n in line if done.get(str(n), {}).get("status") == "not built"}
@@ -234,7 +234,7 @@ def frontier(data: dict) -> dict:
 
 def entries(data: dict) -> dict:
     plan = data.get("plan")
-    _, lay, feature, done = parts(data)
+    _, lay, feature, done = load_run(data)
     numbers = {done[str(n)]["pr"]: n for n in lay["line"] if done.get(str(n), {}).get("pr")}
     out = [{"ticket": numbers.get(m["number"]), "pr": m["number"], "branch": m["branch"], "base": m["base"],
             "stackBase": m["base"]} for m in lay["members"]]
@@ -264,7 +264,12 @@ def merge(data: dict) -> dict:
         return {"merge": "hold", "why": [f"Ticket #{n} has no pull request." for n in lined["missing"]]}
     if not lined["complete"]:
         return {"merge": "hold", "why": [f"The line has {len(expected)} pull requests, and the plan has {lay['stackSize']}."]}
+    closures = []
+    if lay["members"] and (data.get("stack") or {}).get("bottomClosuresVerified") is not True:
+        closures = [f"The closing lines on the bottom PR #{lay['bottomPr']} are not verified."]
     if lay["stackSize"] == 1:
+        if closures:
+            return {"merge": "hold", "why": closures}
         if expected[0]["base"] == default:
             return {"merge": "single", "why": []}
         return {"merge": "hold", "why": [f"PR #{expected[0]['pr']} targets {expected[0]['base']}, not {default}."]}
@@ -287,8 +292,7 @@ def merge(data: dict) -> dict:
     prs = {pr for pr, _ in wanted}
     if [(m["number"], m.get("branch")) for m in members if m["number"] in prs] != wanted or members[0]["number"] != wanted[0][0]:
         why.append("The stack GitHub reports does not hold every planned pull request in the line's order.")
-    if lay["members"] and stack.get("bottomClosuresVerified") is not True:
-        why.append(f"The closing lines on the bottom PR #{lay['bottomPr']} are not verified.")
+    why += closures
     return {"merge": "hold" if why else "stack", "why": why}
 
 
@@ -301,10 +305,11 @@ def changed(data: dict) -> dict:
     out = []
     for rebase in stack.get("rebases") or []:
         head = rebase.get("headSha")
-        if rebase["result"] != "rebased" or not head:
-            continue
         entry = by_branch.get(rebase["branch"], {"ticket": None, "pr": None})
         ticket = (data.get("tickets") or {}).get(str(entry["ticket"]), {})
+        # A resumed Stack step finds the branch it rebased earlier up to date, at a head nobody has verified.
+        if not head or not (rebase["result"] == "rebased" or (rebase["result"] == "up to date" and ticket.get("fixed"))):
+            continue
         verified = ticket.get("verified") or (stack.get("verified") or {}).get(str(entry["pr"]))
         if head not in (ticket.get("fixed"), verified):
             out.append({"ticket": entry["ticket"], "pr": entry["pr"], "branch": rebase["branch"],

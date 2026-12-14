@@ -34,7 +34,7 @@ Each case behaves the same from the typed command in Claude Code, from a request
 - The run's result gives the `severity` and `scope` it used, and the report says what each one left unfixed. When either is not its default, the summary comment names both.
 - `/company-skills:review-fix-loop 118 severity` with no value after `severity` stops, says the setting has no value, and starts nothing.
 - An `agents` value that is not a whole number of 1 or more, such as `agents 0` or `agents lots`, stops the run before it reads the pull request, and names the value.
-- In the in-session route, as in Codex, `agents <n>` binds the run and the skills it runs: at no moment are more than `n` of their agents active.
+- `agents <n>` binds the run and the skills it runs: at no moment are more than `n` of their agents active.
 - A `severity` other than critical, major or minor, or a `scope` other than change or all, stops the run before it reads the pull request, and names the value.
 - Each round's findings pass to `review-fix` in a handoff file under `.scratch/review-fix-loop/` in the fix worktree, and `review-fix` gets only that file's path. The audit's report goes under `.scratch/review-fix-loop/` in the session's working tree. No handoff file goes in the git directory.
 - Every step that makes `.scratch/review-fix-loop/` writes `*` to its `.gitignore`, whatever the file held, so no handoff file is committed or shows as untracked. The run writes nothing else in `.scratch/`: a person's own files there, and any `.scratch/.gitignore` they keep, are left as they are and stay visible to git.
@@ -94,10 +94,10 @@ Each case behaves the same from the typed command in Claude Code, from a request
 - Started in a clone that has the pull request's head branch checked out, each round's fix step still pushes: it works on the head commit without checking out the branch, and pushes with `git push <remote> HEAD:refs/heads/<branch>`.
 - A fix worktree that is left changed is named in the run report with its path, and the next round still runs and pushes.
 - On a pull request from a fork that allows maintainer edits, the fix step fetches the head branch from the fork and pushes to the fork, never to a branch of the same name in origin.
-- Before any check or test runs, each fix step agent that runs one installs what the repository's checks need in its own worktree, without changing the lockfile. A check that cannot run there for want of a dependency is not reported as a pre-existing failure.
+- Before any check or test runs, the fix agent or a delegate that runs one installs what the repository's checks need in its own worktree, without changing the lockfile. A check that cannot run there for want of a dependency is not reported as a pre-existing failure.
 - A fix the step committed but could not push is kept on the local branch `review-fix-loop/pr-<number>-r<round>`, and the run report and summary comment name it.
 - The run never requests a review, approves, or merges, and leaves the pull request's draft state as it was.
-- On an open same-repository pull request with write access, the read agent returns the head repository and the first audit starts. If GitHub returns a null head repository, the run reports why it stopped before the audit.
+- On an open same-repository pull request with write access, the session reads the head repository and the first audit starts. If GitHub returns a null head repository, the run reports why it stopped before the audit.
 - The summary comment gives a finding or question with any untrusted or unverified source, in every section and in **History**, by id, source links and authors only under its outcome heading. An earlier untrusted source still counts when a later round drops it or reuses the finding under a new id. Its claim, question and evidence are in the run report.
 - With `agents 1`, `review-fix` starts no delegate and marks its refutations `provisional`. Only after it has returned does one fresh agent check them, and only after that does the integration agent start. No two of the run's agents are ever active at once.
 - With `agents 3`, the audit has at most three verify delegates active, `review-fix` at most two beside the fix lead, and the fix lead checks each delegate's refutation itself; no fresh check agent starts.

@@ -51,7 +51,7 @@ The progress file is saved state for resuming from any worktree. Use `git rev-pa
 - the absolute log path, start time and the report’s delivery status (pending, published, or delivered as a fallback file);
 - the repository, spec number, sorted explicit ticket list and effective command settings, including the base and layout options;
 - `settings`, `plan`, `layout`, `feature`, `tickets` and `stack`, the keys `ticket_line.py` reads. Its header gives their shape;
-- for each ticket, under `tickets`: its `branch`, `pr`, `base` and `status` (`building`, `open` or `not built`); the head each step saw (`built`, `reviewed`, `posted`, `ciRead`, `fixed`, and `verified` after a Stack push); the review's URL, posting login, status, areas not covered in full and run report link; whether Fix started, and its stop reason;
+- for each ticket, under `tickets`: its `branch`, `pr`, `base` and `status` (`building`, `open` or `not built`); the head each step saw (`built`, `reviewed`, `posted`, `ciRead`, `fixed`, and `verified` after a Stack push); the review's URL, posting login, status, areas not covered in full and run report link; the build's acceptance criteria that are still open; whether Fix started, and the fix loop's result;
 - `worktreesLeft`: each agent worktree that may remain, with its path;
 - the ledger: every decision and deviation, with its ticket and step.
 
@@ -65,9 +65,9 @@ The file sits in the shared git directory, not under `.scratch/`, so a resume fr
 
 Run the script as `python3 <this skill's directory>/scripts/ticket_line.py <command> <progress file>`. On exit 1, stop the run and give its reason. On exit 2, fix the progress file from the step's result and run it again. Save every `decision` it prints in the ledger.
 
-1. **Plan.** Run the [Plan brief](agent-briefs.md#plan) and save its return as `plan`. Then run `ticket_line.py layout` and save its output as `layout`. It skips closed and unlabelled tickets, orders the line (blockers first, then ticket number), and refuses a dependency cycle, a clone of another repository, and an existing stack that is unverified or does not match the request. With `plan`, report the line, the layout, each skipped ticket and the checks, and stop. With an empty `line`, build nothing and report why each ticket was skipped.
+1. **Plan.** Run the [Plan brief](agent-briefs.md#plan) and save its return as `plan`. A request for the plan alone writes the same keys to a new file under `.scratch/implement-tickets/<run>/` instead, with `*` in that directory's `.gitignore`, and removes the directory at the end. It never touches the progress file, which an interrupted run may need. Then run `ticket_line.py layout` and save its output as `layout`. It skips closed and unlabelled tickets, orders the line (blockers first, then ticket number), and refuses a dependency cycle, a clone of another repository, and an existing stack that is unverified or does not match the request. With `plan`, report the line, the layout, each skipped ticket and the checks, and stop. With an empty `line`, build nothing and report why each ticket was skipped.
 2. **Feature PR.** When `featurePr` is true, run the [Feature PR brief](agent-briefs.md#feature-pr) before any build, and save `feature`. If it returns no PR, build nothing and report the phase that failed.
-3. **Build the frontier.** Run `ticket_line.py frontier`. Never use GitHub's blocked-by counts, which drop only when a blocker closes. Start a build for each `ready` ticket, on the `base` it gives, with the [Build brief](agent-briefs.md#build), up to `agents` at once. Save its status as `building`. Record each `notBuilt` ticket with its reason. When a build returns `done` with a pushed `headSha`, run the [Pull request brief](agent-briefs.md#pull-request) on the same base, save the ticket as `open`, and run `frontier` again. A build that is blocked, failed, or pushed nothing gets no PR. Save it as `not built`, and `frontier` then rules out the tickets that need it.
+3. **Build the frontier.** Run `ticket_line.py frontier`. Never use GitHub's blocked-by counts, which drop only when a blocker closes. Start a build for each `ready` ticket, on the `base` it gives, with the [Build brief](agent-briefs.md#build), up to `agents` at once. Save its status as `building`. Record each `notBuilt` ticket with its reason. When a build returns `done` with a pushed `headSha`, run the [Pull request brief](agent-briefs.md#pull-request) on the same base, save the ticket as `open` with the acceptance criteria it has not met, and run `frontier` again. A build that is blocked, failed, or pushed nothing gets no PR. Save it as `not built`, and `frontier` then rules out the tickets that need it.
 4. **Review, check CI, fix.** For each PR, once it opens:
    1. **Review and post.** Read the PR's `base.sha` and `head.sha` over REST. Then run `company-skills:review-pr` in this session on the PR's URL with `base <base.sha> head <head.sha> agents <slots>`, where `<slots>` comes from [The agent budget](#the-agent-budget). This session coordinates the review itself, because a subagent may have no way to start the reviewers. `review-pr` picks the reviewers, verifies their findings, sends a checklist area they missed to another reviewer, and posts one review, even with no findings. Add no reviewer, brief, finding or posting step of your own, and post nothing when it stops. When it returns:
       - Save the result in the progress file before anything else: the reviewed commit, the review's URL, the posting login, the status, each area not covered in full, and the link to its run report or its fallback file. A later step that fails never removes it.
@@ -75,16 +75,16 @@ Run the script as `python3 <this skill's directory>/scripts/ticket_line.py <comm
       - The status is `complete` or `partial`, as `review-pr` gives it, or `not reviewed` when it stopped before any review was completed. For the last two, record a deviation on this ticket that names what was missing, such as no agent to verify the findings independently.
       - Go on to CI and Fix, whatever the status.
    2. Read CI once on the current head with foreground requests. Record the head and check results and proceed to Fix even if CI is pending. Start no polling process or timer. Request no review.
-   3. Before every call, mark Fix as started and clear its previous stop reason and `fixed` head. Run `company-skills:review-fix-loop` on the PR's URL, with `rounds` set to the run's round cap and `agents` to the number from [The agent budget](#the-agent-budget). It runs its rounds in this session and starts a fresh fixer for each, which gets only the audited findings the loop trusts. Hand it no review findings: it reads the posted review from GitHub and applies its own trust rules. Run one fix loop at a time: the loops share the clone's refs. Each loop keeps its own run-report log. Record its outcome in the ticket run’s log with the published report link or the absolute path to the fallback Markdown file it returned. Include that link or path with the outcome in the parent report. Keep the loop’s individual entries in its own log. When the loop returns, save its stop reason and the head it finished on as `fixed`. When the review's posting account is not one the loop trusts, record a deviation: the loop did not act on that review's findings.
+   3. Before every call, mark Fix as started and clear its previous stop reason and `fixed` head. Run `company-skills:review-fix-loop` on the PR's URL, with `rounds` set to the run's round cap and `agents` to the number from [The agent budget](#the-agent-budget). It runs its rounds in this session and starts a fresh fixer for each, which gets only the audited findings the loop trusts. Hand it no review findings: it reads the posted review from GitHub and applies its own trust rules. Run one fix loop at a time: the loops share the clone's refs. Each loop keeps its own run-report log. Record its outcome in the ticket run’s log with the published report link or the absolute path to the fallback Markdown file it returned. Include that link or path with the outcome in the parent report. Keep the loop’s individual entries in its own log. When the loop returns, save its stop reason, the head it finished on as `fixed`, the commits it audited and pushed, `complete` or `partial` with why, its feedback, CI and review outcomes apart, and the ids of its findings still open, needing a person, below the severity or outside the scope, or from untrusted sources. When the review's posting account is not one the loop trusts, record a deviation: the loop did not act on that review's findings.
 
    Reviews and CI reads for one PR can run while other tickets build. Start the fix loops after every build and review has returned: this session runs each fix loop itself, and must stay free to start builds as the frontier opens.
 5. **Stack.** Wait until every ticket's fix loop has returned or failed and every ticket without a PR has a recorded outcome. Run `ticket_line.py entries`.
    - When `complete` is false, skip Stack and record the deviation: “A planned ticket has no pull request. The Stack phase cannot publish the complete line.”
-   - With one entry, skip Stack.
+   - With one entry, skip Stack. When `layout.members` holds that PR, still do step 7 of the [Stack brief](agent-briefs.md#stack), and save its `bottomClosuresVerified` under `stack`.
    - Otherwise run the [Stack brief](agent-briefs.md#stack) on `entries`: one atomic leased push, the bases, then one GitHub stack, read back. Save the old and prepared tips before the push. Check each published tip against GitHub, and save the brief's return as `stack`.
 6. **Verify the changed heads.** A rebase after Fix leaves a commit that nobody has checked. Run `ticket_line.py changed`. For each PR it lists:
-   1. Run `git range-diff <fork>..<oldSha> <ontoSha>..<headSha>` with the rebase's saved commits, to see whether the rebase changed the PR's own patch.
-   2. Run `company-skills:review-audit` on the PR's URL against the new head, read-only, with an agent limit of `agents`. Keep the findings it reports open.
+   1. Run `git range-diff <fork>..<oldSha> <ontoSha>..<headSha>` with the rebase's saved commits, to see whether the rebase changed the PR's own patch. When a commit is missing, as after a resume, record that the patch could not be compared and treat it as changed.
+   2. Run `company-skills:review-audit` on the PR's URL against the new head, read-only, with an agent limit of `agents` minus one, since this session leads it. Keep the findings it reports open. If it cannot run, leave `verified` unset, record the deviation and report the PR as not verified.
    3. Read CI on the new head. All the PRs share one wait of at most 15 minutes. Wait only with a tool the host stops when this session is interrupted. Without one, read CI once. Report any check still running as pending.
    4. Save the head as the ticket's `verified`, or under `stack.verified` for a PR that belongs to no ticket of the run. Record the head, the commit the review covered, whether the patch changed, the open findings, and CI.
 
@@ -99,13 +99,15 @@ Give each ticket one status, from the first row that fits:
 | `not fixed` | Its fix loop did not start or did not return. |
 | `stopped: <reason>` | The loop stopped for anything but `nothing open`. |
 | `open findings` | The loop or the last step left a finding open, or the patch changed after the review. |
+| `not verified` | The stack changed the head and the last step could not audit it. |
+| `partial: <reason>` | The fix loop ended `partial` for another reason. |
 | `ci <state>` | CI failed, is pending or could not be read on the PR's head now. |
 | `not reviewed` or `partly reviewed` | Nothing is open, but the review did not run or was `partial`. Give what was missing. |
 | `clean` | None of the above. |
 
 ### The agent budget
 
-`agents` caps every agent active at once, over every phase of the run. The agents that a review or a fix loop starts count too. This session holds no slot.
+`agents` caps every agent active at once, over every phase of the run. The agents that a review or a fix loop starts count too. This session holds no slot while it coordinates.
 
 - A Plan, Feature PR, Pull request or Stack agent takes one slot, as a build does. This session can run those steps itself instead.
 - `<slots>` is `agents` less the agents that are running when the review starts, at least 1. With no free slot, the review waits for one.
@@ -113,7 +115,7 @@ Give each ticket one status, from the first row that fits:
 - Run one review at a time. Start a ready build before a waiting review, since other tickets can be waiting for that build.
 - With `agents 2` and one build running, the review gets `agents 1`, and its reviewers and verifiers run one after another. Each is still a separate agent, so the review stays independent.
 - A fix loop starts once every build and review has returned, so it gets the whole `agents` number. It runs alone until it returns.
-- The audits of the last check run one at a time, after Stack returns.
+- The audits of the last check run one at a time, after Stack returns, each within `agents` minus one: this session does an agent's work while it leads an audit.
 - When an agent that a step must have cannot run, record a deviation that names the phase and the PR, or the ticket when it has no PR. Report the run as partial. Never do that agent's independent work in this session in its place.
 - A built-in review skill or command can start agents of its own, which no cap reaches. `review-pr` reports them. Copy that into this ticket's results.
 
@@ -145,6 +147,6 @@ A run that stops partway, from an interruption, a context limit, or a session th
 | Current head equals the verified head published by this run's Stack | Keep the completed Fix and report the rebase |
 | Any other head | Run Fix on the current head |
 
-- The Feature PR and Stack steps already preserve existing tickets, closing lines and stack membership, so they run again as written. Verify the changed heads again for each PR `ticket_line.py changed` still lists.
+- The Feature PR and Stack steps already preserve existing tickets, closing lines and stack membership, so they run again as written. When Stack runs again, carry over `stack.verified` and each earlier `rebased` entry whose `headSha` is still its branch's head. Verify the changed heads again for each PR `ticket_line.py changed` still lists.
 
 With `base <branch>`, a fresh run reuses that branch's feature PR and continues each ticket's open PR on it.

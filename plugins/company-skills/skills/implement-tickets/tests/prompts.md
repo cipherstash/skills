@@ -59,6 +59,9 @@ Each case behaves the same from the typed command in Claude Code, from a request
 - The fix loop on ticket B's PR can start no fixer. The run report names the Fix phase and B's PR, B is `open findings` or `not fixed`, and the run is partial. The session does not fix the findings itself, and the other PRs carry on.
 - The fixer for ticket B starts with a fresh context and gets the trusted assignment's path and its worktree only. It gets neither the audit transcript nor the text of an untrusted comment.
 - The Stack step rebases C after its fix loop finished. The run compares C's patch before and after, audits its feedback against the new head, and reads CI there. The report names the new head, the commit the review covered, and any check still running as pending. It makes no fix and posts nothing in this step. Resumed after that, the run does not check the same head again.
+- Interrupt the run after the Stack push and before C's new head is verified, then repeat the command. Stack finds C up to date, and the run still verifies C's head before it reports.
+- A fix loop ends `partial` with nothing open, because it could not read an author's permission. The ticket is `partial`, never `clean`, and the report gives the reason.
+- An interrupted run's progress file exists, and the person asks for the plan of the same spec. The run gives the plan and leaves the progress file as it was.
 - The rebase changed C's own patch. The report says the new patch has no independent review, and C is `open findings`, never `clean`.
 - A run with nobody present reaches its run report without any agent waiting for a person.
 - An agent that fails or never returns a result counts as one that returned nothing: its ticket is not built, or keeps its open PR in the report, and the tickets stacked on it are not built. Other tickets carry on.

@@ -133,7 +133,7 @@ Follow the REST path of `company-skills:stacking-pull-requests` for worktree own
 
 Return:
 
-- `rebases`: for each branch, `branch`, `onto`, `result` (`rebased`, `up to date`, `conflict`, `push refused`, `skipped` or `failed`), and for a published rebase the full shas `oldSha`, `fork`, `ontoSha` and `headSha`. Return `headSha` only for a commit read back from origin;
+- `rebases`: for each branch, `branch`, `onto`, `result` (`rebased`, `up to date`, `conflict`, `push refused`, `skipped` or `failed`), and the full sha `headSha` for each branch `rebased` or `up to date`. Return it only for a commit read back from origin. Add the full shas `oldSha`, `fork` and `ontoSha` for a published rebase;
 - `number` and `action` (`created`, `added`, `none` or `refused`), with GitHub's `message`;
 - `members`: each member bottom first, as `number`, `branch`, `base`, `draft`, `stackNumber`, `size` and `position`, as GitHub reports them;
 - `bottomClosuresVerified`, `worktree` and `worktreeLeft`.

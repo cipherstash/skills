@@ -368,6 +368,23 @@ class StackTest(Case):
         same = {"branch": "feat/3", "onto": "feat/2", "result": "rebased", "headSha": "b" * 40}
         self.assertEqual(self.ok("changed", self.stacked(rebases=[same])), {"changed": []})
 
+    def test_a_resumed_stack_step_still_lists_a_head_nobody_verified(self):
+        # The run stopped after the push. Stack runs again and finds the branch up to date at the rebased head.
+        again = {"branch": "feat/3", "onto": "feat/2", "result": "up to date", "headSha": "c" * 40}
+        data = self.stacked(rebases=[again])
+        self.assertEqual([c["pr"] for c in self.ok("changed", data)["changed"]], [103])
+        data["tickets"]["3"]["verified"] = "c" * 40
+        self.assertEqual(self.ok("changed", data), {"changed": []})
+
+    def test_one_existing_ticket_pull_request_needs_its_closing_lines_verified(self):
+        stack = {"kind": "ticket", "bottomPr": 102, "bottomBranch": "feat/2",
+                 "members": [{"number": 102, "branch": "feat/2", "base": "main"}]}
+        data = self.planned([ticket(2, open_pr=open_pr(102, "feat/2"))], stack=stack)
+        self.build_all(data)
+        self.assertEqual(self.ok("merge", data)["merge"], "hold")
+        data["stack"] = {"bottomClosuresVerified": True}
+        self.assertEqual(self.ok("merge", data)["merge"], "single")
+
 
 class InputTest(unittest.TestCase):
     def test_bad_input_exits_2_with_a_message(self):

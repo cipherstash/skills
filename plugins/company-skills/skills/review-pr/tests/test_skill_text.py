@@ -38,6 +38,14 @@ def settings() -> str:
     return re.sub(r"\s+", " ", found.group(1).replace("**", "")).strip()
 
 
+def rules() -> str:
+    """Return the body of the Rules for every step section, without its bold marks, on one line."""
+    found = re.search(r"^## Rules for every step\n(.*?)(?=^## )", SKILL, re.MULTILINE | re.DOTALL)
+    if not found:
+        raise ValueError("SKILL.md has no Rules for every step section")
+    return re.sub(r"\s+", " ", found.group(1).replace("**", "")).strip()
+
+
 def assignment(reviewer: str) -> str:
     """Return a reviewer's entry in the Assignments list of references/reviewers.md, without its bold marks."""
     found = re.search(rf"^- \*\*{re.escape(reviewer)}\*\*: .*$", reference("reviewers.md"), re.MULTILINE)
@@ -224,6 +232,37 @@ class RunLogTest(unittest.TestCase):
         )
 
 
+class RunDirectoryTest(unittest.TestCase):
+    """CONTRIBUTING.md's authoring contract says where a run's files and checkouts go, and that the skill says which of
+    them it removes."""
+
+    def test_the_run_files_go_in_an_ignored_directory_of_the_working_tree(self):
+        self.assertTrue(
+            states(settings(), r"`\.scratch/review-pr/<run>/`", r"\bworking tree\b", r"`\*`", r"`\.gitignore`",
+                   r"`<scratch>`"),
+            "the run's handoff files and report have no place under the working tree's .scratch/",
+        )
+        self.assertTrue(states(settings(), r"\boutside a working tree\b", r"`mktemp -d`"),
+                        "a run outside a working tree has no place for its files")
+
+    def test_checkouts_stay_outside_the_working_tree(self):
+        self.assertTrue(states(settings(), r"`<checkouts>`", r"\boutside every working tree\b", r"`mktemp -d`"))
+        added = re.findall(r"`git worktree add --detach (\S+)", SKILL)
+        self.assertEqual(len(added), 2)
+        for path in added:
+            with self.subTest(path=path):
+                self.assertTrue(path.startswith("<checkouts>/"), "a worktree is made inside the person's working tree")
+        self.assertTrue(states(step(3), r"`git init`", r"`<checkouts>"),
+                        "a scratch repository is made inside the person's working tree")
+
+    def test_a_compacted_session_can_still_find_the_checkouts(self):
+        self.assertTrue(states(settings(), r"`<checkouts>`", r"`<scratch>/run-log\.md`"))
+
+    def test_the_skill_says_what_the_run_removes_and_what_it_keeps(self):
+        self.assertTrue(states(rules(), r"\bremove\b", r"`<checkouts>`", r"\bevery exit\b"))
+        self.assertTrue(states(rules(), r"\bkeeps?\b", r"`<scratch>`"))
+
+
 class StatusTest(unittest.TestCase):
     """The caller learns whether the review is whole, and the pull request's readers do too."""
 
@@ -232,6 +271,35 @@ class StatusTest(unittest.TestCase):
             states(step(8), r"`complete`", r"\bverifier\b", r"\bcovered? in full\b|`full`")
             and states(step(8), r"`partial`", r"\breasons?\b"),
             "step 8 can call a review complete when a verifier failed or an area was missed",
+        )
+
+    def test_a_timeline_that_was_not_read_makes_the_run_partial(self):
+        # An issue linked only in the sidebar is then unknown, so "no linked issue" is not established.
+        self.assertTrue(
+            states(step(2), r"\btimeline\b[^.]*\b(cannot be|not) read\b", r"`partial`"),
+            "step 2 makes an unread timeline a deviation only, so the posted review does not name it",
+        )
+        complete = re.search(r"- `complete`: (.*?) - `partial`: ", step(8)).group(1)
+        self.assertRegex(complete, r"\btimeline was read\b")
+
+    def test_a_scope_agent_whose_additions_were_lost_makes_the_run_partial(self):
+        # One bad entry makes select_reviewers.py refuse the whole file, so a valid addition beside it never runs.
+        picks = re.search(r" 2\. (Make the scope agent's worktree.*?) 3\. ", step(4)).group(1)
+        for case, parts in {
+            "the scope agent fails": (r"\bscope agent that fails\b",),
+            "the script refuses the additions file": (r"\brefuses the additions file\b", r"\bwithout the file\b"),
+        }.items():
+            with self.subTest(case=case):
+                self.assertTrue(states(picks, *parts, r"`partial`"))
+        complete = re.search(r"- `complete`: (.*?) - `partial`: ", step(8)).group(1)
+        self.assertRegex(complete, r"\bscope agent\b[^.]*\badditions\b")
+
+    def test_a_found_review_that_lacks_a_finding_makes_the_run_partial(self):
+        # The run posts nothing beside an earlier review, so a finding that review lacks never reaches the pull request.
+        found = step(9).split("2. Check the head", 1)[0]
+        self.assertTrue(
+            states(found, r"\bpostable set is not empty\b", r"`partial`", r"\beach finding\b", r"\breason\b"),
+            "a run that finds an earlier review reports `complete` for findings that nobody posted",
         )
 
     def test_the_attestation_gives_the_reasons_a_review_is_partial(self):

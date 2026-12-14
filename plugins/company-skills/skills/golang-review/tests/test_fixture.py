@@ -483,9 +483,9 @@ class SkillTextTest(unittest.TestCase):
         self.assertIn("`git worktree add`", worktree)
         self.assertRegex(worktree, r"`git archive`[^.]*not a substitute")
 
-    def test_the_branch_base_is_the_remote_tracking_ref(self):
+    def test_the_branch_uses_the_shared_remote_merge_base(self):
         branch = self.section("references/target.md", "Branch")
-        self.assertIn("git merge-base refs/remotes/origin/<base branch> <branch>", branch)
+        self.assertIn("checkout.py merge-base --head <branch>", branch)
         no_target = self.section("references/target.md", "No target named")
         self.assertIn("refs/remotes/origin/<default branch>", no_target)
 

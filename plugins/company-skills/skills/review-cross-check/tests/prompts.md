@@ -25,6 +25,7 @@ The existing feedback comes from using-github's `read.py feedback`. Its script t
 - Every input finding lands in one ledger exactly once; duplicates merge with all sources at the higher normalised severity.
 - Existing feedback comes from `<skill dir>/../using-github/scripts/read.py feedback` and includes resolved threads, review bodies, conversation comments, and the user's own earlier comments; minimized comments are skipped, and a multi-finding bot body is split.
 - New findings are verified against the PR head commit — in place only when HEAD matches and the tree is clean, otherwise in a detached worktree — by at most three read-only delegates at once, each prompt built from `references/verify-brief.md`.
+- With an agent limit of 1 from its caller, such as `review-pr` in a run with `agents 1`, the delegates run one after another. With a limit of 0, the session verifies the groups in turn and starts none.
 - A finding fixed by a later commit, or one with no reachable trigger, is refuted with evidence and never reaches the postable set.
 - Matching is by root cause and failure, not by file or line: two findings on the same line with different defects are both checked separately, and one defect reported at different lines matches.
 - A confirmed finding already reported, with nothing material to add, is reported as covered with the existing comment's URL and left out of the postable set.

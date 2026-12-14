@@ -10,7 +10,7 @@ A request such as “Implement the approved tickets for spec 56” selects this 
 
 When Claude Code dispatches the slash command and the Workflow tool is available, start the `implement-tickets` workflow in this skill's `workflows/implement-tickets.js`, as the steps below say. The Workflow tool does the work. This session does not.
 
-When the model selects this skill from a request, including a scheduled prompt containing the command as text, use the in-session path. Without the Workflow tool, as in Codex, use that path for the typed command too. Parse the arguments as step 2 says, then run the same phases from this session, as [references/in-session.md](references/in-session.md) says. Its output, rules and report are the workflow's. The steps below are for the Workflow tool.
+When the model selects this skill from a request, including a scheduled prompt containing the command as text, use the in-session path. Without the Workflow tool, as in Codex, use that path for the typed command too. Parse the arguments as step 2 says, then run the same phases from this session, as [references/in-session.md](references/in-session.md) says. Its output, rules and report are the workflow's, except that `review-pr` runs each PR's review. The steps below are for the Workflow tool.
 
 The repository's [coordination map](https://github.com/cipherstash/skills/blob/main/docs/coordination-map.md) shows which agents each route starts.
 
@@ -36,7 +36,7 @@ The repository's [coordination map](https://github.com/cipherstash/skills/blob/m
 
 The run never requests a review and never waits for one. Its PRs are drafts. Before each fix loop it checks CI once on the current head and proceeds even if checks are still running.
 
-Each PR's Fix phase is one `review-fix-loop` run (ADR 0014), so every PR is fixed under the fix loop's rules: it acts only on trusted feedback, never requests a review, and leaves the PR a draft. Before it starts, the run posts its independent review to the PR with `review-post`, so the fix loop audits those findings with the rest. The fix loop acts on them only when the account the run posts as is trusted; when it is not, the run records a deviation that those findings were not acted on. Each fix loop also writes its own run report and posts one comment on its PR.
+Each PR's Fix phase is one `review-fix-loop` run (ADR 0014), so every PR is fixed under the fix loop's rules: it acts only on trusted feedback, never requests a review, and leaves the PR a draft. Before it starts, the run posts its independent review to the PR, so the fix loop audits those findings with the rest. In the in-session path, `review-pr` runs and posts that review, within the run's `agents`. A workflow agent cannot start the reviewers `review-pr` needs, so the workflow keeps one review agent, whose findings it posts with `review-post`. The fix loop acts on them only when the account the run posts as is trusted; when it is not, the run records a deviation that those findings were not acted on. Each fix loop also writes its own run report and posts one comment on its PR.
 
 The run's agents push and post with nobody present: `git push` of each ticket branch, and `gh api` POST and PATCH calls that open and update PRs, post reviews and post comments. An unattended run needs those allowed in the person's permission settings. Otherwise the run stops at a permission prompt or a refusal, and a build whose push was refused is reported as a failed build.
 

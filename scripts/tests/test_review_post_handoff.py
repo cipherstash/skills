@@ -42,6 +42,9 @@ class InputsTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(f"- the **{name}**:", self.optional)
 
+    def test_a_deviation_can_be_an_area_the_review_did_not_cover(self):
+        self.assertRegex(self.optional, r"the \*\*deviations\*\*:[^.]*\barea\b[^.]*\bnot cover in full\b")
+
 
 class SummaryTest(unittest.TestCase):
     def setUp(self):

@@ -18,7 +18,7 @@ Invoking this skill is the request to post. It shows the target and the full dra
 - Optional, from the request or the handoff file, apart from the findings:
   - the **review's own sources**: each skill or agent that ran the review, with its model. They state the source of a review with no findings.
   - the **skills used**: the skills the review used, in order, including one that ran the review and raised no finding itself, such as a coordinator.
-  - the **deviations**: each finding the review could not account for, by id, with what is wrong. A deviation is not a finding: it has no severity and makes no claim about the code.
+  - the **deviations**: each finding the review could not account for, by id, and each step it did not finish or area it did not cover in full, with what is wrong. A deviation is not a finding: it has no severity and makes no claim about the code.
 - The posting session's provenance: host (Claude Code, Codex), model ID, effort level when one was set. Any value the session does not reveal is `unknown`.
 
 A handoff file the request names that cannot be read, or holds none of these shapes, is a stop that names the file; never treat it as no findings.

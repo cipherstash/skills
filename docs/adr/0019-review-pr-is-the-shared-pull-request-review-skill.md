@@ -1,6 +1,6 @@
 # review-pr is the shared pull request review skill
 
-Status: accepted, 2026-12-08. Grill of #117, PR #34, PR #48 and PR #118. Amended 2026-12-10 by [ADR 0025](0025-in-a-workflow-the-script-starts-every-agent.md): in a workflow the script starts every agent, so `review-pr` also ships a workflow script, which a workflow caller runs with `workflow()`. Amended 2026-12-12: `review-post` takes the skills used, the review's own sources and the deviations apart from the findings.
+Status: accepted, 2026-12-08. Grill of #117, PR #34, PR #48 and PR #118. Amended 2026-12-10 by [ADR 0025](0025-in-a-workflow-the-script-starts-every-agent.md): in a workflow the script starts every agent, so `review-pr` also ships a workflow script, which a workflow caller runs with `workflow()`. Amended 2026-12-12: `review-post` takes the skills used, the review's own sources and the deviations apart from the findings. Amended 2026-12-13, for #327: implement-tickets runs this skill from its session and passes it a share of `agents`, as the last section says. The workflow script is not built.
 
 Three earlier attempts tried to give a pull request a full review. PR #34 added a `review-code` entry point with its own language reviewers. PR #48 added `review-assessment`, which picks reviewers from changed file paths. PR #118 added a `review-pr` workflow script. None merged. The language reviewers in PR #34 are now replaced by the `<lang>-review` skills, and PR #118 predates ADRs 0013, 0014, 0017 and 0018. implement-tickets meanwhile runs its own single review agent.
 
@@ -77,3 +77,13 @@ The first version of this ADR left `review-post` unchanged. Its `Skills:` line t
 implement-tickets loses its own review agent and post-review agent, and passes its `agents` setting to the review coordinator as the cap on active review assignments. The current ticket workflow queue counts only agents it starts directly. The integration must share that concurrency budget with the coordinator before replacing the current Review phase. [ADR 0025](0025-in-a-workflow-the-script-starts-every-agent.md) says how: implement-tickets gives the nested `review-pr` script an `agents` number and keeps that many of its own slots for the script's whole run. Each review costs more agents than implement-tickets' single reviewer: a scope agent, one reviewer and one verifier per dimension, a cross-check, a post and a report. A finding is verified twice, once by its dimension's verifier and again in `review-cross-check`. `review-cross-check` stays unchanged. `review-post` gains three optional inputs, apart from the findings: the skills used, the review's own sources and the deviations. Its other callers need no change.
 
 Spec #322 supersedes the closed issues #117 and #66. It must be aligned with this ADR before implementation. PRs #34, #48 and #118 close unmerged with a comment linking #322.
+
+## Amendment of 2026-12-13
+
+#397 decides to retire the implement-tickets workflow and run it from a session. So #327 connects `review-pr` to the session route only, and replaces the plan for a nested `review-pr` workflow script. Until #397 is done, the workflow route keeps its own review agent.
+
+- The caller passes the base and head it has read, and the number of its `agents` slots that it keeps for the review.
+- `review-cross-check` now takes an agent limit, so its delegates count toward that number. This replaces "`review-cross-check` stays unchanged" above.
+- Each reviewer says how far it covered each checklist area: in full, in part, or not at all. `review-pr` sends a gap to one more reviewer before it posts. The caller cannot do that, because `review-pr` posts the review itself.
+- The result has a status, `complete` or `partial`. The posted review lists each reason that it is partial.
+- A host that cannot start agents gets no review. implement-tickets used to review its own code there and post the result.

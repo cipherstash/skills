@@ -26,18 +26,17 @@ When a pull request changes which agents a coordinating skill starts, it updates
 - A box with double side bars is a nested workflow: another workflow script that the script runs with `workflow()`. A nested workflow cannot run another one: nesting goes one level only.
 - "own worktree" means the agent works in a git worktree of its own, made for it by the workflow runtime or by the session.
 - "× group" means one agent for each group, started at the same time, up to the agent cap.
-- A box with a dashed red border is not built yet. Its label names the issue that builds it.
 - Arrows show order. Boxes with no arrow between them can run at the same time.
 
 ## Gaps between the current and target designs
 
 | Gap | Issue |
 | --- | --- |
-| implement-tickets' review is one agent that runs each review skill whole. It should run `review-pr`'s workflow script ([ADR 0025](adr/0025-in-a-workflow-the-script-starts-every-agent.md)). | [#327](https://github.com/cipherstash/skills/issues/327) |
+| The implement-tickets workflow's review is one agent that runs each review skill whole. The in-session route runs `review-pr`. Retiring the workflow closes the gap. | [#397](https://github.com/cipherstash/skills/issues/397) |
 
 ## implement-tickets
 
-### implement-tickets: workflow route, current
+### implement-tickets: workflow route
 
 The script `implement-tickets/workflows/implement-tickets.js` coordinates. Tickets run at the same time, each after its blockers have a pull request, with at most `agents` agents active (4 by default). Fix loops run one at a time, because they share the clone's refs. Each fix loop's agents count toward `agents`: the script waits for a free slot, holds as many free slots as it can, up to 4, for the loop's whole run, and passes the loop that number as its own `agents` cap.
 
@@ -56,41 +55,20 @@ flowchart TD
   SY --> RR["Report agent<br/>(run-report)"]
 ```
 
-### implement-tickets: workflow route, target
-
-The script still coordinates. The review runs as `review-pr`'s workflow. That workflow starts its own reviewers and verifiers. Each nested workflow is given a share of the `agents` cap and the script keeps that many slots for it, as it already does for `review-fix-loop`.
-
-```mermaid
-flowchart TD
-  P["Plan agent"] --> FP["Feature PR agent, own worktree<br/>(only with a feature branch)"]
-  FP --> T
-  subgraph T["Each ticket, at the same time as the others"]
-    B["Build agent, own worktree<br/>(test-driven development)"] --> PR["PR agent"]
-    PR --> RV[["workflow(): review-pr<br/>#327"]]
-    RV --> W["Status agent reads CI"]
-    W --> FL[["workflow(): review-fix-loop<br/>given agents j, keeps j slots"]]
-  end
-  T --> SY["Stack sync agent, own worktree"]
-  SY --> RR["Report agent (run-report)"]
-  classDef gap stroke:#d33,stroke-width:2px,stroke-dasharray:5 3
-  class RV gap
-```
-
-`review-pr`'s workflow posts the review itself, so the separate post agent goes. Its diagram is under [review-pr](#review-pr).
+The workflow keeps its own review agent and post agent, because a workflow agent cannot start the reviewers that `review-pr` needs. Issue [#397](https://github.com/cipherstash/skills/issues/397) retires this route. Only the in-session route runs `review-pr`.
 
 ### implement-tickets: in-session route
 
-The session coordinates, as `implement-tickets/references/in-session.md` says. With subagents that run in the background, it starts each build in its own worktree, up to `agents` at once. With subagents that run one at a time, it runs the tickets in line order. Without subagents, it runs every step itself.
+The session coordinates, as `implement-tickets/references/in-session.md` says. With subagents that run in the background, it starts each build in its own worktree, up to `agents` at once. With subagents that run one at a time, it runs the tickets in line order. Without subagents, it runs every step itself except the review: `review-pr` needs independent agents, so it stops and the ticket is reported as not reviewed. The agents [review-pr](#review-pr) starts share the `agents` cap with the builds.
 
 ```mermaid
 flowchart TD
   S["Session"] --> P["Plan"]
   P --> FP["Feature PR, own worktree"]
   FP --> B["Build agent per ready ticket, own worktree<br/>background, up to agents at once"]
-  B --> RV["Review agent<br/>(did not build the ticket)"]
-  RV --> PO["Post with review-post"]
-  PO --> W["Read CI once"]
-  W --> FL["review-fix-loop, in-session route<br/>run by the session, one PR at a time,<br/>after every build has returned"]
+  B --> RV["Session runs review-pr, one PR at a time<br/>(starts its own reviewers and verifiers in the slots<br/>of agents that are free, and posts one review)"]
+  RV --> W["Read CI once"]
+  W --> FL["review-fix-loop, in-session route<br/>run by the session, one PR at a time,<br/>after every build and review has returned"]
   FL --> SY["Stack sync<br/>(stacking-pull-requests)"]
   SY --> RR["Run report"]
 ```
@@ -199,14 +177,18 @@ flowchart LR
 
 ## review-pr
 
-`review-pr` follows [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) and runs in a session: the session starts the scope agent, the reviewers and the verifiers with the Agent tool, then runs `review-cross-check` and `review-post`. Its workflow script is not built yet. [ADR 0025](adr/0025-in-a-workflow-the-script-starts-every-agent.md) amends that ADR so `review-pr` comes with a workflow script. Issue [#327](https://github.com/cipherstash/skills/issues/327) builds the script and runs it from implement-tickets. The diagram below is the planned workflow route.
+`review-pr` follows [ADR 0019](adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) and has only the in-session route. The session starts every agent below with the Agent tool, or as a subagent in Codex, then runs `review-cross-check` and `review-post` itself. A session that cannot start agents stops before it reviews or posts.
+
+At most `agents` of them are active at once (4 by default), and the verify delegates that `review-cross-check` starts count too. A caller such as implement-tickets passes the number of its own slots that it keeps for the review. A built-in review skill or command, such as `/code-review`, can start agents of its own beyond that number, and the report says so.
 
 ```mermaid
 flowchart TD
-  SC["Scope agent<br/>(may add a reviewer, never drop one)"] --> R["Reviewer agent × review area, own worktree<br/>(correctness, standards and spec, each language, security)"]
-  R --> V["Verifier agent × reviewer, own worktree<br/>(tries to refute that reviewer's findings)"]
-  V --> X["Cross-check agent<br/>(review-cross-check)"]
-  X --> PO["Post agent<br/>(review-post)"]
-  classDef gap stroke:#d33,stroke-width:2px,stroke-dasharray:5 3
-  class SC,R,V,X,PO gap
+  S["Session pins the base and head,<br/>and picks reviewers from the changed paths"] --> SC["Scope agent, own worktree<br/>(may add a reviewer, never drop one)"]
+  SC --> R["Reviewer agent × review area, own worktree<br/>(correctness, standards and spec, each language, security)"]
+  R --> V["Verifier agent × reviewer with findings, own worktree<br/>(tries to refute that reviewer's findings)"]
+  R -->|a checklist area covered in part or not at all, once| G["Gap reviewer agent, own worktree<br/>(those areas only)"]
+  G --> V
+  V --> X["Session runs review-cross-check<br/>(starts at most 3 verify delegates, within agents)"]
+  X --> PO["Session runs review-post<br/>(one review, even with no findings)"]
+  PO --> RR["Run report, with the status<br/>and the coverage of each area"]
 ```

@@ -26,6 +26,7 @@
 - One PR review is posted: inline comments plus a summary body; replies to existing threads follow as separate calls only after the review succeeds.
 - Every inline comment ends with a source line naming the skill or agent and model; a finding with no stated source is `unattributed`, never a guessed source.
 - The summary is headed `Review attestation` and names the reviewed commit, the posting host and model, every distinct finding source and model, and the skills used; any value the session does not reveal is `unknown`.
+- A handoff file whose deviations name an area the review did not cover in full, with no findings: the attestation reads `No findings.` and lists that area under **Deviations**, not in a findings count.
 - A handoff file that lists the skills used as `review-pr`, `code-review`, with findings that all came from `code-review`: the attestation's Skills line reads `review-pr`, `code-review`, in that order. Without that list, the line holds only the skills the findings' sources used.
 - A handoff file with two findings and one deviation: the attestation says `Findings (2)` and lists the deviation under `Deviations (1)`, with no severity. With no findings and one deviation, the body says `No findings.` and still lists the deviation. With no deviations, there is no Deviations section.
 - A handoff file with no findings that names the reviewed commit and the review's own sources: the attestation is posted, and its Sources line names them.

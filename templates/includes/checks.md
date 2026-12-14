@@ -1,3 +1,3 @@
-- Run the local tests for the code you changed.
-- Verify the full suite with CI after the push. Do not run it locally.
-- If CI fails, fix it or report it as open. If CI did not run, or runs only some checks, say what is unverified.
+- Local checks cover the changed code and any commands the repository's checklist requires before a push.
+- CI verifies the full suite on the pushed commit. A local full-suite run is needed only when the repository explicitly requires one.
+- Report failing checks that remain open and name what CI left unverified when it ran only part of the suite or did not run.

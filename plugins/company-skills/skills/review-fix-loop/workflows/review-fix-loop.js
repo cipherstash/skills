@@ -2160,10 +2160,8 @@ ${!prev ? '' : !snapshot ? `No agent reported CI on the head. Check CI's state o
   : 'CI is failing on the head; read its check runs to find which.'}
 ${reviewNote}
 Add each failing check on the head as an unresolved finding with its log excerpt as evidence and source "CI".
-When CI is "none" after a push, check commit statuses and the workflow triggers and filters at the trusted base commit.
-Set "ciApplicable" to false only if no CI applies to this head, including external checks, and the required local checks
-passed on the pushed tree. The push step reported these checks: ${JSON.stringify(prev?.checks || [])}. If the evidence is
-incomplete, omit "ciApplicable".
+When CI is "none", check commit statuses and the workflow triggers and filters at the trusted base commit.
+Set "ciApplicable" to false only if no CI applies to this head, including external checks. If applicability is unknown, omit "ciApplicable".
 Report CI's state on the head as "ci", and the names of the failing checks on the head as "failingChecks".`, {
     label: `audit r${round}`, phase: 'Round', model: OPUS, schema: AUDIT_SCHEMA,
   })
@@ -2205,8 +2203,7 @@ Report CI's state on the head as "ci", and the names of the failing checks on th
   audited = audit.headSha
   lastAuditRound = round
   if (!audit.ci) note(`audit r${round}`, 'deviation', [`The audit did not report CI's state on ${head}.`])
-  verifiedNoCi = audit.ci === 'none' && audit.ciApplicable === false && sameSha(prev?.head, head)
-    && !!prev?.checks?.length && prev.checks.every(check => check.result === 'passed')
+  verifiedNoCi = audit.ci === 'none' && audit.ciApplicable === false
   ci = audit.ci || (snapshot && snapshot.ci) || 'unknown'
   // Fixes the last status check could not confirm are settled by CI on the head they pushed.
   if (pending) {
@@ -2585,16 +2582,16 @@ const last = rounds[rounds.length - 1]
 const unaudited = last && last.round === lastAuditRound ? last : null
 const pushedUnaudited = !!(unaudited && unaudited.pushed)
 const verificationPending = []
+if (!pushedUnaudited && ci === 'none') verificationPending.push(verifiedNoCi ? 'no CI, full suite unverified' : 'CI pending')
 if (last?.pushed && sameSha(last.head, head)) {
   const finalCi = pushedUnaudited ? last.snapshot?.ci : ci
-  const noCiRequired = !pushedUnaudited && finalCi === 'none' && verifiedNoCi
-  if (finalCi !== 'passed' && finalCi !== 'failed' && !noCiRequired) verificationPending.push('CI pending')
+  if (finalCi !== 'passed' && finalCi !== 'failed' && !verificationPending.length) verificationPending.push('CI pending')
   if (!last.review) {
     const pending = reviewReasons[notReviewedWhy(last)].pending
     if (pending) verificationPending.push(pending)
   }
 }
-if (stop === 'nothing open' && verificationPending.length) stop = 'verification pending'
+if (stop === 'nothing open' && verificationPending.length) stop = verifiedNoCi && !pushedUnaudited ? 'no CI' : 'verification pending'
 const commenters = new Set([...commentAuthor.values()].map(loginOf))
 // Refuted by the last round's fixer, with no audit after it to check: listed with the fixer's evidence, and
 // given no reply.
@@ -2662,8 +2659,9 @@ const pendingNote = commit => verificationPending.length ? `Partial: ${verificat
 const reason = (lead, why = lead) => ({ lead, why })
 const { lead, why } = {
   'nothing open': reason(`Nothing that keeps the run going is open: no ${fixedOne} ${fixedWhere}, and no failing CI.`),
+  'no CI': reason('No CI applies to the audited head. The full suite is unverified.'),
   'verification pending': reason('No actionable feedback remains on the audited head.',
-    'No actionable feedback remains on the audited head. The post-push verification is pending.'),
+    'No actionable feedback remains on the audited head. Verification is pending.'),
   'CI failing, not trusted': reason(`CI failed on ${publicHead(head)}. The run could not verify any failing check as trusted.`,
     `CI is failing on ${head}, but the run trusted none of the failing checks: it could not
 read from GitHub which workflows they come from, or each one ran from a workflow missing at the base commit or changed

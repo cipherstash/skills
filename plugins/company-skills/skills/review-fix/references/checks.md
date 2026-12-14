@@ -6,15 +6,17 @@ Read this for step 3 of review-fix, which takes the baseline, and for step 5, wh
 
 ## The rule
 
-- Run the local tests for the code you changed.
-- Verify the full suite with CI after the push. Do not run it locally.
-- If CI fails, fix it or report it as open. If CI did not run, or runs only some checks, say what is unverified.
+- Local checks cover the changed code and any commands the repository's checklist requires before a push.
+- CI verifies the full suite on the pushed commit. A local full-suite run is needed only when the repository explicitly requires one.
+- Report failing checks that remain open and name what CI left unverified when it ran only part of the suite or did not run.
 
-The done bar is the local tests for the changed code. For a failing CI check, run the command scoped to the failing test or package. If the command only runs the full suite, use the CI log as baseline evidence and verify the fix in CI on the pushed commit.
+For a failing CI check, run the command scoped to the failing test or package. If the command only runs the full suite, use the CI log for the checked-out commit as red evidence and report verification of the fix pending CI on the pushed commit.
 
 ## Baseline
 
-Find the test command in the repo's `AGENTS.md` / `CLAUDE.md`, its CI config, or its build manifest. Before any fix, run the tests that cover the files the findings name, and record the failures. With a pull request open, add the failures of the completed CI checks for the checked-out commit. When no test covers the code, say so in the report and go on.
+Find the test command in the repo's `AGENTS.md` / `CLAUDE.md`, its CI config, or its build manifest. Before any fix, run the tests that cover the files the findings name, and record the failures. With a pull request open, add the failures of the completed CI checks for the checked-out commit. If CI is still running on that commit, report the unfinished checks and continue with the available baseline. Preserve the pre-fix tree for comparison, including any uncommitted edits in a working-tree review.
+
+If no local test covers the code, a new regression test can establish the local check by failing before the fix. If there is no applicable local check, regression test or CI check, stop and report where you looked and which findings lack verification. For a standalone run with no push, report which local checks verified the fixes. If none ran, mark the affected entries blocked and name the check needed to verify them.
 
 ## A new worktree
 
@@ -24,4 +26,4 @@ A version manager such as mise can refuse to run there, because it does not trus
 
 ## A later run
 
-Run the done bar. Rerun a new failure once; one that does not reproduce is flaky — report it, do not return it. A failure also present in the baseline is pre-existing: report it, do not return it.
+Run the local checks for all files the fixes changed, including the regression tests. If an existing test outside the original baseline now fails, compare that test on the pre-fix tree in a separate checkout with the original local changes restored there. Add a matching failure to the baseline. Rerun a new failure once; one that does not reproduce is flaky — report it, do not return it. A failure also present in the baseline is pre-existing: report it, do not return it.

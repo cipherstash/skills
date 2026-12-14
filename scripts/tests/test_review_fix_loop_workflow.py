@@ -1101,13 +1101,13 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("Partial: automated review pending on h1.", prompt(r, "run report"))
         self.assertNotIn("Nothing is open.", self.closing(r))
 
-    def test_no_registered_checks_settle_only_when_the_final_audit_verifies_none_apply(self):
+    def test_no_registered_checks_leave_ci_unverified_even_when_local_checks_pass(self):
         passed = [{"command": "make test", "result": "passed"}]
         for evidence, checks, stop in (
             ({}, passed, "verification pending"), ({"ciApplicable": True}, passed, "verification pending"),
-            ({"ciApplicable": False}, passed, "nothing open"), ({"ciApplicable": False}, [], "verification pending"),
-            ({"ciApplicable": False}, [{"command": "make test", "result": "failed"}], "verification pending"),
-            ({"ciApplicable": False}, [{"command": "make test", "result": "not run"}], "verification pending"),
+            ({"ciApplicable": False}, passed, "no CI"), ({"ciApplicable": False}, [], "no CI"),
+            ({"ciApplicable": False}, [{"command": "make test", "result": "failed"}], "no CI"),
+            ({"ciApplicable": False}, [{"command": "make test", "result": "not run"}], "no CI"),
         ):
             with self.subTest(evidence=evidence, checks=checks):
                 r = run({"audit r1": audit("h0", finding("F1", "k1")),

@@ -18,7 +18,7 @@ Every finding the run read ends with one outcome in the run report and the summa
 
 ## A fix that comes back
 
-A finding comes back when a round reported it `fixed`, the fix reached the branch and CI on its commit passed, and a later audit of a head holding that commit still finds it open. Unlike the workflow, the session does not stop for it.
+A finding comes back when a round reported it `fixed`, the fix reached the branch with the [CI outcome](completion.md#reading-ci-on-the-head) `passed` on its commit, and a later audit of a head holding that commit still finds it open. Unlike the workflow, the session does not stop for it.
 
 1. The first time, it gets one more attempt, when the cap leaves a round for it. The next round's assignment carries it under its stable id, with the commit of the fix that did not hold and the audit's evidence that it is still open, so `review-fix` works from what failed rather than from the comment alone.
 2. If it comes back again, or the cap leaves no round for the retry, it ends `needs-decision`. The run sends it to no further `review-fix` run, and the run report names the exact decision needed: the finding's id and source links, each fix commit that did not hold, the audit's evidence at the last head, and the question a person must answer, such as whether the claim is right or which guarantee should give way. The summary comment records the decision status and the attempted fix commits for trusted findings.

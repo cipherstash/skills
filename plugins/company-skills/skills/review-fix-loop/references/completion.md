@@ -10,7 +10,7 @@ At each audit, read with `gh api` (REST), for the audited head:
 - all pages of check runs at `repos/<owner>/<name>/commits/<sha>/check-runs` and commit statuses at `repos/<owner>/<name>/commits/<sha>/statuses`, using `gh api --paginate`. For each status context use its latest result;
 - the workflows at the base commit, `repos/<owner>/<name>/contents/.github/workflows?ref=<base commit>`, and each file's `on:` triggers. The base commit is the merge base with the default branch, as in [Trusted feedback](../SKILL.md#trusted-feedback).
 
-Compare the repository’s documented checks with the jobs and statuses that actually ran on this head. If the successful jobs cover only part of the suite, report `CI incomplete` and name the omitted or skipped checks. The run ends `partial` even when all feedback is addressed.
+Identify the checks that cover this change from the repository’s documented checks, workflow triggers, branch and path filters, job conditions and external CI. Exclude jobs for other paths or platforms when their conditions do not apply. A check deferred until the pull request is ready still covers the change. Compare those checks with the jobs and statuses that actually ran on the head. A trusted failure caused by the pull request takes precedence and goes into the assignment. If CI otherwise succeeds but omits a check that covers this change, its outcome is `CI incomplete`. Name the unverified checks and end `partial` even when all feedback is addressed.
 
 ## Merge conflict
 

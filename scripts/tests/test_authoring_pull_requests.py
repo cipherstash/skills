@@ -19,6 +19,16 @@ def flat(text):
     return re.sub(r"\s+", " ", text)
 
 
+class StandaloneChecksTest(unittest.TestCase):
+    def test_reports_ci_for_the_commit_pushed_after_opening_the_pr(self):
+        text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        commands = text.split("## Tools")[1].split("## 1. Branch")[0]
+        open_or_update = text.split("## 5. Open or update")[1].split("## Adding commits")[0]
+        self.assertIn("commits/<sha>/check-runs", commands)
+        self.assertIn("pushed commit", open_or_update)
+        self.assertIn("pending", open_or_update)
+
+
 class AddingToAnExistingBranchTest(unittest.TestCase):
     def setUp(self):
         text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
@@ -35,7 +45,7 @@ class AddingToAnExistingBranchTest(unittest.TestCase):
             with self.subTest(rewrite=rewrite):
                 self.assertNotIn(rewrite, self.section)
 
-    def test_checks_the_combined_tree_before_the_push(self):
+    def test_runs_local_tests_for_changed_code(self):
         self.assertIn("local tests for the changed code", self.section)
 
     def test_reports_the_pushed_commit_or_the_kept_work(self):

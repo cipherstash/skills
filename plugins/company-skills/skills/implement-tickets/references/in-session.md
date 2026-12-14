@@ -61,7 +61,7 @@ Follow run-report step 2 throughout the run. Append each deviation when it happe
    1. Reconcile the log. Check it against the progress ledger and per-ticket results, and account for any missing entries.
    2. Write the results into the report's Outputs section, so the published copy is complete:
       - Give each ticket's outcome: its PR, CI state, open findings and why its fix loop stopped, or why it has no PR.
-      - Give each ticket's review: its status, the reviewed commit, the review's URL and posting login, each area not covered in full, and what was missing. Say plainly that a ticket was not reviewed or only partly reviewed.
+      - Then give each ticket's review: its status, the reviewed commit, the review's URL and posting login, each area not covered in full, and what was missing. Say plainly that a ticket was not reviewed or only partly reviewed.
       - Give each nested run's report link or fallback report path, and the progress file's path. Name each directory under `.scratch/implement-tickets/` and each worktree that the run leaves.
       - Give the stack as GitHub reports it, and the merge instructions only when the read-back stack holds every planned PR, as the workflow's Report step says. Otherwise name the gap and say to hold the merge.
    3. Save the delivery status as `publishing` in the progress file, with the run status, the problem counts, and whether the run finished its steps or stopped early.

@@ -22,8 +22,12 @@ def report_step():
     return re.search(r"^6\. \*\*Report\.\*\*.*?(?=^#)", reference(), re.M | re.S)[0]
 
 
+def expected_behavior():
+    return (SKILL / "tests/prompts.md").read_text(encoding="utf-8").split("## Expected behavior\n", 1)[1]
+
+
 def behavior_cases():
-    cases = (SKILL / "tests/prompts.md").read_text(encoding="utf-8").split("## Expected behavior\n", 1)[1]
+    cases = expected_behavior()
     return [line for line in cases.splitlines() if line.startswith("- ")]
 
 
@@ -80,7 +84,7 @@ class ReportDeliveryTests(unittest.TestCase):
 
     def test_reply_ends_with_the_status_and_report_link(self):
         self.assert_in_order(report_step(), "Publish the report", "supporting details first",
-                             "End with run-report step 6's closing", "Write nothing after it")
+                             "end with the status", "Write nothing after it")
 
     def test_plan_only_reply_gives_recovered_errors_without_a_log(self):
         settings, plan = section("Settings"), re.search(r"^1\. \*\*Plan\.\*\*.*", reference(), re.M)[0]
@@ -136,17 +140,57 @@ class ReportDeliveryTests(unittest.TestCase):
                 self.assertIn(word, plan_only)
 
     def test_failed_publication_in_the_live_run_ends_at_the_fallback(self):
-        text = report_step() + section("Report delivery")
-        for rule, pattern in (
-            ("bounded retry", r"at most (one|once)\b"),
-            ("no match or no search", r"(no match|finds? no|found no)[^.]*\bfallback\b[^.]*(?<!no )\."),
-            ("tool unavailable", r"tool is (unavailable|not available|missing)[^.]*\bfallback\b"),
-        ):
-            with self.subTest(rule):
-                self.assertRegex(text, pattern)
+        report = report_step()
+        publish = report.split("\n   4. ", 1)[1].split("\n   5. ", 1)[0]
+        self.assertRegex(publish, r"at most (one|once)\b")
+        no_match = re.search(r"If [^.]*?(?:no match|no artifact)[^.]*\.", publish)
+        self.assertIsNotNone(no_match, "missing live no-match instruction")
+        self.assertRegex(no_match[0], r"fallback[^.]*(without another|without a second) publish")
+        self.assertRegex(report, r"tool is (unavailable|not available|missing)[^.]*\bfallback\b")
+
+    def test_finished_run_records_that_its_closing_reply_was_given(self):
+        self.assertRegex(report_step().split("\n   6. ", 1)[1], r"(?i)(save|record|mark)[^.]*closed")
+        self.assertIn("closed", rows(section("Report delivery"))["`published` or `fallback`"])
+
+    def test_legacy_build_can_resume_on_evidence_publication_was_impossible(self):
+        legacy = section("Report delivery").split("A `pending` entry", 1)[1].split("\n\n", 1)[0]
+        self.assertRegex(legacy, r"(?i)(unavailable|lacked|no Artifact tool|could not publish|before (the )?Report)")
+        self.assertIn("saved log", legacy)
+        self.assertRegex(legacy, r"(?i)(unknown|uncertain|cannot establish|cannot tell)[^.]*((previous|original|earlier) host|publish|attempt)|(previous|original|earlier) host[^.]*(unknown|uncertain)")
+
+    def test_legacy_log_and_recovered_report_share_a_name(self):
+        legacy = section("Report delivery").split("After a complete search", 1)[1].split("\n", 1)[0]
+        self.assertRegex(legacy, r"(?i)(log.s run name|run name (from|in) (its|the|that) (saved )?log|record the (new name|rename))")
+
+    def test_live_publish_error_keeps_the_discovered_snapshot(self):
+        publish = report_step().split("\n   4. ", 1)[1].split("\n   5. ", 1)[0]
+        self.assertIn("earlier snapshot", publish)
+        self.assertRegex(publish, r"(?i)(local report|fallback)")
+
+    def test_fallback_closing_gives_the_absolute_path(self):
+        closing = report_step().split("\n   6. ", 1)[1]
+        self.assertRegex(closing, r"absolute (fallback )?path|fallback (file.s )?absolute path")
+        self.assertNotIn("the error and the full report", closing)
+
+    def test_rollover_clears_the_previous_log_before_opening_another(self):
+        rollover = section("Settings").split("- For a fresh run", 1)[1].split("\n", 1)[0]
+        before_open = rollover.split("open a new log", 1)[0]
+        for field in ("start time", "counts", "completion"):
+            with self.subTest(field=field):
+                self.assertIn(field, before_open)
+
+    def test_unknown_completion_names_what_allows_work_to_resume(self):
+        recovery = section("Report delivery").split("If the evidence cannot settle this", 1)[1].split("\n", 1)[0]
+        self.assertRegex(recovery, r"(?i)(resume|continue|go on|stopped early)")
+
+    def test_progress_file_retains_state_needed_at_delivery_and_rollover(self):
+        inventory = section("The progress file")
+        for field in ("predecessor", "stopped early", "run status", "problem counts"):
+            with self.subTest(field=field):
+                self.assertIn(field, inventory)
 
     def test_behavior_cases_cover_delivery_and_render_as_one_list(self):
-        cases = (SKILL / "tests/prompts.md").read_text(encoding="utf-8").split("## Expected behavior\n", 1)[1]
+        cases = expected_behavior()
         main_list = cases.split("\n### ", 1)[0]
         self.assertNotIn("", main_list.strip().splitlines())
         for phrase in ("interrupted after the report is published and before its link is saved",

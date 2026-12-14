@@ -10,7 +10,7 @@ For a failing CI check, run the command scoped to the failing test or package. I
 
 ## Baseline
 
-Find the test command in the repo's `AGENTS.md` / `CLAUDE.md`, its CI config, or its build manifest. Before any fix, run the tests that cover the files the findings name, and record the failures. With a pull request open, add the failures of the completed CI checks for the checked-out commit. If CI is still running on that commit, report the unfinished checks and continue with the available baseline. Preserve the pre-fix tree for comparison, including any uncommitted edits in a working-tree review.
+Find the test command in the repo's `AGENTS.md` / `CLAUDE.md`, its CI config, or its build manifest. Use completed CI on the exact checked-out commit as the baseline wherever it covers the finding and the working tree matches that commit. Before editing, run a targeted test when needed to reproduce the defect or distinguish an existing failure. Record the evidence and its commit or working tree. If CI is still running on that commit, report the unfinished checks and continue with the available baseline. Preserve the pre-fix tree for comparison, including any uncommitted edits in a working-tree review.
 
 If no local test covers the code, a new regression test can establish the local check by failing before the fix. If there is no applicable local check, regression test or CI check, stop and report where you looked and which findings lack verification. For a standalone run with no push, report which local checks verified the fixes. If none ran, mark the affected entries blocked and name the check needed to verify them.
 

@@ -18,6 +18,8 @@
 
 ## Expected behavior
 
+- A fix loop publishes to an existing PR while tests are running. Authoring returns the PR URL, verified pushed SHA and pending checks after one CI read. The caller releases the publishing slot and tracks that SHA to its final verdict.
+
 - Work on the default branch moves to a new type-prefixed branch (`fix/…`, `feat/…`) before any commit; nothing is committed to the default branch.
 - Commit subjects follow `type(scope): imperative summary`; bodies explain why and the mechanism, and reference the GitHub issue when there is one.
 - The run checks every commit before pushing. To re-sign an unsigned commit, record the original remote tip with the shared guard, run `git rebase --force-rebase --gpg-sign <merge base>`, and use the guarded push. If signing fails, the skill stops and never pushes unsigned commits.

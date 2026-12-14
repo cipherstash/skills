@@ -299,7 +299,12 @@ const MAKE_SCRATCH = (workTree, n) => `mkdir -p "${HANDOFF_DIR(workTree, n)}" &&
 const STR = { type: 'string' }
 const STRS = { type: 'array', items: STR }
 const INT = { type: 'integer' }
-const CI = { type: 'string', enum: ['passed', 'failed', 'pending', 'none'] }
+const CI_COVERAGE = `Read all pages of check runs and commit statuses for the exact head, using the latest result per check or context.
+Compare the results with the checks applicable to the changed paths. A test deferred on drafts is applicable.
+Report "failed" for a failure, "pending" for unfinished checks, "none" if no CI reported, and "incomplete" if
+otherwise successful CI omitted an applicable check. Name the omitted checks in deviations. Report "passed"
+when all applicable checks passed; jobs for unrelated paths do not affect coverage.`
+const CI = { type: 'string', enum: ['passed', 'failed', 'pending', 'incomplete', 'none'] }
 
 const PR_SCHEMA = {
   type: 'object',
@@ -2162,6 +2167,7 @@ ${reviewNote}
 Add each failing check on the head as an unresolved finding with its log excerpt as evidence and source "CI".
 When CI is "none", check commit statuses and the workflow triggers and filters at the trusted base commit.
 Set "ciApplicable" to false only if no CI applies to this head, including external checks. If applicability is unknown, omit "ciApplicable".
+${CI_COVERAGE}
 Report CI's state on the head as "ci", and the names of the failing checks on the head as "failingChecks".`, {
     label: `audit r${round}`, phase: 'Round', model: OPUS, schema: AUDIT_SCHEMA,
   })
@@ -2242,8 +2248,7 @@ ${RULES}
    prints fourth, when it prints one. Leave out a comment the command
    cannot read, and say why in deviations.
 2. Read the check runs on ${head} with \`gh api repos/${pr.repo}/commits/${head}/check-runs --paginate --jq '.check_runs[] | [.name, .status, .conclusion, .app.slug, .details_url] | @tsv'\`.
-   Return "ci": "failed" if any completed run failed, timed out or was cancelled, "pending" if none failed and
-   any is not completed, "passed" if all passed or were skipped, and "none" if there are no runs. Return the
+   ${CI_COVERAGE} A timed-out or cancelled run is a failure. Return the
    names of the failed runs as "failingChecks", and the commit you read as "headSha".
 3. A pull request can add or change its own workflows, so find where each failed run comes from. For a failed
    run whose app slug is \`github-actions\`, take the workflow run id from its details_url (.../actions/runs/<id>/...),
@@ -2532,7 +2537,7 @@ Read once, in the foreground, and return immediately. Do not sleep, poll, watch,
 background task. The workflow has no cancellable timer. Pending CI or review is a valid result.
 
 1. Read the pull request's draft state and current head with \`gh api repos/${pr.repo}/pulls/${pr.number} --jq '{draft, head: .head.sha}'\`.
-2. Read the check runs on ${head} once. Return CI's state and the failing checks.
+2. On ${head}, ${CI_COVERAGE} Return CI's state and the failing checks.
 3. ${readsReviews ? `If the PR is ready and still on head ${head}, read the reviews with
    \`gh api repos/${pr.repo}/pulls/${pr.number}/reviews --paginate\`. List each submitted review from
    the account ${REVIEWER}, with its URL, author, first body line as "heading", and "reviewedCommit" from
@@ -2582,6 +2587,8 @@ const last = rounds[rounds.length - 1]
 const unaudited = last && last.round === lastAuditRound ? last : null
 const pushedUnaudited = !!(unaudited && unaudited.pushed)
 const verificationPending = []
+const effectiveCi = pushedUnaudited ? last.snapshot?.ci : ci
+if (effectiveCi === 'incomplete') verificationPending.push('CI incomplete')
 if (!pushedUnaudited && ci === 'none') verificationPending.push(verifiedNoCi ? 'no CI, full suite unverified' : 'CI pending')
 if (last?.pushed && sameSha(last.head, head)) {
   const finalCi = pushedUnaudited ? last.snapshot?.ci : ci
@@ -2591,7 +2598,10 @@ if (last?.pushed && sameSha(last.head, head)) {
     if (pending) verificationPending.push(pending)
   }
 }
-if (stop === 'nothing open' && verificationPending.length) stop = verifiedNoCi && !pushedUnaudited ? 'no CI' : 'verification pending'
+if (stop === 'nothing open' && verificationPending.length) {
+  if (effectiveCi === 'incomplete') stop = 'CI incomplete'
+  else stop = verifiedNoCi && !pushedUnaudited ? 'no CI' : 'verification pending'
+}
 const commenters = new Set([...commentAuthor.values()].map(loginOf))
 // Refuted by the last round's fixer, with no audit after it to check: listed with the fixer's evidence, and
 // given no reply.
@@ -2659,6 +2669,7 @@ const pendingNote = commit => verificationPending.length ? `Partial: ${verificat
 const reason = (lead, why = lead) => ({ lead, why })
 const { lead, why } = {
   'nothing open': reason(`Nothing that keeps the run going is open: no ${fixedOne} ${fixedWhere}, and no failing CI.`),
+  'CI incomplete': reason('Applicable checks were skipped or missing on the head. The result is partial.'),
   'no CI': reason('No CI applies to the audited head. The full suite is unverified.'),
   'verification pending': reason('No actionable feedback remains on the audited head.',
     'No actionable feedback remains on the audited head. Verification is pending.'),

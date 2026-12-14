@@ -1101,6 +1101,13 @@ class ReviewFixLoopWorkflowTest(unittest.TestCase):
         self.assertIn("Partial: automated review pending on h1.", prompt(r, "run report"))
         self.assertNotIn("Nothing is open.", self.closing(r))
 
+    def test_incomplete_ci_leaves_pushed_fix_unverified(self):
+        result = run({"audit r1": audit("h0", finding("F1", "k1")),
+                      "snapshot r1": waited("h1", draft=True, ci="incomplete"),
+                      "audit r2": audit("h1", ci="incomplete")})
+        self.assertEqual(result["out"]["stop"], "CI incomplete")
+        self.assertEqual(result["out"]["rounds"][0]["pushedNotFixed"], ["F1"])
+
     def test_no_registered_checks_leave_ci_unverified_even_when_local_checks_pass(self):
         passed = [{"command": "make test", "result": "passed"}]
         for evidence, checks, stop in (

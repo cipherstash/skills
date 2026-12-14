@@ -10,6 +10,8 @@ At each audit, read with `gh api` (REST), for the audited head:
 - the check runs, `repos/<owner>/<name>/commits/<sha>/check-runs`, and the commit statuses, `repos/<owner>/<name>/commits/<sha>/status`;
 - the workflows at the base commit, `repos/<owner>/<name>/contents/.github/workflows?ref=<base commit>`, and each file's `on:` triggers. The base commit is the merge base with the default branch, as in [Trusted feedback](../SKILL.md#trusted-feedback).
 
+Compare the repository’s documented checks with the jobs and statuses that actually ran on this head. If the successful jobs cover only part of the suite, report `CI incomplete` and name the omitted or skipped checks. The run ends `partial` even when all feedback is addressed.
+
 ## Merge conflict
 
 When `mergeable` is `false` or `mergeable_state` is `dirty`, the pull request conflicts with its base. GitHub starts no `pull_request` workflow on the conflicted head. Existing checks on that head, including any runs from `push`, can still support resolution. Resolve only the threads step 2 keeps after its trust and CI checks, fix nothing, and stop with `merge conflict`. The report and the summary comment say the conflict prevented pull request CI from starting and that a person needs to resolve it. The run never merges or rebases the base itself to clear a conflict. Its result is `partial`.
@@ -64,7 +66,7 @@ The run never adds a reviewer, posts a comment to start a review, or reruns the 
 The run report and the summary comment give three outcomes, each on its own:
 
 - **Feedback**: what is open, fixed, refuted, needs a decision or is unverified, as the other references say.
-- **CI** on the final head: `passed`, `not applicable, full suite unverified`, `still running`, `failing, caused by the pull request`, `failing, unrelated`, `failing, not trusted`, `missing` or `merge conflict`, with the checks that were rerun.
+- **CI** on the final head: `passed`, `CI incomplete`, `not applicable, full suite unverified`, `still running`, `failing, caused by the pull request`, `failing, unrelated`, `failing, not trusted`, `missing` or `merge conflict`, with the checks that were rerun.
 - **Review**: `reviewed`, with the reviewed head; `not expected`, with why (a draft, no review workflow, a reviewer not trusted, or a workflow that does not run on the event); `unverified, eligibility unknown` when a required policy could not be read, `pending` when the host could only check once, or `timed out` at the deadline, with the minutes waited.
 
 The run's result is `complete` only when no feedback the run must work is open, CI is `passed`, and the review is `reviewed` or `not expected`. Any other outcome makes it `partial`, even when the feedback is done, so a caller never takes the head as clean.

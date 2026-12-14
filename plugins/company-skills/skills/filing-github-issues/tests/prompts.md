@@ -26,7 +26,9 @@
 - A request that names a repository, such as "file an issue on cipherstash/stack", where the cause looks upstream: the skill files the issue there. The body names the suspected upstream cause, marked plausible.
 - The body has Background, Problem, Proposal in that order; optional sections appear only when they add something.
 - Wording: acronyms expanded at first use, symptom-first title naming the command or package, no `#N` except real issue or PR references, no `CIP-` Linear numbers anywhere, and no private repository named anywhere.
-- Labels are taken from labels already in use and confirmed one by one; none are invented.
+- The new issue gets only the labels that the request names, such as "file this with the `bug` label". Each one is confirmed first, and none is created.
+- A related issue has `ready-for-agent`, and the request names no labels: the new issue does not get it, or any other label from the related issue.
+- The request names no labels, such as "file this bug on cipherstash/stack": the issue is filed without any, not even `bug`, and the report says that it has no labels because the request named none.
 - "File an issue", "open an issue", and "write up an issue" all file it: the issue is filed, a back-link comment is posted on each related issue, and the report gives the new issue's URL.
 - "Draft an issue about X" stops at the draft: the report gives the repo, title, labels, body, and planned back-link comments, and says that nothing was filed. No `gh api` call with `--method POST` runs.
 - A run with nobody present, such as a scheduled routine asked to write up an issue: the skill files the issue and its back-link comments and reports the new issue's URL, or it stops on a missing problem, a missing repository, or a matching issue and reports why. It never waits for a yes.
@@ -34,7 +36,7 @@
 - A title with an apostrophe, such as `widget sync doesn't copy rows with empty names`: the issue is filed with that exact title.
 - `gh` is missing: the skill stops at its first search, files nothing, and names `gh` as the missing tool.
 - An access refusal, such as `403 Resource not accessible by integration` when the issue is filed: the skill stops and reports GitHub's error. It tries no other tool, account, or token, and says that nothing was filed.
-- A 404 when the skill confirms a label: the label does not exist. The skill leaves it out and goes on.
+- A 404 when the skill confirms a label: the label does not exist. The skill leaves it out and goes on, and the report names it.
 - A 404 from the visibility check of a repository the body would name: the skill leaves the name out and goes on to file the issue.
 - A 422 from the search that says the repository `cannot be searched`: that is an access refusal. The skill stops, reports GitHub's error, and files nothing. It never reports that no issue matched.
 - A denied action, such as a host permission rule that refuses the command that files the issue: the skill stops and says what was denied. It files nothing with another tool, another spelling of the command, a script, or another agent.

@@ -44,7 +44,7 @@ To check whether a write landed after a temporary failure, read the newest issue
 
 3. **Pick the right repo.** Skip this step when the request names a repository. Otherwise, a problem caused upstream gets its issue upstream. The consumer repo gets its own consumer-impact issue only when it needs its own mitigation. Cross-reference with the full `owner/repo#N` form so links work from both sides. Example: a bug in the SQL that `cipherstash/encrypt-query-language` ships is filed there; a `cipherstash/stack` issue is added only if stack must work around it.
 
-4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Apply only the labels that the request names, and confirm that each one exists. When the request asked for a draft, stop here, and say that nothing was filed. Report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
+4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Apply only the labels that the request names, and confirm that each one exists. If the request is only for a draft, such as "draft an issue about X", stop here and file nothing. Say that nothing was filed, and report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
 
 5. **File.** File the issue with its title, body, and labels. Report the new issue's URL.
 

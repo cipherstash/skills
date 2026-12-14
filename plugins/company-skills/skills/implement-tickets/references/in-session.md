@@ -27,7 +27,7 @@ For every other valid request, first run `git fetch origin` to check that Git ca
 Then load `company-skills:run-report` now. Before Plan, read the progress file. On a resume, follow [Report delivery](#report-delivery) before choosing a log, even when all tickets are finished:
 
 - For unfinished work with matching settings, including an interrupted report, follow [Report delivery](#report-delivery) first. It says whether the earlier run's report was already published. To continue that run, use the saved absolute path and start time to identify the existing log and append to it, including after context compaction. If the log is missing or cannot be identified, open a new one with run-report step 1 under the saved report name and record the loss as its first deviation.
-- For a fresh run or one whose previous report was published or delivered as a fallback Markdown file, save a report name in the progress file with the delivery status `pending`, clear the earlier run's log path and report link, then open a new log with step 1 under that name. Completed delivery needs no loss entry.
+- For a fresh run or one whose previous report was published or delivered as a fallback Markdown file, save a report name in the progress file with the delivery status `pending`, and retain the earlier run’s link or fallback path as a separate predecessor field in that same progress-file write. Clear only the new run’s active log and delivery fields, then open a new log with step 1 under that name. Completed delivery needs no loss entry.
 
 The report name is the run name given to run-report: `Implement tickets <spec 56, or tickets 12,13> <id>`, where `<id>` is the output of `openssl rand -hex 4`. It identifies this run's report, because run-report puts the run name in the report's title. Choose it once for each run. Keep it for a retry or a resume of that run, even when the log is lost.
 
@@ -166,7 +166,7 @@ To search, list the person's own artifacts with the host's artifact tools, throu
 | A complete search found no artifact, and there is no fallback file | Save `pending`, continue the run with its saved log, and publish under the same name |
 | The search could not run, failed or was incomplete, and there is no fallback file | The result is ambiguous. Record why the search was incomplete and say that a published copy may exist. Deliver the complete local report as Report item 5 directs. Publish nothing for that run |
 
-Record any delivery or search errors and refresh the saved status and counts from the reconciled log. After recovering a published link or handing over a fallback path, the earlier run's report is complete. If the progress file says that run finished its steps, give its closing message, as the Report step says, and stop. If it stopped early, choose a new report name, open a new log and continue the work. Give the earlier report's link or path in the new report too.
+Record any delivery or search errors and refresh the saved status and counts from the reconciled log. After recovering a published link or handing over a fallback path, the earlier run's report is complete. If the progress file says that run finished its steps, give its closing message, as the Report step says, and stop. If it stopped early, choose a new report name, open a new log and continue the work. Read the predecessor field into the new report and closing reply, including after an interruption before its log opens.
 
 ## Resuming
 

@@ -10,7 +10,7 @@ Read this for step 3 of review-fix, which takes the baseline, and for step 5, wh
 - Verify the full suite with CI after the push. Do not run it locally.
 - If CI fails, fix it or report it as open. If CI did not run, or runs only some checks, say what is unverified.
 
-The done bar is the local tests for the changed code. When a finding is a failing CI check, it also includes that check's command.
+The done bar is the local tests for the changed code. For a failing CI check, run the command scoped to the failing test or package. If the command only runs the full suite, use the CI log as baseline evidence and verify the fix in CI on the pushed commit.
 
 ## Baseline
 

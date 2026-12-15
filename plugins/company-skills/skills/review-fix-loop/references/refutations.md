@@ -6,14 +6,13 @@ Read this for every round of [Running the rounds in this session](../SKILL.md#ru
 
 The run takes `agents <n>` from the request, a whole number of 1 or more, and 4 when the request names none. A value that is not a whole number of 1 or more is a stop that names it, before the run reads the pull request. A caller that runs the loop, such as `implement-tickets`, passes a number within its own budget and starts nothing else in those slots until the run returns.
 
-The run never has more than `agents` agents active at once, counting every agent a skill it runs starts for it. One rule counts them all: an agent holds a slot while it does a step's work, and this session is one of them. It holds a slot whenever it does a step's work itself, as a skill's lead or as the integration agent, and while it reads GitHub or writes handoff files. It holds none only while it waits for a subagent it started, which holds the slot instead. So:
+The run never has more than `agents` delegates active across all PRs. Every delegate holds a slot until it returns, including while waiting for its own workers. Only the session holds no slot.
 
-- the audit: this session leads `company-skills:review-audit` and holds one slot, so run it with an agent limit of `agents` minus one. With `agents 1`, that limit is 0, and the audit verifies its groups in turn itself;
-- the fix: write `"agents": <n>` into the round's assignment. If the separate fix agent cannot start delegates, give it a budget of one and use the one-slot refutation check below. The fix lead holds one slot while the session waits, so `review-fix` starts at most `agents` minus one delegates;
-- the one fresh audit agent that checks provisional refutations, below: it holds the slot while this session waits for it;
-- the integration agent: a subagent holds the slot while this session waits, or this session holds it when it publishes the round itself.
+Reserve `n` available slots for a step and release them when it returns. Split slots among ready PRs so the sum of all reservations stays within the budget. Queue a step if no slot is free. Pass only its reservation to a nested skill.
 
-These steps run one after another, so each may use the whole budget while it runs.
+- When this session leads `company-skills:review-audit`, set its agent limit to `n`. A delegated lead uses one slot and passes `n - 1` to the audit. With zero delegates the lead verifies groups in turn.
+- For `review-fix`, write `"agents": <n>` into the assignment. The separate fix lead can start at most `n - 1` delegates. If it cannot delegate, give it one slot and use the one-slot refutation check below.
+- Reserve one slot for a fresh audit agent checking provisional refutations and one for an integration agent when it starts. Release each before starting the next step on that PR.
 
 ## Checking a fixer's refutation
 

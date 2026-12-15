@@ -16,6 +16,7 @@ MEMBERS = [
     {"number": 104, "branch": "feat/4", "base": "main"},
     {"number": 106, "branch": "feat/6", "base": "feat/4"},
 ]
+STANDALONE = {"kind": "feature", "bottomBranch": "feat/1-old", "bottomPr": 50, "standalone": True}
 TICKET_STACK = {"kind": "ticket", "bottomPr": 104, "bottomBranch": "feat/4", "members": MEMBERS}
 
 
@@ -28,10 +29,9 @@ def open_pr(number, branch, repo="o/r", merged=False):
     return {"number": number, "branch": branch, "headRepo": repo, "merged": merged}
 
 
-def progress(listed, blocker_states=(), stack=None, plan_extra=None, **settings):
+def progress(listed, blocker_states=(), stack=None, plan_extra=None):
     return {
-        "settings": {"spec": 1, **settings},
-        "plan": {"repo": "o/r", "workingRepo": "o/r", "defaultBranch": "main", "spec": {"number": 1},
+        "plan": {"repo": "o/r", "workingRepo": "o/r", "defaultBranch": "main", "specs": [{"number": 1}],
                  "existingStack": stack or {"kind": "none"}, "tickets": listed,
                  "blockerStates": list(blocker_states), **(plan_extra or {})},
     }
@@ -65,7 +65,7 @@ class Case(unittest.TestCase):
         data = progress(*args, **kwargs)
         data["layout"] = self.ok("layout", data)
         if data["layout"]["featurePr"]:
-            data["feature"] = feature or {"number": 50, "branch": data["layout"]["reuseBranch"] or "feat/1-spec"}
+            data["feature"] = feature or {"number": 50, "branch": data["layout"]["reuseBranch"]}
         data["tickets"] = {str(n): {"branch": f"feat/{n}", "pr": 100 + n, "base": base, "status": "open"}
                            for n, base in (done or {}).items()}
         return data
@@ -86,13 +86,16 @@ class Case(unittest.TestCase):
 class FeatureFirstTest(Case):
     feature = {"number": 50, "branch": "feat/spec", "base": "main"}
 
-    def separate(self, listed, **settings):
-        data = self.planned(listed, feature=self.feature, featureBranch="first", **settings)
+    def separate(self, listed):
+        stack = {"kind": "feature-first", "bottomBranch": "feat/2", "bottomPr": 102,
+                 "feature": self.feature, "members": [{"number": 102, "branch": "feat/2", "base": "feat/spec"}]}
+        listed[0]["openPr"] = open_pr(102, "feat/2")
+        data = self.planned(listed, feature=self.feature, stack=stack)
         self.build_all(data)
         return data
 
     def test_nothing_to_merge_with_no_eligible_tickets(self):
-        data = self.planned([ticket(2, state="closed")], featureBranch="first")
+        data = self.planned([ticket(2, state="closed")])
         self.assertEqual(self.ok("merge", data)["merge"], "hold")
 
     def test_separate_feature_is_the_trunk_and_never_a_stack_member(self):
@@ -130,7 +133,7 @@ class FeatureFirstTest(Case):
         data["stack"]["bottomClosuresVerified"] = False
         self.assertEqual(self.ok("merge", data)["merge"], "hold")
 
-    def test_existing_feature_trunk_is_preserved_without_a_new_setting(self):
+    def test_existing_feature_trunk_is_preserved(self):
         stack = {"kind": "feature-first", "bottomBranch": "feat/2", "bottomPr": 102,
                  "feature": self.feature, "members": [{"number": 102, "branch": "feat/2", "base": "feat/spec"}]}
         data = self.planned([ticket(3)], feature=self.feature, stack=stack)
@@ -138,14 +141,6 @@ class FeatureFirstTest(Case):
         self.assertEqual(data["layout"]["reuseBranch"], "feat/spec")
         self.assertEqual(self.build_all(data), {3: "feat/2"})
         self.assertEqual([e["pr"] for e in self.ok("entries", data)["entries"]], [102, 103])
-        for settings in ({"featureBranch": False}, {"base": "other"}):
-            self.stops("layout", progress([ticket(3)], stack=stack, **settings), "does not match")
-
-    def test_existing_feature_bottom_cannot_be_moved_into_a_different_shape(self):
-        stack = {"kind": "feature", "bottomBranch": "feat/spec", "bottomPr": 50}
-        self.stops("layout", progress([ticket(3)], stack=stack, featureBranch="first"), "membership")
-        stack["standalone"] = True
-        self.assertTrue(self.ok("layout", progress([ticket(3)], stack=stack, featureBranch="first"))["featureFirst"])
 
 
 class LayoutTest(Case):
@@ -165,16 +160,19 @@ class LayoutTest(Case):
         self.assertIn("ready-for-agent", out["skipped"][0]["why"])
         self.assertIn("closed", out["skipped"][1]["why"])
 
-    def test_named_tickets_build_without_the_label_but_not_when_closed(self):
-        out = self.ok("layout", progress([ticket(2, labels=[]), ticket(3, state="closed")], tickets=[2, 3]))
-        self.assertEqual(out["line"], [2])
+    def test_a_named_leaf_needs_no_label_but_other_children_still_do(self):
+        out = self.ok("layout", progress([{**ticket(2, labels=[]), "direct": True},
+                                           {**ticket(3, state="closed"), "direct": True},
+                                           ticket(4, labels=[]), ticket(5)]))
+        self.assertEqual(out["line"], [2, 5])
+        self.assertEqual([item["ticket"] for item in out["skipped"]], [3, 4])
 
-    def test_more_than_one_ticket_gets_a_feature_pr_at_the_bottom(self):
-        out = self.ok("layout", progress([ticket(2), ticket(3)]))
-        self.assertTrue(out["featurePr"])
-        self.assertIsNone(out["bottomTicket"])
-        self.assertEqual(out["stackSize"], 3)
-        self.assertEqual(out["issueNumbers"], [1, 2, 3])
+    def test_a_new_stack_has_one_pr_per_ticket_across_parent_issues(self):
+        parents = [{"number": 1}, {"number": 9}]
+        out = self.ok("layout", progress([ticket(3, [2]), ticket(2)], plan_extra={"specs": parents}))
+        self.assertFalse(out["featurePr"])
+        self.assertEqual((out["bottomTicket"], out["stackSize"]), (2, 2))
+        self.assertEqual(out["issueNumbers"], [1, 9, 2, 3])
 
     def test_one_ticket_gets_one_pr_that_carries_every_closes_line(self):
         for tickets in ([ticket(2)], [ticket(2), ticket(3, labels=[])]):
@@ -183,23 +181,10 @@ class LayoutTest(Case):
             self.assertEqual((out["bottomTicket"], out["stackSize"]), (2, 1))
             self.assertEqual(out["issueNumbers"], [1, 2])
 
-    def test_feature_branch_off_puts_the_closes_lines_on_the_bottom_ticket(self):
-        out = self.ok("layout", progress([ticket(3, [2]), ticket(2)], featureBranch=False))
-        self.assertFalse(out["featurePr"])
-        self.assertEqual((out["bottomTicket"], out["stackSize"]), (2, 2))
-
     def test_an_issue_that_is_its_own_ticket_is_closed_once(self):
         # A target with no sub-issues is the ticket, so Plan returns no spec for it.
-        data = self.ok("layout", progress([ticket(424)], plan_extra={"spec": None}, spec=424))
+        data = self.ok("layout", progress([ticket(424)], plan_extra={"specs": []}))
         self.assertEqual((data["line"], data["featurePr"], data["issueNumbers"]), ([424], False, [424]))
-
-    def test_base_reuses_a_feature_branch_even_for_one_ticket(self):
-        out = self.ok("layout", progress([ticket(2)], base="feat/1-old"))
-        self.assertTrue(out["featurePr"])
-        self.assertEqual(out["reuseBranch"], "feat/1-old")
-
-    def test_base_with_feature_branch_off_stops(self):
-        self.stops("layout", progress([ticket(2)], base="feat/1-old", featureBranch=False), "base", "feature-branch off")
 
     def test_one_remaining_ticket_joins_the_feature_pr_already_there(self):
         feature = {"kind": "feature", "bottomBranch": "feat/1-old", "bottomPr": 50}
@@ -208,8 +193,6 @@ class LayoutTest(Case):
         out = self.ok("layout", progress([ticket(8)], stack=feature))
         self.assertTrue(out["featurePr"])
         self.assertEqual(out["reuseBranch"], "feat/1-old")
-        self.stops("layout", progress([ticket(8)], stack=feature, featureBranch=False), "#50")
-        self.stops("layout", progress([ticket(8)], stack=feature, base="feat/other"), "#50")
 
     def test_an_unverified_stack_stops(self):
         for stack in ({"kind": "unknown"}, {"kind": "feature"}, {"kind": "ticket", "bottomBranch": "b", "bottomPr": 4}):
@@ -235,12 +218,10 @@ class LayoutTest(Case):
         for stack in broken:
             with self.subTest(stack=stack):
                 self.stops("layout", progress([ticket(8)], stack=stack), "does not match")
-        self.stops("layout", progress([ticket(8)], stack=TICKET_STACK, base="feat/x"), "does not match")
 
-    def test_a_clone_of_another_repository_stops_unless_only_the_plan_was_asked_for(self):
+    def test_a_clone_of_another_repository_stops(self):
         other = {"workingRepo": "x/y"}
         self.stops("layout", progress([ticket(2)], plan_extra=other), "o/r", "x/y")
-        self.assertEqual(self.ok("layout", progress([ticket(2)], plan_extra=other, plan=True))["line"], [2])
         self.assertEqual(self.ok("layout", progress([ticket(2)], plan_extra={"workingRepo": "O/R"}))["line"], [2])
 
     def test_no_ticket_to_build_is_not_an_error(self):
@@ -249,9 +230,32 @@ class LayoutTest(Case):
 
 
 class FrontierTest(Case):
+    def test_with_or_without_saved_tickets_the_verified_line_is_reused(self):
+        feature = {"number": 50, "branch": "feat/spec", "base": "main"}
+        separate = {**TICKET_STACK, "kind": "feature-first", "feature": feature,
+                    "members": [{**MEMBERS[0], "base": "feat/spec"}, MEMBERS[1]]}
+        for stack in (TICKET_STACK, separate):
+            for resume in (True, False):
+                with self.subTest(stack=stack["kind"], resume=resume):
+                    trunk = stack["members"][0]["base"]
+                    data = self.planned([ticket(n, open_pr=open_pr(n + 100, f"feat/{n}")) for n in (4, 6)],
+                                        stack=stack, feature=stack.get("feature"), done={4: trunk} if resume else {})
+                    ready = self.ok("frontier", data)["ready"]
+                    self.assertEqual([item["continue"]["pr"] for item in ready], [106] if resume else [104, 106])
+                    self.build_all(data)
+                    out = self.ok("entries", data)
+                    self.assertTrue(out["complete"])
+                    self.assertEqual([(e["pr"], e["stackBase"]) for e in out["entries"]], [(104, trunk), (106, "feat/4")])
+
+    def test_a_stale_feature_record_cannot_change_a_rediscovered_stack(self):
+        for stack in (TICKET_STACK, STANDALONE):
+            data = self.planned([ticket(8)], stack=stack)
+            data["feature"] = {"number": 77, "branch": "feat/stale"}
+            self.stops("frontier", data, "feature PR")
+
     def test_each_ticket_builds_on_its_blocker(self):
         data = self.planned([ticket(2), ticket(3, [2]), ticket(4, [3])])
-        self.assertEqual(self.build_all(data), {2: "feat/1-spec", 3: "feat/2", 4: "feat/3"})
+        self.assertEqual(self.build_all(data), {2: "main", 3: "feat/2", 4: "feat/3"})
 
     def test_siblings_are_ready_together_as_soon_as_their_blocker_has_a_pr(self):
         data = self.planned([ticket(2), ticket(4, [2]), ticket(3, [2])])
@@ -313,8 +317,8 @@ class FrontierTest(Case):
         self.assertEqual(self.build_all(data), {2: "main", 3: "feat/2", 4: "feat/3", 5: "feat/2"})
 
     def test_only_this_repositorys_open_pr_is_continued(self):
-        def continued(pr, **settings):
-            return self.ok("frontier", self.planned([ticket(2, open_pr=pr)], **settings))["ready"][0]
+        def continued(pr, stack=None):
+            return self.ok("frontier", self.planned([ticket(2, open_pr=pr)], stack=stack))["ready"][0]
 
         self.assertEqual(continued(open_pr(9, "feat/2-x"))["continue"], {"pr": 9, "branch": "feat/2-x"})
         self.assertIsNone(continued(open_pr(9, "feat/2-x", merged=True))["continue"])
@@ -322,29 +326,50 @@ class FrontierTest(Case):
             entry = continued(pr)
             self.assertIsNone(entry["continue"])
             self.assertIn("#9", entry["decision"])
-        entry = continued(open_pr(50, "feat/1-old"), base="feat/1-old")
+        entry = continued(open_pr(50, "feat/1-old"), stack=STANDALONE)
         self.assertIsNone(entry["continue"])
         self.assertIn("feature PR", entry["decision"])
 
     def test_a_layout_with_a_feature_pr_needs_one_before_any_build(self):
-        data = self.planned([ticket(2), ticket(3)])
+        data = self.planned([ticket(2), ticket(3)], stack=STANDALONE)
         del data["feature"]
         self.stops("frontier", data, "feature")
 
 
 class EntriesTest(Case):
-    def test_entries_run_from_the_feature_pr_up(self):
-        data = self.planned([ticket(2), ticket(4, [2]), ticket(3, [2])])
+    def test_external_blocker_is_the_build_base_but_not_a_new_stacks_trunk(self):
+        data = self.planned([ticket(2, [9]), ticket(3)], [{"number": 9, "state": "open", "openPrBranch": "feat/9"}])
+        self.build_all(data)
+        bottom = self.ok("entries", data)["entries"][0]
+        self.assertEqual((bottom["base"], bottom["stackBase"]), ("feat/9", "main"))
+
+    def test_stack_and_merge_wait_for_outside_blockers_at_any_position(self):
+        for later in (False, True):
+            with self.subTest(later=later):
+                tickets = [ticket(2), ticket(3, [9])] if later else [ticket(2, [9]), ticket(3)]
+                data = self.planned(tickets, [{"number": 9, "state": "open", "openPrBranch": "feat/9"}])
+                self.build_all(data)
+                data["stack"] = {"number": 7, "bottomClosuresVerified": True, "members": [
+                    {"number": 102, "branch": "feat/2", "base": "main", "stackNumber": 7, "size": 2, "position": 1},
+                    {"number": 103, "branch": "feat/3", "base": "feat/2", "stackNumber": 7, "size": 2, "position": 2},
+                ]}
+                with self.subTest(step="stack"):
+                    self.assertFalse(self.ok("entries", data)["complete"])
+                with self.subTest(step="merge"):
+                    self.assertEqual(self.ok("merge", data)["merge"], "hold")
+
+    def test_entries_run_from_an_existing_standalone_feature_pr_up(self):
+        data = self.planned([ticket(2), ticket(4, [2]), ticket(3, [2])], stack=STANDALONE)
         self.build_all(data)
         out = self.ok("entries", data)
         self.assertTrue(out["complete"])
         self.assertEqual([(e["place"], e["pr"], e["branch"], e["stackBase"]) for e in out["entries"]], [
-            (1, 50, "feat/1-spec", "main"), (2, 102, "feat/2", "feat/1-spec"),
+            (1, 50, "feat/1-old", "main"), (2, 102, "feat/2", "feat/1-old"),
             (3, 103, "feat/3", "feat/2"), (4, 104, "feat/4", "feat/3")])
         self.assertEqual(out["entries"][3]["base"], "feat/2")
 
     def test_entries_start_at_the_bottom_ticket_without_a_feature_pr(self):
-        data = self.planned([ticket(2), ticket(3, [2])], featureBranch=False)
+        data = self.planned([ticket(2), ticket(3, [2])])
         self.build_all(data)
         self.assertEqual([(e["pr"], e["stackBase"]) for e in self.ok("entries", data)["entries"]],
                          [(102, "main"), (103, "feat/2")])
@@ -378,10 +403,10 @@ class EntriesTest(Case):
 
 class StackTest(Case):
     def stacked(self, rebases=(), action="created", change=lambda members: members, **stack):
-        data = self.planned([ticket(2), ticket(3, [2])])
+        data = self.planned([ticket(2), ticket(3, [2])], stack=STANDALONE)
         self.build_all(data)
         data["tickets"]["2"]["fixed"], data["tickets"]["3"]["fixed"] = "a" * 40, "b" * 40
-        lined = [(50, "feat/1-spec", "main"), (102, "feat/2", "feat/1-spec"), (103, "feat/3", "feat/2")]
+        lined = [(50, "feat/1-old", "main"), (102, "feat/2", "feat/1-old"), (103, "feat/3", "feat/2")]
         members = [{"number": n, "branch": branch, "base": base, "draft": True, "stackNumber": 7, "size": 3, "position": i}
                    for i, (n, branch, base) in enumerate(lined, 1)]
         data["stack"] = {"number": 7, "action": action, "rebases": list(rebases), "bottomClosuresVerified": True, "members": change(members), **stack}
@@ -463,7 +488,7 @@ class StackTest(Case):
 
     def test_a_head_the_stack_changed_is_listed_until_it_is_verified(self):
         moved = {"branch": "feat/3", "onto": "feat/2", "result": "rebased", "headSha": "c" * 40}
-        data = self.stacked(rebases=[{"branch": "feat/2", "onto": "feat/1-spec", "result": "up to date"}, moved])
+        data = self.stacked(rebases=[{"branch": "feat/2", "onto": "feat/1-old", "result": "up to date"}, moved])
         expected = [{"ticket": 3, "pr": 103, "branch": "feat/3", "from": "b" * 40, "to": "c" * 40}]
         self.assertEqual(self.ok("changed", data), {"changed": expected})
         data["tickets"]["3"]["verified"] = "c" * 40

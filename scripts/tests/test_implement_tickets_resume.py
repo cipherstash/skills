@@ -67,11 +67,27 @@ class InSessionResumeTests(unittest.TestCase):
                 path = subprocess.check_output(command, cwd=checkout, text=True).strip()
                 self.assertEqual(Path(path), (repo / ".git").resolve())
 
-    def test_ticket_selector_scopes_the_ledger(self):
+    def test_plan_only_uses_an_independent_report_before_ledger_lookup(self):
+        start = REFERENCE.read_text().split("Before Plan, read the progress file", 1)[0]
+        self.assertIn("If asked only for a plan", start)
+        self.assertIn("separate progress file", start)
+        self.assertIn("Report delivery", start)
+
+    def test_single_number_also_discovers_legacy_ticket_ledgers(self):
+        lookup = REFERENCE.read_text().split("## The progress file", 1)[1].split("Write the file", 1)[0]
+        self.assertIn("tickets-<number>.json", lookup)
+
+    def test_issue_set_scopes_the_ledger(self):
         text = REFERENCE.read_text()
+        self.assertIn("spec-<number>.json", text)
         self.assertIn("tickets-12-13.json", text)
         self.assertIn("tickets-12-14.json", text)
         self.assertIn("Reuse the ledger only when the saved settings match", text)
+
+    def test_discovery_runs_with_or_without_a_ledger(self):
+        text = REFERENCE.read_text()
+        self.assertIn("With or without a progress file", text)
+        self.assertIn("preserve the trunk, PRs and bases", text)
 
     def test_uninstalled_pinned_version_stops_the_run(self):
         section = CHECKS.read_text().split("\n## A new worktree\n", 1)[1].split("\n## ", 1)[0]

@@ -12,7 +12,7 @@ The run verifies the last head it pushed even when the cap is spent: after the l
 
 Every finding the run read ends with one outcome in the run report and the summary comment, whether or not a round pushed:
 
-- a run whose audits leave nothing eligible, with no `review-fix` run and no push, still lists each finding: resolved, open below the severity setting, pre-existing, from an untrusted or unverified author, or needing a person;
+- a run whose audits leave nothing eligible, with no `review-fix` run and no push, still lists each finding: resolved, open, pre-existing, from an untrusted or unverified author, or needing a person;
 - a round whose `review-fix` run lists no files to commit pushes nothing, and its `refuted`, `needs-decision` and `blocked` outcomes still go into the report;
 - a `fixed` outcome that was never pushed, or whose push was kept on a local branch, is reported as not fixed, with the branch that holds it.
 
@@ -43,4 +43,4 @@ The integration agent applies the kept changes in that worktree and hands it to 
 
 A round whose branch moved sends its findings back to the audit: the next round's audit starts on the new tip, to settle the findings that went back to the audit and verify the ones the new commits fixed. So when nothing is kept and the round pushes nothing, the run does not stop at step 5.
 
-The loop never force-pushes, rebases or re-signs. If publishing fails, at a refused push, a conflict or a failed check, the round's own commits stay on `review-fix-loop/pr-<number>-r<round>`, as `authoring-pull-requests` keeps them, and the round's original worktree is not removed until they are. The run report and the summary comment name that branch.
+The loop never force-pushes, rebases or re-signs. If publishing fails, at a refused push, a conflict or a failed check, the round's own commits stay on `review-fix-loop/pr-<number>-r<round>-<run>`, as `authoring-pull-requests` keeps them, and the round's original worktree is not removed until they are. The run report and the summary comment name that branch.

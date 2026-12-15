@@ -1,6 +1,8 @@
 # A feature branch is optional
 
-Status: accepted, 2026-12-03. Amends [ADR 0015](0015-implement-tickets-builds-a-stack-on-a-feature-branch.md). Amended 2026-12-09 by [ADR 0022](0022-releases-are-made-by-release-please.md): release-please makes releases, so neither the feature PR nor the bottom ticket PR carries a version bump. [ADR 0030](0030-allow-tickets-to-land-on-the-feature-branch-first.md) adds the two-stage merge. Amended 2026-12-14 by [ADR 0032](0032-close-tickets-after-verification.md) for issue references and closing lines.
+Status: accepted, 2026-12-03. Amends [ADR 0015](0015-implement-tickets-builds-a-stack-on-a-feature-branch.md). Amended 2026-12-09 by [ADR 0022](0022-releases-are-made-by-release-please.md): release-please makes releases, so neither the feature PR nor the bottom ticket PR carries a version bump. [ADR 0030](0030-allow-tickets-to-land-on-the-feature-branch-first.md) adds the two-stage merge. Amended 2026-12-14 by [ADR 0032](0032-close-tickets-after-verification.md) for issue references and closing lines. Amended 2026-12-15 by [#452](https://github.com/cipherstash/skills/issues/452).
+
+Callers no longer select the layout. The run looks up the existing stack on GitHub even if local progress is missing. When no stack exists it uses the default branch.
 
 ADR 0015 made every spec with more than one ticket use a feature branch, with its feature PR at the bottom of the stack. Issue #260 asked for more ways to stack a spec's work.
 

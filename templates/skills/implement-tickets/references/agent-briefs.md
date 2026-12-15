@@ -41,64 +41,48 @@ Git refuses to check out a branch that another worktree holds, so each step free
 
 ## Plan
 
-Read the work and change nothing: no checkout, commit or push, and no GitHub write. `<scope>` is the named tickets. With none named, it is every sub-issue of the target issue. Only when GitHub confirms that the complete list is empty is the target itself the one ticket in scope. When the list cannot be read completely, stop and return the error.
+Read the work and change nothing: no checkout, commit or push, and no GitHub write. For each requested issue, page through all of its sub-issues before deciding what to build.
+
+- When GitHub confirms that the complete list is empty, mark the named issue `direct: true`. If open, it is approved regardless of label.
+- Otherwise select the open children labelled `ready-for-agent`. If none qualify, skip that parent. Record parents with eligible children in `specs`.
+- If a list cannot be read completely, record the error in `deviations`, discard partial results for that lookup and leave that issue unbuilt, even if it also appears under another parent. Continue with other issues.
+- Combine the results once per ticket. Direct approval takes precedence when both the ticket and its parent were named.
 
 {% with mode='origin', prefix='1. ' %}
 {% include "includes/repo-resolution.md" %}
 {% endwith %}
-   Record the owner and name as `workingRepo`, where builds fetch and push. A target issue URL supplies its own host and repository. Use `workingRepo` for a bare issue number. Read the spec issue and every ticket in scope: body, labels, state and comments. Use `repos/<owner>/<name>/issues/<n>`, `.../issues/<n>/comments`, the spec's `.../issues/<n>/sub_issues`, and `repos/<owner>/<name>/pulls?state=open`.
+   Record the owner and name as `workingRepo`, where builds fetch and push. A target issue URL supplies its own host and repository. Use `workingRepo` for a bare issue number. Read every requested issue and each child: body, labels, state and comments. Use `repos/<owner>/<name>/issues/<n>`, `.../issues/<n>/comments`, `.../issues/<n>/sub_issues`, and `repos/<owner>/<name>/pulls?state=open`.
 2. For each ticket, list its blockers from `gh api repos/<owner>/<name>/issues/<n>/dependencies/blocked_by --hostname <host>`, and from any "Blocked by: #n" line in its body. For each blocker, record its state, exactly `open` or `closed`, and the branch of its open pull request if it has one in this repository.
 3. Identify each ticket's own open pull request by its head branch and the work it implements. Exclude the feature PR and any other ticket's pull request, even when its body closes or references this ticket. Record as `headRepo` the repository its head branch is in (`head.repo.full_name`).
 4. List the checks a change here must pass, as exact commands, from `AGENTS.md`, `CONTRIBUTING.md`, the CI workflows and the spec.
 5. Record the default branch that `python3 <skill dir>/../using-github/scripts/checkout.py default-branch` gives.
-6. Discover the spec's existing stack or feature PR, even when only one ticket is ready. Page through all the spec's sub-issues and open pull requests, including tickets outside this run. Check the candidates for the spec and for its tickets, not only a branch the request names. Read their stack membership, and the stack's full ordered list and trunk. Verify the bottom pull request's head repository, branch, purpose and base against the stack’s trunk. When the trunk is a feature branch, verify its open PR into the default branch is outside the stack.
+6. Discover any existing stack or feature PR for the selected issues even when only one ticket is ready. Page through all open pull requests. Include candidates for each ticket and its parent, including siblings outside this run. For a directly named issue, check for a parent with `repos/<owner>/<name>/issues/<n>/parent`. If there is a parent, check the siblings too. Use these additional issues only for discovery. Follow `company-skills:authoring-pull-requests` for stack discovery. Read their stack membership, and the stack's full ordered list and trunk. Verify the bottom pull request's head repository, branch, purpose and base against the stack’s trunk. When the trunk is a feature branch, verify its open PR into the default branch is outside the stack.
 
 Return every ticket in scope, including closed and unlabelled ones, so the run can say why it skipped them, in this shape:
 
 ```json
 {
   "repo": "o/r", "host": "github.com", "workingRepo": "o/r", "defaultBranch": "main",
-  "spec": {"number": 56, "title": "…", "url": "…"},
+  "specs": [{"number": 56, "title": "…", "url": "…"}],
   "existingStack": {"kind": "none"},
-  "tickets": [{"number": 57, "title": "…", "url": "…", "state": "open", "labels": ["ready-for-agent"], "blockedBy": [58],
+  "tickets": [{"number": 57, "direct": false, "title": "…", "url": "…", "state": "open", "labels": ["ready-for-agent"], "blockedBy": [58],
                "openPr": {"number": 90, "url": "…", "branch": "feat/57-x", "headRepo": "o/r", "merged": false}}],
   "blockerStates": [{"number": 58, "state": "open", "openPrBranch": "feat/58-y"}],
   "checks": ["make test"], "decisions": [], "deviations": []
 }
 ```
 
-`spec` and `openPr` are `null` when there is none. For a target that is its own ticket, `spec` is `null`, and its open pull request is a ticket's. `existingStack.kind` is `feature` or `ticket`, with `bottomBranch` and `bottomPr`, when the bottom pull request is the spec's feature PR or a ticket's. A feature PR that is not stacked yet is also `feature`. For a standalone feature PR, record `standalone: true` only after verifying it has no stack. For a ticket stack on a feature branch, use `kind: "feature-first"`, record the bottom ticket in `bottomBranch` and `bottomPr`, and the separate feature PR in `feature: {number, branch, base}`. For every stack, including a stacked `feature` with its feature PR first, add `members`: every member from bottom to top, as `{"number", "branch", "base"}`. Return `none` only after confirming there is no match, and `unknown` when a request failed, several stacks match, or the true bottom cannot be established.
+Use `specs: []` for no parents and `openPr: null` for no ticket PR. `existingStack.kind` is `feature` or `ticket`, with `bottomBranch` and `bottomPr`, when the bottom pull request is the spec's feature PR or a ticket's. A feature PR that is not stacked yet is also `feature`. For a standalone feature PR, record `standalone: true` only after verifying it has no stack. For a ticket stack on a feature branch, use `kind: "feature-first"`, record the bottom ticket in `bottomBranch` and `bottomPr`, and the separate feature PR in `feature: {number, branch, base}`. For every stack, including a stacked `feature` with its feature PR first, add `members`: every member from bottom to top, as `{"number", "branch", "base"}`. Return `none` only after confirming there is no match, and `unknown` when stack discovery failed, several stacks match, or the true bottom cannot be established.
 
 ## Feature PR
 
-Open the feature PR before any ticket is built, in a worktree of its own. With `featureFirst`, it stays outside the ticket stack. Otherwise it becomes the bottom member.
+This check is read-only. Never create a feature branch or PR. Re-read the feature PR that Plan identified with `gh api repos/<repo>/pulls/<number> --hostname <host>`. Confirm it is open, its head still matches the planned repository and branch, and its base is the default branch. With `featureFirst`, confirm the feature PR stays outside the stack and its branch is the trunk. Otherwise it must be the bottom PR or the verified standalone PR from Plan.
 
-**The branch.** With a `<feature branch>` to reuse:
-
-Confirm Plan’s feature PR still has the expected head and default-branch base. In this worktree run `python3 <skill dir>/scripts/continue_branch.py <default branch> <feature branch>`. It fetches both tips and fast-forwards the clean local branch or creates it. Stop on any error and report the diagnostic.
-
-With none to reuse, run `git fetch origin <default branch>`. Then look for a branch an earlier try pushed: `git ls-remote --heads origin '*/<spec number>-*'`. If the spec's feature branch is there, continue it with the same script. Otherwise create it from `origin/<default branch>`, named with a type prefix and the spec number, such as `feat/56-<slug>`. A run with no spec uses the first ticket's number. Make an empty commit (`git commit --allow-empty -S`) as the branch's first commit, because GitHub opens no pull request without changes.
-
-**The pull request.** Take `<merge base>` from `python3 "<skill dir>/../using-github/scripts/checkout.py" merge-base --base <default branch>`.
-
-{% with scripts='<skill dir>/../using-github/scripts', base='<merge base>', head='HEAD' %}
-{% include "includes/git-signatures.md" %}
-{% endwith %}
-{% with remote='origin', branch='<feature branch>' %}
-{% include "includes/git-push.md" %}
-{% endwith %}
-
-If `gh api 'repos/<repo>/pulls?state=open&head=<owner>:<feature branch>' --hostname <host>` lists a pull request into the default branch, update that one. Read its latest body, preserve every existing ticket and its order. Apply the issue-reference rule below to this run’s issues and leave unrelated entries alone. Otherwise open one as a draft, with `company-skills:authoring-pull-requests` for the title and body. The body:
-
-- lists the numbers in `layout.issueNumbers`, one per line, using `Refs #N` until the [Pull request](#pull-request) brief verifies the acceptance criteria;
-- lists the tickets it will hold, bottom first, in the line's order;
-- says that the person presses Merge on the top pull request once every pull request is reviewed and green, so the whole stack lands together. With `featureFirst`, explain instead that merging the top ticket lands the tickets on the feature branch first, and the separate feature PR merges into the default branch only after its combined change is reviewed and green.
-
-Keep it a draft. Return `branch`, `number`, `url`, `headSha` read back from origin, `worktree` and `worktreeLeft`. On a failure, return the reason in `deviations` and no `number`: the run then builds nothing.
+Return `branch`, `number`, `url` and `headSha`. On any mismatch or failed check, return the reason in `deviations` and no `number`. The run then builds nothing.
 
 ## Build
 
-Use the strongest model the host offers. Implement ticket `<n>` with test-driven development, in a worktree of its own. Read the ticket and the spec in full before writing code. Their acceptance criteria define done.
+Use the strongest model the host offers. Implement ticket `<n>` with test-driven development, in a worktree of its own. Read the ticket and any parent spec in full before writing code. Their acceptance criteria define done.
 
 **Adopted worktree.** If the ticket has an adopted path, build on its verified branch there. Recheck its clean status.
 {% with observed='worktree', expected='the assignment’s pinned starting tip', mismatch='Stop before editing on mismatch and name the path and both commits.' %}
@@ -135,7 +119,7 @@ Open or update the draft pull request for ticket `<n>`, whose branch `<branch>` 
 1. Update the pull request the frontier said to continue. Otherwise look for one an earlier try opened, with `gh api 'repos/<repo>/pulls?state=open&head=<owner>:<branch>' --hostname <host>`, and update that. The search finds only branches in this repository. Never update a pull request whose branch is in a fork. With none, open one as a draft.
 2. Use `company-skills:authoring-pull-requests` for the title and body, with two changes for a stack. Its base is `<base>`, for the signature range and for the pull request. A stacked branch is never re-signed by rebase: when a commit needs a new signature, record a deviation.
 3. Mark each acceptance criterion met or open in the body, from the build's `criteria` and `checks`. Keep any verified position already in the body. The Stack step fills positions in from GitHub.
-4. Open the draft with `Refs #<n>` (ADR 0032). Only after verification of the final published heads, delegate the description update to `company-skills:authoring-pull-requests`. Read the latest body and confirm the bottom PR still targets the default branch. On that PR alone, use `Closes #<n>` for each ticket whose current evidence meets every acceptance criterion. For one PR, update it there. With `featureFirst`, update the separate feature PR instead. Keep references for partial tickets and their parent spec. Close the spec only when all tickets and the spec’s own criteria are verified. Use references for missing or stale evidence and report outstanding criteria. Preserve unrelated text and tickets. Make no other linking call.
+4. Open the draft with `Refs #<n>` (ADR 0032). Only after verification of the final published heads, delegate the description update to `company-skills:authoring-pull-requests`. Use the bottom PR, or the separate feature PR with `featureFirst`. Read its latest body and confirm it still targets the default branch. Cover every issue in `layout.issueNumbers` without duplicating existing entries. On that PR alone, use `Closes #<n>` for each ticket on the verified final line whose current evidence meets every acceptance criterion. Keep references for partial tickets and their parent spec. Check each parent separately. Close it only when all its tickets and its own criteria are verified. Use references for missing or stale evidence and report outstanding criteria. Preserve unrelated text and tickets. Make no other linking call.
 
 Keep it a draft. Return `number`, `url`, `headSha` and `base`.
 

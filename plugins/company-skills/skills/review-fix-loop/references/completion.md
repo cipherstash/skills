@@ -42,9 +42,9 @@ The run never requests a review. It waits only for a review the repository runs 
 A review is due on a head when all of these hold:
 
 - the pull request is ready, not a draft;
-- the repository has `.github/workflows/claude-review.yml` at the base commit, and the `reviewer` account is trusted, as [Trusted feedback](../SKILL.md#trusted-feedback) says;
+- the repository has `.github/workflows/claude-review.yml` at the base commit, and `cipherstash-agent` is trusted, as [Trusted feedback](../SKILL.md#trusted-feedback) says;
 - that workflow runs on the event that made the head what it is. A push, the run's own included, is `synchronize`. When the pull request was marked ready, opened or reopened after its head commit, the event is `ready_for_review`, `opened` or `reopened`: read those from `repos/<owner>/<name>/issues/<number>/events` and the pull request's creation time. Read the workflow's `on: pull_request` or `pull_request_target` `types`; a workflow with no `types` runs on `opened`, `synchronize` and `reopened` only. Check applicable filters and review-job conditions, including the event policy of any pinned reusable workflow. If a required policy cannot be read, report eligibility as unknown, leave the review unverified and skip the review wait;
-- no `## Review attestation` review from the `reviewer` account names the head as its reviewed commit yet.
+- no `## Review attestation` review from `cipherstash-agent` names the head as its reviewed commit yet.
 
 When the workflow does not run on that event, as with a repository whose review workflow has no `synchronize`, no review is due: the run does not wait. The report says the head was not reviewed because the review workflow does not run on that event, and names the reviewed head, the latest commit an attestation reviewed, when there is one. A draft, a repository with no review workflow, or a reviewer account that is not trusted gets no wait either, and the report says which.
 
@@ -57,7 +57,7 @@ A session gives a review due on its starting head up to 30 minutes from the trig
 - in step 6, for the review due on each commit the run pushed;
 - before the run ends, within the same post-push deadline if the run pushed, for every due review that has not landed: the one due on the last head, or, when none is due there, the one due on the head the run started on, whose findings still apply to the code.
 
-Read status immediately. Count each CI-only wait against `waits` when it starts, even when it returns early. On reaching the cap, report pending checks and finish partial. If CI or a due review is pending, use a host-owned wait that ends when the run is cancelled and wake by the deadline. Read status again after waking. If the host cannot guarantee cancellation, take one foreground snapshot and return the outstanding work as pending. Start no Monitor, shell loop, background command or detached timer. When the attestation or other new trusted feedback lands, audit it from step 1 on the same head before deciding the stop. When the applicable deadline passes with no attestation, the review is `timed out`: the report says how long the run waited, on which head, and names the reviewed head when known.
+Read status immediately. At the deadline, report pending checks and finish partial. If CI or a due review is pending, use a host-owned wait that ends when the run is cancelled and wake by the deadline. Read status again after waking. If the host cannot guarantee cancellation, take one foreground snapshot and return the outstanding work as pending. Start no Monitor, shell loop, background command or detached timer. When the attestation or other new trusted feedback lands, audit it from step 1 on the same head before deciding the stop. When the applicable deadline passes with no attestation, the review is `timed out`: the report says how long the run waited, on which head, and names the reviewed head when known.
 
 The run never adds a reviewer, posts a comment to start a review, or reruns the review workflow, even after a timeout. A review workflow's own failing check is never rerun as a transient failure.
 

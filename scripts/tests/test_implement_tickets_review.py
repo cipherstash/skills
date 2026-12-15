@@ -124,7 +124,12 @@ class BudgetTest(unittest.TestCase):
     def test_every_agent_the_review_starts_counts(self):
         self.assertIn("scope agent, reviewers, verifiers and cross-check delegates all run in them", self.budget)
 
-    def test_agents_beyond_the_cap_are_copied_for_a_skill_as_for_a_command(self):
+    def test_session_reserves_no_slot_for_itself_during_final_audits(self):
+        self.assertNotIn("`agents` minus one", self.budget)
+        self.assertNotIn("`agents` minus one", section("Steps"))
+
+    def test_the_budget_also_applies_to_nested_builtin_delegates(self):
+        self.assertIn("cannot fit within the budget", self.budget)
         self.assertRegex(self.budget, r"\bskill\b[^.]*\bstarts? agents of its own\b")
 
     def test_a_host_that_cannot_start_agents_records_no_review(self):

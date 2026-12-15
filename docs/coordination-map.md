@@ -23,16 +23,16 @@ When a pull request changes which agents a coordinating skill starts, it updates
 
 ## implement-tickets
 
-The session coordinates, as `implement-tickets/references/in-session.md` says, and gives each agent its step's brief from `references/agent-briefs.md`. At most `agents` agents are active at once (4 by default), over every phase, counting those that [review-pr](#review-pr) and [review-fix-loop](#review-fix-loop) start. The session can run the Plan, Feature PR, Pull request and Stack steps itself.
+The session coordinates, as `implement-tickets/references/in-session.md` says, and gives each agent its step's brief from `references/agent-briefs.md`. At most `agents` agents are active at once (4 by default), over every phase, counting those that [review-pr](#review-pr) and [review-fix-loop](#review-fix-loop) start. The session can run the Plan, Pull request and Stack steps itself.
 
 One exploration agent may read the code first and write notes for the builds. With subagents that run in the background, the session starts each build in its adopted worktree or a new one, up to `agents` at once. With subagents that run one at a time, it runs the tickets in line order. Without subagents, it runs every step itself except the review: `review-pr` needs independent agents, so it stops and the ticket is reported as not reviewed.
 
 ```mermaid
 flowchart TD
   S["Session"] --> P["Plan"]
-  P --> FP["Feature PR, own worktree<br/>(only with a feature branch)"]
-  FP -.-> EX["Exploration agent<br/>(optional, notes for the builds)"] -.-> B
-  FP --> B["Build agent per ready ticket, adopted or new worktree<br/>background, up to agents at once"]
+  P --> L["Verify existing stacks and feature PRs without changing them<br/>New stacks start on the default branch"]
+  L -.-> EX["Exploration agent<br/>(optional, notes for the builds)"] -.-> B
+  L --> B["Build agent per ready ticket, adopted or new worktree<br/>background, up to agents at once"]
   B --> PR["Pull request step per built ticket<br/>(opens or updates the draft PR)"]
   PR -->|tickets this one unblocks| B
   PR --> RV["Session runs review-pr, one PR at a time<br/>(starts its own reviewers and verifiers in the slots<br/>of agents that are free, and posts one review)"]
@@ -45,10 +45,12 @@ flowchart TD
 
 ## review-fix-loop
 
-The session coordinates the steps and gives the fix assignment to a separate agent, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). The run never has more than `agents` agents active (4 by default), counting those delegates, the session when it leads the audit or does other step work, the separate fix agent leading `review-fix`, the fresh audit agent that checks provisional refutations, and the integration agent, as the skill's `references/refutations.md` says.
+The session coordinates the steps and gives the fix assignment to a separate agent, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). One budget covers every PR, including nested delegates, fixers, refutation checks and integration agents. The coordinating session holds no slot. Each PR has its own round count and summary comment.
 
 ```mermaid
 flowchart TD
+  S["Requested PRs"] --> D["Run independent PRs in parallel and each stack bottom up"]
+  D --> A
   subgraph Round["Each round, run by the session"]
     A["review-audit on the current head, with author permissions<br/>(starts its own verify delegates)"] --> RS["review-resolve, on every audit, the first included"]
     RS --> RP["review-resolve replies once on trusted<br/>refuted threads, which stay open"]
@@ -60,7 +62,7 @@ flowchart TD
   end
   WT -->|next round, on the new head| A
   PU -->|no push, checked refutation still pending| A
-  Round -->|stop| RR["Run report, then the summary comment"]
+  Round -->|stop| RR["Run report and per-PR summary comments"]
 ```
 
 ## review-audit and review-fix

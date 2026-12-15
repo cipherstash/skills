@@ -14,14 +14,21 @@ def pr(number, base, head, stack=None, fork="org/repo"):
 
 
 class OrderTest(unittest.TestCase):
-    def check(self, records, requested, ready, waiting, blocked):
+    def check(self, records, requested, ready, waiting, blocked, head_gone=()):
         def ids(numbers):
             return [f"org/repo#{n}" for n in numbers]
 
         result = subprocess.run([sys.executable, SCRIPT, *ids(requested)], input=json.dumps(records),
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), dict(ready=ids(ready), waiting=ids(waiting), blocked=ids(blocked)))
+        self.assertEqual(json.loads(result.stdout), dict(ready=ids(ready), waiting=ids(waiting),
+                                                         blocked=ids(blocked), headGone=ids(head_gone)))
+
+    def test_missing_head_stops_its_pr_and_blocks_higher_stack_members(self):
+        lower = pr(1, "main", "a", {"number": 7, "position": 1})
+        lower["head"]["repo"] = None
+        higher = pr(2, "dev", "b", {"number": 7, "position": 2})
+        self.check([lower, higher, pr(3, "main", "c")], [1, 2, 3], [3], [], [2], head_gone=[1])
 
     def test_indirect(self):
         records = [pr(3, "b", "c"), pr(2, "a", "b"), pr(1, "main", "a")]

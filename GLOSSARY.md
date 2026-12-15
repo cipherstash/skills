@@ -113,7 +113,7 @@ A run that audits review feedback on a pull request, resolves eligible threads a
 _Avoid_: Review loop, autofix
 
 **Round**:
-The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default all confirmed findings about the change) and failing CI, push the fixes, then check CI and any due review on the new commit. It resolves eligible threads from the opening audit and allows one round by default. The final verification audit uses no round. It sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, and counts only its `review-fix` runs against the cap. If a fixed finding comes back, it retries it once if a round remains. If the retry fails or the cap is spent, it records a decision for a person (ADR 0024).
+The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix failing CI and all confirmed findings about the change from trusted sources regardless of severity, push the fixes, then check CI and any due review on the new commit. It resolves eligible threads from the opening audit and allows one round by default. The final verification audit uses no round. It sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, and counts only its `review-fix` runs against the cap. If a fixed finding comes back, it retries it once if a round remains. If the retry fails or the cap is spent, it records a decision for a person (ADR 0024).
 _Avoid_: Iteration, pass, cycle
 
 **Finding id**:

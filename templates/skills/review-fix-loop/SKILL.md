@@ -18,8 +18,8 @@ Take one or more pull requests by number or URL. Each has its own round cap. It 
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `rounds <n>` | Maximum fix passes per pull request | 1 |
-| `agents <n>` | Maximum concurrent delegates across the run, including nested delegates and excluding the session | 4 |
+| `rounds <n>` | Maximum rounds per pull request | 1 |
+| `agents <n>` | Most delegates active at once across the run, including nested delegates and excluding the session | 4 |
 
 Validate the entire typed command before any change, including opening a log. Accept only targets and the two settings above (case insensitive). For any other word, name the unknown word and stop. Read a plain-language request for its meaning.
 
@@ -48,7 +48,7 @@ A run that starts after an earlier one stopped part way, even after a push, open
 
 For multiple targets, read the PRs over REST before dispatch. Use each PR's `stack` number and position and follow branch dependencies through open PRs (`gh api 'repos/<owner>/<name>/pulls?state=open' --hostname <host> --paginate`). Match a base to a head by repository and branch. Follow links through unrequested PRs without running their loops. A successful read with no stack still needs the branch check. Treat a failed lookup as unknown stack membership. Skip affected PRs and report them as partial if the order cannot be established.
 
-For each host, combine the open PR records from all pages and relevant repositories into one JSON array, one record per PR. Use the individual PR reads for current stack data. Run `python3 "<skill dir>/scripts/pr_order.py" owner/repo#1 owner/repo#3 < open.json` with all remaining requested IDs on that host. The helper uses Python 3.9+ and its standard library. It prints JSON lists of PR IDs. On a nonzero exit, report the error and skip that host as partial. Dispatch only `ready` PRs. Skip `blocked` PRs and report them as partial. Recompute for `waiting` PRs as lower loops finish, keeping finished PRs in the open records while they remain open. If a lower loop could not start because its order was unknown, keep its dependants partial too.
+For each host, combine the open PR records from all pages and relevant repositories into one JSON array, one record per PR. Use the individual PR reads for current stack data. Run `python3 "<skill dir>/scripts/pr_order.py" owner/repo#1 owner/repo#3 < open.json` with all remaining requested IDs on that host. The helper uses Python 3.9+ and its standard library. It prints JSON lists of PR IDs. On a nonzero exit, report the error and skip that host as partial. Dispatch only `ready` PRs. Stop each `headGone` PR before round 1 and report that its head repository is gone. Skip `blocked` PRs and report them as partial. Recompute for `waiting` PRs as lower loops finish, keeping finished PRs in the open records while they remain open. If a lower loop could not start because its order was unknown, keep its dependants partial too.
 
 Run independent PRs in parallel under one budget, as [The agent budget](references/refutations.md#the-agent-budget) says. Process each requested stack bottom up, finishing lower loops before starting higher ones. Serialize work on the same head branch and operations that change shared Git refs. Report ambiguous or cyclic dependencies as partial and skip affected PRs.
 

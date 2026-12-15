@@ -194,7 +194,7 @@ class BriefsTest(Phrases):
     def test_plan_distinguishes_direct_tickets_from_children(self):
         self.assert_phrases(self.brief("Plan"), "`direct: true`", "regardless of label",
                             "skip that parent", "leave that issue unbuilt", "once per ticket")
-        self.assertIn("If asked only for a plan, give the plan and stop.",
+        self.assertIn("For a plan alone, give the plan and go straight to the numbered report items in step 7.",
                       section(SKILL_DIR / "references/in-session.md", "Steps"))
 
     def test_existing_feature_pr_is_only_verified(self):

@@ -23,8 +23,8 @@ Take one or more issues by number or GitHub issue URL. Resolve bare numbers agai
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `rounds <n>` | Maximum fix passes per pull request | 1 |
-| `agents <n>` | Maximum concurrent delegates across the run, including nested delegates and excluding the session | 4 |
+| `rounds <n>` | Maximum rounds per pull request | 1 |
+| `agents <n>` | Most delegates active at once across the run, including nested delegates and excluding the session | 4 |
 
 Validate the entire typed command before any change, including a fetch, log or agent start. Accept only issues and the two settings above, in any order. Match keywords without regard to case. Stop and name the unknown word if any other word appears. Require at least one issue. If a keyword has no value, name it and stop. Issue numbers and setting values must be positive whole numbers. On an invalid number, such as `agents lots`, name the bad value and stop.
 
@@ -32,7 +32,9 @@ Read a plain-language request as prose. It may assign a worktree to a ticket, fo
 
 For every valid request, first run `git fetch origin` to check that Git can write. When it fails because Git cannot write the shared git directory, as under some sandboxes, stop before writing anything. Name the directory and give Git's error. A linked worktree keeps its index, refs and objects there, so no commit could succeed. If the fetch fails for another reason, go on, and record the failure as a deviation once the log is open.
 
-Then load `company-skills:run-report` now. Before Plan, read the progress file. On a resume, follow [Report delivery](#report-delivery) before choosing a log, even when all tickets are finished:
+Then load `company-skills:run-report` now. If asked only for a plan in prose, use a separate progress file named `plan-<sorted issue numbers joined with hyphens>.json` in the same locations below. Read and write only that file, including for [Report delivery](#report-delivery). Use the usual log and report steps.
+
+Before Plan, read the progress file. On a resume, follow [Report delivery](#report-delivery) before choosing a log, even when all tickets are finished:
 
 - For unfinished work with matching settings, including an interrupted report, follow [Report delivery](#report-delivery) first. It says whether the earlier run's report was already published. To continue that run, use the saved absolute path and start time to identify the existing log and append to it, including after context compaction. If the log is missing or cannot be identified, open a new one with run-report step 1 under the saved report name and record the loss as its first deviation.
 - For a fresh run or one whose previous report was published or delivered as a fallback Markdown file, save a report name in the progress file with the delivery status `pending`, and retain the earlier run’s link or fallback path as a separate predecessor field in that same progress-file write. In that write, clear the previous run’s log path, start time, active delivery link or path, earlier snapshot link, status, counts, completion and closure flags. Then open a new log with step 1 under that name. Completed delivery needs no loss entry.
@@ -45,14 +47,14 @@ If interrupted before the new log opens, the pending ledger has no start time or
 
 The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Sort the unique issue numbers numerically before Plan. For one number use `<git common dir>/implement-tickets/spec-<number>.json`. For several, join them with hyphens in the same directory. For example, `13 12` uses `tickets-12-13.json` and `12 14` uses `tickets-12-14.json`. That directory is inside the main checkout. When the request or a host rule keeps the run's own files out of the main checkout, while Git can still write there, a run with an adopted worktree keeps the file at `<adopted worktree>/.scratch/implement-tickets/<the same file name>`. Put `*` in `.scratch/implement-tickets/.gitignore` there, so the worktree stays clean. This is not a deviation.
 
-To look for an earlier run, read `.scratch/implement-tickets/<the same file name>` under every path that `git worktree list` prints, and the file in the shared git directory where it can be read. Read only this run's file name: the others belong to other runs. If more than one place holds it, read the one written last. A run resumed from another directory then uses the adopted worktree that the file records. When the adopted worktree holds one, keep writing there.
+To look for an earlier run, read `.scratch/implement-tickets/<the same file name>` under every path that `git worktree list` prints, and the file in the shared git directory where it can be read. For a single implementation issue, also look for `tickets-<number>.json` in each location. For this older format, compare the explicit ticket list as the requested numbers, along with the repository and effective `rounds` and `agents`. Keep using the selected file on resume. Ignore all other file names. If more than one place holds it, read the one written last. A run resumed from another directory then uses the adopted worktree that the file records. When the adopted worktree holds one, keep writing there.
 
 Write the file after every step that changes GitHub or a branch. It holds:
 
 - the report name, the absolute log path, the start time, and the report’s [delivery status](#report-delivery) with its link or fallback path, any earlier snapshot link, and the predecessor link or path;
 - the run status and problem counts, whether the run finished its steps or stopped early, and whether its closing reply was given (`closed`);
 - the repository, sorted requested issue numbers and effective `rounds` and `agents`;
-- `settings`, `plan`, `layout`, `feature`, `tickets` and `stack`, the records of the request and the steps. The header of `ticket_line.py` describes the fields it reads;
+- `plan`, `layout`, `feature`, `tickets` and `stack`, the records of the request and the steps. The header of `ticket_line.py` describes the fields it reads;
 - for each ticket, under `tickets`: its `branch`, `pr`, `base` and `status` (`building`, `open` or `not built`); the head each step saw (`built`, `reviewed`, `posted`, `ciRead`, `fixed`, and `verified` after a Stack push); the review's URL, posting login, status, areas not covered in full and run report link; the build's acceptance criteria that are still open; whether Fix started, and the fix loop's result;
 - `worktreesLeft`: each agent worktree that may remain, with its path;
 - the ledger: every decision and deviation, with its ticket and step.
@@ -91,7 +93,7 @@ In an adopted worktree:
 
 Run the script as `python3 <skill dir>/scripts/ticket_line.py <command> <progress file>`. On exit 1, stop the run and give its reason. On exit 2, fix the progress file from the step's result and run it again. Save every `decision` it prints in the ledger.
 
-1. **Plan.** With or without a progress file, run the [Plan brief](agent-briefs.md#plan) and save its return as `plan`. Check GitHub for an existing stack and preserve the trunk, PRs and bases. Report failed lookups and skipped issues. Run `ticket_line.py layout` and save its output as `layout`. It orders tickets by blockers, then number, and rejects cycles, a different repository or an unverified stack. If asked only for a plan, give the plan and stop. With an empty `line`, build nothing and report why.
+1. **Plan.** With or without a progress file, run the [Plan brief](agent-briefs.md#plan) and save its return as `plan`. Check GitHub for an existing stack and preserve the trunk, PRs and bases. Report failed lookups and skipped issues. Run `ticket_line.py layout` and save its output as `layout`. It orders tickets by blockers, then number, and rejects cycles, a different repository or an unverified stack. For a plan alone, give the plan and go straight to the numbered report items in step 7. Use the plan as Outputs. Skip all PR updates, builds and merge instructions. With an empty `line`, build nothing and report why.
    Then choose the worktree. Follow [Adopting a worktree](#adopting-a-worktree) for explicit assignments only. Before the first build, preflight **all** adopted worktrees, including later frontiers. Resolve paths relative to the request's checkout and persist absolute paths. Save `adoptedWorktrees` separately from `worktreesLeft`, as a list of `{ticket, path, branch, expected}`. Take the branch from the adopted worktree. An existing ticket PR requires its own head branch and fetched commit. Otherwise check the starting commit against the planned base on origin. For a blocker branch still to be built, pin its nearest available planned ancestor now and fast-forward to the actual base when the ticket becomes ready. Refuse a default, feature, blocker or unrelated published branch as the ticket branch. A repeated ticket or path is an error, even if the two assignments agree.
 
    Run `python3 "<skill dir>/scripts/adopted_worktrees.py" check "<progress file>"` from the target clone. It checks each path against Git's registered linked worktrees, rejects the main checkout and checks every adopted branch, tip and working tree before any build starts. A failed check stops all builds and names the path. Save the canonical paths it returns.
@@ -109,7 +111,8 @@ Run the script as `python3 <skill dir>/scripts/ticket_line.py <command> <progres
 
    Reviews and CI reads for one PR can run while other tickets build. Start the fix loops after every build and review has returned: this session runs each fix loop itself, and must stay free to start builds as the frontier opens.
 5. **Stack.** Wait until every ticket's fix loop has returned or failed and every ticket without a PR has a recorded outcome. Run `ticket_line.py entries`.
-   - When `complete` is false, skip Stack and record the deviation: “A planned ticket has no pull request. The Stack phase cannot publish the complete line.”
+   - When `holds` lists outside blockers, skip Stack and record each reason. Leave the PRs on their build bases. On resume, refresh Plan and the layout before retrying Stack.
+   - Otherwise, when `complete` is false, skip Stack and record the deviation: “A planned ticket has no pull request. The Stack phase cannot publish the complete line.”
    - With one entry, skip the rebase and publication. Bring its adopted worktree forward as step 2 of the Stack brief says. Still do step 7 of the [Stack brief](agent-briefs.md#stack), and save its `bottomClosuresVerified`, `singleTicket` and any `separateFeature` under `stack`.
    - Otherwise run the [Stack brief](agent-briefs.md#stack) on `entries`: one atomic leased push, the bases, then one GitHub stack, read back. Save the old and prepared tips before the push. Check each published tip against GitHub, and save the brief's return as `stack`.
 6. **Verify the changed heads.** A rebase after Fix leaves a commit that nobody has checked. Run `ticket_line.py changed`. For each PR it lists:

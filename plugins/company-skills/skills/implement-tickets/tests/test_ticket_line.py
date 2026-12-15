@@ -343,6 +343,21 @@ class EntriesTest(Case):
         bottom = self.ok("entries", data)["entries"][0]
         self.assertEqual((bottom["base"], bottom["stackBase"]), ("feat/9", "main"))
 
+    def test_stack_and_merge_wait_for_outside_blockers_at_any_position(self):
+        for later in (False, True):
+            with self.subTest(later=later):
+                tickets = [ticket(2), ticket(3, [9])] if later else [ticket(2, [9]), ticket(3)]
+                data = self.planned(tickets, [{"number": 9, "state": "open", "openPrBranch": "feat/9"}])
+                self.build_all(data)
+                data["stack"] = {"number": 7, "bottomClosuresVerified": True, "members": [
+                    {"number": 102, "branch": "feat/2", "base": "main", "stackNumber": 7, "size": 2, "position": 1},
+                    {"number": 103, "branch": "feat/3", "base": "feat/2", "stackNumber": 7, "size": 2, "position": 2},
+                ]}
+                with self.subTest(step="stack"):
+                    self.assertFalse(self.ok("entries", data)["complete"])
+                with self.subTest(step="merge"):
+                    self.assertEqual(self.ok("merge", data)["merge"], "hold")
+
     def test_entries_run_from_an_existing_standalone_feature_pr_up(self):
         data = self.planned([ticket(2), ticket(4, [2]), ticket(3, [2])], stack=STANDALONE)
         self.build_all(data)

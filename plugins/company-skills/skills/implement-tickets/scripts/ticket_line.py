@@ -21,8 +21,8 @@ Commands, each printing one JSON object on stdout. None writes the progress file
   frontier  Reads `plan`, `layout`, `feature` and `tickets`. Prints {ready, waiting, notBuilt}. `ready` lists the tickets
             to build now as {ticket, base, continue, decision}: `continue` is the ticket's own open PR {pr, branch},
             or null. `notBuilt` gives {ticket, why} for each ticket whose blocker rules it out.
-  entries   Reads the same keys. Prints {complete, missing, entries}: the line as {place, ticket, pr, branch, base,
-            stackBase}, bottom first. `stackBase` is the branch the entry must end on.
+  entries   Reads the same keys. Prints {complete, missing, holds, entries}: the line as {place, ticket, pr, branch, base,
+            stackBase}, bottom first. `stackBase` is the branch the entry must end on. `holds` lists outside blockers that prevent publication.
   merge     Reads those and `stack`. Prints {merge, why}: "stack" when GitHub's read-back holds the complete line,
             "single" for one PR into the default branch, "feature-first" for tickets landing on the separate
             feature branch, or "hold" with each reason in `why`.
@@ -248,7 +248,7 @@ def frontier(data: dict) -> dict:
 
 def entries(data: dict) -> dict:
     plan = data.get("plan")
-    _, lay, feature, done = load_run(data)
+    tickets, lay, feature, done = load_run(data)
     numbers = {done[str(n)]["pr"]: n for n in lay["line"] if done.get(str(n), {}).get("pr")}
     out = [{"ticket": numbers.get(m["number"]), "pr": m["number"], "branch": m["branch"], "base": m["base"],
             "stackBase": m["base"]} for m in lay["members"]]
@@ -263,8 +263,23 @@ def entries(data: dict) -> dict:
         elif ticket["pr"] not in {e["pr"] for e in out}:
             out.append({"ticket": n, "pr": ticket["pr"], "branch": ticket["branch"], "base": ticket.get("base"),
                         "stackBase": out[-1]["branch"] if out else plan["defaultBranch"]})
+    below = {plan["defaultBranch"]}
+    if feature and lay["featureFirst"]:
+        below.add(feature["branch"])
+    holds = []
+    for entry in out:
+        n = entry["ticket"]
+        if n is not None:
+            for b in tickets[n]["blockedBy"]:
+                if b in lay["line"]:
+                    continue
+                state = lay["blockers"].get(str(b))
+                if not state or (state["state"] != "closed" and state.get("openPrBranch") not in below):
+                    holds.append(f"Ticket #{n} needs outside blocker #{b} verified below it before stacking.")
+        below.add(entry["branch"])
     return {
-        "complete": not missing and len(out) == lay["stackSize"],
+        "complete": not missing and not holds and len(out) == lay["stackSize"],
+        "holds": holds,
         "missing": missing,
         "entries": [{"place": i, **e} for i, e in enumerate(out, 1)],
     }
@@ -274,6 +289,8 @@ def merge(data: dict) -> dict:
     default = need(data, "plan", "run the Plan step first")["defaultBranch"]
     lined, lay = entries(data), data["layout"]
     expected = lined["entries"]
+    if lined["holds"]:
+        return {"merge": "hold", "why": lined["holds"]}
     if lined["missing"]:
         return {"merge": "hold", "why": [f"Ticket #{n} has no pull request." for n in lined["missing"]]}
     if not lined["complete"]:

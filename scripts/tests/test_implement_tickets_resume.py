@@ -67,6 +67,16 @@ class InSessionResumeTests(unittest.TestCase):
                 path = subprocess.check_output(command, cwd=checkout, text=True).strip()
                 self.assertEqual(Path(path), (repo / ".git").resolve())
 
+    def test_plan_only_uses_an_independent_report_before_ledger_lookup(self):
+        start = REFERENCE.read_text().split("Before Plan, read the progress file", 1)[0]
+        self.assertIn("If asked only for a plan", start)
+        self.assertIn("separate progress file", start)
+        self.assertIn("Report delivery", start)
+
+    def test_single_number_also_discovers_legacy_ticket_ledgers(self):
+        lookup = REFERENCE.read_text().split("## The progress file", 1)[1].split("Write the file", 1)[0]
+        self.assertIn("tickets-<number>.json", lookup)
+
     def test_issue_set_scopes_the_ledger(self):
         text = REFERENCE.read_text()
         self.assertIn("spec-<number>.json", text)

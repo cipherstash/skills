@@ -201,7 +201,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("left out", reference)
         self.assertIn("back to the audit", reference)
         self.assertIn("never force-pushes", reference)
-        self.assertIn("review-fix-loop/pr-<number>-r<round>", reference)
+        self.assertIn("`review-fix-loop/pr-<number>-r<round>-<run>`", reference)
 
     def test_in_session_every_stop_ends_with_the_report_and_the_closing_comment(self):
         # PR #301 review: only the round-cap stop wrote a report and posted the closing comment.
@@ -278,7 +278,8 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         text = self.in_session()
         self.assertIn("references/recovery-and-summary.md#restarting-a-run", text)
         reference = self.recovery()
-        for phrase in ("Audit the pull request's current head", "never pushes a round again",
+        for phrase in ("`review-fix-loop/pr-<number>-r*`", "`review-fix-loop/pr-<number>-r<round>-<run>`",
+                       "Audit the pull request's current head", "never pushes a round again",
                        "missing history", "the decision stands", "a trusted person answers",
                        "new evidence", "the code it cites changes", "only the replies and updates still owed"):
             with self.subTest(phrase=phrase):

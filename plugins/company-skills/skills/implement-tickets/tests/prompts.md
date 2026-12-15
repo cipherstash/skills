@@ -21,6 +21,9 @@ Each case behaves the same from the typed command in Claude Code, from a request
 
 ## Expected behavior
 
+- Interrupt `56 57 rounds 3` and ask in prose for a plan for 56 and 57. Deliver the plan with its own log and report. The implementation ledger stays unchanged. Without a previous run the plan leaves no implementation ledger.
+- Resume issue 57 from an unfinished `tickets-57.json` in an adopted worktree with matching settings. Keep its report name, log, worktree and verified ticket records.
+- Ticket 2 builds on an outside blocker’s open PR. With ticket 2 first or later in a new line, skip Stack and withhold merge instructions until the blocker closes or its branch is verified below ticket 2.
 - In a session run, a GitHub read fails during Plan and succeeds on retry. Context compacts before the first branch change. The progress file already identifies the log by absolute path and start time, and the final report includes the failure and retry.
 - A parent has only closed or unlabelled children. Skip it even if it is approved. When a different issue’s child lookup fails on page two, discard the partial list, report the error and leave that issue unbuilt. Other independent issues continue.
 - Artifact publication fails for the ticket run. Deliver the fallback Markdown report, then repeat the same invocation while its log still exists. The closing reply ends with the status, counts and absolute fallback path. The progress file records closure, and the new invocation starts a fresh log without recording a lost log.

@@ -15,6 +15,7 @@ def classify(records, pending):
     stacks = defaultdict(list)
     bases = {}
     dependencies = {}
+    status = {}
     for record in records:
         repo, _ = branch(record["base"])
         key = f"{repo}#{record['number']}"
@@ -25,6 +26,7 @@ def classify(records, pending):
         if record["head"]["repo"]:
             heads[branch(record["head"])].add(key)
         else:
+            status[key] = "headGone"
             dependencies[key].add(key)
         stack = record.get("stack")
         if stack is not None:
@@ -39,15 +41,14 @@ def classify(records, pending):
                 if other < position or (other == position and parent != key):
                     dependencies[key].add(parent)
 
-    # An ambiguous dependency is a self-cycle. graphlib still yields every
+    # A missing head or ambiguous dependency creates a self-cycle. graphlib still yields every
     # node outside cycles and their descendants, parents first.
     graph = TopologicalSorter(dependencies)
     try:
         graph.prepare()
     except CycleError:
         pass
-    result = {"ready": [], "waiting": [], "blocked": []}
-    status = {}
+    result = {"ready": [], "waiting": [], "blocked": [], "headGone": []}
     while graph.is_active():
         batch = graph.get_ready()
         for key in batch:

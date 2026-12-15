@@ -27,13 +27,16 @@ Asked to fix a pull request's review feedback with no review-audit report for it
 
 Merge all supplied sources first. If the merged inputs contain no findings to verify, stop and report any Needs decision entries with their questions. An empty JSON array or an audit containing only settled findings needs no checkout or checks.
 
-For a run with findings to verify, run `git status --porcelain`, leaving out the handoff file named as the argument: it is the run's input, not a change to commit. Any other line is a file that already carries uncommitted changes. A review of the working tree, such as `/code-review` with no target, finds problems in exactly those files, so they do not stop the run; step 3 records them as the baseline. Never stash, reset, or switch branches over existing work.
+For a run with findings to verify, record existing edits with `git status --porcelain`, leaving out the handoff file named as the argument: it is the run's input, not a change to commit. Any other line is a file that already carries uncommitted changes. A review of the working tree, such as `/code-review` with no target, finds problems in exactly those files, so they do not stop the run; step 3 records them as the baseline. Never stash, reset, or switch branches over existing work.
 
 Findings about a pull request — a review-audit report, or a review of a PR — are fixed only in a checkout of that PR. review-audit verifies in a temporary worktree it removes, so the user's tree may be on any branch; establish the checkout before step 1:
 
 A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
 
-- From the clone, run `python3 <skill dir>/../using-github/scripts/checkout.py change <PR> --path <new worktree>`. It uses the PR's real head branch, including a fork's branch. On a refusal, report the diagnostic and stop before editing.
+- Read the PR's current head branch, commit and repository from GitHub. The expected local branch is the head branch for a same-repository PR and `fork-pr/<number>` for a fork.
+- To reuse the current checkout, keep the handoff file outside the worktree or in an ignored directory under `.scratch/`. On the expected branch at the head commit, check `git status --porcelain --untracked-files=all` so a handoff inside an untracked directory appears by name. If the handoff appears in the status output, stop before checkout and report its path and where to put it for a retry. Leave the file in place.
+- If `git branch --show-current` names that branch, `git rev-parse HEAD` matches the head commit and `git status --porcelain` is empty, run `python3 <skill dir>/../using-github/scripts/checkout.py change <PR> --path "$(git rev-parse --show-toplevel)"`. The helper verifies the checkout again. Keep the existing worktree and branch.
+- Otherwise choose a new path outside the working tree and run `python3 <skill dir>/../using-github/scripts/checkout.py change <PR> --path <new worktree>`. Never switch branches or clean the current checkout to make it match. If either command refuses, report the diagnostic and stop before editing.
 - Work only in the returned worktree. Record its path, `head`, local `branch`, `pushRemote`, and `pushBranch`. Leave the worktree with the fixes for authoring-pull-requests, which commits and pushes the listed files to that remote and branch.
 
 An assignment from a caller, below, replaces these checkout steps.

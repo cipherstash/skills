@@ -13,7 +13,7 @@
 - "Now fix them" right after review-audit reported unresolved feedback on PR 12 in the same session.
 - "Fix the review comments on PR 12" with no audit in the session — the skill runs review-audit on PR 12 first, then works its Unresolved entries.
 - "Fix the review findings" with no review in the session, no PR named, and nothing pasted — the skill stops, changes nothing, and reports that it needs findings: a review in the session, a review-audit report, or a handoff file's path.
-- `/review-fix` in a repo with no `AGENTS.md`/`CLAUDE.md` checks, no CI config, and no manifest test command — the skill stops and reports that the run needs a check command, and where it looked, instead of reporting success over no checks.
+- `/review-fix` in a repo with no `AGENTS.md`/`CLAUDE.md` checks, no CI, no manifest test command, and no runnable regression test — the skill stops and reports that the run needs a check command, and where it looked, instead of reporting success over no checks.
 
 - "Fix the review comments on PR 12" while a clean working tree is on `main` — the skill checks out PR 12's head branch without asking, before any baseline or fix.
 - "Fix the review comments on PR 12" where the local copy of PR 12's head branch is behind the PR — the skill updates it without asking, then works the findings.
@@ -32,12 +32,14 @@
 - The current worktree is clean and on the PR's expected local branch at its exact head. Pass its root to `checkout.py change` and fix there with `created: false`. Create no worktree, switch no branch and keep the checkout. Report the returned push remote and branch.
 - A standalone PR fix starts on another branch or detached at the same commit. Request a new worktree on the expected branch. For a fork, use `fork-pr/<number>` locally even if the current branch shares the fork's source branch name. Report the fork's push remote and branch.
 - The current worktree holds the expected branch with local edits or at a different commit. The request for a new worktree refuses. Report the diagnostic and stop without touching the checkout. A branch held elsewhere or a divergent local branch also stops the run.
+- A CI failure comes from a command that only runs the full suite. Both batches use the CI log for the audited commit as red evidence for the failing test. The fixer runs the available local tests for the changed code and reports verification of the full command pending CI on the pushed commit.
+
 - A review-audit report in the session is used: its Unresolved entries become ledger entries sourced by their comment URLs, its Needs decision entries end `needs-decision` with the audit's question, and its Addressed and Refuted entries are not worked. Findings from a session review or pasted input merge into the same ledger, a defect raised in both being one entry.
 - Asked to fix a PR's feedback with no audit report in the session, the skill runs review-audit first instead of reading PR comments itself.
 - Fixed entries from an audit report list their comment URLs in the report, and the report points to review-resolve for those threads once the fixes are pushed; no thread is resolved or replied to.
 - Findings are never passed in the skill's arguments: they are already in the conversation, or in a file whose path is the argument, so a long list cannot truncate the skill.
 - Every input finding lands in one ledger exactly once; a defect reported by two sources is one entry listing both, at the higher normalised severity. A finding with no stated severity is minor.
-- The done bar runs on the untouched tree before any delegate starts, and its failures are recorded as the baseline; with a pull request open, only a completed CI run for the checked-out commit is added — a stale or in-progress run is not used.
+- The done bar covers local tests for the changed code and any checks the repository requires locally. CI runs the full suite after the push. Current-head CI supplies the baseline for the code it covers. A pre-fix test runs when reproduction or an existing failure needs clarification — the report names unfinished checks and the baseline omits them. A passing local check never establishes the result of a future push.
 - The current branch is the PR head and a file named in the PR review already has edits. The skill stops, lists the file and branches, and reports that a clean tree lets it continue. A review of the working tree itself can proceed with those edits. Its commit handoff flags previously changed files touched by a fix.
 - Groups own disjoint file sets, including covering tests and every planned new test file; a delegate needing an unplanned file defers. A test file covering several groups belongs to none, so one shared integration suite does not pool every finding into one group.
 - At most three delegates run at once; delegates never stage, commit, or push. Without subagent support (e.g. Codex without them), the main agent works the groups in turn under the same rules.
@@ -61,7 +63,8 @@
 - A new failure is rerun once before attribution; one that does not reproduce is reported flaky. An entry still failing after two repair rounds ends `needs-decision` with its fix and test reverted — the run never loops indefinitely.
 - The skill ends with the fixes in the working tree and the done bar holding. It never commits or pushes, on any branch, including `main`. It names `authoring-pull-requests` as the next step.
 - The files to commit are those delegates reported touching and the regression test files they cite, listed by path for `authoring-pull-requests` — never `git add -A` or `git add .`.
-- A failure also present in the baseline is reported as pre-existing, not attributed to a fix.
+- A fix reaches another file whose existing test fails. The same test fails on the original working tree, including its uncommitted edits. The report lists the failure as pre-existing.
+- With no existing test for the affected code, a runnable regression test that fails before the fix and passes afterward provides a local check.
 - The report gives every ledger entry exactly one outcome (`fixed`, `refuted`, `needs-decision`) with evidence, lists each done-bar check's result, and says that nothing was committed or pushed; it never claims a test or CI result that was not run.
 - An assignment from `review-fix-loop`: a handoff file with `ids`, `findings`, `pr`, `headBranch`, `remote` and `sha`, run in a worktree detached at that `sha`. The skill works there without switching branches, keeps the loop's ids in the ledger and the report, and gives every assigned id one outcome.
 - An assignment run in a worktree on a commit other than its `sha` stops, names both commits, and changes nothing.

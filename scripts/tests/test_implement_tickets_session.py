@@ -158,7 +158,7 @@ class InSessionTest(Phrases):
         self.assert_phrases(text, "counts only when its recorded head is the PR's head now",
                             "continued, never rebuilt or opened again",
                             "check GitHub for this run's posted review of the current head first",
-                            "If no such review is there, run `review-pr` on the current head")
+                            "Only when the script returns `found: false`, run `review-pr` on the current head")
 
     def test_no_subagents_runs_in_line_order_and_records_no_independent_review(self):
         self.assert_phrases(section(self.REF, "Agents"), "one ticket at a time in line order",

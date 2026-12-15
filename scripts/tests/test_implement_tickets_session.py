@@ -64,10 +64,10 @@ class SkillTest(Phrases):
                             "all follow these same instructions")
         self.assertFalse((SKILL_DIR / "agents" / "openai.yaml").exists())
 
-    def test_stops_without_a_spec_or_tickets(self):
+    def test_stops_without_an_issue(self):
         # With nobody present, a question is never answered: the missing input is a stop (ADR 0013).
         text = flat(self.SKILL.read_text())
-        self.assertIn("With no spec and no tickets, stop and say the run needs an issue number or URL", text)
+        self.assertIn("With no issue, stop and say the run needs an issue number or URL", text)
 
     def test_the_merge_instruction_follows_the_scripts_answer(self):
         result = section(self.SKILL, "The result")
@@ -84,19 +84,20 @@ class InSessionTest(Phrases):
         self.assertNotIn("Adopt the working directory", adoption)
         self.assertNotIn("check the starting worktree", section(self.REF, "Steps"))
 
-    def test_ticket_and_fix_loop_defaults(self):
-        for path, defaults in ((self.REF, {"rounds": "1", "agents": "4"}),
-                               (SKILLS / "review-fix-loop/SKILL.md", {"rounds": "1", "agents": "4"})):
-            for key, value in defaults.items():
-                with self.subTest(path=path, key=key):
-                    self.assertRegex(path.read_text(), rf"(?m)^\| `{key} <n>` \|[^|]+\| {value} \|$")
+    def test_ticket_and_fix_loop_offer_the_same_two_settings(self):
+        def table(path):
+            lines = path.read_text().split("| Setting | Meaning | Default |\n", 1)[1]
+            return lines.split("\n\n", 1)[0].splitlines()[1:]
 
-        loop = (SKILLS / "review-fix-loop/SKILL.md").read_text()
-        self.assertRegex(loop, r"(?m)CI-only waits[^|]+\| 3 \|$")
+        rows = table(self.REF)
+        self.assertEqual(len(rows), 2)
+        self.assertRegex(rows[0], r"^\| `rounds <n>` \|[^|]+\| 1 \|$")
+        self.assertRegex(rows[1], r"^\| `agents <n>` \|[^|]+\| 4 \|$")
+        self.assertEqual(rows, table(SKILLS / "review-fix-loop/SKILL.md"))
 
     def test_failure_paths_reach_the_report(self):
         steps = section(self.REF, "Steps")
-        self.assert_phrases(steps, "save its path in `worktreesLeft` even when no feature PR opens",
+        self.assert_phrases(steps, "If the brief returns no PR, build nothing",
                             "include the posting handoff path even when posting fails")
 
     def test_interrupted_builder_reuses_the_worktree_holding_its_branch(self):
@@ -104,15 +105,13 @@ class InSessionTest(Phrases):
         self.assert_phrases(section(self.REF, "Resuming"), "reuse that build worktree",
                             "registered path, branch, clean status and published tip")
 
-    def test_settings_match_the_argument_hint(self):
-        hint = re.search(r"^argument-hint: (.*)$", (SKILL_DIR / "SKILL.md").read_text(), re.MULTILINE).group(1)
-        named = {group.split()[0] for group in re.findall(r"\[([^]]+)\]", hint)}
-        rows = self.REF.read_text().split("\n## Settings\n", 1)[1].split("\n## ", 1)[0]
-        self.assertEqual(set(re.findall(r"^\| `([\w-]+)", rows, re.MULTILINE)), named)
+    def test_typed_command_takes_one_or_more_issues_and_two_optional_limits(self):
+        self.assertIn('argument-hint: "<issue> [<issue>...] [rounds <n>] [agents <n>]"',
+                      (SKILL_DIR / "SKILL.md").read_text())
 
     def test_a_bad_setting_stops_before_anything_else(self):
-        self.assert_phrases(section(self.REF, "Settings"), "Check them before anything else", "`agents lots`",
-                            "a keyword has no value", "both `base <branch>` and `feature-branch off`")
+        self.assert_phrases(section(self.REF, "Settings"), "before any change", "`agents lots`",
+                            "a keyword has no value", "name the unknown word")
 
     def test_each_step_names_its_brief_and_its_script_command(self):
         steps = section(self.REF, "Steps")
@@ -192,10 +191,16 @@ class BriefsTest(Phrases):
         self.assert_phrases(self.brief("Plan"), "change nothing", "/dependencies/blocked_by", "/sub_issues", "`unknown`",
                             'checkout.py" origin', "confirms that the complete list is empty", "cannot be read completely", "Return every ticket in scope, including closed")
 
-    def test_the_feature_pr_preserves_what_is_there(self):
-        self.assert_phrases(self.brief("Feature PR"), "git commit --allow-empty", "as a draft", "continue_branch.py <default branch> <feature branch>",
-                            "preserve every existing ticket and its order", "bottom first",
-                            "presses Merge on the top pull request")
+    def test_plan_distinguishes_direct_tickets_from_children(self):
+        self.assert_phrases(self.brief("Plan"), "`direct: true`", "regardless of label",
+                            "skip that parent", "leave that issue unbuilt", "once per ticket")
+        self.assertIn("If asked only for a plan, give the plan and stop.",
+                      section(SKILL_DIR / "references/in-session.md", "Steps"))
+
+    def test_existing_feature_pr_is_only_verified(self):
+        brief = self.brief("Feature PR")
+        self.assert_phrases(brief, "read-only", "head", "default branch", "outside the stack")
+        self.assertNotIn("git push", brief)
 
     def test_the_build_continues_a_pushed_branch_and_is_done_only_when_pushed(self):
         self.assert_phrases(self.brief("Build"), "continue_branch.py <base> <branch>", "`blocked`",
@@ -207,14 +212,12 @@ class BriefsTest(Phrases):
                             "never re-signed by rebase", "`Closes #<n>`", "Make no other linking call", "Keep it a draft")
 
     def test_each_publisher_has_its_own_commands(self):
-        for phase, branch in (("Feature PR", "<feature branch>"), ("Build", "<branch>")):
-            with self.subTest(phase=phase):
-                brief = self.brief(phase)
-                signature = brief.index('signatures.py" <merge base> HEAD')
-                push = brief.index(f"git push origin HEAD:refs/heads/{branch}")
-                readback = brief.index(f"git ls-remote origin refs/heads/{branch}")
-                self.assertLess(signature, push)
-                self.assertLess(push, readback)
+        brief = self.brief("Build")
+        signature = brief.index('signatures.py" <merge base> HEAD')
+        push = brief.index("git push origin HEAD:refs/heads/<branch>")
+        readback = brief.index("git ls-remote origin refs/heads/<branch>")
+        self.assertLess(signature, push)
+        self.assertLess(push, readback)
         stack = self.brief("Stack")
         self.assertLess(stack.index('guard_push.py" record'), stack.index('rebase --onto'))
         self.assertLess(stack.index('signatures.py" <prepared parent> <prepared tip>'), stack.index('push-stack'))

@@ -67,11 +67,17 @@ class InSessionResumeTests(unittest.TestCase):
                 path = subprocess.check_output(command, cwd=checkout, text=True).strip()
                 self.assertEqual(Path(path), (repo / ".git").resolve())
 
-    def test_ticket_selector_scopes_the_ledger(self):
+    def test_issue_set_scopes_the_ledger(self):
         text = REFERENCE.read_text()
+        self.assertIn("spec-<number>.json", text)
         self.assertIn("tickets-12-13.json", text)
         self.assertIn("tickets-12-14.json", text)
         self.assertIn("Reuse the ledger only when the saved settings match", text)
+
+    def test_discovery_runs_with_or_without_a_ledger(self):
+        text = REFERENCE.read_text()
+        self.assertIn("With or without a progress file", text)
+        self.assertIn("preserve the trunk, PRs and bases", text)
 
     def test_uninstalled_pinned_version_stops_the_run(self):
         section = CHECKS.read_text().split("\n## A new worktree\n", 1)[1].split("\n## ", 1)[0]

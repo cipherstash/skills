@@ -65,11 +65,21 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn("Trusted team", path.read_text())
 
-    def test_skill_documents_the_severity_and_scope_settings(self):
-        text = " ".join(self.SKILL.read_text().split())
-        self.assertIn("[severity <critical|major|minor>] [scope <change|all>]", text)
-        self.assertRegex(text, r"`severity <level>` \| [^|]*`critical`, `major` or `minor` \| `minor`")
-        self.assertRegex(text, r"`scope <change or all>` \| [^|]* \| `change`")
+    def test_accepts_multiple_targets_and_rejects_unknown_words_before_any_change(self):
+        text = self.SKILL.read_text()
+        self.assertIn('argument-hint: "<pull request> [<pull request>...] [rounds <n>] [agents <n>]"', text)
+        settings = text.split("## Settings")[1].split("\n## ")[0]
+        self.assertEqual(re.findall(r"^\| `(\w+) ", settings, re.MULTILINE), ["rounds", "agents"])
+        self.assertIn("name the unknown word", settings)
+        self.assertIn("before any change", settings)
+
+    def test_multiple_prs_use_their_current_bases_and_one_delegate_budget(self):
+        text = self.in_session()
+        for rule in ("independent PRs in parallel", "bottom up", "its own current base",
+                     "unrequested", "one budget", "separate log", "fresh run id per PR",
+                     "unknown stack membership"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
 
     def in_session(self):
         text = self.SKILL.read_text()
@@ -99,11 +109,15 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("`partial`", reference)
         self.assertIn("unverified", reference)
 
-    def test_in_session_fixes_minor_findings_about_the_change_by_default(self):
+    def test_in_session_fixes_minor_findings_about_the_change(self):
         # Ticket #385 (ADR 0024): every trusted defect the PR introduces is eligible, minor ones included.
         text = self.in_session()
         self.assertNotIn("minor and pre-existing findings go to the report only", text)
         self.assertIn("minor ones included", text)
+        assignment = (SKILL_DIR / "references" / "fix-round.md").read_text()
+        self.assertIn("Never send pre-existing findings", assignment)
+        self.assertIn("15 minutes after the push", self.completion())
+        self.assertIn("`cipherstash-agent`", self.completion())
 
     def test_in_session_dispatches_review_fix_once_per_round_with_an_assignment(self):
         # Ticket #385: one review-fix run per round owns every fix worker, in a worktree detached at the audited head.
@@ -136,10 +150,9 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         # At one slot the fixer returns, freeing its slot, before a fresh agent checks its refutations.
         self.assertIn("`provisional`", reference)
         self.assertLess(reference.index("has returned"), reference.index("start one fresh audit agent"))
-        # Review of #392: the audit's lead and the fix lead are counted the same way, so the run never exceeds `agents`.
-        self.assertIn("an agent limit of `agents` minus one", reference)
-        self.assertNotIn("takes no slot", reference)
-        self.assertIn("waits for a subagent it started", reference)
+        self.assertIn("the session holds no slot", reference)
+        self.assertIn("sum of all reservations", reference)
+        self.assertIn("at most `n - 1` delegates", reference)
 
     def test_in_session_replies_once_on_trusted_audit_checked_refutations_and_sends_disputes_to_a_person(self):
         # Ticket #386 (#347): a supported refutation gets one reply and its thread stays open; weak

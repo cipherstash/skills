@@ -5,10 +5,10 @@ Usage: python3 ticket_line.py <command> <progress file>
 
 Commands, each printing one JSON object on stdout. None writes the progress file: the session saves what it needs.
 
-  layout    Reads `settings` and `plan`. Prints the run's layout, which the session saves as `layout`:
+  layout    Reads `plan`. Prints the run's layout, which the session saves as `layout`:
             line           the tickets to build, bottom first: blockers first, then ticket number
-            skipped        [{ticket, why}]: closed, or without the ready-for-agent label when no tickets were named
-            featurePr      whether to open or reuse a feature PR; reuseBranch is its existing branch, or null
+            skipped        [{ticket, why}]: closed, or without the ready-for-agent label on a child that was not named directly
+            featurePr      whether to reuse an existing feature PR; reuseBranch is its existing branch, or null
             featureFirst   merge the tickets onto the feature branch before merging its separate PR
             base           the branch an unblocked ticket builds on when there is no feature PR
             bottomTicket   the ticket whose PR is the bottom one and carries every closing line, or null
@@ -30,10 +30,9 @@ Commands, each printing one JSON object on stdout. None writes the progress file
             the one its fix loop finished on nor one verified since, as {ticket, pr, branch, from, to}. `ticket` is null for a PR outside the run.
 
 The progress file's keys:
-  settings  {spec, tickets, base, featureBranch (false or "first"), plan}; a setting that was not given is left out
-  plan      the Plan brief's return
+  plan      the Plan brief's return. specs lists the eligible parents. A ticket with direct=true is a named leaf.
   layout    this script's `layout` output
-  feature   {number, branch}, once the feature PR is open
+  feature   {number, branch}, for a verified existing feature PR
   tickets   {"<number>": {status, branch, pr, base, fixed, verified}}; status is building, open or not built
   stack     {number, action, rebases, members, bottomClosuresVerified, separateFeature}, the Stack brief's return, and `verified`,
             {"<pr>": <sha>}, for the PRs that belong to no ticket of the run
@@ -106,13 +105,9 @@ def check_members(stack: dict, trunk: str) -> list[dict]:
 
 
 def layout(data: dict) -> dict:
-    settings = need(data, "settings", "save the run's settings first")
     plan = need(data, "plan", "run the Plan step first")
     default = plan["defaultBranch"]
-    if settings.get("base") and settings.get("featureBranch") is False:
-        raise Stop(f"The request gives base {settings['base']}, which names a feature branch to reuse, and "
-                   "feature-branch off, which builds with none. Give one or the other.")
-    if not settings.get("plan") and not same(plan["repo"], plan.get("workingRepo")):
+    if not same(plan["repo"], plan.get("workingRepo")):
         raise Stop(f"The run builds in {plan['repo']}, but the working directory is a clone of "
                    f"{plan.get('workingRepo')}. Start it from a clone of {plan['repo']}. Nothing was built.")
 
@@ -120,7 +115,7 @@ def layout(data: dict) -> dict:
     for ticket in plan["tickets"]:
         if ticket["state"] != "open":
             skipped.append({"ticket": ticket["number"], "why": f"it is {ticket['state']}"})
-        elif not settings.get("tickets") and "ready-for-agent" not in ticket["labels"]:
+        elif ticket.get("direct") is not True and "ready-for-agent" not in ticket["labels"]:
             skipped.append({"ticket": ticket["number"], "why": "it is not labelled ready-for-agent"})
         else:
             scope[ticket["number"]] = ticket
@@ -142,37 +137,28 @@ def layout(data: dict) -> dict:
     kind = stack.get("kind")
     if kind not in ("none", "feature", "feature-first", "ticket") or (kind != "none" and not (stack.get("bottomBranch") and stack.get("bottomPr"))):
         raise Stop("The existing spec stack could not be verified. Nothing was built.")
-    if kind == "feature" and (settings.get("featureBranch") is False
-                              or settings.get("base") not in (None, stack["bottomBranch"])):
-        raise Stop(f"The spec already uses feature PR #{stack['bottomPr']} on {stack['bottomBranch']}. Nothing was built.")
-    requested = settings.get("featureBranch")
+    first = kind == "feature-first"
     separate = stack.get("feature") or {}
-    first = requested == "first" or kind == "feature-first"
-    if kind == "feature-first":
-        if (requested is False or not separate.get("number") or not separate.get("branch")
-                or separate["branch"] == default or separate.get("base") != default
-                or settings.get("base") not in (None, separate["branch"])):
-            raise Stop("The requested layout does not match the verified separate feature PR. Nothing was built.")
-    if kind == "ticket" and (settings.get("base") or first):
-        raise Stop("The requested layout does not match the existing ticket stack. Nothing was built.")
-    if kind == "feature" and first and stack.get("standalone") is not True:
-        raise Stop("The feature PR already belongs to a stack or its membership is unknown. Nothing was built.")
-    reuse = settings.get("base") or (stack["bottomBranch"] if kind == "feature" else separate.get("branch"))
-    if first and reuse == default:
-        raise Stop("A separate feature branch must differ from the default branch.")
-    members = check_members(stack, separate["branch"] if first else default) if kind in ("ticket", "feature-first") else []
-    if kind == "feature":
-        if stack.get("standalone") is True:
-            if stack.get("members"):
-                raise Stop("A standalone feature PR cannot have stack members.")
-        else:
-            members = check_members(stack, default)
-    if first and members and any(m["number"] == separate["number"] or m["branch"] == separate["branch"] for m in members):
-        raise Stop("The feature PR must be outside the ticket stack.")
-    feature = bool(line) and (first or bool(reuse) or (kind == "none" and len(line) > 1 and requested is not False))
+    if first and (not separate.get("number") or not separate.get("branch")
+                  or separate["branch"] == default or separate.get("base") != default):
+        raise Stop("The separate feature PR could not be verified. Nothing was built.")
+    reuse = None
+    members = []
+    if kind == "feature" and stack.get("standalone") is True:
+        if stack.get("members"):
+            raise Stop("A standalone feature PR cannot have stack members.")
+    elif kind != "none":
+        members = check_members(stack, separate["branch"] if first else default)
+    if first:
+        if any(m["number"] == separate["number"] or m["branch"] == separate["branch"] for m in members):
+            raise Stop("The feature PR must be outside the ticket stack.")
+        reuse = separate["branch"]
+    elif kind == "feature":
+        reuse = stack["bottomBranch"]
+    feature = bool(line and reuse)
     placed = {m["number"] for m in members}
     new = [n for n in line if (own_open_pr(plan, scope[n]) or {}).get("number") not in placed]
-    spec = (plan.get("spec") or {}).get("number") or settings.get("spec")
+    specs = [s["number"] for s in plan["specs"]]
     return {
         "line": line,
         "skipped": skipped,
@@ -184,7 +170,7 @@ def layout(data: dict) -> dict:
         "bottomPr": stack["bottomPr"] if members else None,
         "members": members,
         "stackSize": len(members) + len(new) + (1 if feature and not first and not members else 0),
-        "issueNumbers": list(dict.fromkeys(([spec] if spec else []) + line)),
+        "issueNumbers": list(dict.fromkeys(specs + line)),
         "blockers": {str(n): state for n, state in blockers.items()},
         "decisions": decisions,
     }
@@ -195,8 +181,13 @@ def load_run(data: dict):
     plan = need(data, "plan", "run the Plan step first")
     lay = need(data, "layout", "run `layout` first and save its output")
     feature = data.get("feature")
-    if lay["featurePr"] and not feature:
-        raise Stop("The layout has a feature PR and none is open yet. Open it before any build.")
+    if lay["featurePr"]:
+        stack = plan["existingStack"]
+        number = stack["feature"]["number"] if lay["featureFirst"] else stack["bottomPr"]
+        if not feature or feature["number"] != number or feature["branch"] != lay["reuseBranch"]:
+            raise Stop("The saved feature PR must match the verified stack before any build.")
+    elif feature:
+        raise Stop("The saved feature PR is absent from the verified layout. Rerun Plan.")
     return {t["number"]: t for t in plan["tickets"]}, lay, feature, data.get("tickets") or {}
 
 
@@ -271,7 +262,7 @@ def entries(data: dict) -> dict:
             missing.append(n)
         elif ticket["pr"] not in {e["pr"] for e in out}:
             out.append({"ticket": n, "pr": ticket["pr"], "branch": ticket["branch"], "base": ticket.get("base"),
-                        "stackBase": out[-1]["branch"] if out else (feature["branch"] if feature else ticket.get("base"))})
+                        "stackBase": out[-1]["branch"] if out else plan["defaultBranch"]})
     return {
         "complete": not missing and len(out) == lay["stackSize"],
         "missing": missing,

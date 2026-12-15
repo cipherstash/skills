@@ -8,7 +8,7 @@ The run returns to its caller, and gives in the run report:
 
 - `complete` or `partial`, decided as [completion.md](completion.md#complete-or-partial) says, and the stop;
 - the final head: the full sha of the last head an audit checked, and the last sha the run pushed when no audit checked it;
-- every finding's outcome, under its stable id, with its source links: resolved, fixed, refuted, needs a decision with the question, blocked, open below the severity setting, pre-existing, or from an untrusted or unverified author;
+- every finding's outcome, under its stable id, with its source links: resolved, fixed, refuted, needs a decision with the question, blocked, open, pre-existing, or from an untrusted or unverified author;
 - the CI and review outcomes, apart from the feedback, as [completion.md](completion.md#complete-or-partial) gives them;
 - the publication results: each push with the sha read back, each thread resolved, each reply posted, and the summary comment, each with its result: done, already there, or failed with gh's or git's error;
 - the recoverable unpublished work: each local branch that keeps commits the run could not push, such as `review-fix-loop/pr-<number>-r<round>`, and each worktree the run left, with its path.
@@ -55,6 +55,8 @@ Every write the run makes to a thread or the conversation carries a marker, so a
 Before it posts a reply, the run looks for one from this account with the same marker on that thread, and posts nothing when it is there and neither the reviewer nor anyone with write access has commented since. So a rerun sends only the replies and updates still owed, and never a second copy of one that landed.
 
 ## Restarting a run
+
+Match local history by host, repository and PR number. Ignore records whose target cannot be verified.
 
 A run can be started again after an earlier one stopped part way, even after it pushed: a session ended, a host restarted, or a caller ran the loop a second time. The new run keeps no state of its own from the earlier one, so it rebuilds what it needs from GitHub and the working tree:
 

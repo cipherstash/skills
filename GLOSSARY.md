@@ -33,7 +33,7 @@ Two or more pull requests that GitHub links in one line as one stack, created wi
 _Avoid_: Chain. Setting each pull request's base to the branch below it, without a GitHub stack, does not make a stack. implement-tickets built such chains before ADR 0015.
 
 **Feature branch**:
-A branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. It is a convention, and a spec does not need one (ADR 0016). Its feature PR can be the bottom stack member, or the branch can serve as the ticket stack’s trunk.
+A branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. New ticket stacks start on the default branch. A resumed stack keeps its existing layout. Its feature PR can be the bottom stack member, or the branch can serve as the ticket stack’s trunk.
 _Avoid_: Integration branch
 
 **Feature PR**:
@@ -49,7 +49,7 @@ The one pull request that release-please keeps open against `main`. It collects 
 _Avoid_: Feature PR, version bump PR
 
 **Trunk**:
-GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. For implement-tickets the trunk is the default branch, or the feature branch when the tickets land there first.
+GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. A resumed ticket stack can have a feature branch as its trunk.
 _Avoid_: Base (for the whole stack; each pull request has its own base)
 
 **Own worktree**:
@@ -129,7 +129,7 @@ The one agent that publishes a fix loop's round: it runs `authoring-pull-request
 _Avoid_: Publisher, merge agent
 
 **Agent budget**:
-The most agents a fix loop or a ticket run may have active at once, its `agents` setting, 4 by default. It counts every agent the skills it runs start for it. A ticket run has one budget over all its phases, and passes each review and fix loop a number within it (ADR 0029). In a fix loop, the session counts as one whenever it does a step's work, as a skill's lead or the integration agent, and holds no slot only while it waits for a subagent it started (ADR 0024).
+The maximum number of delegates active at once across all tickets and pull requests in a run. Both commands accept `agents` and default to four. Nested delegates count against the same limit. The coordinating session holds no slot.
 _Avoid_: Concurrency, worker pool
 
 **Unverified author**:
@@ -153,7 +153,7 @@ Review feedback that a fix loop acts on: comments from people with write access 
 _Avoid_: Authorised comments, valid feedback
 
 **Pre-existing finding**:
-A finding about code the pull request did not change. By default a fix loop reports it and never fixes it, whatever its severity; a run with `scope all` fixes it like any other finding at or above its severity setting.
+A finding about code the pull request did not change. The fix loop reports it without fixing it, regardless of severity.
 _Avoid_: Legacy issue, out-of-scope finding
 
 **Refuted finding**:

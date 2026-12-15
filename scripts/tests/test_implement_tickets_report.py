@@ -100,12 +100,6 @@ class ReportDeliveryTests(unittest.TestCase):
         self.assert_in_order(report_step(), "Publish the report", "supporting details first",
                              "end with the status", "Write nothing after it")
 
-    def test_plan_only_reply_gives_recovered_errors_without_a_log(self):
-        settings, plan = section("Settings"), re.search(r"^1\. \*\*Plan\.\*\*.*", reference(), re.M)[0]
-        for text in (settings, plan):
-            self.assertRegex(text, r"each error .*recovered")
-        self.assertIn("without opening a log or publishing a run report", settings)
-
     def test_published_report_whose_closing_message_was_not_given_is_closed_not_replaced(self):
         row = rows(section("Report delivery"))["`published` or `fallback`"]
         self.assertRegex(row, r"closing (message|reply)")
@@ -145,13 +139,6 @@ class ReportDeliveryTests(unittest.TestCase):
             self.assertIn("adopted worktree", reply)
         with self.subTest("report name held until the progress file can be written"):
             self.assertRegex(section("Settings"), r"report name[^.]*\badopts?\b|\badopt(s|ed)?\b[^.]*report name")
-
-    def test_plan_only_reply_states_its_redaction_rule_without_run_report(self):
-        plan_only = section("Settings").split("For `plan`,", 1)[1].split("For every other valid request", 1)[0]
-        self.assertNotIn("run-report step", plan_only)
-        for word in ("tokens", "secrets", "credentials", "file contents", "customer data", "internal hostnames"):
-            with self.subTest(word):
-                self.assertIn(word, plan_only)
 
     def test_failed_publication_in_the_live_run_ends_at_the_fallback(self):
         report = report_step()
@@ -208,7 +195,7 @@ class ReportDeliveryTests(unittest.TestCase):
         main_list = cases.split("\n### ", 1)[0]
         self.assertNotIn("", main_list.strip().splitlines())
         for phrase in ("interrupted after the report is published and before its link is saved",
-                       "the search for an earlier report fails", "In plan mode, a GitHub read fails"):
+                       "the search for an earlier report fails"):
             self.assertIn(phrase, cases)
 
 

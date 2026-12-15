@@ -1,6 +1,8 @@
 # Allow tickets to land on the feature branch first
 
-Status: accepted, 2026-12-14. Issue #260. Amends [ADR 0016](0016-a-feature-branch-is-optional.md) for existing stacks.
+Status: accepted, 2026-12-14. Issue #260. Amends [ADR 0016](0016-a-feature-branch-is-optional.md) for existing stacks. Amended 2026-12-15 by [#452](https://github.com/cipherstash/skills/issues/452).
+
+The two-stage merge applies only when resuming an existing stack on a feature branch. Keep its trunk, PRs and bases, including the separate feature PR. New runs never create one.
 
 Some stacks already target a feature branch so a person can review the combined changes before they land on the default branch. Moving the feature PR into that stack would remove the separate review step.
 

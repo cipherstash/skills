@@ -33,11 +33,11 @@ Two or more pull requests that GitHub links in one line as one stack, created wi
 _Avoid_: Chain. Setting each pull request's base to the branch below it, without a GitHub stack, does not make a stack. implement-tickets built such chains before ADR 0015.
 
 **Feature branch**:
-A branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. It is a convention, and a spec does not need one (ADR 0016). When it has one, its feature PR is the bottom of the spec's stack, and each ticket PR sits on the one below it.
+A branch that a spec's work lands on before it reaches `main`, named with a type prefix, such as `feat/python-skills`. It is a convention, and a spec does not need one (ADR 0016). Its feature PR can be the bottom stack member, or the branch can serve as the ticket stack’s trunk.
 _Avoid_: Integration branch
 
 **Feature PR**:
-The pull request from a feature branch into `main`. It sits at the bottom of the spec's stack and carries the changes that belong to the spec as a whole, not to one ticket: the Closes lines for the spec and its tickets. The person merges the whole stack from the top PR, so the feature PR is not merged into `main` on its own. With no feature branch, the bottom ticket PR has the Closes lines instead. A feature PR is not a release PR.
+The pull request from a feature branch into `main`. It uses `Closes #N` for the spec or a ticket once evidence for the published work covers all its acceptance criteria, and `Refs #N` otherwise. It either merges with the tickets as the stack’s bottom member, or merges separately after the tickets land on its branch. With no feature branch, the bottom ticket PR carries the same issue lines. A feature PR is not a release PR.
 _Avoid_: Integration PR, main PR
 
 **Release**:
@@ -49,15 +49,15 @@ The one pull request that release-please keeps open against `main`. It collects 
 _Avoid_: Feature PR, version bump PR
 
 **Trunk**:
-GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. The stacks that implement-tickets builds have the trunk `main`. Other stacks, such as a language's stack on its own branch, can have another trunk.
+GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. For implement-tickets the trunk is the default branch, or the feature branch when the tickets land there first.
 _Avoid_: Base (for the whole stack; each pull request has its own base)
 
 **Own worktree**:
-A git worktree this session created for itself or a subagent it started. The session must have the path from its own command or agent result, and any subagent using it must have returned. That record carries across runs in the same session. A skill may detach its own worktree with `git switch --detach`, which loses nothing, and never removes, resets, cleans or stashes it. Every other worktree is someone else's, including one an earlier session created, and having a stack branch checked out there is a stop (ADR 0020).
+A git worktree this session created for itself or a subagent it started. The session must have the path from its own command or agent result, and any subagent using it must have returned. That record carries across runs in the same session. A skill may detach its own worktree with `git switch --detach`, which loses nothing, and never removes, resets, cleans or stashes it. Every other worktree is someone else's, including one an earlier session created, and having a stack branch checked out there is a stop unless the run adopted it (ADRs 0020 and 0031).
 _Avoid_: Agent worktree, temporary worktree (a path under `.claude/worktrees/` does not make a worktree yours)
 
 **Adopted worktree**:
-An existing linked worktree that an implement-tickets run builds its one ticket in, on the branch already checked out there. The request assigned it, or the session started in it. The tool or person that made it still owns it, so it is never an own worktree. The run may commit there and fast-forward its branch. It never removes, resets, cleans, stashes or detaches it, and never advises removing it. The main checkout is never adopted (ADR 0028).
+A linked worktree a person or tool assigns to a ticket. Its owner keeps it. The run builds on its checked-out branch, remembers the assignment on resume and updates the clean branch from its saved commit to the verified published head. It never removes, resets, cleans, stashes or detaches the worktree or advises removing it. The main checkout is never adopted ([ADR 0028](docs/adr/0028-a-single-ticket-run-may-adopt-a-worktree.md), [ADR 0031](docs/adr/0031-adopt-assigned-ticket-worktrees.md)).
 _Avoid_: Own worktree, borrowed worktree, existing worktree (alone)
 
 ## Vanta tracking issues
@@ -113,11 +113,11 @@ A run that audits review feedback on a pull request, resolves eligible threads a
 _Avoid_: Review loop, autofix
 
 **Round**:
-The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default all confirmed findings about the change) and failing CI, push the fixes, then check CI and any due review on the new commit. Both routes resolve eligible threads from the opening audit and allow one round by default. The final verification audit uses no round. The session sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, and counts only its `review-fix` runs against the cap. If a fixed finding comes back, the session retries it once if a round remains. If the retry fails or the cap is spent, it records a decision for a person (ADR 0024).
+The unit of work a fix loop repeats: audit the feedback on the pull request's head, resolve the threads the audit found addressed, fix the confirmed findings its severity and scope settings cover (by default all confirmed findings about the change) and failing CI, push the fixes, then check CI and any due review on the new commit. It resolves eligible threads from the opening audit and allows one round by default. The final verification audit uses no round. It sends the round's findings to one `review-fix` run as an assignment, publishes the fixes through one integration agent, and counts only its `review-fix` runs against the cap. If a fixed finding comes back, it retries it once if a round remains. If the retry fails or the cap is spent, it records a decision for a person (ADR 0024).
 _Avoid_: Iteration, pass, cycle
 
 **Finding id**:
-The id a review audit gives one distinct claim and reuses from earlier audit records. For a new claim it uses the URL fragment of the claim's oldest source comment and a slug naming the claim, such as `discussion_r123/stale-checkout`. A failing check that a fix loop run in a session sends to its fixer has no comment, so the loop gives it the id `check:<check name>`. A fix loop carries it from the audit through the fix, the resolution and the report.
+The id a review audit gives one distinct claim and reuses from earlier audit records. For a new claim it uses the URL fragment of the claim's oldest source comment and a slug naming the claim, such as `discussion_r123/stale-checkout`. A failing check that a fix loop sends to its fixer has no comment, so the loop gives it the id `check:<check name>`. A fix loop carries it from the audit through the fix, the resolution and the report.
 _Avoid_: F-number, ledger number
 
 **Assignment**:
@@ -129,23 +129,23 @@ The one agent that publishes a fix loop's round: it runs `authoring-pull-request
 _Avoid_: Publisher, merge agent
 
 **Agent budget**:
-The most agents a fix loop may have active at once, its `agents` setting, 4 by default. It counts every agent the skills the loop runs start for it. The session counts as one whenever it does a step's work, as a skill's lead or the integration agent, and holds no slot only while it waits for a subagent it started (ADR 0024).
+The most agents a fix loop or a ticket run may have active at once, its `agents` setting, 4 by default. It counts every agent the skills it runs start for it. A ticket run has one budget over all its phases, and passes each review and fix loop a number within it (ADR 0029). In a fix loop, the session counts as one whenever it does a step's work, as a skill's lead or the integration agent, and holds no slot only while it waits for a subagent it started (ADR 0024).
 _Avoid_: Concurrency, worker pool
 
 **Unverified author**:
-A comment author whose permission GitHub did not return, even after a retry. Its feedback is neither trusted nor untrusted: a fix loop run in a session leaves it open, never fixes it, and ends partial.
+A comment author whose permission GitHub did not return, even after a retry. Its feedback is neither trusted nor untrusted: a fix loop leaves it open, never fixes it, and ends partial.
 _Avoid_: Unknown author
 
 **Unrelated CI failure**:
-A failing check that the pull request did not cause, shown by evidence such as the same check failing on the base commit, or a failure in a service or setting the pull request does not touch. A fix loop run in a session reports it apart, never sends it to a fixer, and does not let it hold a thread back, but never calls the head clean while it fails. A runner that failed, rather than the code, is a transient failure instead: the loop reruns that check once.
+A failing check that the pull request did not cause, shown by evidence such as the same check failing on the base commit, or a failure in a service or setting the pull request does not touch. A fix loop reports it apart, never sends it to a fixer, and does not let it hold a thread back, but never calls the head clean while it fails. A runner that failed, rather than the code, is a transient failure instead: the loop reruns that check once.
 _Avoid_: Flaky check, pre-existing failure
 
 **Due review**:
-An automated review that a fix loop expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. After a push the workflow checks CI and a due review once. The session gives them 15 minutes together when the host can cancel its wait, and otherwise checks once. A session can wait up to 30 minutes for a review due on the starting head. The loop never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
+An automated review that a fix loop expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. After a push the loop gives CI and a due review 15 minutes together when the host can cancel its wait, and otherwise checks once. It can wait up to 30 minutes for a review due on the starting head. The loop never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
 _Avoid_: Pending review, requested review
 
 **Summary comment**:
-The one comment a fix loop run in a session keeps on a pull request, marked `<!-- review-fix-loop:summary -->`. Each run updates it in place at its end, so it always gives the latest run's result, whether that run was `complete` or `partial`, and the history a later run needs to go on. The workflow still posts a new closing comment on each run (ADR 0024).
+The one comment a fix loop keeps on a pull request, marked `<!-- review-fix-loop:summary -->`. Each run updates it in place at its end, so it always gives the latest run's result, whether that run was `complete` or `partial`, and the history a later run needs to go on (ADR 0024).
 _Avoid_: Status comment, latest closing comment
 
 **Trusted feedback**:
@@ -164,20 +164,6 @@ _Avoid_: Rejected finding, invalid finding, false positive
 A fixer's refutation that only the agent that made it has checked, as when `review-fix` works alone with one slot. A fresh agent checks its evidence after the fixer returns, and it gets no reply until an audit also finds it refuted.
 _Avoid_: Unchecked refutation, draft refutation
 
-## Workflows
-
-**Workflow script**:
-A JavaScript file that the Workflow tool runs in Claude Code. It starts workflow agents with `agent()`, runs them side by side with `parallel()` and `pipeline()`, and runs another workflow script as a nested workflow with `workflow()`. In a workflow, the workflow script starts every agent (ADR 0025).
-_Avoid_: Workflow (alone, when the script is meant), orchestrator, coordinator agent
-
-**Workflow agent**:
-An agent that a workflow script starts with `agent()`. It cannot start agents of its own: it has no `Agent` or `Task` tool (ADR 0025).
-_Avoid_: Subagent, delegate (a session's subagent may be able to start agents; a workflow agent cannot)
-
-**Nested workflow**:
-A workflow script that another workflow script runs as one step with `workflow()`, one level deep, such as `review-fix-loop` inside implement-tickets. It shares only the runtime's concurrency cap with its parent, so a parent with its own `agents` limit holds slots for it (ADR 0025).
-_Avoid_: Child workflow, sub-workflow
-
 ## Run reports
 
 **Deviation**:
@@ -193,7 +179,7 @@ The calendar date a run started, in the timezone its prompt names, or labelled a
 ## Skill behaviour
 
 **Request**:
-What invokes a skill: the prompt a person types, or a workflow's prompt to one of its agents. Invoking a skill is the request for the outcome its name states, so the request is where the skill takes its permission from (ADR 0013).
+What invokes a skill: the prompt a person types, or an agent's prompt from the session that starts it. Invoking a skill is the request for the outcome its name states, so the request is where the skill takes its permission from (ADR 0013).
 _Avoid_: Command, instruction, approval
 
 **Outcome**:

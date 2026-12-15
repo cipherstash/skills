@@ -660,15 +660,21 @@ class TargetTest(unittest.TestCase):
         self.assertIn("checkout.py merge-base --head <branch>", section("references/target.md", "Branch"))
         self.assertIn("refs/remotes/origin/<default branch>", section("references/target.md", "No target named"))
 
+    def test_pr_target_applies_the_filter_guard_before_checkout(self):
+        target = section("references/target.md", "Pull request")
+        self.assertLess(target.index("Git filter guard"), target.index("checkout.py read"))
+        self.assertIn("skip checkout", target)
+
     def test_uses_a_temporary_worktree_never_a_copy(self):
         skill = flat(section("SKILL.md", "Read-only"))
-        self.assertIn("temporary worktree, which is removed on every exit, including a stop", skill)
+        self.assertIn("ownership checked on every exit, including a stop", skill)
         worktree = flat(section("references/target.md", "The temporary worktree"))
         self.assertIn("`git worktree add`", worktree)
         self.assertRegex(worktree, r"`git archive`[^.]*not a substitute")
         self.assertIn("GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null worktree add --detach", worktree)
         self.assertIn("rust-review-<short head SHA>", worktree)
-        self.assertIn("git worktree remove --force <worktree>", worktree)
+        self.assertIn("checkout.py remove-clean <worktree>", worktree)
+        self.assertIn("leave pre-existing worktrees alone", worktree)
         self.assertIn("Do not run `git worktree prune`", worktree)
         self.assertIn("not a sandbox", worktree)
 

@@ -19,7 +19,7 @@ def section(heading):
 
 
 def report_step():
-    return re.search(r"^6\. \*\*Report\.\*\*.*?(?=^#)", reference(), re.M | re.S)[0]
+    return re.search(r"^7\. \*\*Report\.\*\*.*?(?=^#)", reference(), re.M | re.S)[0]
 
 
 def expected_behavior():
@@ -81,6 +81,20 @@ class ReportDeliveryTests(unittest.TestCase):
                              "fallback report path", "Name each directory under `.scratch/implement-tickets/`",
                              "merge instructions only when the read-back stack holds every planned PR",
                              "Publish the report")
+
+    def test_non_ticket_pr_results_survive_interrupted_fallback_delivery(self):
+        outputs = report_step().split("\n   2. ", 1)[1].split("\n   3. ", 1)[0]
+        self.assertIn("[The result](../SKILL.md#the-result)", outputs)
+        self.assertIn("feature PR and existing stack members", outputs)
+        contract = (SKILL / "SKILL.md").read_text().split("## The result", 1)[1]
+        for field in ("exact head", "commit its review covered", "CI on that head",
+                      "acceptance criteria not met", "findings that need a person"):
+            self.assertIn(field, contract)
+        self.assertIn("Outputs from item 2", report_step().split("\n   5. ", 1)[1])
+        delivery = section("Report delivery")
+        self.assertIn("Reconcile the Outputs for every PR under Report item 2", delivery)
+        pending = rows(delivery)["`fallback pending`"]
+        self.assert_in_order(pending, "saved path", "regenerate the complete report", "Hand over")
 
     def test_reply_ends_with_the_status_and_report_link(self):
         self.assert_in_order(report_step(), "Publish the report", "supporting details first",

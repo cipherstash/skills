@@ -13,7 +13,7 @@ import unittest
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "plugins" / "company-skills" / "skills"
 SHARED = SKILLS / "using-github" / "scripts"
-SCRIPTS = ("read.py", "checkout.py", "resolve_threads.py", "guard_push.py")
+SCRIPTS = ("read.py", "checkout.py", "resolve_threads.py", "guard_push.py", "signatures.py")
 INSTALLED = "/home/me/plugins/company-skills/skills"
 CALLERS = {
     "review-audit": "read.py feedback",
@@ -87,10 +87,21 @@ class SupportingSkillTest(unittest.TestCase):
             with self.subTest(place=place):
                 self.assertIn("2.48", text)
 
-    def test_cleanup_checks_for_ignored_files_before_it_removes_a_worktree(self):
-        check = self.text.find("status --porcelain --ignored")
-        self.assertNotEqual(check, -1)
-        self.assertLess(check, self.text.find("worktree remove"))
+    def test_cleanup_uses_the_shared_worktree_command(self):
+        self.assertIn("checkout.py remove-clean <path>", self.text)
+
+    def test_access_and_refused_push_rules(self):
+        access = self.text.split("## Reach GitHub")[1].split("## Scripts")[0]
+        pushes = self.text.split("## Pushes")[1]
+        for section, rule in (
+            (access, "Use no GitHub MCP server"),
+            (access, "Run no `gh auth status`"),
+            (access, "Never wait for a person"),
+            (pushes, "If Git refuses a lease, stop"),
+            (pushes, "Never record a new lease to retry"),
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, section)
 
 
 class ContributingTest(unittest.TestCase):
@@ -103,7 +114,7 @@ class ContributingTest(unittest.TestCase):
     def commands(self):
         """Each shared script's command as a skill runs it, with and without quotes round the path."""
         for operation in ("read.py feedback 42", "checkout.py read 42 --path /tmp/tree", "resolve_threads.py 42 --head abc",
-                          "guard_push.py push-branch lease"):
+                          "guard_push.py push-branch lease", "guard_push.py push-stack leases", "signatures.py main HEAD"):
             script, _, rest = operation.partition(" ")
             path = f"{INSTALLED}/stacking-pull-requests/../using-github/scripts/{script}"
             yield operation, f"python3 {path} {rest}", f'python3 "{path}" {rest}'

@@ -27,7 +27,7 @@ def check(title):
     return (
         f"The pull request title {title!r} does not follow Conventional Commits. Write it as "
         f"`<type>(<scope>): <description>`, where the scope and a `!` before the colon are optional, and the type "
-        f"is one of: {', '.join(TYPES)}. For example: `feat(implement-tickets): run without the Workflow tool`."
+        f"is one of: {', '.join(TYPES)}. For example: `feat(implement-tickets): resume from the progress file`."
     )
 
 

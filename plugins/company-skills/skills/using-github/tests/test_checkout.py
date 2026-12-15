@@ -90,6 +90,30 @@ class CheckoutTest(unittest.TestCase):
     def worktrees(self) -> str:
         return self.git("worktree", "list", "--porcelain")
 
+    def test_remove_clean_keeps_every_kind_of_change(self) -> None:
+        self.git("worktree", "add", "--detach", str(self.path))
+        file = self.path / "leftover"
+        file.write_text("a change")
+        self.git("config", "status.showUntrackedFiles", "no")
+        self.assert_stops(self.run_script("remove-clean", str(self.path)), "?? leftover")
+        self.git("config", "core.excludesFile", str(self.root / "ignore"))
+        (self.root / "ignore").write_text("leftover\n")
+        self.assert_stops(self.run_script("remove-clean", str(self.path)), "!! leftover")
+        self.git("add", "-f", "leftover", cwd=self.path)
+        self.assert_stops(self.run_script("remove-clean", str(self.path)), "A  leftover")
+        self.git("commit", "-m", "track the file", cwd=self.path)
+        file.write_text("another change")
+        self.assert_stops(self.run_script("remove-clean", str(self.path)), "M leftover")
+        self.assertTrue(file.is_file())
+
+    def test_remove_clean_accepts_only_a_linked_worktree_of_this_clone(self) -> None:
+        for invalid in (self.clone, self.author, self.root):
+            self.assert_stops(self.run_script("remove-clean", str(invalid)), "not a linked worktree")
+        self.git("worktree", "add", "--detach", str(self.path))
+        self.assertEqual(self.data("remove-clean", str(self.path)), {"path": str(self.path), "removed": True})
+        self.assertFalse(self.path.exists())
+        self.assertNotIn(str(self.path), self.worktrees())
+
     def test_origin_resolves_claude_code_proxy_to_github(self) -> None:
         for host in ("localhost", "127.0.0.1"):
             with self.subTest(host=host):
@@ -309,10 +333,10 @@ class CheckoutTest(unittest.TestCase):
         for name in ("config.local", "notes.txt"):
             with self.subTest(ignored=name == "config.local"):
                 (self.path / name).write_text("theirs\n")
-                self.assertNotEqual(self.cleanup("worktree remove", data).returncode, 0)
+                self.assertNotEqual(self.run_script("remove-clean", data["path"]).returncode, 0)
                 self.assertEqual((self.path / name).read_text(), "theirs\n")
                 (self.path / name).unlink()
-        self.assertEqual(self.cleanup("worktree remove", data).returncode, 0)
+        self.assertEqual(self.run_script("remove-clean", data["path"]).returncode, 0)
         self.assertFalse(self.path.exists())
 
     def test_after_cleanup_the_author_can_rewrite_the_branch_and_a_later_change_works(self) -> None:

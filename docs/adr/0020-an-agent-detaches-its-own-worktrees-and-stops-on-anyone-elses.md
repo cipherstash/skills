@@ -1,6 +1,6 @@
 # An agent detaches its own worktrees and stops on anyone else's
 
-Status: accepted, 2026-12-05. A stacking-pull-requests run that stopped on worktrees its own session had made. Amended 2026-12-13 by [ADR 0028](0028-a-single-ticket-run-may-adopt-a-worktree.md): a single-ticket implement-tickets run may build in someone else's worktree, which stays theirs.
+Status: accepted, 2026-12-05. A stacking-pull-requests run that stopped on worktrees its own session had made. [ADR 0028](0028-a-single-ticket-run-may-adopt-a-worktree.md) allows a single-ticket run to adopt a linked worktree whose owner keeps it. Amended 2026-12-14 by [ADR 0029](0029-the-session-coordinates-ticket-builds-and-fix-loops.md): implement-tickets runs from the session, which records each worktree its agents leave in the run's progress file. Extended by [ADR 0031](0031-adopt-assigned-ticket-worktrees.md).
 
 stacking-pull-requests stopped whenever another worktree had a stack branch checked out.
 gh-stack rebases a branch that is checked out in another clean worktree. `git rebase --update-refs` leaves such a branch behind.

@@ -9,16 +9,24 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[2] / "plugins/company-skills/skills/implement-tickets"
 REFERENCE = SKILL / "references/in-session.md"
-SCRIPT = SKILL / "workflows/implement-tickets.js"
 CHECKS = SKILL.parent / "review-fix/references/checks.md"
 
 
 def decision_rows():
+    resuming = REFERENCE.read_text().split("\n## Resuming\n", 1)[1]
     return dict(tuple(cell.strip() for cell in line.strip("|").split("|"))
-                for line in REFERENCE.read_text().splitlines() if line.startswith("|"))
+                for line in resuming.splitlines() if line.startswith("|"))
 
 
 class InSessionResumeTests(unittest.TestCase):
+    def test_issue_lines_use_final_head_evidence_on_resume(self):
+        briefs = (SKILL / "references/agent-briefs.md").read_text()
+        opening = briefs.split("## Pull request\n", 1)[1].split("## Stack\n", 1)[0]
+        self.assertIn("Open the draft with `Refs #<n>`", opening)
+        self.assertIn("after verification of the final published heads", opening)
+        self.assertIn("Keep references for partial tickets and their parent spec", opening)
+        self.assertIn("A saved closing line is never acceptance evidence", REFERENCE.read_text())
+
     def test_fix_started_resume_decisions(self):
         rows = decision_rows()
         for condition, action in (
@@ -31,15 +39,19 @@ class InSessionResumeTests(unittest.TestCase):
         self.assertIn("Once Fix has started, keep Review, Post and the CI read complete", REFERENCE.read_text())
 
     def test_stack_waits_for_all_ticket_results(self):
-        self.assertIn("await Promise.all(inScope.map(t => finishTicket", SCRIPT.read_text())
         self.assertIn("Wait until every ticket's fix loop has returned or failed", REFERENCE.read_text())
 
     def test_stack_skips_incomplete_and_single_pr_lines(self):
-        source = SCRIPT.read_text()
-        deviation = re.search(r"note\(null, 'stack', 'deviation', \['(A planned ticket[^']+)'", source)[1]
         text = REFERENCE.read_text()
-        self.assertIn(deviation, text)
-        self.assertIn("For a complete line of one PR, skip Stack", text)
+        self.assertIn("A planned ticket has no pull request. The Stack phase cannot publish the complete line.", text)
+        self.assertIn("With one entry, skip the rebase and publication", text)
+        self.assertIn("Still do step 7", text)
+
+    def test_old_layout_is_rebuilt_before_writing_issue_lines(self):
+        text = REFERENCE.read_text().split("## Resuming", 1)[1]
+        self.assertIn("saved layout has `closes` instead of `issueNumbers`", text)
+        self.assertIn("rerun Plan and `ticket_line.py layout` before any write", text)
+        self.assertIn("clear `stack.bottomClosuresVerified`", text)
 
     def test_common_directory_command_returns_an_absolute_shared_path(self):
         command = re.search(r"`(git rev-parse [^`]*--git-common-dir)`", REFERENCE.read_text())[1].split()

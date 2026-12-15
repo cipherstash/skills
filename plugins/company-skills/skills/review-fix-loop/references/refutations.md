@@ -1,10 +1,10 @@
-# Refutations and the agent budget in the session
+# Refutations and the agent budget
 
 Read this for every round of [Running the rounds in this session](../SKILL.md#running-the-rounds-in-this-session): how many agents the run may have active, how a refuted finding is checked, when its thread gets a reply, and what goes to a person (ADR 0024).
 
 ## The agent budget
 
-The run takes `agents <n>` from the request, a whole number of 1 or more, and 4 when the request names none, as in the workflow (ADR 0018). A value that is not a whole number of 1 or more is a stop that names it, before the run reads the pull request. A caller that runs the loop, such as `implement-tickets`, keeps that many of its own slots for the run and passes the number.
+The run takes `agents <n>` from the request, a whole number of 1 or more, and 4 when the request names none. A value that is not a whole number of 1 or more is a stop that names it, before the run reads the pull request. A caller that runs the loop, such as `implement-tickets`, passes a number within its own budget and starts nothing else in those slots until the run returns.
 
 The run never has more than `agents` agents active at once, counting every agent a skill it runs starts for it. One rule counts them all: an agent holds a slot while it does a step's work, and this session is one of them. It holds a slot whenever it does a step's work itself, as a skill's lead or as the integration agent, and while it reads GitHub or writes handoff files. It holds none only while it waits for a subagent it started, which holds the slot instead. So:
 
@@ -31,7 +31,7 @@ A finding that waits for a person's decision is never sent to `review-fix` again
 
 ## Replying to refuted threads
 
-After step 2 of each round, take the audit's **Refuted** entries whose every source is trusted across the whole run and that have a thread containing one of their source comments. Carry the earlier sources forward even if a later gather omits one or returns the same finding under a new id. An entry with an untrusted or unverified source, or with no thread, gets no reply and is listed in the run report on its own. Write the audit report with **Addressed, can resolve** emptied and only those entries under **Refuted** to `.scratch/review-fix-loop/pr-<number>/reply-r<round>.md`, and run `company-skills:review-resolve` with that file, asking it to reply to the refuted ones. It posts its marker, a fixed verdict and verified file and line citations once under each thread's first comment, and posts nothing on a thread it already replied on unless the reviewer, or someone with write access, has commented there since.
+After step 2 of each round, take the audit's **Refuted** entries whose every source is trusted across the whole run and that have a thread containing one of their source comments. Carry the earlier sources forward even if a later gather omits one or returns the same finding under a new id. An entry with an untrusted or unverified source, or with no thread, gets no reply and is listed in the run report on its own. Write the audit report with **Addressed, can resolve** emptied and only those entries under **Refuted** to `.scratch/review-fix-loop/pr-<number>/<run>/reply-r<round>.md`, and run `company-skills:review-resolve` with that file, asking it to reply to the refuted ones. It posts its marker, a fixed verdict and verified file and line citations once under each thread's first comment, and posts nothing on a thread it already replied on unless the reviewer, or someone with write access, has commented there since.
 
 The thread stays open, for the reviewer to answer or resolve. A mixed thread, where the run fixed some claims and the audit refuted another, also stays open: it gets the refutation's reply, and the report lists each claim's outcome under that thread. A refutation with its reply posted, or already there, needs nothing more from the run: its open thread does not make the run partial. A reply that failed is open, with gh's error.
 

@@ -19,6 +19,8 @@
 - For a new line, prepare and push the branches, open the drafts, confirm the bases, create one GitHub stack, and read its members and positions back before calling it a stack.
 - For an existing stack, take the actual top as the base of the new pull request, append it, and read the new membership back.
 - A worktree holding a stack branch can be detached only when the run owns it and its worker returned. An unrelated worktree, including one holding the branch in a rebase or bisect, stops the rewrite.
+- The run writes its lease and REST payloads in a private run directory under `.scratch/stacking-pull-requests/` with its own `.gitignore` containing `*`. It removes those files on exit.
+- A request to land tickets on the feature branch first makes it the trunk and keeps its PR outside the stack. Merge the top ticket before the feature PR.
 - A concurrent push causes the recorded lease to fail. No branch moves in an atomic push when one lease is refused. Report the expected and actual tips and stop.
 - A failed rebase stops before changing any pull request base. A conflict while preparing a reorder stops before unstacking the old line.
 - After the bottom merges, preserve GitHub's rebased history and report any unpublished local changes before adopting the remote tips.

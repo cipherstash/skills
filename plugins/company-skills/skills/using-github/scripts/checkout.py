@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The local git steps a pull request needs. Changes nothing on GitHub, and no worktree it did not create.
+"""The local git steps a pull request needs. Changes nothing on GitHub.
 
 Usage, from inside a clone:
+  checkout.py remove-clean DIR                  remove a clean linked worktree the caller owns
   checkout.py origin                            the host and repository identified by origin
   checkout.py default-branch                    the branch origin's HEAD names now, and its commit
   checkout.py merge-base [<PR>] [--base BRANCH] [--head COMMIT]
@@ -12,6 +13,8 @@ Usage, from inside a clone:
 <PR> is a number or a URL. A number means the repository at the clone's `origin` remote; a URL overrides it. Needs
 Git, Python 3.9 or later, and, for a <PR>, an authenticated `gh`.
 
+remove-clean    {path, removed}. Call only for a worktree this run created and no longer needs. Refuses staged,
+                unstaged, untracked and ignored files. Leaves local branches in place.
 default-branch  {branch, commit}. Asks the remote, since the local origin/HEAD can be unset or old.
 merge-base      {mergeBase, base, baseCommit, head}. Fetches the base branch first. With a <PR>, the base and the head
                 are the pull request's. Without one, --head defaults to HEAD and --base to the default branch.
@@ -195,6 +198,19 @@ def existing_worktree(path: Path, head: str, branch: str | None) -> bool:
     return True
 
 
+def remove_clean(args: argparse.Namespace) -> dict:
+    path = args.path.resolve(strict=True)
+    linked = list(worktrees())[1:]  # The first entry is the main worktree or bare repository.
+    if path not in (Path(entry).resolve() for entry in linked):
+        raise ValueError(f"{path} is not a linked worktree of this clone")
+    changes = git("--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all",
+                  "--ignore-submodules=none", cwd=str(path))
+    if changes:
+        raise ValueError(f"left worktree {path} in place:\n{changes}")
+    git("worktree", "remove", "--", str(path))
+    return {"path": str(path), "removed": True}
+
+
 def read(args: argparse.Namespace) -> dict:
     pull, node = read_pull(args.pr)
     head = read_head(pull, node, args.head)
@@ -244,6 +260,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("origin").set_defaults(run=lambda _: origin_repo())
     sub.add_parser("default-branch").set_defaults(run=lambda _: default_branch())
+    remove = sub.add_parser("remove-clean")
+    remove.add_argument("path", type=Path, metavar="DIR")
+    remove.set_defaults(run=remove_clean)
     base = sub.add_parser("merge-base")
     base.add_argument("pr", nargs="?", metavar="PR")
     base.add_argument("--base")

@@ -606,13 +606,14 @@ class ReadingTheReferencesTest(unittest.TestCase):
 class ReadOnlyTest(unittest.TestCase):
     def test_runs_checks_in_a_temporary_worktree_removed_on_every_exit(self):
         skill = section("SKILL.md", "Read-only")
-        self.assertIn("temporary worktree, which is removed on every exit, including a stop", skill)
+        self.assertIn("ownership checked on every exit, including a stop", skill)
         worktree = section("references/target.md", "The temporary worktree")
         self.assertIn("`git worktree add`", worktree)
         self.assertRegex(worktree, r"`git archive`[^.]*not a substitute")
         self.assertIn("GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null worktree add --detach", worktree)
         self.assertIn("typescript-review-<short head SHA>", worktree)
-        self.assertIn("git worktree remove --force <worktree>", worktree)
+        self.assertIn("checkout.py remove-clean <worktree>", worktree)
+        self.assertIn("leave pre-existing worktrees alone", worktree)
         self.assertIn("Do not run `git worktree prune`", worktree)
         self.assertIn("not a sandbox", worktree)
 
@@ -1214,7 +1215,7 @@ class SnapshotCopyTest(unittest.TestCase):
 
     def setUp(self):
         skip_without_bash_and_git(self)
-        found = re.search(r"(?m)^4\. For uncommitted changes.*$", section("references/target.md", "The temporary worktree"))
+        found = re.search(r"(?m)^\d+\. For an uncommitted snapshot.*$", section("references/target.md", "The temporary worktree"))
         self.assertIsNotNone(found)
         command = re.search(r"copy the changes in with `([^`]+)`", found.group(0))
         self.assertIsNotNone(command)

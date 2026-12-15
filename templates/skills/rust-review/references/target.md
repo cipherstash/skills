@@ -39,15 +39,8 @@ For a snapshot, inspect the path and each parent without following symlinks. Rea
 - The changed files on the execution surface, as [checks.md](checks.md#the-execution-surface) lists them, counted from the trusted commit that `checks.md` describes: `git diff --name-status <trusted> <head>`, or for uncommitted changes `git diff --name-status <trusted>` plus the untracked files. Also list the changed tool configuration: `rustfmt.toml`, `.rustfmt.toml`, `deny.toml`, the files under `.semgrep/`, and `.semgrepignore`, anywhere in the repository.
 - The changed files that CI's check suite depends on: the files under `.github/workflows/`, `.github/actions/`, and `.semgrep/`, and `deny.toml`, `rustfmt.toml`, `.rustfmt.toml`, `clippy.toml`, `.clippy.toml`, `.config/nextest.toml`, `rust-toolchain.toml`, `rust-toolchain`, `.cargo/config.toml`, `.cargo/config`, `.semgrepignore`, and a `Cargo.toml` whose `[lints]`, `[workspace.lints]`, or `lints.workspace` the change edits. Step 1 reviews a change that touches any of them, even when it changes no Rust file, so step 6 can report a check the change weakens.
 
-## Pull request
-
-1. Run `read.py pr <PR>` for the URL, base branch and head commit. Record the resolved URL.
-2. Inside a clone, use `checkout.py merge-base <PR>` for the comparison, and `checkout.py read <PR> --path <scratch worktree>` for the detached review tree. Compare the returned head against the metadata. Stop if the head moved. Use `checkout.py default-branch` for the default tip when the pull request's base repository is at origin. For another base repository, read its `.default_branch` over REST and fetch the branch from that repository. Record the default tip for the check suite.
-3. Without a clone, read the diff using `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> -H 'Accept: application/vnd.github.diff'` and the touched file contents from `repos/<owner>/<repo>/contents/<path>?ref=<head>`. Review from that evidence and report the unavailable local checks.
-
-## Branch
-
-The head is the branch's tip commit. Get the base with using-github's `checkout.py merge-base --head <branch>`. Pass `--base <branch>` when the user names a base. If the base cannot be resolved, treat the target as unidentifiable.
+{% set review_language = "rust" %}
+{% include "includes/review-target-pr-and-branch.md" %}
 
 ## Commit range or commit
 
@@ -79,19 +72,4 @@ Stop before step 2 and report, without asking a question:
 
 Outside a git repository, with no PR URL or diff given, the report says that too.
 
-## The temporary worktree
-
-Context tools run in a worktree made with `git worktree add`, so that the user's working tree, index, and branch stay as they were. A `git archive` export, a copy of the files, or a checkout in the user's tree is not a substitute. An archive leaves out files marked `export-ignore` and rewrites `export-subst` ones. The tools would then not run on the reviewed commit. A checkout in the user's tree would change it.
-
-The worktree is not a sandbox. Code run in it would run as the user and could write anywhere the user can. Writable places include the main repository's `.git` directory, named in the worktree's `.git` file. So the review runs none of the change's code. The rules in `checks.md` on what the review never runs, and on the Rust execution surface, are what protect the user.
-
-Checking out the change's code must run none of it. Run every git command that checks out or updates files in the worktree (`worktree add`, and `apply` in it) with `GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null …`. Without them, `worktree add` runs the repository's `post-checkout` hook before the change has been read, and Git LFS downloads large files over the network. Files stored in LFS stay as pointer files; a tool that reads one sees only the pointer, which is a limit, not a finding.
-
-The new worktree has no `target/` directory, and the review never builds one. A `target/` or vendored directory that the change commits is the change's code, never a build output to run.
-
-1. Apply the [Git filter guard](#git-filter-guard). Proceed only when it permits a worktree. Use the status recorded at target resolution.
-2. Choose a directory outside the repository: the host's scratch directory, or one from `mktemp -d`.
-3. For a pull request, use the detached worktree made in [Pull request](#pull-request). For other targets, create the worktree at the head: `GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null worktree add --detach <dir>/rust-review-<short head SHA> <head commit>`. This adds a worktree record under `.git/worktrees/`.
-4. For uncommitted changes, create it at `HEAD` instead. Then copy the changes in with `git -c diff.noprefix=false diff --no-color --no-ext-diff --no-textconv --binary HEAD | GIT_LFS_SKIP_SMUDGE=1 git -C <worktree> -c core.hooksPath=/dev/null apply --binary`, and copy each untracked file from `git ls-files --others --exclude-standard -z` to the same path in the worktree, copying a symlink as a symlink (`cp -P`), never the file it points to. The flags keep the user's git config, such as `diff.noprefix`, `color.diff`, an external diff tool or a `textconv` driver, out of the patch. A patch file is applied the same way. If `apply` fails, remove the worktree, review the snapshot by reading alone and report why the patch did not apply.
-5. Remove it on every exit from here on, including a stop: `git worktree remove --force <worktree>`. Do not run `git worktree prune`, which also deletes the records of the user's other worktrees whose directories are missing, such as ones on an unmounted drive. Remove the temporary directory from `checks.md` with it.
-6. Before the report, run `git status --porcelain` again for the user's tree. Any difference from step 1 is reported, with the paths.
+{% include "includes/review-target-worktree.md" %}

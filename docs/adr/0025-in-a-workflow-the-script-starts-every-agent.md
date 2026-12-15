@@ -1,6 +1,6 @@
 # In a workflow, the script starts every agent
 
-Status: accepted, 2026-12-10. Amends [ADR 0019](0019-review-pr-is-the-shared-pull-request-review-skill.md). Issue #366, for spec #367. Amended 2026-12-13, for #327: `review-pr`'s workflow script (decision 2) is not built, because #397 retires the implement-tickets workflow that would have called it. implement-tickets' session runs `review-pr` from `SKILL.md` instead ([ADR 0019](0019-review-pr-is-the-shared-pull-request-review-skill.md#amendment-of-2026-12-13)).
+Status: superseded by [ADR 0029](0029-the-session-coordinates-ticket-builds-and-fix-loops.md) on 2026-12-14. Accepted 2026-12-10. Amends [ADR 0019](0019-review-pr-is-the-shared-pull-request-review-skill.md). Issue #366, for spec #367. Amended 2026-12-13, for #327: `review-pr`'s workflow script (decision 2) is not built, because #397 retires the implement-tickets workflow that would have called it. implement-tickets' session runs `review-pr` from `SKILL.md` instead ([ADR 0019](0019-review-pr-is-the-shared-pull-request-review-skill.md#amendment-of-2026-12-13)).
 
 ADR 0019 makes `review-pr` a regular skill. The agent that runs it coordinates from `SKILL.md`: it starts a reviewer per review area and a verifier per reviewer, then cross-checks and posts. Where it cannot delegate, it stops. ADR 0019 also has implement-tickets' Review phase invoke the skill, from "a context that can delegate".
 

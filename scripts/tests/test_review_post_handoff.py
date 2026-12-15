@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "plugins/company-skills/skills"
 POST = (SKILLS / "review-post/SKILL.md").read_text(encoding="utf-8")
 POSTING = (SKILLS / "review-post/references/posting.md").read_text(encoding="utf-8")
-FIND = SKILLS / "review-pr/scripts/find_attestation.py"
+FIND = SKILLS / "using-github/scripts/find_attestation.py"
 
 
 def flat(text):

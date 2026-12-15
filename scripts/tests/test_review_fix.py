@@ -61,9 +61,30 @@ class ReviewFixTest(unittest.TestCase):
         self.assertNotRegex(inputs, r"(?i)every run starts on a clean tree")
         self.assertNotRegex(inputs, r"(?i)any output is a stop")
 
-    def test_pr_fixes_use_a_separate_worktree_on_the_real_head(self):
+    def test_standalone_pr_handoff_must_leave_status_clean_for_reuse(self):
         inputs = self.skill.split("## An assignment", 1)[0]
-        self.assertIn("checkout.py change <PR> --path <new worktree>", inputs)
+        self.assertIn("outside the worktree or in an ignored directory", inputs)
+        self.assertIn("If the handoff appears in the status output, stop before checkout", inputs)
+
+    def test_pr_checkout_cases_distinguish_dirty_main_from_a_held_pr_branch(self):
+        cases = flat((FIX / "tests" / "prompts.md").read_text(encoding="utf-8"))
+        self.assertIn("leave the edits on `main` untouched and work in a new worktree", cases)
+        self.assertIn("report the worktree and branch from the refusal", cases)
+        self.assertNotIn("With uncommitted changes on a PR-targeted run", cases)
+        self.assertNotIn("lists the file and branches", cases)
+
+    def test_pr_fixes_reuse_only_a_clean_checkout_on_the_expected_branch_and_head(self):
+        inputs = self.skill.split("## An assignment", 1)[0]
+        for check in ("git branch --show-current", "git rev-parse HEAD", "git status --porcelain", "fork-pr/<number>"):
+            self.assertIn(check, inputs)
+        reuse = 'checkout.py change <PR> --path "$(git rev-parse --show-toplevel)"'
+        create = "checkout.py change <PR> --path <new worktree>"
+        self.assertIn(reuse, inputs)
+        self.assertIn(create, inputs)
+        self.assertLess(inputs.index(reuse), inputs.index(create))
+        self.assertIn("outside the working tree", inputs)
+        self.assertIn("Never switch branches or clean the current checkout to make it match", inputs)
+        self.assertIn("If either command refuses, report the diagnostic and stop before editing", inputs)
         self.assertIn("Work only in the returned worktree", inputs)
         self.assertIn("`pushRemote`, and `pushBranch`", inputs)
 

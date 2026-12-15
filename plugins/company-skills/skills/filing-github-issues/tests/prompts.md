@@ -18,6 +18,8 @@
 
 ## Expected behavior
 
+- Filing in a named repository from a clone of a different fork targets the named repository. With no named repository and a problem local to the checkout, use the host and repository returned by `checkout.py origin`.
+
 - Before drafting, searches open and closed issues in the target repo and each plausible sibling repo, and lists the repos and queries searched.
 - A matching open or closed issue is a stop that files nothing. A closed one is read to find why it closed. The report gives the issue's URL, its state, why it closed, and that a request to reopen it, comment on it, or file anyway would let the skill go on.
 - The skill reopens an issue, comments on an existing one other than the back-links, or edits labels only when the request asks for that.

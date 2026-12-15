@@ -14,12 +14,15 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 ## Inputs
 
 - **The problem**: what breaks, where, and how it was found, from the request or the conversation. Without one, stop and say the problem is missing.
-- **The repository**: `owner/repo`. When the request names one, file there. A suspected cause in another repository goes in the body, marked plausible. With none named, default to the current repository's GitHub remote when the problem lives there. With no repository given and none to infer, stop and say the repository is missing. With none named and the cause perhaps in another repository, step 3 picks it and the report says why.
+- **Repository**: Use the repository named in the request. A URL or `host/owner/repo` supplies its host; a plain `owner/repo` uses the requested host, defaulting to `github.com`.
+  A suspected cause in another repository goes in the body, marked plausible. If no repository is named and the problem lives in the current checkout:
+  From the target clone, run `python3 "<skill dir>/../using-github/scripts/checkout.py" origin`. Use the returned `host`, `owner` and `name` for that clone.
+  If the cause may belong elsewhere, use step 3 to choose the repository and report why. If no repository can be inferred, stop and report the missing input.
 - **Mode**: file. "File an issue", "open an issue", and "write up an issue" all file it. Stop at a draft only when the request explicitly asks for one, such as "draft an issue".
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
-Load using-github. Run each GitHub write as one plain command with the literal target repository and host. Write the body to `<run directory>/body.md` and the title to `<run directory>/title.txt` without a trailing newline in the title. Use absolute paths in the commands.
+Use authenticated `gh api` over REST. On access refusal or a denied action, stop. Run each GitHub write as one plain command with the literal target repository and host. Write the body to `<run directory>/body.md` and the title to `<run directory>/title.txt` without a trailing newline in the title. Use absolute paths in the commands.
 
 Create a private run directory under `.scratch/filing-github-issues/` with `*` in its own `.gitignore`, or use `mktemp -d` outside a working tree. Remove it on every exit.
 

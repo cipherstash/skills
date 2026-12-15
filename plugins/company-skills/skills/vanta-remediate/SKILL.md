@@ -4,6 +4,8 @@ description: "Patches dependency vulnerabilities tracked by Vanta Linear issues:
 argument-hint: "[CIP-XXXX ...] [dry run]"
 ---
 
+<!-- Generated from templates/skills/vanta-remediate/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # vanta-remediate
 
 Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
@@ -67,7 +69,9 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
    - **Any other state** (Backlog, Done, Canceled): the outcome is **skipped**, with the state in the report.
 
 2. **Measure the default branch.**
-   - Find a clone: `$VANTA_REPOS_BASE/<repo name>` whose `origin` is the repo, else `git clone https://github.com/<owner/repo>.git <checkout-tmp>/<repo name>`. Never patch the user's checkout or its branches.
+   - Check the candidate clone at `$VANTA_REPOS_BASE/<repo name>` if present.
+     From the target clone, run `python3 "<skill dir>/../using-github/scripts/checkout.py" origin`. Use the returned `host`, `owner` and `name` for that clone.
+     Use that clone only when its host and repository match the issue’s target. Otherwise create the temporary clone with `git clone https://github.com/<owner/repo>.git <checkout-tmp>/<repo name>`. Never patch the user's checkout or its branches.
    - Run `git -C <clone> fetch origin`, and run `checkout.py default-branch` from that clone and record its `branch` as `<default>`.
    - Create a measurement worktree: `workspace.py --clone <clone> --path <fresh path under checkout-tmp> --detach origin/<default> --create --run-id <id>`. Measure in it, then `--cleanup` it.
    - Run `gate.py --claim already-fixed --ref-kind default` with every check from that measurement.
@@ -97,7 +101,7 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
 
 6. **Verify.**
    - Run the ecosystem's lockfile consistency check from ecosystems.md. CI runs the test suites, so don't run them locally.
-   - Commit any changes in the worktree; a resumed branch that already passes has none. The commit message is `fix(deps): patch <package> to <landed version(s)>`. Leave out the Linear id: some repos are open source, and the branch name already carries the id, which Linear's GitHub integration links on.
+   - Sign changes in the worktree with `git commit -S`; a resumed branch that already passes has none. The commit message is `fix(deps): patch <package> to <landed version(s)>`. Leave out the Linear id: some repos are open source, and the branch name already carries the id, which Linear's GitHub integration links on.
    - `git -C <path> status --porcelain` must print nothing, so what is measured is what will be pushed.
    - Measure the worktree. From the worktree run `checkout.py merge-base --base <default>`, then list the branch's changes with `git diff --name-only <mergeBase> HEAD`, which covers commits a human pushed as well as this run's.
    - Run `gate.py --claim opened --ref-kind fix-branch --diff-files <those files>` with every check from that measurement. Only manifests, lockfiles, and requirements or constraints files (the dependency files deps.py reads) may change.
@@ -107,7 +111,10 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
      - A scope failure means the toolchain or a human changed other files: leave the branch for a human.
 
 7. **Push and open or update the PR** (skip in dry-run mode).
-   - Push with `git -C <path> push -u origin <branch>`, never forced. A rejected push is **blocked**: someone pushed meanwhile.
+   - Before pushing, run `python3 "<skill dir>/../using-github/scripts/signatures.py" <mergeBase> HEAD` in the worktree. Stop on failure. Preserve `U` and `E` signatures and report `B`, `X`, `Y` or `R`.
+   - From the worktree, push with `git push -u origin HEAD:refs/heads/<branch>`.
+     Compare the SHA from `git ls-remote origin refs/heads/<branch>` with the local `HEAD`. Report publication only on a match. On refusal or an unverified tip, preserve the local commits and report the error and observed tip.
+   - On a rejected push, mark the issue **blocked**.
    - PR body: each advisory (id, link, severity), each lockfile's version before and after, the verification run, and every advisory in `must_name_unfixed`, marked as still unfixed. Write it to `<scratch>/pr-body.md`.
    - When step 4 returned a `pr`, update that PR in place: `gh api --method PATCH repos/<owner>/<repo>/pulls/<pr> -F "body=@<scratch>/pr-body.md"`.
    - Otherwise open one, with `GH_REPO=<owner>/<repo>` set in the command environment: `gh api --method POST repos/{owner}/{repo}/pulls -f "title=fix(deps): patch <package> to <version>" -f "head=<branch>" -f "base=<default>" -F "body=@<scratch>/pr-body.md" -F draft=<true|false>`. Type `{owner}/{repo}` literally, so the host's permission rules match the command. Use the response's `html_url` for Linear.

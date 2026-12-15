@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/review-pr/references/verifier-brief.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Verifier brief
 
 Build every verifier's prompt from this file at step 5, when its reviewer returns. Fill the bracketed fields in **Assignment**, then paste everything from **Assignment** to the end unchanged. A verifier sees neither the conversation, the skill, nor the reviewer's reasoning beyond each finding's own evidence, so this brief is all it knows. Never add another reviewer's findings, a verdict, or an opinion of your own.
@@ -12,6 +14,8 @@ Build every verifier's prompt from this file at step 5, when its reviewer return
 - **Findings, verbatim:** [for each of this reviewer's raw findings: its id, location, claim, trigger, evidence, and source severity]
 
 ## Task
+
+Compare `git rev-parse --verify HEAD` in the target worktree with the head commit in the assignment. On mismatch or a failed read, stop before reviewing code and report the expected commit and the observed commit or error.
 
 You did not raise these findings. Try to refute each one at the pinned head.
 

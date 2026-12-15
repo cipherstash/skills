@@ -40,14 +40,17 @@ Keywords and their values are in any case. The counts are whole numbers of at le
 
 First check that `git rev-parse --show-toplevel` succeeds. Outside a working tree, stop with the current path and the required PR clone before creating run files or contacting GitHub.
 
+From the target clone, run `python3 "<skill dir>/../using-github/scripts/checkout.py" origin`. Use the returned `host`, `owner` and `name` for that clone.
+An explicit PR URL selects its host and repository. For a bare PR number use the resolved clone.
+
 Before round 1, read `repos/<owner>/<name>/pulls/<number>` with `gh api`, on the pull request's own host, and stop with the reason when:
 
 - the pull request is closed or merged;
-- the working directory, as using-github's `checkout.py origin` resolves it, is a clone of neither the pull request's repository nor its head repository. Name both repositories;
+- the resolved clone matches neither the pull request’s repository nor its head repository. Name both repositories;
 - its head repository is gone or cannot be read;
 - this account cannot push to its head branch. It can when it has write access to the head repository, or when the pull request comes from a fork and `maintainer_can_modify` is `true`.
 
-For a fork, fetch the head branch from the fork and push it there, never to origin.
+For a fork, fetch and push the head branch in the fork. Use `origin` for that push only when its push URL identifies the head repository.
 
 Once the settings and local checkout are checked, load `company-skills:run-report` and follow its first step before any other work, the pull request checks above included. Use the pull request number and this invocation's fresh run id in the run name, including when `implement-tickets` called the loop. Save the log's absolute path and start time in `.scratch/review-fix-loop/pr-<number>/<run>/run-log.md`. After compaction, read that file and resume the log whose path and start time it records. Several runs can share a session ID.
 

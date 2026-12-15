@@ -6,12 +6,13 @@ import unittest
 from test_skills_never_wait import REPO, read
 
 
-SKILL = "plugins/company-skills/skills/stacking-pull-requests"
+SKILL = "plugins/company-skills/skills/authoring-pull-requests"
 
 
 class OriginApiHostTest(unittest.TestCase):
     def test_every_gh_api_example_names_origins_host_after_the_endpoint(self):
-        for path in (REPO / SKILL).rglob("*.md"):
+        for name in ("stack.md", "rest.md", "restructuring.md", "github-behavior.md"):
+            path = REPO / SKILL / "references" / name
             for number, line in enumerate(path.read_text().splitlines(), start=1):
                 for command in re.findall(r"\bgh api [^`\n]+", line):
                     with self.subTest(path=path.relative_to(REPO), line=number):

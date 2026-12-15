@@ -2,7 +2,7 @@
 
 ## Re-sign a branch in a stack
 
-Record every starting tip as [step 2](../SKILL.md#2-check-before-every-rebase-or-push) says. Start at the lowest branch needing new signatures. Apply using-github's signature checks and authoring-pull-requests' ownership rule before rewriting. If `commit.gpgsign` is disabled, stop before the rebase.
+Record every starting tip as [step 2](stack.md#2-check-before-every-rebase-or-push) says. Start at the lowest branch needing new signatures. Apply using-github's signature checks and authoring-pull-requests' ownership rule before rewriting. If `commit.gpgsign` is disabled, stop before the rebase.
 
 For the lowest branch, find its original fork from the recorded branch below. Re-sign its own commits with `git rebase --force-rebase --gpg-sign --onto <fork> <fork>`. Move branches above it onto their new parents in order, using each branch's fork from the original recorded tip below. Follow [Push rebased branches](rest.md#push-rebased-branches) after checking the signatures and comparing the branch diffs.
 

@@ -1,51 +1,46 @@
 ---
 name: authoring-pull-requests
-description: "Takes finished work from the working tree to a draft pull request on a CipherStash GitHub repository: branch, signed commits, tests for the changed code, and a plain-language PR body. Use when committing work, opening or updating a pull request, adding a fix loop's commits to an open pull request's branch, writing a PR title or body, re-signing or rebasing a branch with an open PR, or asked to ship work or push it up for review. Not for fixing or auditing review findings (review-fix, review-audit), filing GitHub issues (filing-github-issues), or a stack of pull requests that each need the one below (stacking-pull-requests)."
+description: "Publishes signed work as draft pull requests and builds and maintains GitHub stacks. Use when opening or updating a PR, publishing fix-round commits, re-signing a branch, or creating, extending, syncing, restructuring or merging a stack. For fixing review findings use review-fix."
 ---
 
 # authoring-pull-requests
 
-Turn finished work into a branch, signed commits, and a draft pull request a reviewer new to CipherStash can follow. These are company-wide rules. A repository's own checklist adds to them; it never loosens them.
+Use the operation the request names. Follow the repository’s PR checklist for its checks, conventions and template.
+
+## Choose the operation
+
+- **Publish one branch:** follow the steps below. Preserve its existing PR base and stack membership. A push to one member authorizes changes to that branch alone. Report dependent PR conflicts and leave sibling refs in place.
+- **Publish a fix round:** go directly to [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request).
+- **Work on the stack:** for a requested stack creation, extension, sync, re-signing of the line, restructure or merge, follow [Stack operations](references/stack.md). Use the [stack REST commands](references/rest.md) for publication and membership, [restructuring](references/restructuring.md) for reordered or re-signed branches, and [GitHub stack behavior](references/github-behavior.md) for merge or queue questions.
 
 ## Inputs
 
 - **The work**: uncommitted changes or local commits in the user's repository.
-- **The target repository**: the one `origin` points at, unless the request names another. It is `<owner>/<repo>` in every command below.
+{% with mode='named', prefix='- **Repository**: ' %}
+{% include "includes/repo-resolution.md" %}
+{% endwith %}
+  Otherwise resolve the clone’s default target:
+{% with mode='origin', prefix='  ' %}
+{% include "includes/repo-resolution.md" %}
+{% endwith %}
 - **The issue** it serves, if any: a GitHub issue number or URL, from the request or the conversation. When an issue is mentioned but not named, proceed without one, and say in the report that no issue was linked and why.
 - **Ready or draft**, for a PR this run opens: draft unless the request explicitly says "open it ready" or "mark it ready".
 - **An existing PR** for the branch, if one is open: update it rather than opening a second.
 
 If there is nothing to commit and no unpushed commits, and the request asks for nothing else, such as marking a PR ready, stop and say so.
 
-Invoking this skill is the request to commit, push, and open or update the pull request. The skill never waits for a person. Some steps would lose work or push unsigned commits. Instead of those, the skill stops. It takes no further action, and reports what it found, what it did, and what would let it go on.
+For a title, body or read-only request, return the requested result. For publication, commit and push the named work and open or update the PR. On a stop, report what happened and what would let the run resume.
 
-## Tools
-
-For a pull request in a stack, follow stacking-pull-requests' own GitHub setup wherever it differs from this section.
-
-{% set skill = "authoring-pull-requests" %}
-{% include "includes/github-write.md" %}
-
-Use these commands for PR writes and fork lookup:
-
-- Find a same-repository PR with using-github’s `read.py prs --repo <host>/<owner>/<repo> --head <branch>`. For a fork use `gh api --method GET repos/<owner>/<repo>/pulls --hostname <host> -f state=open -f 'head=<fork owner>:<branch>'`
-- Open a PR: `gh api --method POST repos/<owner>/<repo>/pulls --hostname <host> -F title=@<run directory>/title.txt -f 'head=<branch>' -f 'base=<base>' -F draft=true -F body=@<run directory>/body.md`
-- Edit a PR: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F title=@<run directory>/title.txt -F body=@<run directory>/body.md`
-- Close a PR, only when the request asks: `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -f state=closed`
-- Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments --hostname <host> -F body=@<run directory>/body.md`
-- Read all pages of check runs and commit statuses for the pushed SHA with `gh api --paginate repos/<owner>/<repo>/commits/<sha>/check-runs --hostname <host>` and `gh api --paginate repos/<owner>/<repo>/commits/<sha>/statuses --hostname <host>`. If CI is unreadable, return the verified push and report CI as unverified.
-- Read comments with `read.py comments <PR URL>`.
-- Read draft state from `read.py pr <PR URL>` (`pr.isDraft`).
-
-When opening a PR from a fork, use `head=<fork owner>:<branch>`.
-
-To check whether a write landed after a temporary failure, find the open PR again for one you opened or edited, and read the comments for one you posted.
+Read [PR writes and wording](references/pr-body.md) when finding, opening or editing an individual PR. Run shared scripts with Python 3 from the target clone. Resolve abbreviated script names under `<skill dir>/../using-github/scripts/`.
 
 ## 1. Branch
 
-1. Run `python3 <skill dir>/../using-github/scripts/checkout.py default-branch` from the clone. Use its `branch` as `<base>`.
-2. Never commit to `<base>`. If you are on it, create a branch first.
-3. Name the branch as a type-prefixed slug: `feat/…`, `fix/…`, `docs/…`, `chore/…`, `refactor/…`, `test/…` — for example `fix/prisma-null-ciphertext`. Reuse the current branch when it is already a feature branch for this work.
+{% with mode='target' %}
+{% include "includes/repo-resolution.md" %}
+{% endwith %}
+
+1. For a named PR, resolve `read.py pr <PR>` before editing. Record its current base, head SHA, head repository and branch. Verify this worktree is on the local branch for that head and contains the published tip (`git merge-base --is-ancestor <PR head SHA> HEAD`). Confirm the push destination is that head repository, including for a fork. On mismatch, stop and report the worktree and both heads.
+2. For a new PR, use the requested base, stack parent or trunk. With none supplied, use the branch from `python3 "<skill dir>/../using-github/scripts/checkout.py" default-branch`. Reuse the current feature branch for this work or create a type-prefixed branch, such as `fix/prisma-null-ciphertext`. Keep commits off the default and base branches.
 
 ## 2. Commits
 
@@ -56,9 +51,19 @@ To check whether a write landed after a temporary failure, find the open PR agai
 
 ### Signed commits
 
-Create signed commits with `git commit -S`. Apply the signature check in using-github before each push, using the merge base from `checkout.py merge-base --base <base>`. The addition-only path checks its range from the starting head. For a stack, use stacking-pull-requests.
+Create signed commits with `git commit -S`. For an existing PR use `checkout.py merge-base <PR>` so the base comes from the PR’s repository. Otherwise get the merge base with `python3 "<skill dir>/../using-github/scripts/checkout.py" merge-base --base <base>`.
 
-To re-sign a branch's own unsigned commits, first record its remote tip with `guard_push.py record <branch>` as using-github says. Re-sign them with `git rebase --force-rebase --gpg-sign <merge base>`. After the signature check passes, use `guard_push.py push-branch <lease file>`. The addition-only path never rewrites. Stop if signing fails or the range to rewrite contains someone else’s commits.
+Only for a requested single-branch rewrite, verify that the commits to rewrite are yours. Then capture the lease:
+
+{% with scripts='<skill dir>/../using-github/scripts', operation='record', arguments="<branch> > '<lease file>'" %}
+{% include "includes/git-lease.md" %}
+{% endwith %}
+
+For a fork, pass the same `--remote <push remote> --source <local branch>` to both guard commands. To re-sign your own range use `git rebase --force-rebase --gpg-sign <merge base>`. Check the rewritten range before publication.
+
+{% with scripts='<skill dir>/../using-github/scripts', base='<merge base>', head='HEAD' %}
+{% include "includes/git-signatures.md" %}
+{% endwith %}
 
 ## 3. Before opening the PR
 
@@ -71,47 +76,53 @@ To re-sign a branch's own unsigned commits, first record its remote tip with `gu
 
 {% include "includes/checks.md" %}
 
-## 4. PR body
+## 4. Publish or update
 
-Write for a reviewer who is new to CipherStash and the repository: plain wording, product terms and acronyms explained at first use, effects stated in the user's world and not only the code's. Apply the Wording rules in the filing-github-issues skill.
+For a requested rewrite, use the recorded lease:
 
-Sections, in order:
+{% with scripts='<skill dir>/../using-github/scripts', operation='push-branch', arguments="'<lease file>'" %}
+{% include "includes/git-lease.md" %}
+{% endwith %}
 
-- **Summary** — what and why, in two or three plain sentences. Lead with the user-visible effect.
-- **Changes** — grouped by area, one line each.
-- **Verification** — exactly what was run and what it showed. Be honest: state a failing, skipped, or unrun check rather than omitting it. "Ran `cargo test -p stack-core`: 214 passed" beats "should work".
-- **Related** — `Closes #N` or `Refs #N` for the GitHub issues this serves; cross-repository refs in full `owner/repo#N` form. No Linear refs. `Closes #N` links the pull request to the issue only when its base is the default branch. When the base is another open pull request's branch, in a stack into the default branch, keep the line: it links the pull request once it is retargeted to the default branch. For a long-lived base, such as `next`, or when the link is needed sooner, link it with the linking-github-issues skill after you open the pull request.
-- **Review notes** *(optional)* — where to look first, and anything deliberately deferred with the reason.
+For an ordinary publish:
 
-The PR title follows the commit-subject convention.
+{% with remote='<remote>', branch='<branch>' %}
+{% include "includes/git-push.md" %}
+{% endwith %}
 
-## 5. Open or update
-
-1. Push the signed branch to its intended remote and ref using the using-github push convention.
-2. Find the branch's open PR.
-3. No PR: open one with `draft=true`. Use `draft=false` only when the request explicitly said to open it ready.
-4. An open PR: edit its title and body when the change alters what they describe.
-5. Force-pushing a branch with an open PR is fine (rebases, re-signing), except on the path in [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request), which never rewrites a branch. When the rewrite changes more than commit hashes, say what changed in a PR comment.
+1. Find the branch's open PR.
+2. No PR: open one with `draft=true`. Use `draft=false` only when the request explicitly said to open it ready.
+3. An open PR: edit its title and body when the change alters what they describe.
+4. Use a guarded rewrite only when the request covers rebasing or re-signing, except on the path in [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request), which never rewrites a branch. When the rewrite changes more than commit hashes, say what changed in a PR comment.
+5. This skill cannot mark an open draft ready. When the request asks for that, do every other step, then read the draft state. If the PR is still a draft, report that, with its link, and say that a person marks it ready on the pull request page. Try no call that would change it.
 6. After opening or updating the PR, read CI once for the pushed commit. Report failing, pending and passed checks using the latest result for each check or status context. Name any expected checks that are missing or skipped. If none have reported, say the suite is unverified. Return the PR URL, pushed SHA and observed check results immediately. A calling fix loop owns the wait and final verdict.
-7. This skill cannot mark an open draft ready. When the request asks for that, do every other step, then read the draft state. If the PR is still a draft, report that, with its link, and say that a person marks it ready on the pull request page. Try no call that would change it.
+
+Read all pages of check runs and commit statuses for the pushed SHA with `gh api --paginate repos/<owner>/<repo>/commits/<sha>/check-runs --hostname <host>` and `gh api --paginate repos/<owner>/<repo>/commits/<sha>/statuses --hostname <host>`. If CI is unreadable, return the verified push and report CI as unverified.
 
 ## Adding commits to an existing pull request
 
 Start in the supplied worktree, detached at the named PR head. Take the remote, head branch, file list and local recovery branch name from the caller.
 
-1. Verify `HEAD` equals the supplied commit. Run the local tests for the changed code and required pre-push checks. Reuse results only for the exact combined tree. Stop on a new failure and report any pre-existing failure.
-2. Stage the listed paths by name. Use `git commit -S --only -- <paths>` so unrelated staged files stay out of the commit. Check signatures from the starting head through `HEAD` using using-github.
-3. Push with `git push <remote> HEAD:refs/heads/<branch>`. Never force-push, rebase or re-sign on this path.
-4. Read back `git ls-remote <remote> refs/heads/<branch>`. Report the commit as published only if the remote tip equals `HEAD`. Otherwise preserve the commits with `git branch <recovery branch> HEAD`. On a non-fast-forward refusal, fetch the new tip. Report the branch, commits, observed tip and error so the caller can retry from the new head.
+{% with observed='worktree', expected='the supplied audited commit', mismatch='On mismatch stop before committing or pushing and report both commits.', prefix='1. ' %}
+{% include "includes/verify-head.md" %}
+{% endwith %}
+   Run the local tests for the changed code and required pre-push checks. Reuse results only for the exact combined tree. Stop on a new failure and report any pre-existing failure.
+2. Stage the listed paths by name. Use `git commit -S --only -- <paths>` so unrelated staged files stay out of the commit.
+{% with scripts='<skill dir>/../using-github/scripts', base='<starting head>', head='HEAD', prefix='   ' %}
+{% include "includes/git-signatures.md" %}
+{% endwith %}
+{% with remote='<remote>', branch='<branch>', prefix='3. ' %}
+{% include "includes/git-push.md" %}
+{% endwith %}
+4. Never force-push, rebase or re-sign on this path. On an unverified push, preserve the commits with `git branch <recovery branch> HEAD`. On a non-fast-forward refusal, fetch the new tip. Report the branch, commits, observed tip and error so the caller can retry from the new head.
 5. Read CI once for the verified head. Return the PR URL, pushed SHA and observed status to the caller and release the publishing slot while the caller verifies CI and checks the PR description.
 
 ## Boundaries
 
 - Do not merge or close a PR unless the request asks.
-- Do not mark an open draft ready for review, even when the request asks. Report it as section 5 says.
+- Do not mark an open draft ready for review, even when the request asks. Report its draft state and URL.
 - Do not fix review findings or reply to review comments here; fixing them is review-fix, and auditing them is review-audit.
 - Do not file issues here; that is filing-github-issues.
-- Pull requests that build on each other go in a GitHub stack. Follow stacking-pull-requests for those. It uses these rules for each pull request.
 
 ## Report
 

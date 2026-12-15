@@ -4,6 +4,8 @@ description: Audits a pull request's existing review feedback (threads, review b
 argument-hint: "<PR number or URL> [handoff file path]"
 ---
 
+<!-- Generated from templates/skills/review-audit/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # review-audit
 
 Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
@@ -18,9 +20,13 @@ The outcome is the report. This skill only reads: it never resolves a thread, re
 
 ## Steps
 
-1. **Fetch.** Run the using-github skill's script as `python3 <skill dir>/../using-github/scripts/read.py feedback <PR>` and save its JSON to a scratch file — `read.py --help` documents its fields; it needs `gh` authenticated for the PR's host. A bare number means the repository at the current directory's `origin`, so run the script from the person's clone, never from a skill's directory. When the request asks for each author's permission, as review-fix-loop's does, add `--permissions`: the script then reads each author's permission over REST, retries a temporary failure once, and lists in `unverified` the authors it still could not read. A non-zero exit stops the run with gh's error shown to the user. Record the head commit, `pr.headRefOid`, and the fetch time, `fetchedAt`. Completion: the JSON is saved and the head commit and fetch time recorded.
+A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
 
-2. **Tree at head.** Use `checkout.py read <PR> --path <scratch>/pr-<number>` from using-github and compare its `head` with the feedback snapshot. On a mismatch, stop and report both commits. From the same clone use `checkout.py merge-base <PR>` and confirm its `head` still matches. Fetch each thread's `originalCommit` from the PR's own repository by SHA when needed. When Git cannot fetch it, the saved `diffHunk` is the record of the earlier version. Follow using-github's worktree cleanup rules on every exit. Completion: the detached review tree and merge base match the feedback's head.
+1. **Fetch.** Run the using-github skill's script as `python3 <skill dir>/../using-github/scripts/read.py feedback <PR>` and save its JSON to a scratch file — `read.py --help` documents its fields; it needs `gh` authenticated for the PR's host. When the request asks for each author's permission, as review-fix-loop's does, add `--permissions`: the script then reads each author's permission over REST, retries a temporary failure once, and lists in `unverified` the authors it still could not read. A non-zero exit stops the run with gh's error shown to the user. Record the head commit, `pr.headRefOid`, and the fetch time, `fetchedAt`. Completion: the JSON is saved and the head commit and fetch time recorded.
+
+2. **Tree at head.** Use `checkout.py read <PR> --path <scratch>/pr-<number>` from using-github. From the same clone run `checkout.py merge-base <PR>`.
+   Compare the `head` returned by each checkout command with `pr.headRefOid` in the feedback snapshot. On a mismatch, stop and report both commits.
+   Fetch each thread's `originalCommit` from the PR's own repository by SHA when needed. When Git cannot fetch it, the saved `diffHunk` is the record of the earlier version. Follow using-github's worktree cleanup rules on every exit. Completion: the detached review tree and merge base match the feedback's head.
 
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 

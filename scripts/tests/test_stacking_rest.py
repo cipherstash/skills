@@ -7,7 +7,7 @@ from test_contributing_links import section
 from test_skills_never_wait import REPO, flat, read
 
 
-SKILL_DIR = "plugins/company-skills/skills/stacking-pull-requests"
+SKILL_DIR = "plugins/company-skills/skills/authoring-pull-requests"
 
 
 def rest():
@@ -15,7 +15,7 @@ def rest():
 
 
 def skill():
-    return flat(read(f"{SKILL_DIR}/SKILL.md"))
+    return flat(read(f"{SKILL_DIR}/references/stack.md"))
 
 
 def description():
@@ -24,7 +24,7 @@ def description():
 
 class RestCallsTest(unittest.TestCase):
     def test_skill_links_the_rest_reference(self):
-        self.assertIn("](references/rest.md", skill())
+        self.assertIn("](rest.md", skill())
 
     def test_creates_a_stack_bottom_first(self):
         text = rest()
@@ -61,7 +61,7 @@ class BasesTest(unittest.TestCase):
 class RouteTest(unittest.TestCase):
     def test_host_and_repository_come_from_shared_origin_resolution(self):
         text = skill_section("1. Check the tools")
-        self.assertIn("using-github/scripts/checkout.py origin", text)
+        self.assertIn('using-github/scripts/checkout.py" origin', text)
         self.assertIn("Keep `origin` as the Git remote", text)
         self.assertIn("use that host as `origin_host`", text)
 
@@ -92,7 +92,7 @@ def rest_section(heading):
 
 
 def skill_section(heading):
-    return flat(section(read(f"{SKILL_DIR}/SKILL.md"), heading))
+    return flat(section(read(f"{SKILL_DIR}/references/stack.md"), heading))
 
 
 class RestPathSafetyTest(unittest.TestCase):

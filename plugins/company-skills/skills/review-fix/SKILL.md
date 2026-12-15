@@ -4,6 +4,8 @@ description: Verifies and fixes code review findings, each confirmed defect fixe
 argument-hint: "[PR number, or path to a handoff file]"
 ---
 
+<!-- Generated from templates/skills/review-fix/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # review-fix
 
 Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
@@ -29,6 +31,8 @@ For a run with findings to verify, record existing edits with `git status --porc
 
 Findings about a pull request — a review-audit report, or a review of a PR — are fixed only in a checkout of that PR. review-audit verifies in a temporary worktree it removes, so the user's tree may be on any branch; establish the checkout before step 1:
 
+A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
+
 - Read the PR's current head branch, commit and repository from GitHub. The expected local branch is the head branch for a same-repository PR and `fork-pr/<number>` for a fork.
 - To reuse the current checkout, keep the handoff file outside the worktree or in an ignored directory under `.scratch/`. On the expected branch at the head commit, check `git status --porcelain --untracked-files=all` so a handoff inside an untracked directory appears by name. If the handoff appears in the status output, stop before checkout and report its path and where to put it for a retry. Leave the file in place.
 - If `git branch --show-current` names that branch, `git rev-parse HEAD` matches the head commit and `git status --porcelain` is empty, run `python3 <skill dir>/../using-github/scripts/checkout.py change <PR> --path "$(git rev-parse --show-toplevel)"`. The helper verifies the checkout again. Keep the existing worktree and branch.
@@ -39,16 +43,19 @@ An assignment from a caller, below, replaces these checkout steps.
 
 ## An assignment
 
-A caller that owns a run, such as `review-fix-loop`, hands over an **assignment**: a handoff file whose path is the argument, run from a worktree the caller prepared. The file is a JSON object with:
+Read the caller’s assignment file in the worktree it prepared. The argument is the file’s path.
 
-- `ids`: the findings to work, each by the caller's stable id;
-- `findings`: one object per id, in the JSON array shape above, with the source comments' links and original text in `source` and `claim`;
-- `pr`, `headBranch` and `remote`: the pull request the fixes are for, and where they will be pushed;
-- `sha`: the commit the findings were audited at;
-- `checks`, optional: `ci` when the caller uses CI to verify the pushed commit, or `local` when no CI applies. It defaults to `local` for older assignments. With `ci`, include the observed CI results for `sha` as `baselineCi`, including pending or missing checks.
-- `agents`, optional: the caller's agent budget for this run, a whole number of 1 or more. The fix lead holds one of those slots for the whole run, whether it is a subagent or the caller's session, so step 4 never has more than `agents` minus one delegates active at once, and never more than three. A value that is not a whole number of 1 or more is a stop that names it.
+The assignment is a JSON object with these fields:
 
-The checkout is right when `HEAD` is `sha`, on a branch or detached at the assigned commit: keep the checkout the caller prepared for the assignment. A worktree on any other commit, or with uncommitted changes other than the handoff file, is a stop that names both commits or the changed files. An id in `ids` with no entry in `findings` ends `blocked`, naming the missing entry.
+- `pr`, `headBranch`, `remote`, `sha` identify the PR, its head branch, the remote that owns that branch (including a fork), and the full audited commit.
+- `ids` lists the eligible stable finding IDs. `findings` gives one entry per ID with `id`, `severity`, `location`, `claim`, `evidence` and `source`. For a comment, use the original trusted comment text and links. For a CI finding, cite the failing check on the audited commit.
+- `checks` selects `ci` or `local`. The loop sends `ci` unless it established that no CI applies. With `ci`, `baselineCi` records observed results for `sha`, including pending or missing results. Older assignments without `checks` use `local`.
+- `agents`, when supplied, is a positive whole number covering the fix lead and its delegates. Stop and name an invalid budget. The lead may start at most `agents` minus one delegates, up to three.
+
+The result identifies the assigned PR, head branch, remote and audited SHA. Give every assigned id exactly one outcome with its evidence: `fixed`, `refuted`, `needs-decision` or `blocked`. For a decision, state the guarantee or question to settle. For a fix that differs from the suggestion, explain why. Mark a refutation checked only by its author `provisional`. List the changed paths to commit and the check results for this tree. Leave the fixes in the worktree for the publisher.
+
+Compare `git rev-parse --verify HEAD` in the target worktree with the assignment’s `sha`. On mismatch stop before editing and report both commits.
+Keep the caller’s checkout, on a branch or detached at the assigned commit. Stop and name any uncommitted changes other than the handoff file. An id in `ids` with no entry in `findings` ends `blocked`, naming the missing entry.
 
 This session is the fix lead for the assignment: it makes the ledger, assigns the groups to delegates, collects their results, checks their refutations, and runs the done bar on the combined tree. One assignment covers a whole round, so the caller starts no other fixer beside it.
 
@@ -78,7 +85,7 @@ With `agents` 1 there is no slot for a delegate: the fix lead verifies and fixes
    - `needs-decision` — the decision the user must make.
    - `blocked` — what stopped the work, such as an id with no finding or a delegate that dropped the entry twice, and what would let it go on.
 
-   For an assignment, give every assigned id exactly one of these outcomes, under the caller's id. For a `fixed` entry whose fix differs from the one the finding suggested, say how it differs and why it removes the defect.
+   For an assignment, return the [assignment result](#an-assignment) under the caller’s original IDs.
 
    For entries sourced from a review-audit report, give each `fixed` entry's comment URLs, so review-resolve can re-audit and resolve those threads once the fix is pushed; this skill never resolves or replies to threads itself.
 

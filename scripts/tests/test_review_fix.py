@@ -41,7 +41,7 @@ class ReviewFixTest(unittest.TestCase):
                 self.assertIsNone(re.search(gate, self.skill, re.I))
 
     def test_checks_out_the_pull_request_itself(self):
-        self.assertIn("keep the checkout the caller prepared", self.skill)
+        self.assertIn("Keep the caller’s checkout", self.skill)
 
     def test_never_commits_or_pushes_and_names_authoring_pull_requests_next(self):
         self.assertIn("never commits or pushes", self.skill)
@@ -115,6 +115,16 @@ class ReviewFixTest(unittest.TestCase):
         self.assertNotIn("after the push `review-resolve` resolves", self.skill)
         self.assertIn("an audit of the pushed head finds", self.skill)
 
+    def test_assignment_writer_and_reader_embed_the_shared_handoff(self):
+        include = "includes/review-fix-handoff.md"
+        contract = (REPO / "templates" / include).read_text().strip()
+        for guide in ("review-fix/SKILL.md", "review-fix-loop/references/fix-round.md"):
+            with self.subTest(guide=guide):
+                template = (REPO / "templates/skills" / guide).read_text()
+                installed = (REPO / "plugins/company-skills/skills" / guide).read_text()
+                self.assertIn('{% include "' + include + '" %}', template.splitlines())
+                self.assertIn(contract, installed)
+
     def test_takes_an_assignment_and_keeps_the_callers_ids(self):
         # Ticket #385: the fix loop sends one assignment per round and follows each finding by its stable id.
         self.assertIn("## An assignment", self.skill)
@@ -124,7 +134,8 @@ class ReviewFixTest(unittest.TestCase):
     def test_accepts_a_detached_checkout_at_the_assigned_sha(self):
         # Ticket #385: the loop prepares a detached worktree at the audited head; a standalone PR still checks out.
         self.assertIn("detached at the assigned commit", self.skill)
-        self.assertIn("keep the checkout the caller prepared", self.skill)
+        self.assertIn("`git rev-parse --verify HEAD` in the target worktree with the assignment’s `sha`", self.skill)
+        self.assertIn("Keep the caller’s checkout", self.skill)
 
     def test_every_assignment_gets_an_outcome_and_an_omitted_one_is_recovered(self):
         report = self.skill[self.skill.index("**Report.**"):]

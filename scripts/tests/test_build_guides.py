@@ -374,8 +374,16 @@ SKILLS_WITH_TRIGGERS = ("golang-practices", "typescript-practices")
 class SharedGitInstructionsTest(unittest.TestCase):
     def test_callers_render_the_shared_git_instructions(self):
         language_targets = [f"{lang}-review/references/target.md" for lang in ("golang", "rust", "typescript")]
+        author = "authoring-pull-requests/SKILL.md"
+        stack = "authoring-pull-requests/references/stack.md"
+        workers = "implement-tickets/references/agent-briefs.md"
+        github = "using-github/SKILL.md"
+        vanta = "vanta-remediate/SKILL.md"
         callers = {
-            "github-write": ["authoring-pull-requests/SKILL.md", "filing-github-issues/SKILL.md"],
+            "git-signatures": [author, stack, workers, github, vanta],
+            "git-push": [author, workers, github, vanta],
+            "git-lease": [author, stack, "authoring-pull-requests/references/rest.md", workers, github],
+            "github-write": ["authoring-pull-requests/references/pr-body.md", "filing-github-issues/SKILL.md"],
             "review-target-pr-and-branch": language_targets,
             "review-target-worktree": language_targets,
         }
@@ -384,6 +392,24 @@ class SharedGitInstructionsTest(unittest.TestCase):
                 with self.subTest(include=include, path=path):
                     template = (REPO / "templates/skills" / path).read_text()
                     self.assertIn('{% include "includes/' + include + '.md" %}', template.splitlines())
+
+
+class TargetResolutionTests(unittest.TestCase):
+    def test_issue_and_review_entry_points_render_their_repository_rule(self):
+        for skill in ("filing-github-issues", "linking-github-issues", "authoring-pull-requests",
+                      "review-pr", "review-post", "review-audit", "review-cross-check",
+                      "review-fix", "review-fix-loop", "review-resolve", "using-github", "vanta-remediate"):
+            with self.subTest(skill=skill):
+                template = (REPO / "templates/skills" / skill / "SKILL.md").read_text()
+                self.assertIn('{% include "includes/repo-resolution.md" %}', template)
+
+    def test_language_reviews_and_push_readback_compose_the_common_checks(self):
+        includes = REPO / "templates/includes"
+        target = (includes / "review-target-pr-and-branch.md").read_text()
+        self.assertIn('{% include "includes/repo-resolution.md" %}', target)
+        for name in ("review-target-pr-and-branch.md", "review-target-worktree.md", "git-push.md"):
+            with self.subTest(name=name):
+                self.assertIn('{% include "includes/verify-head.md" %}', (includes / name).read_text())
 
 
 class SharedTriggerPolicyTests(unittest.TestCase):

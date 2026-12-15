@@ -22,9 +22,9 @@ def flat(text):
 class StandaloneChecksTest(unittest.TestCase):
     def test_reports_ci_for_the_commit_pushed_after_opening_the_pr(self):
         text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-        commands = text.split("## Tools")[1].split("## 1. Branch")[0]
-        open_or_update = text.split("## 5. Open or update")[1].split("## Adding commits")[0]
-        self.assertIn("commits/<sha>/check-runs", commands)
+        open_or_update = text.split("## 4. Publish or update")[1].split("## Adding commits")[0]
+        self.assertIn("commits/<sha>/check-runs", open_or_update)
+        self.assertIn("commits/<sha>/statuses", open_or_update)
         self.assertIn("pushed commit", open_or_update)
         self.assertIn("pending", open_or_update)
 

@@ -4,6 +4,8 @@ description: Resolves the review threads on a GitHub pull request that a review-
 argument-hint: "<PR number or URL> [handoff file path]"
 ---
 
+<!-- Generated from templates/skills/review-resolve/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # review-resolve
 
 Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
@@ -17,11 +19,16 @@ Resolve the review threads that an audit showed the code at the PR's head now ad
 - **Filtered report mode**, when the caller says it has filtered the report by trust, CI, or any other policy. If a report is missing, stale or incomplete, stop without resolving or replying. Do not replace it with a fresh audit. Return the reason to the caller so it can reapply its filters.
 - **Replies**, only when the request asks for replies to refuted threads, such as "and reply to the refuted ones". Without that, this skill posts nothing.
 
-Requires `gh` 2.48 or later, authenticated for the PR's host, Python 3, and Git in the audited repository for citation checks. A bare number means the repository at the current directory's `origin`, so run the script from the person's clone, never from a skill's directory.
+Requires `gh` 2.48 or later, authenticated for the PR's host, Python 3, and Git in the audited repository for citation checks.
+
+A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
+
 
 ## Steps
 
-1. **A current report.** Outside filtered-report mode, with no report, run review-audit on the PR now, and use its report. An older report can omit thread ids on Unresolved or Needs decision entries, or the fetch time. If any finding neither lists its thread ids nor says it has no thread, or the report gives no fetch time, run review-audit again before selecting threads, except in filtered-report mode. With a report, check that it is still current: run the using-github skill's script as `python3 <skill dir>/../using-github/scripts/resolve_threads.py <PR> --head <head commit audited> --since <report's fetched at>`, with no thread ids. The script documents its output and exit codes. Exit 3 means that the PR's head moved since the audit, so the report is not current. Run review-audit here at the current head and use the new report in place of the old one, except in filtered-report mode. Exit 1 is a stop that reports gh's error. Exit 2 is bad usage, such as a missing `--head`: stop, and report the script's stderr. Run review-audit at most once in this step. Completion: a report whose head commit is the PR's head.
+1. **A current report.** Outside filtered-report mode, with no report, run review-audit on the PR now, and use its report. An older report can omit thread ids on Unresolved or Needs decision entries, or the fetch time. If any finding neither lists its thread ids nor says it has no thread, or the report gives no fetch time, run review-audit again before selecting threads, except in filtered-report mode. With a report, check that it is still current: run the using-github skill's script as `python3 <skill dir>/../using-github/scripts/resolve_threads.py <PR> --head <head commit audited> --since <report's fetched at>`, with no thread ids. The script documents its output and exit codes.
+   Compare the live PR head checked by the script with the audited `--head`. Exit 3 means the head moved. For a filtered report, stop and return it to the caller. Otherwise run review-audit at the new head and use its report.
+   Exit 1 is a stop that reports gh's error. Exit 2 is bad usage, such as a missing `--head`: stop, and report the script's stderr. Run review-audit at most once in this step. Completion: a report whose head commit is the PR's head.
 
 2. **Pick the threads.** Group the findings from all four sections by thread id. A finding can belong to several threads. Select a thread once, and only if every finding attached to it is in **Addressed, can resolve**. Leave a thread open when any finding is Unresolved, Needs decision, or Refuted. List addressed entries with no thread as having nothing to resolve. Completion: a list of distinct eligible thread ids, which may be empty.
 

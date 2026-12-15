@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/review-fix-loop/references/verification.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Verifying fixes and bounding retries
 
 Read this for steps 5 and 7 of [Running the rounds in this session](../SKILL.md#running-the-rounds-in-this-session): what the round cap counts, how the run checks that a fix held, what it does with a fix that did not, and how it publishes when someone else pushed meanwhile (ADR 0024).
@@ -27,7 +29,9 @@ Either way, the other findings go on: the round still fixes, publishes and verif
 
 ## When someone else pushed meanwhile
 
-The integration step publishes through `authoring-pull-requests`, on the path in its [Adding commits to an existing pull request](../../authoring-pull-requests/SKILL.md#adding-commits-to-an-existing-pull-request) section, which never rewrites the branch. Before handing it the round, the integration agent reads the branch with `git ls-remote <remote> refs/heads/<branch>`. When the branch is still at the audited head, it publishes as [references/fix-round.md](fix-round.md#publishing-the-round) says.
+The integration step publishes through `authoring-pull-requests`, on the path in its [Adding commits to an existing pull request](../../authoring-pull-requests/SKILL.md#adding-commits-to-an-existing-pull-request) section, which never rewrites the branch. Before handing it the round:
+
+Compare the tip returned by `git ls-remote <remote> refs/heads/<branch>` with the audited head. On a match publish as [Publishing the round](fix-round.md#publishing-the-round) says. If it moved, reconcile the findings below before retrying.
 
 This one procedure covers every way the branch can move under the round. When `git ls-remote` shows the branch has moved, or the push is refused because it moved after that read, the integration agent checks each `fixed` finding's change against the new tip, in a new worktree detached at that tip, before anything is pushed again. `authoring-pull-requests` pushes nothing more after a refused push: it keeps the round's commits on the local branch and reports the new tip. Check each change:
 

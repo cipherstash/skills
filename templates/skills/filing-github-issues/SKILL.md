@@ -12,7 +12,14 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 ## Inputs
 
 - **The problem**: what breaks, where, and how it was found, from the request or the conversation. Without one, stop and say the problem is missing.
-- **The repository**: `owner/repo`. When the request names one, file there. A suspected cause in another repository goes in the body, marked plausible. With none named, default to the current repository's GitHub remote when the problem lives there. With no repository given and none to infer, stop and say the repository is missing. With none named and the cause perhaps in another repository, step 3 picks it and the report says why.
+{% with mode='named', prefix='- **Repository**: ' %}
+{% include "includes/repo-resolution.md" %}
+{% endwith %}
+  A suspected cause in another repository goes in the body, marked plausible. If no repository is named and the problem lives in the current checkout:
+{% with mode='origin', prefix='  ' %}
+{% include "includes/repo-resolution.md" %}
+{% endwith %}
+  If the cause may belong elsewhere, use step 3 to choose the repository and report why. If no repository can be inferred, stop and report the missing input.
 - **Mode**: file. "File an issue", "open an issue", and "write up an issue" all file it. Stop at a draft only when the request explicitly asks for one, such as "draft an issue".
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.

@@ -1,6 +1,6 @@
-"""Tests that stacking-pull-requests' text keeps the stops an unattended run needs (ticket #190).
+"""Tests that authoring-pull-requests' text keeps the stops an unattended run needs (ticket #190).
 
-stacking-pull-requests never waits for a person, so where going on would lose work or sign someone else's commits,
+authoring-pull-requests never waits for a person, so where going on would lose work or sign someone else's commits,
 its text must stop and say what would let the run go on, and every retry must have a bound.
 """
 
@@ -14,7 +14,7 @@ from test_contributing_links import section
 
 
 REPO = Path(__file__).resolve().parents[2]
-SKILL_DIR = REPO / "plugins/company-skills/skills/stacking-pull-requests"
+SKILL_DIR = REPO / "plugins/company-skills/skills/authoring-pull-requests"
 
 
 def flat(text):
@@ -27,13 +27,13 @@ def read(path):
 
 
 def skill_section(heading):
-    return flat(section(read(SKILL_DIR / "SKILL.md"), heading))
+    return flat(section(read(SKILL_DIR / "references/stack.md"), heading))
 
 
 class RewriteSafetyTest(unittest.TestCase):
     def test_rebase_checks_original_tips_and_author(self):
         text = skill_section("2. Check before every rebase or push")
-        self.assertIn("before the first rewrite", text)
+        self.assertRegex(text, r"(?i)before the first edit or rewrite, record the remote tips")
         self.assertIn("Stop on another author's unsigned commit", text)
 
     def test_reorder_prepares_the_replacement_before_unstacking(self):
@@ -126,7 +126,7 @@ class WorktreesThatAreYoursTest(unittest.TestCase):
         self.assertIn("[Worktrees that are yours](#worktrees-that-are-yours)", step2)
         rest = flat(section(read(SKILL_DIR / "references/rest.md"), "Before changing branches"))
         self.assertIn("detach it when it is yours, and stop when it is someone else's", rest)
-        self.assertIn("../SKILL.md#worktrees-that-are-yours", rest)
+        self.assertIn("stack.md#worktrees-that-are-yours", rest)
 
     def test_the_report_names_each_worktree_it_detached(self):
         self.assertIn("retained worktree", skill_section("Report"))

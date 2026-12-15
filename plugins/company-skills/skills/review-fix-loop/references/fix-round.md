@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/review-fix-loop/references/fix-round.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Fixing and publishing a round
 
 Read this for steps 4 and 5 of [Running the rounds in this session](../SKILL.md#running-the-rounds-in-this-session): what the round sends to `review-fix`, and how its fixes reach the pull request (ADR 0024).
@@ -10,17 +12,20 @@ A finding from an unverified author, one that needs a person's decision the audi
 
 ## The assignment
 
-Make one git worktree for the round, outside the person's checkout, detached at the audited head: `git worktree add --detach <path> <audited head>`. That is the sha the audit report names, never a later head of the branch. Write the assignment to `.scratch/review-fix-loop/pr-<number>/<run>/fix-r<round>.json` in that worktree, as a JSON object in the shape `review-fix`'s "An assignment" section gives:
+Make one git worktree for the round, outside the person's checkout, detached at the audited head: `git worktree add --detach <path> <audited head>`. That is the sha the audit report names, never a later head of the branch. Write the assignment to `.scratch/review-fix-loop/pr-<number>/<run>/fix-r<round>.json` in that worktree.
 
-- `ids`: every eligible finding's stable id from the audit, unchanged;
-- `findings`: for each id, its location, severity, evidence checked directly against the pinned code or observed CI, its trusted source links in `source`, and, as its `claim`, the body of each source comment as `gh api` (REST) reads it from GitHub, never the audit's wording;
-- `pr`, `headBranch`, `remote` and `sha`: the pull request, its head branch, the remote that branch is pushed to (the fork's for a pull request from a fork), and the audited head;
-- `checks`: `ci` unless the audit established that no CI applies. With `ci`, include the observed results on the audited commit as `baselineCi`. With `local`, the fixer runs the repository checks.
-- `agents`: the session budget available to the fix lead and its delegates, as described in [Refutations and the agent budget](refutations.md#the-agent-budget).
+The assignment is a JSON object with these fields:
 
-Have the separate fix agent run `company-skills:review-fix` once in that worktree with the file's path. It owns the round's fix workers: it groups the findings, verifies each one, writes the regression tests, starts and checks its delegates, and recovers an entry a delegate dropped. The run starts no other fixer beside it.
+- `pr`, `headBranch`, `remote`, `sha` identify the PR, its head branch, the remote that owns that branch (including a fork), and the full audited commit.
+- `ids` lists the eligible stable finding IDs. `findings` gives one entry per ID with `id`, `severity`, `location`, `claim`, `evidence` and `source`. For a comment, use the original trusted comment text and links. For a CI finding, cite the failing check on the audited commit.
+- `checks` selects `ci` or `local`. The loop sends `ci` unless it established that no CI applies. With `ci`, `baselineCi` records observed results for `sha`, including pending or missing results. Older assignments without `checks` use `local`.
+- `agents`, when supplied, is a positive whole number covering the fix lead and its delegates. Stop and name an invalid budget. The lead may start at most `agents` minus one delegates, up to three.
 
-When it returns, check that its report gives every assigned id exactly one outcome: `fixed`, `refuted`, `needs-decision` or `blocked`. An id with none is `blocked` in the run report, with "review-fix returned no outcome", and the run's result is `partial`. Carry each outcome, under its id, into the run report and the summary comment. In the run report, a `needs-decision` entry names the decision and the guarantee or question behind it. A `fixed` entry whose fix differs from the one the comment suggested says how.
+The result identifies the assigned PR, head branch, remote and audited SHA. Give every assigned id exactly one outcome with its evidence: `fixed`, `refuted`, `needs-decision` or `blocked`. For a decision, state the guarantee or question to settle. For a fix that differs from the suggestion, explain why. Mark a refutation checked only by its author `provisional`. List the changed paths to commit and the check results for this tree. Leave the fixes in the worktree for the publisher.
+
+Use the [round’s agent budget](refutations.md#the-agent-budget). Have the separate fix agent run `company-skills:review-fix` once in that worktree with the file's path. It owns the round's fix workers: it groups the findings, verifies each one, writes the regression tests, starts and checks its delegates, and recovers an entry a delegate dropped. The run starts no other fixer beside it.
+
+Check the returned IDs against the assignment. Record a missing outcome as `blocked` with “review-fix returned no outcome” and mark the run `partial`. Carry the outcomes into the run report and summary comment under their original IDs.
 
 ## Publishing the round
 
@@ -32,8 +37,10 @@ The integration agent returns either the pushed sha that `git ls-remote` read ba
 
 ## After a push
 
-Read the current PR description and head. Correct only claims the fix made stale, including test results and acceptance criteria. Preserve the author's other text. Use `Refs #N` for a ticket with unmet or unexercised criteria. Update the body on the verified head using the existing-PR instructions in authoring-pull-requests. Read it back. If the head or body changed again, recompute against the latest version. Report a failed update and the stale claims in the summary.
+Read the current PR description and head.
+Compare the description fetch’s PR head with the verified pushed SHA. If it moved, recompute against the latest description and head before editing.
+Correct only claims the fix made stale, including test results and acceptance criteria. Preserve the author's other text. Use `Refs #N` for a ticket with unmet or unexercised criteria. Update the body on the verified head using the existing-PR instructions in authoring-pull-requests. Read it back. If the head or body changed again, recompute against the latest version. Report a failed update and the stale claims in the summary.
 
-Use using-github’s `read.py prs --repo <host>/<owner>/<repo> --base <pushed branch>` to list open PRs based on the pushed branch in its repository. Read each PR’s current `mergeable` value over REST. Name conflicting PRs in the report and summary comment. If GitHub still reports unknown after one reread within the wait budget, report that uncertainty. Leave stack synchronization to stacking-pull-requests after the fix loops.
+Use using-github’s `read.py prs --repo <host>/<owner>/<repo> --base <pushed branch>` to list open PRs based on the pushed branch in its repository. Read each PR’s current `mergeable` value over REST. Name conflicting PRs in the report and summary comment. If GitHub still reports unknown after one reread within the wait budget, report that uncertainty. Leave stack synchronization to authoring-pull-requests after the fix loops.
 
 A round in which `review-fix` lists no files to commit pushes nothing, and starts no integration agent. Its `refuted`, `needs-decision` and `blocked` outcomes still go into the run report.

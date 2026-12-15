@@ -225,7 +225,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("`CI failing, unrelated`", text)
         reference = self.completion()
         for phrase in ("`mergeable_state`", "Caused by the pull request", "Rerun it once", "Unrelated",
-                       "No CI applies", "local checks", "`partial`"):
+                       "No CI applies", "not applicable, full suite unverified", "`partial`"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, reference)
 

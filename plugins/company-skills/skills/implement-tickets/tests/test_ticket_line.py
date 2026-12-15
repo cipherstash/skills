@@ -110,10 +110,21 @@ class FeatureFirstTest(Case):
         data["stack"]["members"][0]["base"] = "main"
         self.assertEqual(self.ok("merge", data)["merge"], "hold")
 
+    def test_single_ticket_needs_a_live_readback_of_its_destination(self):
+        data = self.separate([ticket(2)])
+        ticket_pr = {"number": 102, "branch": "feat/2", "base": "feat/spec"}
+        for actual in (None, {**ticket_pr, "number": 999}, {**ticket_pr, "branch": "other"},
+                       {**ticket_pr, "base": "main"}, ticket_pr):
+            with self.subTest(actual=actual):
+                data["stack"] = {"bottomClosuresVerified": True, "separateFeature": self.feature,
+                                 "singleTicket": actual}
+                self.assertEqual(self.ok("merge", data)["merge"], "feature-first" if actual == ticket_pr else "hold")
+
     def test_a_single_ticket_requires_both_destinations_and_closing_lines_verified(self):
         data = self.separate([ticket(2)])
         data["stack"] = {"bottomClosuresVerified": True}
         self.assertEqual(self.ok("merge", data)["merge"], "hold")
+        data["stack"]["singleTicket"] = {"number": 102, "branch": "feat/2", "base": "feat/spec"}
         data["stack"]["separateFeature"] = self.feature
         self.assertEqual(self.ok("merge", data)["merge"], "feature-first")
         data["stack"]["bottomClosuresVerified"] = False
@@ -192,6 +203,8 @@ class LayoutTest(Case):
 
     def test_one_remaining_ticket_joins_the_feature_pr_already_there(self):
         feature = {"kind": "feature", "bottomBranch": "feat/1-old", "bottomPr": 50}
+        self.stops("layout", progress([ticket(8)], stack=feature), "does not match")
+        feature["standalone"] = True
         out = self.ok("layout", progress([ticket(8)], stack=feature))
         self.assertTrue(out["featurePr"])
         self.assertEqual(out["reuseBranch"], "feat/1-old")
@@ -336,6 +349,20 @@ class EntriesTest(Case):
         self.assertEqual([(e["pr"], e["stackBase"]) for e in self.ok("entries", data)["entries"]],
                          [(102, "main"), (103, "feat/2")])
 
+    def test_feature_stack_keeps_its_ticket_members_below_new_work(self):
+        stack = {"kind": "feature", "bottomBranch": "feat/1-old", "bottomPr": 50, "members": [
+            {"number": 50, "branch": "feat/1-old", "base": "main"},
+            {"number": 104, "branch": "feat/4", "base": "feat/1-old"}]}
+        data = self.planned([ticket(8)], stack=stack)
+        self.assertEqual(self.build_all(data), {8: "feat/4"})
+        self.assertEqual(data["layout"]["stackSize"], 3)
+        out = self.ok("entries", data)
+        self.assertTrue(out["complete"])
+        self.assertEqual([(e["pr"], e["stackBase"]) for e in out["entries"]],
+                         [(50, "main"), (104, "feat/1-old"), (108, "feat/4")])
+        stack["members"][1]["base"] = "main"
+        self.stops("layout", progress([ticket(8)], stack=stack), "does not match")
+
     def test_existing_members_keep_their_places_below_new_ones(self):
         data = self.planned([ticket(8)], stack=TICKET_STACK)
         self.build_all(data)
@@ -387,13 +414,21 @@ class StackTest(Case):
                 self.assertTrue(out["why"])
 
     def test_members_outside_the_run_are_allowed_when_the_whole_stack_reads_back(self):
-        data = self.planned([ticket(8)], base="feat/1-old")
-        self.build_all(data)
         lined = [(50, "feat/1-old", "main"), (104, "feat/4", "feat/1-old"), (108, "feat/8", "feat/4")]
+        stack = {"kind": "feature", "bottomPr": 50, "bottomBranch": "feat/1-old",
+                 "members": [{"number": n, "branch": branch, "base": base} for n, branch, base in lined[:2]]}
+        data = self.planned([ticket(8)], stack=stack)
+        self.build_all(data)
         data["stack"] = {"number": 7, "action": "added", "rebases": [], "bottomClosuresVerified": True, "members": [
             {"number": n, "branch": branch, "base": base, "stackNumber": 7, "size": 3, "position": i}
             for i, (n, branch, base) in enumerate(lined, 1)]}
         self.assertEqual(self.ok("merge", data)["merge"], "stack")
+
+        members = data["stack"]["members"]
+        members.append({"number": 109, "branch": "feat/9", "base": "feat/8", "stackNumber": 7, "position": 4})
+        for member in members:
+            member["size"] = 4
+        self.assertEqual(self.ok("merge", data)["merge"], "hold")
 
     def test_a_ticket_bottom_needs_its_closing_lines_verified(self):
         data = self.planned([ticket(8)], stack=TICKET_STACK)
@@ -415,6 +450,16 @@ class StackTest(Case):
         self.build_all(outside)
         outside["stack"] = {"bottomClosuresVerified": True}
         self.assertEqual(self.ok("merge", outside)["merge"], "hold")
+
+    def test_merge_holds_each_moved_head_until_verified(self):
+        data = self.stacked(rebases=[{"branch": f"feat/{n}", "result": "rebased", "headSha": "c" * 40}
+                                     for n in (2, 3)])
+        result = self.ok("merge", data)
+        self.assertEqual(result["merge"], "hold")
+        for n in (2, 3):
+            self.assertTrue(any(f"#{100 + n}" in reason for reason in result["why"]))
+            data["tickets"][str(n)]["verified"] = "c" * 40
+        self.assertEqual(self.ok("merge", data)["merge"], "stack")
 
     def test_a_head_the_stack_changed_is_listed_until_it_is_verified(self):
         moved = {"branch": "feat/3", "onto": "feat/2", "result": "rebased", "headSha": "c" * 40}

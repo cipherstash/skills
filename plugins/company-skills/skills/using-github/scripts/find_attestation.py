@@ -2,14 +2,14 @@
 """Find review-pr's own earlier review of the pinned commit on a pull request, so a retry never posts twice, and
 name each of that review's replies that never reached the pull request.
 
-Usage: gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews > <reviews file>
-       gh api --paginate repos/<owner>/<repo>/pulls/<number>/comments > <comments file>
+Usage: gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> > <reviews file>
+       gh api --paginate repos/<owner>/<repo>/pulls/<number>/comments --hostname <host> > <comments file>
        python3 find_attestation.py --reviewed <pinned head sha> --login <posting login> \\
          --comments <comments file> < <reviews file>
 
   Reads the pull request's reviews as JSON on stdin: the arrays `gh api --paginate` prints, one page after another.
   --reviewed  the pinned head, as a full 40-character sha.
-  --login     the account the run posts as (`gh api user --jq .login`).
+  --login     the account the run posts as (`gh api user --hostname <host> --jq .login`).
   --comments  a file holding the pull request's review comments, as the same kind of arrays. Read them after the
               reviews, so that no reply to a review in the first list is missed.
 

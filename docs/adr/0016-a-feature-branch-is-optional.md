@@ -1,6 +1,6 @@
 # A feature branch is optional
 
-Status: accepted, 2026-12-03. Amends [ADR 0015](0015-implement-tickets-builds-a-stack-on-a-feature-branch.md). Amended 2026-12-09 by [ADR 0022](0022-releases-are-made-by-release-please.md): release-please makes releases, so neither the feature PR nor the bottom ticket PR carries a version bump. [ADR 0030](0030-allow-tickets-to-land-on-the-feature-branch-first.md) adds the two-stage merge.
+Status: accepted, 2026-12-03. Amends [ADR 0015](0015-implement-tickets-builds-a-stack-on-a-feature-branch.md). Amended 2026-12-09 by [ADR 0022](0022-releases-are-made-by-release-please.md): release-please makes releases, so neither the feature PR nor the bottom ticket PR carries a version bump. [ADR 0030](0030-allow-tickets-to-land-on-the-feature-branch-first.md) adds the two-stage merge. Amended 2026-12-14 by [ADR 0032](0032-close-tickets-after-verification.md) for issue references and closing lines.
 
 ADR 0015 made every spec with more than one ticket use a feature branch, with its feature PR at the bottom of the stack. Issue #260 asked for more ways to stack a spec's work.
 
@@ -11,7 +11,7 @@ main ← PR 1 ← PR 2
 main ← feature PR ← PR 1 ← PR 2
 ```
 
-- **No feature branch.** The bottom ticket PR targets `main`. The bottom ticket PR references the spec and each ticket with `Refs #N` until evidence for the published work demonstrates every acceptance criterion, then uses `Closes #N`. Here it replaces ADR 0015's rule that the feature PR opens first.
+- **No feature branch.** The bottom ticket PR targets `main` and carries the issue lines under [ADR 0032](0032-close-tickets-after-verification.md). Here it replaces ADR 0015’s rule that the feature PR opens first.
 - **With a feature branch.** ADR 0015's stack, unchanged. The feature PR applies the same rule to each issue line.
 
 Either way, the person presses Merge on the top pull request, and the stack merges only from the top. The bottom pull request carries all verified closing lines, so merging it alone would close issues without the rest.

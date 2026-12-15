@@ -72,11 +72,37 @@ class SkillTest(Phrases):
     def test_the_merge_instruction_follows_the_scripts_answer(self):
         result = section(self.SKILL, "The result")
         self.assert_phrases(result, "`stack`:", "`single`:", "`hold`:", "press Merge on the top PR",
-                            "hold the merge", "the exact head", "`checkout.py remove-clean <path>`")
+                            "hold the merge", "the exact head", "`python3 <skill dir>/../using-github/scripts/checkout.py remove-clean <path>`")
 
 
 class InSessionTest(Phrases):
     REF = SKILL_DIR / "references" / "in-session.md"
+
+    def test_starting_in_a_linked_worktree_does_not_assign_it(self):
+        adoption = section(self.REF, "Adopting a worktree")
+        self.assertIn("Create a worktree for every unassigned ticket", adoption)
+        self.assertNotIn("Adopt the working directory", adoption)
+        self.assertNotIn("check the starting worktree", section(self.REF, "Steps"))
+
+    def test_ticket_and_fix_loop_defaults(self):
+        for path, defaults in ((self.REF, {"rounds": "1", "agents": "4"}),
+                               (SKILLS / "review-fix-loop/SKILL.md", {"rounds": "1", "agents": "4"})):
+            for key, value in defaults.items():
+                with self.subTest(path=path, key=key):
+                    self.assertRegex(path.read_text(), rf"(?m)^\| `{key} <n>` \|[^|]+\| {value} \|$")
+
+        loop = (SKILLS / "review-fix-loop/SKILL.md").read_text()
+        self.assertRegex(loop, r"(?m)CI-only waits[^|]+\| 3 \|$")
+
+    def test_failure_paths_reach_the_report(self):
+        steps = section(self.REF, "Steps")
+        self.assert_phrases(steps, "save its path in `worktreesLeft` even when no feature PR opens",
+                            "include the posting handoff path even when posting fails")
+
+    def test_interrupted_builder_reuses_the_worktree_holding_its_branch(self):
+        self.assertIn("Before dispatch, save the build worktree’s absolute path", section(self.REF, "Steps"))
+        self.assert_phrases(section(self.REF, "Resuming"), "reuse that build worktree",
+                            "registered path, branch, clean status and published tip")
 
     def test_settings_match_the_argument_hint(self):
         hint = re.search(r"^argument-hint: (.*)$", (SKILL_DIR / "SKILL.md").read_text(), re.MULTILINE).group(1)
@@ -132,7 +158,7 @@ class InSessionTest(Phrases):
         self.assert_phrases(text, "with the head recorded for that step",
                             "continued, never rebuilt or opened again",
                             "check GitHub for this run's posted review of the current head first",
-                            "If no such review is there, run `review-pr` on the current head")
+                            "Only when the script returns `found: false`, run `review-pr` on the current head")
 
     def test_no_subagents_runs_in_line_order_and_records_no_independent_review(self):
         self.assert_phrases(section(self.REF, "Agents"), "one ticket at a time in line order",

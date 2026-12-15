@@ -90,6 +90,19 @@ class SupportingSkillTest(unittest.TestCase):
     def test_cleanup_uses_the_shared_worktree_command(self):
         self.assertIn("checkout.py remove-clean <path>", self.text)
 
+    def test_access_and_refused_push_rules(self):
+        access = self.text.split("## Reach GitHub")[1].split("## Scripts")[0]
+        pushes = self.text.split("## Pushes")[1]
+        for section, rule in (
+            (access, "Use no GitHub MCP server"),
+            (access, "Run no `gh auth status`"),
+            (access, "Never wait for a person"),
+            (pushes, "If Git refuses a lease, stop"),
+            (pushes, "Never record a new lease to retry"),
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, section)
+
 
 class ContributingTest(unittest.TestCase):
     def setUp(self):

@@ -19,6 +19,16 @@ def flat(text):
     return re.sub(r"\s+", " ", text)
 
 
+class StandaloneChecksTest(unittest.TestCase):
+    def test_reports_ci_for_the_commit_pushed_after_opening_the_pr(self):
+        text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        open_or_update = text.split("## 4. Publish or update")[1].split("## Adding commits")[0]
+        self.assertIn("commits/<sha>/check-runs", open_or_update)
+        self.assertIn("commits/<sha>/statuses", open_or_update)
+        self.assertIn("pushed commit", open_or_update)
+        self.assertIn("pending", open_or_update)
+
+
 class AddingToAnExistingBranchTest(unittest.TestCase):
     def setUp(self):
         text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
@@ -35,9 +45,8 @@ class AddingToAnExistingBranchTest(unittest.TestCase):
             with self.subTest(rewrite=rewrite):
                 self.assertNotIn(rewrite, self.section)
 
-    def test_uses_ci_with_a_local_fallback(self):
-        self.assertIn("leave full checks to CI on the pushed commit", self.section)
-        self.assertIn("exact combined tree or run missing checks locally", self.section)
+    def test_runs_local_tests_for_changed_code(self):
+        self.assertIn("local tests for the changed code", self.section)
 
     def test_reports_the_pushed_commit_or_the_kept_work(self):
         self.assertIn("git ls-remote", self.section)

@@ -25,14 +25,14 @@ When a pull request changes which agents a coordinating skill starts, it updates
 
 The session coordinates, as `implement-tickets/references/in-session.md` says, and gives each agent its step's brief from `references/agent-briefs.md`. At most `agents` agents are active at once (4 by default), over every phase, counting those that [review-pr](#review-pr) and [review-fix-loop](#review-fix-loop) start. The session can run the Plan, Feature PR, Pull request and Stack steps itself.
 
-One exploration agent may read the code first and write notes for the builds. With subagents that run in the background, the session starts each build in its assigned linked worktree or a new one, up to `agents` at once. With subagents that run one at a time, it runs the tickets in line order. Without subagents, it runs every step itself except the review: `review-pr` needs independent agents, so it stops and the ticket is reported as not reviewed.
+One exploration agent may read the code first and write notes for the builds. With subagents that run in the background, the session starts each build in its adopted worktree or a new one, up to `agents` at once. With subagents that run one at a time, it runs the tickets in line order. Without subagents, it runs every step itself except the review: `review-pr` needs independent agents, so it stops and the ticket is reported as not reviewed.
 
 ```mermaid
 flowchart TD
   S["Session"] --> P["Plan"]
   P --> FP["Feature PR, own worktree<br/>(only with a feature branch)"]
   FP -.-> EX["Exploration agent<br/>(optional, notes for the builds)"] -.-> B
-  FP --> B["Build agent per ready ticket, assigned or new worktree<br/>background, up to agents at once"]
+  FP --> B["Build agent per ready ticket, adopted or new worktree<br/>background, up to agents at once"]
   B --> PR["Pull request step per built ticket<br/>(opens or updates the draft PR)"]
   PR -->|tickets this one unblocks| B
   PR --> RV["Session runs review-pr, one PR at a time<br/>(starts its own reviewers and verifiers in the slots<br/>of agents that are free, and posts one review)"]
@@ -88,7 +88,7 @@ flowchart LR
   S["Session: ledger, groups, baseline<br/>(steps 1 to 3)"] --> V1["Verify delegate × group, at most 3<br/>(delegate brief)"]
   V1 --> RC["Session checks each refuted verdict's evidence<br/>(refuted-check.md)"]
   RC --> F1["Fix delegate × group, at most 3<br/>(delegate brief)"]
-  F1 --> T["Session reports regression results in CI-backed rounds<br/>and runs local checks when no CI applies"]
+  F1 --> T["Fixer runs targeted and required local checks<br/>Session verifies CI on the pushed commit"]
 ```
 
 ## review-pr

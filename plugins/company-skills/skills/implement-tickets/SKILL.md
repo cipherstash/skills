@@ -23,7 +23,7 @@ Read [references/in-session.md](references/in-session.md) before the first step,
 
 The target is an issue number or a GitHub issue URL. When the issue has sub-issues, the run builds the open ones labelled `ready-for-agent`. When GitHub confirms it has none, the run builds the issue itself, if it is open and has that label.
 
-By default, for a spec with more than one ticket, the run first creates a feature branch whose first commit is an empty one, and opens its feature PR into `main` as a draft, before any ticket is built. The feature PR lists the spec and tickets in stack order. Use `Refs #N` until all of that issue’s acceptance criteria have been exercised and met, then `Closes #N`. Ticket PRs never change the version in the plugin manifests. Apply the same rule to each ticket PR. A spec with one ticket gets one pull request into `main`. With `feature-branch off`, the bottom ticket PR targets `main` and carries the spec and ticket references. With `feature-branch first`, the ticket stack targets the feature branch and its feature PR stays outside. Only that feature PR carries closing lines (ADR 0030).
+By default, for a spec with more than one ticket, the run first creates a feature branch whose first commit is an empty one, and opens its feature PR into `main` as a draft, before any ticket is built. The feature PR lists the spec and tickets in stack order. Follow the [Pull request brief](references/agent-briefs.md#pull-request) for issue lines at draft creation and after final verification (ADR 0032). Ticket PRs never change the version in the plugin manifests. A spec with one ticket gets one pull request into `main`. With `feature-branch off`, the bottom ticket PR targets `main` and carries the spec and ticket references. With `feature-branch first`, the ticket stack targets the feature branch and its feature PR stays outside. Only that feature PR carries closing lines (ADR 0030).
 
 Tickets build in parallel, each on its blocker that comes last in the stack's line: blockers first, then ticket number. The Plan step checks for an existing spec stack before choosing a layout, even with one ticket left. A rerun keeps the full existing stack in order, preserves the bottom PR's tickets and checks this run’s closing lines against the evidence, and appends new PRs above the actual top. A ticket PR at the bottom stays there even when its ticket is outside this run, and gets the new tickets' closing lines when it targets the default branch. If the bottom cannot be verified or reused, the run stops before writing.
 
@@ -46,7 +46,7 @@ To carry on after a run stopped, repeat the request or command. It resumes from 
 
 ## The result
 
-When the run finishes, give the person its run report, and:
+Write the following into the report before publishing. Follow [Report delivery](references/in-session.md#report-delivery) on interruption and end the closing reply with the status, counts and report link or absolute fallback path.
 
 - the GitHub stack's number, and each PR it opened or updated from the bottom up, with its base, draft state and place as GitHub reports them;
 - for each PR, the exact head, the commit its review covered, CI on that head, acceptance criteria not met, open findings, findings that need a person, and why its fix loop stopped. Say what is still pending, and say when the stack's rebase changed the head after the review;
@@ -57,4 +57,4 @@ When the run finishes, give the person its run report, and:
   - `hold`: give each reason, and tell the person to keep the PRs in draft and hold the merge;
 - each phase that could not run in full, with the ticket or PR it affects, any change that succeeded before a refused call, and the call that was refused;
 - each adopted ticket worktree, its branch, path and published head or reason it could not be updated. The owner keeps these paths.
-- each entry in `worktreesLeft`, an agent worktree that may remain, with its path. `checkout.py remove-clean <path>` removes one once nothing in it is needed. A later authoring-pull-requests run in this session may detach a stack branch in such a worktree when its worker has returned and its path matches this record. An entry without a path gives no authority to detach.
+- each entry in `worktreesLeft`, an agent worktree that may remain, with its path. `python3 <skill dir>/../using-github/scripts/checkout.py remove-clean <path>` removes one once nothing in it is needed. A later authoring-pull-requests run in this session may detach a stack branch in such a worktree when its worker has returned and its path matches this record. An entry without a path gives no authority to detach.

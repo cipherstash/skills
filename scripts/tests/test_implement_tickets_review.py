@@ -94,8 +94,12 @@ class RecordTest(unittest.TestCase):
         self.assertIn("check GitHub for this run's posted review of the current head first", resuming)
         found = resuming[resuming.index("Before repeating a review"):]
         self.assertLess(found.index("continue to CI"), found.index("run `review-pr` on the current head"))
-        self.assertIn("### 9. Post", REVIEW_PR)
-        self.assertIn("1. **Look for an earlier post.**", REVIEW_PR.split("### 9. Post", 1)[1])
+        lookup = "<skill dir>/../using-github/scripts/find_attestation.py"
+        for caller in (found, REVIEW_PR):
+            self.assertIn(lookup, caller)
+        self.assertNotRegex(found, r"step [0-9.]+ of `review-pr`")
+        self.assertIn("stop this ticket", found)
+        self.assertIn("found: false", found)
 
     def test_a_resume_reads_the_replies_that_were_not_posted(self):
         self.assertTrue(

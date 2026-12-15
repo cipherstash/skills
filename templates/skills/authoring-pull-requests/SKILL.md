@@ -68,9 +68,13 @@ For a fork, pass the same `--remote <push remote> --source <local branch>` to bo
 ## 3. Before opening the PR
 
 1. If the repository has its own PR checklist (CONTRIBUTING.md, AGENTS.md, a repo-local skill), follow it — it adds to these rules. Read it from the file each time; do not work from memory.
-2. Run the repository's own lint, build, and test commands, found in that checklist, the README, the package manifest, `Makefile`, or `justfile`. Do not assume a toolchain (`pnpm`, `cargo`, `mise`, …) the repository does not use. Scope them to the changed package when the repository supports it.
-3. If a check fails, fix it, or record the failure for the Verification section. Never omit it.
-4. Look for a PR template (`.github/pull_request_template.md` or `.github/PULL_REQUEST_TEMPLATE/`). If one exists, fill it in, mapping the sections in the PR body reference onto its headings.
+2. Check the change, as [Checks](#checks) says. Find the test command in that checklist, the README, the package manifest, `Makefile`, or `justfile`. Do not assume a toolchain (`pnpm`, `cargo`, `mise`, …) the repository does not use.
+3. If a test fails, fix it, or record the failure for the Verification section. Never omit it.
+4. Look for a PR template (`.github/pull_request_template.md` or `.github/PULL_REQUEST_TEMPLATE/`). If one exists, fill it in, mapping the sections below onto its headings.
+
+### Checks
+
+{% include "includes/checks.md" %}
 
 ## 4. Publish or update
 
@@ -91,6 +95,9 @@ For an ordinary publish:
 3. An open PR: edit its title and body when the change alters what they describe.
 4. Use a guarded rewrite only when the request covers rebasing or re-signing, except on the path in [Adding commits to an existing pull request](#adding-commits-to-an-existing-pull-request), which never rewrites a branch. When the rewrite changes more than commit hashes, say what changed in a PR comment.
 5. This skill cannot mark an open draft ready. When the request asks for that, do every other step, then read the draft state. If the PR is still a draft, report that, with its link, and say that a person marks it ready on the pull request page. Try no call that would change it.
+6. After opening or updating the PR, read CI once for the pushed commit. Report failing, pending and passed checks using the latest result for each check or status context. Name any expected checks that are missing or skipped. If none have reported, say the suite is unverified. Return the PR URL, pushed SHA and observed check results immediately. A calling fix loop owns the wait and final verdict.
+
+Read all pages of check runs and commit statuses for the pushed SHA with `gh api --paginate repos/<owner>/<repo>/commits/<sha>/check-runs --hostname <host>` and `gh api --paginate repos/<owner>/<repo>/commits/<sha>/statuses --hostname <host>`. If CI is unreadable, return the verified push and report CI as unverified.
 
 ## Adding commits to an existing pull request
 
@@ -99,7 +106,7 @@ Start in the supplied worktree, detached at the named PR head. Take the remote, 
 {% with observed='worktree', expected='the supplied audited commit', mismatch='On mismatch stop before committing or pushing and report both commits.', prefix='1. ' %}
 {% include "includes/verify-head.md" %}
 {% endwith %}
-   In a CI-backed fix round, leave full checks to CI on the pushed commit. For a PR with no CI, reuse the repository's own check results for the exact combined tree or run missing checks locally. Stop on a new failure and report any pre-existing failure.
+   Run the local tests for the changed code and required pre-push checks. Reuse results only for the exact combined tree. Stop on a new failure and report any pre-existing failure.
 2. Stage the listed paths by name. Use `git commit -S --only -- <paths>` so unrelated staged files stay out of the commit.
 {% with scripts='<skill dir>/../using-github/scripts', base='<starting head>', head='HEAD', prefix='   ' %}
 {% include "includes/git-signatures.md" %}
@@ -108,7 +115,7 @@ Start in the supplied worktree, detached at the named PR head. Take the remote, 
 {% include "includes/git-push.md" %}
 {% endwith %}
 4. Never force-push, rebase or re-sign on this path. On an unverified push, preserve the commits with `git branch <recovery branch> HEAD`. On a non-fast-forward refusal, fetch the new tip. Report the branch, commits, observed tip and error so the caller can retry from the new head.
-5. Hand the verified head to the calling loop for CI and any corrections to the PR description.
+5. Read CI once for the verified head. Return the PR URL, pushed SHA and observed status to the caller and release the publishing slot while the caller verifies CI and checks the PR description.
 
 ## Boundaries
 

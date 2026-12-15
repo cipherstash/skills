@@ -34,7 +34,6 @@ Use these commands:
 - Read an issue's comments: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/comments?per_page=100' --hostname <host>`
 - Read what closed an issue, such as a commit or a linked PR: `gh api --paginate 'repos/<owner>/<repo>/issues/<number>/timeline?per_page=100' --hostname <host>`
 - Read the newest issues: `gh api 'repos/<owner>/<repo>/issues?state=all&sort=created&direction=desc&per_page=100' --hostname <host> --jq '.[] | {number, title, html_url}'`
-- Read the labels: `gh api --paginate 'repos/<owner>/<repo>/labels?per_page=100' --hostname <host> --jq '.[].name'`
 - Confirm one label: `gh api 'repos/<owner>/<repo>/labels/<label>' --hostname <host>`, with each space in the name written as `%20`. A 404 means that the label does not exist: leave it out and go on
 - File an issue: `gh api --method POST repos/<owner>/<repo>/issues --hostname <host> -F title=@<run directory>/title.txt -f 'labels[]=<label>' -F body=@<run directory>/body.md`, with one `-f 'labels[]=<label>'` for each label
 - Comment: `gh api --method POST repos/<owner>/<repo>/issues/<number>/comments --hostname <host> -F body=@<run directory>/body.md`
@@ -51,7 +50,7 @@ To check whether a write landed after a temporary failure, read the newest issue
 
 3. **Pick the right repo.** Skip this step when the request names a repository. Otherwise, a problem caused upstream gets its issue upstream. The consumer repo gets its own consumer-impact issue only when it needs its own mitigation. Cross-reference with the full `owner/repo#N` form so links work from both sides. Example: a bug in the SQL that `cipherstash/encrypt-query-language` ships is filed there; a `cipherstash/stack` issue is added only if stack must work around it.
 
-4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Pick labels from those already in use: read them off the issues found in step 1, and confirm each one. Never invent a label. When the request asked for a draft, stop here, and say that nothing was filed. Report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
+4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Apply only the labels that the request names, and confirm that each one exists. If the request is only for a draft, such as "draft an issue about X", stop here and file nothing. Say that nothing was filed, and report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
 
 5. **File.** File the issue with its title, body, and labels. Report the new issue's URL.
 
@@ -92,6 +91,6 @@ The new issue's URL, or, after a stop, the reason and what would let the skill g
 ## Boundaries
 
 - Filing the issue and its back-link comments is the outcome this skill's request asks for. Reopen an issue, comment on an existing issue for any other reason, or edit labels only when the request asks.
-- Never create new labels; reuse existing ones.
+- Never create a label.
 - Never file a duplicate of an open or closed issue. Stop and report it instead.
 - Never wait for a person. A missing input or a matching issue is a stop that names it.

@@ -5,6 +5,7 @@ Script tests, run with `python3 -m unittest discover -s tests` from the skill di
 - `test_read_feedback.py`, `test_read_lists.py` and `test_read_prs.py` cover `scripts/read.py`: every subcommand, review threads with and without GraphQL, a result on the second page of each list, a failure part way through each list, the one retry, and the host on every call.
 - `test_checkout.py` covers `scripts/checkout.py` against real temporary repositories, forks included.
 - `test_resolve_threads.py` covers `scripts/resolve_threads.py`.
+- `test_signatures.py` checks the outgoing commit range for unsigned commits.
 - `test_guard_push.py` covers `scripts/guard_push.py` against real temporary repositories.
 
 ## Should activate

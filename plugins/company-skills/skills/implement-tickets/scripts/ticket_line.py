@@ -24,7 +24,8 @@ Commands, each printing one JSON object on stdout. None writes the progress file
   entries   Reads the same keys. Prints {complete, missing, entries}: the line as {place, ticket, pr, branch, base,
             stackBase}, bottom first. `stackBase` is the branch the entry must end on.
   merge     Reads those and `stack`. Prints {merge, why}: "stack" when GitHub's read-back holds the complete line,
-            "single" for one PR into the default branch, or "hold", with each reason in `why`.
+            "single" for one PR into the default branch, "feature-first" for tickets landing on the separate
+            feature branch, or "hold" with each reason in `why`.
   changed   Reads `layout`, `feature`, `tickets` and `stack`. Prints {changed}: each PR whose head after the Stack step is neither
             the one its fix loop finished on nor one verified since, as {ticket, pr, branch, from, to}. `ticket` is null for a PR outside the run.
 
@@ -160,6 +161,12 @@ def layout(data: dict) -> dict:
     if first and reuse == default:
         raise Stop("A separate feature branch must differ from the default branch.")
     members = check_members(stack, separate["branch"] if first else default) if kind in ("ticket", "feature-first") else []
+    if kind == "feature":
+        if stack.get("standalone") is True:
+            if stack.get("members"):
+                raise Stop("A standalone feature PR cannot have stack members.")
+        else:
+            members = check_members(stack, default)
     if first and members and any(m["number"] == separate["number"] or m["branch"] == separate["branch"] for m in members):
         raise Stop("The feature PR must be outside the ticket stack.")
     feature = bool(line) and (first or bool(reuse) or (kind == "none" and len(line) > 1 and requested is not False))
@@ -176,7 +183,7 @@ def layout(data: dict) -> dict:
         "bottomTicket": line[0] if line and not feature and not members else None,
         "bottomPr": stack["bottomPr"] if members else None,
         "members": members,
-        "stackSize": len(members) + len(new) + (1 if feature and not first else 0),
+        "stackSize": len(members) + len(new) + (1 if feature and not first and not members else 0),
         "issueNumbers": list(dict.fromkeys(([spec] if spec else []) + line)),
         "blockers": {str(n): state for n, state in blockers.items()},
         "decisions": decisions,
@@ -254,7 +261,7 @@ def entries(data: dict) -> dict:
     numbers = {done[str(n)]["pr"]: n for n in lay["line"] if done.get(str(n), {}).get("pr")}
     out = [{"ticket": numbers.get(m["number"]), "pr": m["number"], "branch": m["branch"], "base": m["base"],
             "stackBase": m["base"]} for m in lay["members"]]
-    if feature and not lay.get("featureFirst"):
+    if feature and not lay.get("featureFirst") and not out:
         out.append({"ticket": None, "pr": feature["number"], "branch": feature["branch"],
                     "base": plan["defaultBranch"], "stackBase": plan["defaultBranch"]})
     missing = []
@@ -282,19 +289,21 @@ def merge(data: dict) -> dict:
         return {"merge": "hold", "why": [f"The line has {len(expected)} pull requests, and the plan has {lay['stackSize']}."]}
     if not expected:
         return {"merge": "hold", "why": ["No ticket pull requests are in scope."]}
-    closures = []
+    holds = [f"PR #{entry['pr']} needs verification at {entry['to']}." for entry in changed(data)["changed"]]
     first = lay.get("featureFirst", False)
     feature = data.get("feature") or {}
     trunk = feature["branch"] if first else default
     stack = data.get("stack") or {}
     if first and stack.get("separateFeature") != {"number": feature["number"], "branch": trunk, "base": default}:
-        closures.append("The separate feature PR into the default branch is not verified.")
+        holds.append("The separate feature PR into the default branch is not verified.")
     if stack.get("bottomClosuresVerified") is not True:
         closing_pr = feature["number"] if first else expected[0]["pr"]
-        closures.append(f"The issue lines on PR #{closing_pr} into the default branch are not verified.")
+        holds.append(f"The issue lines on PR #{closing_pr} into the default branch are not verified.")
     if lay["stackSize"] == 1:
-        if closures:
-            return {"merge": "hold", "why": closures}
+        if first and stack.get("singleTicket") != {"number": expected[0]["pr"], "branch": expected[0]["branch"], "base": trunk}:
+            holds.append(f"The ticket PR #{expected[0]['pr']} into {trunk} is not verified.")
+        if holds:
+            return {"merge": "hold", "why": holds}
         if expected[0]["base"] == trunk:
             return {"merge": "feature-first" if first else "single", "why": []}
         return {"merge": "hold", "why": [f"PR #{expected[0]['pr']} targets {expected[0]['base']}, not {trunk}."]}
@@ -316,10 +325,9 @@ def merge(data: dict) -> dict:
     if first and any(m["number"] == feature["number"] or m.get("branch") == trunk for m in members):
         why.append("The separate feature PR appears in the ticket stack.")
     wanted = [(e["pr"], e["branch"]) for e in expected]
-    prs = {pr for pr, _ in wanted}
-    if [(m["number"], m.get("branch")) for m in members if m["number"] in prs] != wanted or members[0]["number"] != wanted[0][0]:
-        why.append("The stack GitHub reports does not hold every planned pull request in the line's order.")
-    why += closures
+    if [(m["number"], m.get("branch")) for m in members] != wanted:
+        why.append("The stack GitHub reports differs from the planned membership or order.")
+    why += holds
     return {"merge": "hold" if why else ("feature-first" if first else "stack"), "why": why}
 
 

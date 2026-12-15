@@ -1,6 +1,6 @@
 # A single-ticket run may adopt a worktree it did not create
 
-Status: accepted, 2026-12-13. Adds to [ADR 0020](0020-an-agent-detaches-its-own-worktrees-and-stops-on-anyone-elses.md). Issue #420.
+Status: accepted, 2026-12-13. Adds to [ADR 0020](0020-an-agent-detaches-its-own-worktrees-and-stops-on-anyone-elses.md). Issue #420. Amended 2026-12-14 by [ADR 0031](0031-adopt-assigned-ticket-worktrees.md) for ticket assignments and stack updates.
 
 `implement-tickets` gives every build a new worktree. Tools such as Orca make one worktree per ticket and start an agent inside it, before the skill loads. A run started that way could not follow the skill as written. It left the prepared worktree unused, or built there and reported a departure.
 

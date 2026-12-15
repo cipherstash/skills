@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Check or update explicitly assigned ticket worktrees. Requires Python 3 and Git.
+"""Check or update adopted worktrees. Requires Python 3 and Git.
 
 Usage: adopted_worktrees.py check|restore PROGRESS_FILE (from the target clone)
 adoptedWorktrees is a list of {ticket, path, branch, expected}, plus published
 for restore. expected is the pinned starting commit, or the verified pre-rebase
 head for Stack. published is the commit read back from origin. All are full OIDs.
 check writes nothing. restore preflights the entire set, then moves clean
-assigned checkouts from expected to published. Both print checked assignments;
+adopted worktrees from expected to published. Both print checked assignments;
 a failure exits 1 with a diagnostic. Re-run restore after an interruption.
 """
 

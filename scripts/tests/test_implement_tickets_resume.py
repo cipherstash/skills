@@ -19,6 +19,14 @@ def decision_rows():
 
 
 class InSessionResumeTests(unittest.TestCase):
+    def test_issue_lines_use_final_head_evidence_on_resume(self):
+        briefs = (SKILL / "references/agent-briefs.md").read_text()
+        opening = briefs.split("## Pull request\n", 1)[1].split("## Stack\n", 1)[0]
+        self.assertIn("Open the draft with `Refs #<n>`", opening)
+        self.assertIn("after verification of the final published heads", opening)
+        self.assertIn("Keep references for partial tickets and their parent spec", opening)
+        self.assertIn("A saved closing line is never acceptance evidence", REFERENCE.read_text())
+
     def test_fix_started_resume_decisions(self):
         rows = decision_rows()
         for condition, action in (

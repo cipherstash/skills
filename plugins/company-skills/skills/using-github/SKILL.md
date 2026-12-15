@@ -10,11 +10,11 @@ Use this skill for the calling skill’s GitHub operations. A direct request mus
 
 ## Reach GitHub
 
-- Use authenticated `gh api` over REST. Put `--hostname <host>` after the endpoint. Only the shared review-thread scripts handle thread resolution through other endpoints.
+- Use authenticated `gh api` over REST. Use no GitHub MCP server. Put `--hostname <host>` after the endpoint. Only the shared review-thread scripts handle thread resolution through other endpoints.
 - A PR number selects the repository at the clone’s `origin`. A full URL selects its own host and repository. Stop on a missing target and report the resolved URL when available.
 - Create or edit PRs, issues and comments with plain commands so host permission rules match the write.
-- Use the first real call to check access. On a missing `gh`, access refusal or denied action, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
-- Retry a temporary read failure once (the scripts already do). After a temporary write failure, read back the result before retrying. On a stop, report completed work and what would let the run resume.
+- Run no `gh auth status`. Use the first real call to check access. On a missing `gh`, access refusal or denied action, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
+- Retry a temporary read failure once (the scripts already do). After a temporary write failure, read back the result before retrying. Never wait for a person. On a stop, report completed work and what would let the run resume.
 
 ## Scripts
 
@@ -23,7 +23,7 @@ Use `--help` for arguments, output fields and exit status. Report a non-zero exi
 | Script | What it does | Writes to GitHub |
 | --- | --- | --- |
 | `read.py` | Reads a pull request (`pr`), a repository's pull requests (`prs`), review feedback (`feedback`), reviews (`reviews`), comments (`comments`), and check runs (`checks`), to the last page. Needs `gh` 2.48 or later | No |
-| `checkout.py` | Resolves the remote repository (`origin`), finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`) | No |
+| `checkout.py` | Resolves the remote repository (`origin`), finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`). Removes a clean worktree (`remove-clean`) | No |
 | `resolve_threads.py` | Resolves review threads, after checking the pull request's head and any new replies. Needs `gh` 2.48 or later | Yes |
 | `signatures.py` | Checks the outgoing commit range locally | No |
 | `guard_push.py` | Pushes one branch (`push-branch`) or an atomic stack (`push-stack`) with the recorded leases | Yes |
@@ -54,4 +54,4 @@ Push new commits to a branch with a plain `git push <remote> HEAD:refs/heads/<br
 2. Rewrite the branch.
 3. Push with `python3 "<skill dir>/scripts/guard_push.py" push-branch "<lease file>"`. For a fork, pass `--remote` and `--source` to both commands, with `pushRemote` and `branch` from `checkout.py change`, and `pushBranch` as `<branch>`.
 
-If a push fails, report Git’s error and compare the recorded and current tips. Keep the original lease. For atomic stack publication, use `guard_push.py push-stack <lease file>` as stacking-pull-requests describes.
+If a push fails, report Git’s error and compare the recorded and current tips. Keep the original lease. If Git refuses a lease, stop. Never record a new lease to retry. For atomic stack publication, use `guard_push.py push-stack <lease file>` as stacking-pull-requests describes.

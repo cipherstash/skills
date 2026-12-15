@@ -72,11 +72,37 @@ class SkillTest(Phrases):
     def test_the_merge_instruction_follows_the_scripts_answer(self):
         result = section(self.SKILL, "The result")
         self.assert_phrases(result, "`stack`:", "`single`:", "`hold`:", "press Merge on the top PR",
-                            "hold the merge", "the exact head", "`checkout.py remove-clean <path>`")
+                            "hold the merge", "the exact head", "`python3 <skill dir>/../using-github/scripts/checkout.py remove-clean <path>`")
 
 
 class InSessionTest(Phrases):
     REF = SKILL_DIR / "references" / "in-session.md"
+
+    def test_starting_in_a_linked_worktree_does_not_assign_it(self):
+        adoption = section(self.REF, "Adopting a worktree")
+        self.assertIn("Create a worktree for every unassigned ticket", adoption)
+        self.assertNotIn("Adopt the working directory", adoption)
+        self.assertNotIn("check the starting worktree", section(self.REF, "Steps"))
+
+    def test_ticket_and_fix_loop_defaults(self):
+        for path, defaults in ((self.REF, {"rounds": "1", "agents": "4"}),
+                               (SKILLS / "review-fix-loop/SKILL.md", {"rounds": "1", "agents": "4"})):
+            for key, value in defaults.items():
+                with self.subTest(path=path, key=key):
+                    self.assertRegex(path.read_text(), rf"(?m)^\| `{key} <n>` \|[^|]+\| {value} \|$")
+
+        loop = (SKILLS / "review-fix-loop/SKILL.md").read_text()
+        self.assertRegex(loop, r"(?m)CI-only waits[^|]+\| 3 \|$")
+
+    def test_failure_paths_reach_the_report(self):
+        steps = section(self.REF, "Steps")
+        self.assert_phrases(steps, "save its path in `worktreesLeft` even when no feature PR opens",
+                            "include the posting handoff path even when posting fails")
+
+    def test_interrupted_builder_reuses_the_worktree_holding_its_branch(self):
+        self.assertIn("Before dispatch, save the build worktree’s absolute path", section(self.REF, "Steps"))
+        self.assert_phrases(section(self.REF, "Resuming"), "reuse that build worktree",
+                            "registered path, branch, clean status and published tip")
 
     def test_settings_match_the_argument_hint(self):
         hint = re.search(r"^argument-hint: (.*)$", (SKILL_DIR / "SKILL.md").read_text(), re.MULTILINE).group(1)
@@ -164,7 +190,7 @@ class BriefsTest(Phrases):
 
     def test_the_plan_reads_github_over_rest_and_looks_for_an_existing_stack(self):
         self.assert_phrases(self.brief("Plan"), "change nothing", "/dependencies/blocked_by", "/sub_issues", "`unknown`",
-                            "`checkout.py origin`", "confirms that the complete list is empty", "cannot be read completely", "Return every ticket in scope, including closed")
+                            "`python3 <skill dir>/../using-github/scripts/checkout.py origin`", "confirms that the complete list is empty", "cannot be read completely", "Return every ticket in scope, including closed")
 
     def test_the_feature_pr_preserves_what_is_there(self):
         self.assert_phrases(self.brief("Feature PR"), "git commit --allow-empty", "as a draft", "continue_branch.py <default branch> <feature branch>",
@@ -179,6 +205,13 @@ class BriefsTest(Phrases):
     def test_the_pull_request_step_reuses_its_own_and_never_a_forks(self):
         self.assert_phrases(self.brief("Pull request"), "pulls?state=open&head=<owner>:<branch>", "branch is in a fork",
                             "never re-signed by rebase", "`Closes #<n>`", "Make no other linking call", "Keep it a draft")
+
+    def test_session_branch_catches_up_before_recording_leases(self):
+        stack = self.brief("Stack")
+        advance = "git update-ref refs/heads/<branch> <verified fix SHA> <recorded build SHA>"
+        self.assertIn(advance, stack)
+        self.assertIn("git merge-base --is-ancestor <recorded build SHA> <verified fix SHA>", stack)
+        self.assertLess(stack.index(advance), stack.index("record the original tips"))
 
     def test_the_stack_is_published_whole_or_not_at_all(self):
         stack = self.brief("Stack")

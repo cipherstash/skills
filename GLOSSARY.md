@@ -52,15 +52,12 @@ _Avoid_: Feature PR, version bump PR
 GitHub's word for the branch that a stack's bottom pull request targets, and that every pull request in the stack lands on when it merges. For implement-tickets the trunk is the default branch, or the feature branch when the tickets land there first.
 _Avoid_: Base (for the whole stack; each pull request has its own base)
 
-**Adopted worktree**:
-A linked checkout the request assigns to a ticket. The person or tool that created it keeps ownership. The session builds there and, after publication, updates its clean branch from the saved commit to the verified new head. The assignment persists on resume. Neither cleanup nor removal advice applies to it ([ADR 0031](docs/adr/0031-adopt-assigned-ticket-worktrees.md)).
-
 **Own worktree**:
-A git worktree this session created for itself or a subagent it started. The session must have the path from its own command or agent result, and any subagent using it must have returned. That record carries across runs in the same session. A skill may detach its own worktree with `git switch --detach`, which loses nothing, and never removes, resets, cleans or stashes it. Every other worktree is someone else's, including one an earlier session created, and having a stack branch checked out there is a stop (ADR 0020).
+A git worktree this session created for itself or a subagent it started. The session must have the path from its own command or agent result, and any subagent using it must have returned. That record carries across runs in the same session. A skill may detach its own worktree with `git switch --detach`, which loses nothing, and never removes, resets, cleans or stashes it. Every other worktree is someone else's, including one an earlier session created, and having a stack branch checked out there is a stop unless the run adopted it (ADRs 0020 and 0031).
 _Avoid_: Agent worktree, temporary worktree (a path under `.claude/worktrees/` does not make a worktree yours)
 
 **Adopted worktree**:
-An existing linked worktree that an implement-tickets run builds its one ticket in, on the branch already checked out there. The request assigned it, or the session started in it. The tool or person that made it still owns it, so it is never an own worktree. The run may commit there and fast-forward its branch. It never removes, resets, cleans, stashes or detaches it, and never advises removing it. The main checkout is never adopted (ADR 0028).
+A linked worktree a person or tool assigns to a ticket. Its owner keeps it. The run builds on its checked-out branch, remembers the assignment on resume and updates the clean branch from its saved commit to the verified published head. It never removes, resets, cleans, stashes or detaches the worktree or advises removing it. The main checkout is never adopted ([ADR 0028](docs/adr/0028-a-single-ticket-run-may-adopt-a-worktree.md), [ADR 0031](docs/adr/0031-adopt-assigned-ticket-worktrees.md)).
 _Avoid_: Own worktree, borrowed worktree, existing worktree (alone)
 
 ## Vanta tracking issues

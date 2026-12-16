@@ -380,6 +380,12 @@ class SharedGitInstructionsTest(unittest.TestCase):
         github = "using-github/SKILL.md"
         vanta = "vanta-remediate/SKILL.md"
         callers = {
+            "github-prerequisite": [
+                f"{skill}/SKILL.md" for skill in (
+                    "review-pr", "review-post", "review-audit", "review-cross-check",
+                    "review-fix", "review-fix-loop", "review-resolve", "vanta-remediate",
+                )
+            ],
             "git-signatures": [author, stack, workers, github, vanta],
             "git-push": [author, workers, github, vanta],
             "git-lease": [author, stack, "authoring-pull-requests/references/rest.md", workers, github],

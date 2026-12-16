@@ -30,7 +30,9 @@ A full PR URL selects its host and repository. For a named repository and PR num
 
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 
-4. **Verify.** Group the entries as the Group section of [references/collate.md](references/collate.md#group) says. Dispatch one delegate per group in one parallel batch — in Claude Code a `general-purpose` agent; without subagents, work the groups in turn under the same rules. When the request names an agent limit, as review-fix-loop's does, have never more than that many delegates active at once, starting the next group's delegate as one returns. A limit of 0 starts no delegate: work the groups in turn, as without subagents. Build each prompt from [references/verify-brief.md](references/verify-brief.md): fill its assignment with the PR URL, the head commit, the merge base, the tree path, and the group's entries verbatim, and paste the rest unchanged. A prompt naming ids alone arrives empty.
+4. **Verify.** Group the entries as the Group section of [references/collate.md](references/collate.md#group) says. With no agent limit, dispatch all groups in parallel.
+
+   Dispatch one delegate per group as a slot becomes free, respecting the caller's agent limit. In Claude Code use a `general-purpose` agent. With a limit of 0 or without subagents, verify each group yourself in turn under the same brief. For each group, fill the assignment in [references/verify-brief.md](references/verify-brief.md) with the PR URL, the head commit, the merge base, the tree path, and the group's entries verbatim. Paste the rest of the brief unchanged.
 
    Then check every return as [references/check-verdicts.md](references/check-verdicts.md) says. Completion: every entry has one verdict — `unresolved`, `addressed`, `refuted`, or `needs-decision` — with checked evidence, and every entry not `addressed` has a scope, `change` or `pre-existing`.
 

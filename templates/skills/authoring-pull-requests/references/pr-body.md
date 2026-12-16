@@ -26,7 +26,11 @@ Sections, in order:
 - **Summary** — what and why, in two or three plain sentences. Lead with the user-visible effect.
 - **Changes** — grouped by area, one line each.
 - **Verification** — exactly what was run and what it showed. Be honest: state a failing, skipped, or unrun check rather than omitting it. "Ran `cargo test -p stack-core`: 214 passed" beats "should work".
-- **Related** — `Closes #N` or `Refs #N` for the GitHub issues this serves; cross-repository refs in full `owner/repo#N` form, only for a public repository. For an issue in a private repository, or one whose visibility is unknown, write no closing line; in your report, outside GitHub, name the issue URL and **Development** in the issue's sidebar, where a person can link the pull request. No Linear refs. `Closes #N` links the pull request to the issue only when its base is the default branch. When the base is another open pull request's branch, in a stack into the default branch, keep the line: it links the pull request once it is retargeted to the default branch. For a long-lived base, such as `next`, or when the link is needed sooner, link it with the linking-github-issues skill after you open the pull request.
+- **Related** — list closing lines or references (`Refs #N`) for the GitHub issues this serves. Use full `owner/repo#N` references across repositories only after confirming the repository is public. Omit Linear references.
 - **Review notes** *(optional)* — where to look first, and anything deliberately deferred with the reason.
+
+{% include "includes/github-issue-closure.md" %}
+
+When visibility prevents a closing line, name the issue URL and **Development** in the issue's sidebar, where a person can link the pull request. Give these details in your report outside GitHub. For a long-lived base or a link needed before retargeting, use linking-github-issues after opening the pull request.
 
 The PR title follows the commit-subject convention.

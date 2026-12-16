@@ -31,6 +31,6 @@ Sections, in order:
 
 {% include "includes/github-issue-closure.md" %}
 
-When visibility prevents a closing line, name the issue URL and **Development** in the issue's sidebar, where a person can link the pull request. Give these details in your report outside GitHub. For a long-lived base or a link needed before retargeting, use linking-github-issues after opening the pull request.
+When visibility prevents a closing line, or for a long-lived base or a link needed before retargeting, follow [linking-github-issues](../../linking-github-issues/SKILL.md#pull-requests-that-close-issues) after opening the pull request.
 
 The PR title follows the commit-subject convention.

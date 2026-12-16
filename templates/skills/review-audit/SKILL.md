@@ -6,7 +6,7 @@ argument-hint: "<PR number or URL> [handoff file path]"
 
 # review-audit
 
-Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+{% include "includes/github-prerequisite.md" %}
 
 Turn a pull request's accumulated review feedback into an audited list of what is still open. A comment is a claim about the code when it was written; every finding earns a **verdict** against the PR's current head, backed by evidence, before it is called unresolved or resolvable.
 

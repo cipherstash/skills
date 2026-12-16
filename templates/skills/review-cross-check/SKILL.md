@@ -6,7 +6,7 @@ argument-hint: "<PR number or URL> [handoff file path]"
 
 # review-cross-check
 
-Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+{% include "includes/github-prerequisite.md" %}
 
 Reduce a fresh set of review findings to what the existing review has not said. Every finding earns a **verdict** against the PR's head before it is cross-checked, and every confirmed finding is matched against what reviewers already posted, so the results carry no false finding and no repeat.
 

@@ -1,6 +1,6 @@
 # Checking the verify returns
 
-Read this for step 4 of review-audit, once the verify agents return. The verdict a verify agent gives is a claim until someone reads the lines it cites.
+Read this for step 4 of review-audit, after verifying inline or receiving the delegates’ verdicts. Check the cited lines for your own verdicts and for delegate returns.
 
 ## Evidence
 
@@ -8,4 +8,6 @@ Read the head lines each `addressed` and `refuted` verdict cites: evidence that 
 
 ## Returns that go back
 
-An entry missing from a return, a verdict other than `needs-decision` without head file:line evidence, or a delegate that failed, goes back once; still missing, the entry is `needs-decision`.
+When verifying inline, recheck a missing or unsupported entry yourself once. Mark it `needs-decision` if the retry still lacks supporting evidence.
+
+For delegate returns, an entry missing from a return, a verdict other than `needs-decision` without head file:line evidence, or a delegate that failed, goes back once; still missing, the entry is `needs-decision`.

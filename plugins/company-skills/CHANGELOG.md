@@ -2,6 +2,43 @@
 
 release-please writes an entry here for each release. The entries for releases before it ran hold only the upgrade notes that used to be in the README.
 
+## [0.33.0](https://github.com/cipherstash/skills/compare/v0.32.0...v0.33.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **skills:** simplify ticket and review commands ([#456](https://github.com/cipherstash/skills/issues/456))
+
+### Features
+
+* **implement-tickets:** let a single-ticket session run adopt a worktree ([#425](https://github.com/cipherstash/skills/issues/425)) ([10a06ed](https://github.com/cipherstash/skills/commit/10a06ed6546df72493eb99ec53100e8b02c22315))
+* **implement-tickets:** review ticket PRs with review-pr in the session ([#437](https://github.com/cipherstash/skills/issues/437)) ([e7cb305](https://github.com/cipherstash/skills/commit/e7cb305b846f26938d7ecc7d369edbb95720f166))
+* **review-fix-loop:** reply on refuted threads and report refutations in the workflow ([#406](https://github.com/cipherstash/skills/issues/406)) ([aaca41a](https://github.com/cipherstash/skills/commit/aaca41a403e211c17d76d8d3c30e8bc90823c8d8))
+* **review-pr:** post one review safely and never twice ([#332](https://github.com/cipherstash/skills/issues/332)) ([ae9daae](https://github.com/cipherstash/skills/commit/ae9daaef83a12d41297c28f58aa3361f99086262))
+* **review-pr:** review a pull request directly, with report-only ([#330](https://github.com/cipherstash/skills/issues/330)) ([19023cd](https://github.com/cipherstash/skills/commit/19023cde544d2a1d43e64aa2f36dcc4f3fca9262))
+* **skills:** coordinate ticket builds and fix loops, verify stacks and guard GitHub pushes ([#449](https://github.com/cipherstash/skills/issues/449)) ([13a8d8e](https://github.com/cipherstash/skills/commit/13a8d8e631cbc66c3537b9a1cae55751ce6c2cf1))
+* **skills:** open session run logs before work begins ([#431](https://github.com/cipherstash/skills/issues/431)) ([06bd6b1](https://github.com/cipherstash/skills/commit/06bd6b130a9b8f5bd6cf1238ca87076d0363c604))
+* **skills:** simplify ticket and review commands ([#456](https://github.com/cipherstash/skills/issues/456)) ([e91e7e4](https://github.com/cipherstash/skills/commit/e91e7e49e90232391d34e9603b52a9f0fb775a6a))
+* **skills:** unify PR authoring and share git instructions ([#453](https://github.com/cipherstash/skills/issues/453)) ([e19e2ba](https://github.com/cipherstash/skills/commit/e19e2ba89cf779ba7eb0cf3aab6c5152089c35b1))
+* **using-github:** share one copy of the GitHub scripts ([#427](https://github.com/cipherstash/skills/issues/427)) ([8e4b9ee](https://github.com/cipherstash/skills/commit/8e4b9ee1f36a6ed0d0bf5239cbebc4d43f665f5d))
+
+
+### Bug Fixes
+
+* **filing-github-issues:** apply only the labels a request names ([#450](https://github.com/cipherstash/skills/issues/450)) ([9b9cdb0](https://github.com/cipherstash/skills/commit/9b9cdb0f10af5ccdce3a35f04b6ddd7c9ea8af1b))
+* **implement-tickets:** keep the session run log across resumes ([#433](https://github.com/cipherstash/skills/issues/433)) ([1e4b76d](https://github.com/cipherstash/skills/commit/1e4b76d2345c97c38a19a07ecbf784d55839c2ad))
+* **implement-tickets:** publish one complete run report after an interruption ([#451](https://github.com/cipherstash/skills/issues/451)) ([141bc96](https://github.com/cipherstash/skills/commit/141bc96a6e548546b99152750f2b2a4f02fb9708))
+* **review-fix-loop:** let CI run the checks in a session fix round ([#443](https://github.com/cipherstash/skills/issues/443)) ([30ef10d](https://github.com/cipherstash/skills/commit/30ef10d44a0f81a1e6b7be980b68928b8fb489da))
+* **review-fix-loop:** open the session log before the first audit ([#432](https://github.com/cipherstash/skills/issues/432)) ([ad52de2](https://github.com/cipherstash/skills/commit/ad52de2fc29e174698f7fd7a3e3ef2f4d65a03b4))
+* **review-fix-loop:** publish citations and structured outcomes ([#430](https://github.com/cipherstash/skills/issues/430)) ([5a4593f](https://github.com/cipherstash/skills/commit/5a4593ffb7f80a150bc40b16766a28f7a65d67d5))
+* **review-fix:** reuse a clean checkout at the PR head ([#455](https://github.com/cipherstash/skills/issues/455)) ([9cb25c5](https://github.com/cipherstash/skills/commit/9cb25c5415b7789df127e59fb173103cd91bee25))
+* **review-pr:** report a reply that never posted on a later run ([#438](https://github.com/cipherstash/skills/issues/438)) ([002f019](https://github.com/cipherstash/skills/commit/002f0199dd4caf1f74533218470fe25bfbc786be))
+* **rust:** allow routines to invoke deprecated aliases by name ([#407](https://github.com/cipherstash/skills/issues/407)) ([564e719](https://github.com/cipherstash/skills/commit/564e719ccfb9926e4241edd0d3fa187661657403)), closes [#408](https://github.com/cipherstash/skills/issues/408)
+* **skills:** fall back to gh when a GitHub MCP tool is missing ([#415](https://github.com/cipherstash/skills/issues/415)) ([cf16633](https://github.com/cipherstash/skills/commit/cf16633c93588f72c7f472cd52ed79f0fef65aa6))
+* **skills:** reach GitHub only through gh when opening pull requests and filing issues ([#426](https://github.com/cipherstash/skills/issues/426)) ([7cfce2c](https://github.com/cipherstash/skills/commit/7cfce2cec6fa80031bb68984b1a6f64336e1ee30))
+* **skills:** share GitHub rules across published skills ([#442](https://github.com/cipherstash/skills/issues/442)) ([f6fe001](https://github.com/cipherstash/skills/commit/f6fe0017cffc8f6021d34991c7e9762a6a4d9591))
+* **vanta-remediate:** use gh for every pull request step ([#414](https://github.com/cipherstash/skills/issues/414)) ([0119d17](https://github.com/cipherstash/skills/commit/0119d17a65fd782ed45be1e6d2a686f63f0120d9))
+
 ## [0.32.0](https://github.com/cipherstash/skills/compare/v0.31.0...v0.32.0) (2026-12-11)
 
 

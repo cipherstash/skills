@@ -47,7 +47,7 @@ class AgentLimitTest(unittest.TestCase):
         start = re.search(r"\bStart one delegate per group", self.verify)
         self.assertIsNotNone(start)
         # Both the limit and the cap it sets come before the first delegate starts.
-        for rule in ("agent limit", "never more than that many delegates active at once"):
+        for rule in ("agent limit", "never more than that many delegates active at once", "With no limit given, run at most three"):
             with self.subTest(rule=rule):
                 position = self.verify.find(rule)
                 self.assertNotEqual(position, -1)

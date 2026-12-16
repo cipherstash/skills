@@ -4,6 +4,8 @@ Read this in step 5, after [checks.md](checks.md), before running any context to
 
 ## Context tools
 
+Apply the [symlink checks](checks.md#symlinks) before selecting inputs for the commands below.
+
 Each tool runs from `.typescript-review-tools/` when the review fetched it, as below, or from the user's `PATH` when it is installed there at the pinned version. `<tools>` in a command below means `<worktree>/.typescript-review-tools/node_modules/.bin` for a fetched tool, or the directory on `PATH` that holds the pinned tool; never the repository's own `node_modules/.bin`. Record the version of each tool you run. Never run a tool through `npx`, `pnpm dlx`, `pnpm exec`, `npm exec`, or a `package.json` script: each of these can resolve a version or a script the change chose.
 
 | Tool | Command | Areas | What it can show |

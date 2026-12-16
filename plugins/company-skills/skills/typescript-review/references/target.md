@@ -8,6 +8,7 @@ Load the using-github skill for its rules. Its shared scripts are in `<skill dir
 
 ## Contents
 
+- [Safe source reads](#safe-source-reads)
 - [What to record](#what-to-record)
 - [Pull request](#pull-request)
 - [Branch](#branch)
@@ -17,11 +18,16 @@ Load the using-github skill for its rules. Its shared scripts are in `<skill dir
 - [No identifiable target](#no-identifiable-target)
 - [The temporary worktree](#the-temporary-worktree)
 
+## Safe source reads
+
+Apply these steps before reading or copying source, configuration, and referenced files.
+
+- For a committed path, use its repository-relative name and run `git ls-tree <commit> -- <path>`. Read ordinary file contents with `git cat-file -p <blob>` only for modes `100644` and `100755`. For mode `120000`, that command shows the recorded link text. Review the text without following the link. Skip other modes and missing entries.
+- For a snapshot, start at the real checkout root (`realpath "$(git rev-parse --show-toplevel)"`). Use tracked or non-ignored untracked repository-relative paths, reject absolute paths and any `..` component, and check each parent from the root with `test -L` before descending. Skip paths with a symlink parent. For a final symlink, inspect only `readlink "./<path>"`, even if the target is inside the checkout. Open only regular files after these checks.
+
+Apply the same boundary to files discovered by context tools. Skip any invocation whose reads cannot be confined to review inputs and continue reviewing the remaining files.
+
 ## What to record
-
-Before reading or copying a path from the checkout, resolve it against the checkout's real root, including symlinks in parent directories and link chains. Read its contents only if the resolved path is inside that root. Apply this to source, configuration and referenced files. For a committed symlink, inspect the link text in its Git blob. For an uncommitted link, read the link itself after checking its parent directory.
-
-Use the same boundary for context tools, including files a tool discovers through configuration or directory traversal. If its reads cannot be confined to the checkout's inputs, skip that invocation. Continue reviewing the remaining files and omit external contents from the report.
 
 - The target as the user gave it.
 - The repository: its local path, and the PR's URL for a pull request.

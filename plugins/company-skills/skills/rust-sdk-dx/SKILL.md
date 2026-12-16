@@ -3,6 +3,8 @@ name: rust-sdk-dx
 description: Deprecated alias for rust-practices. Use only when a person or routine explicitly requests rust-sdk-dx by name.
 ---
 
+<!-- Generated from templates/skills/rust-sdk-dx/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # rust-sdk-dx
 
 1. Read `../rust-practices/SKILL.md` from this alias's installed directory. Its `<skill dir>`, `scripts/`, `assets/`, `examples/` and `references/` paths resolve from `../rust-practices/`. This alias directory holds none of them.

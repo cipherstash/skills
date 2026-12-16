@@ -1,0 +1,2 @@
+1. Read `../rust-practices/SKILL.md` from this alias's installed directory. Its `<skill dir>`, `scripts/`, `assets/`, `examples/` and `references/` paths resolve from `../rust-practices/`. This alias directory holds none of them.
+2. If the invocation supplies no Rust task, end the run after that read. In the final response, name the missing input: the Rust change to make. Do not inspect the project, suggest work, or ask a question.

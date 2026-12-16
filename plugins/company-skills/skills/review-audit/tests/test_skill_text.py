@@ -132,7 +132,7 @@ class VerifyStepTest(unittest.TestCase):
         self.assertGreater(start, zero)
 
     def test_with_no_limit_every_delegate_starts_together(self):
-        self.assertRegex(self.verify, r"With no limit given, start every group's delegate together")
+        self.assertRegex(self.verify, r"With no limit given, run at most three delegates, and start every group's delegate together")
 
     def test_inline_verification_follows_the_brief(self):
         self.assertRegex(

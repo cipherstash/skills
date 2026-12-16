@@ -28,7 +28,7 @@ These rules apply to everything written on GitHub for a CipherStash repository: 
 
 ## Pull requests that close issues
 
-Read the pull request's current base. In its repository's clone, find the default branch with using-github's `checkout.py default-branch`. Without a clone, read `gh api repos/<owner>/<repo> --hostname <host> --jq .default_branch`.
+Read the current base of an open pull request. When drafting a new pull request, use the planned base for `--base`. In its repository's clone, find the default branch with using-github's `checkout.py default-branch`. Without a clone, read `gh api repos/<owner>/<repo> --hostname <host> --jq .default_branch`.
 
 For a pull request into the default branch, use `Closes #N` in its description for an issue it should close. For a stack that will retarget to the default branch, keep the closing line and report that the link takes effect once the base changes. A closing line has no effect while the base is a long-lived non-default branch such as `next`.
 
@@ -36,7 +36,7 @@ For a cross-repository issue, check the issue repository's visibility first. Wri
 
 1. When a cross-repository closing line cannot be written safely, name the issue URL and **Development** in the issue's sidebar, where a person can link the pull request. Give these details in your report. Also point to **Development** for an immediate link before retargeting or for a long-lived non-default base.
 2. To edit, read the current body and write the full edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`. A description that mentions another pull request's closing line should use “has a closing line for issue N”.
-3. Read the edited body back. To see whether GitHub has indexed a link on that pull request, search `gh api --method GET search/issues --hostname <host> -f 'q=repo:<owner>/<repo> is:pr linked:issue head:<branch>'`. The index can lag and does not identify the linked issue. Report the body and search results separately. Say the issue will close on merge only after checking the exact base and repository auto-close setting.
+3. Read the edited body back. To see whether GitHub has indexed a link on that pull request, search `gh api --method GET search/issues --hostname <host> -f 'q=repo:<owner>/<repo> is:pr linked:issue head:<branch>'`. The index can lag and does not identify the linked issue. Report the body and search results separately. For a pull request into the default branch, check the issue repository’s automatic closure setting under **Settings → General → Pull Requests**, or use the setting confirmed by a repository administrator. If enabled, report that the merge will close the issue. If disabled, report that the issue stays open on merge. If the setting is unknown, report that closure is unconfirmed.
 
 ## Issue links
 

@@ -8,6 +8,7 @@ Read this in step 5 before running commands. This file says which tools the revi
 - [What the review never runs](#what-the-review-never-runs)
 - [The execution surface](#the-execution-surface)
 - [The change's dependencies](#the-changes-dependencies)
+- [Symlinks](#symlinks)
 - [Scope](#scope)
 - [Network](#network)
 - [Commands the review never runs](#commands-the-review-never-runs)
@@ -54,7 +55,15 @@ Skip a context tool when the change's dependencies it needs are unavailable. The
 - `oxlint --type-aware`, which needs the same types as `tsc`.
 - The declaration comparison, as `tsc --noEmit` does.
 
+## Symlinks
+
+For Biome, oxlint, Semgrep and osv-scanner, pass explicit files. Check each selected path and its ancestors for links, along with configuration, rules, plugins and other files the invocation discovers, including unchanged inputs. Omit linked file arguments. Skip the invocation if any remaining input traverses a link or if you cannot establish which files the tool can read.
+
+For `tsc -p`, account for the project's include globs, imports, configuration and referenced projects. Skip the compiler if any reachable input traverses a link or if checking the transitive inputs would require inspecting unrelated paths. Apply the same check to each side of a declaration comparison before running either compiler. Continue reviewing ordinary source files by reading them.
+
 ## Scope
+
+Follow [Safe source reads](target.md#safe-source-reads) when selecting paths.
 
 Run the context tools over the changed files and their packages, as `target.md` lists them, that still exist at the head. Pass linters the changed files by path, never `.`, so that a linter reads only files the change touched and never walks into `.typescript-review-tools/`. Record the scope in the report.
 

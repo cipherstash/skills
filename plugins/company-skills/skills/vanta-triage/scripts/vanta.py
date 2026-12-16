@@ -2,7 +2,7 @@
 """Fetch open Vanta vulnerabilities, group them into issues, and reconcile with Linear.
 
 Usage:
-  vanta.py fetch [--out FILE] [--config FILE]
+  vanta.py fetch [--out FILE] [--config FILE] [--with-observation]
   vanta.py plan --findings FILE --issues FILE [FILE ...] [--config FILE] [--today YYYY-MM-DD]
                 [--rescan-days N] [--reopen-days N]
 
@@ -157,6 +157,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 
 API = "https://api.vanta.com"
@@ -359,7 +360,8 @@ def cmd_fetch(args) -> int:
     vulns = get_all("/v1/vulnerabilities", bearer)
     assets = {a["id"]: a for a in get_all("/v1/vulnerable-assets", bearer)}
     findings = [normalise(v, assets, config) for v in vulns if not v.get("deactivateMetadata")]
-    text = json.dumps(findings, indent=2)
+    output = {"observation_id": uuid.uuid4().hex, "findings": findings} if args.with_observation else findings
+    text = json.dumps(output, indent=2)
     if args.out:
         Path(args.out).write_text(text + "\n")
         print(f"{len(findings)} findings written to {args.out}", file=sys.stderr)
@@ -903,7 +905,16 @@ def retitle(g: dict, issue: dict) -> tuple[str, str | None]:
 def cmd_plan(args) -> int:
     try:
         snapshot = Path(args.findings).read_bytes()
-        findings = json.loads(snapshot)
+        data = json.loads(snapshot)
+        observation_id = None
+        if isinstance(data, list):
+            findings = data
+        elif (isinstance(data, dict) and isinstance(data.get("findings"), list)
+              and isinstance(data.get("observation_id"), str) and data["observation_id"].strip()):
+            observation_id = data["observation_id"]
+            findings = data["findings"]
+        else:
+            raise ValueError(f"{args.findings}: expected a findings export or a legacy findings array")
         coverage = json.loads(Path(args.scan_coverage).read_text()) if args.scan_coverage else None
         listed, fetched = [], []
         for path in args.issues:
@@ -933,7 +944,7 @@ def cmd_plan(args) -> int:
 
     today = dt.date.fromisoformat(args.today) if args.today else dt.date.today()
     covered_images = set()
-    if (isinstance(coverage, dict) and coverage.get("date") == today.isoformat()
+    if (observation_id and isinstance(coverage, dict) and coverage.get("date") == today.isoformat()
             and coverage.get("findings_sha256") == hashlib.sha256(snapshot).hexdigest()):
         images = coverage.get("images")
         if isinstance(images, list) and all(isinstance(image, str) and image for image in images):
@@ -1111,7 +1122,7 @@ def cmd_plan(args) -> int:
         key = issue["key"] or ""
         if key.startswith("container:") or TITLE_RES[2][1].match(issue["title"]):
             verified_images = issue["block_images"]
-            affected = sorted(verified_images or issue["where"])
+            affected = sorted(verified_images or [])
             missing = sorted(set(affected) - covered_images) if verified_images else affected
             if not verified_images or missing:
                 reason = ("missing current scan evidence for " + ", ".join(missing)
@@ -1119,6 +1130,8 @@ def cmd_plan(args) -> int:
                 actions.append({"action": "scan-review", "issue": issue["id"], "title": issue["title"],
                                 "state": issue["state"], "images": affected, "images_missing_coverage": missing,
                                 "reason": reason})
+                if not issue["described"]:
+                    actions[-1]["fetch_description"] = True
                 continue
         stale.append(issue)
     # A partial Vanta response looks exactly like everything being fixed, so a mass resolve is withheld.
@@ -1142,6 +1155,7 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fetch")
     f.add_argument("--out")
+    f.add_argument("--with-observation", action="store_true", help="include a unique observation ID with the findings")
     f.add_argument("--config")
     p = sub.add_parser("plan")
     p.add_argument("--findings", required=True)

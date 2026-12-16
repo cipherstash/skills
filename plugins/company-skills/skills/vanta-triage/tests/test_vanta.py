@@ -420,11 +420,13 @@ class FourthReview(unittest.TestCase):
         self.assertTrue(a.get("fetch_description"))
 
 
-def run_plan_files(findings, files, config=None, scanned_images=None, scan_date="2026-10-13"):
+def run_plan_files(findings, files, config=None, scanned_images=None, scan_date="2026-10-13",
+                   coverage_snapshot=None):
     """Plan over several --issues files, as SKILL.md step 3 passes <scratch>/issues/*; files is {name: JSON}."""
     with tempfile.TemporaryDirectory() as d:
         fp, cp = Path(d, "f.json"), Path(d, "c.json")
-        fp.write_text(json.dumps(findings))
+        snapshot = json.dumps(findings)
+        fp.write_text(snapshot)
         cp.write_text(json.dumps(config or {}))
         paths = []
         for name, data in sorted(files.items()):
@@ -436,7 +438,7 @@ def run_plan_files(findings, files, config=None, scanned_images=None, scan_date=
             if scanned_images is not None:
                 coverage = Path(d, "coverage.json")
                 coverage.write_text(json.dumps({"date": scan_date, "images": scanned_images,
-                                                "findings_sha256": vanta.hashlib.sha256(fp.read_bytes()).hexdigest()}))
+                                                "findings_sha256": vanta.hashlib.sha256((coverage_snapshot or snapshot).encode()).hexdigest()}))
                 args.extend(["--scan-coverage", str(coverage)])
             code = vanta.main(args)
         assert code == 0
@@ -849,16 +851,57 @@ class RefreshRule(unittest.TestCase):
             (["cts", "zerokms"], "2026-10-13", "resolve", None),
         ):
             with self.subTest(scanned=scanned, date=date):
-                plan = run_plan_files([finding()], {"CIP-1.json": issue}, self.CONFIG, scanned, date)
+                plan = run_plan_files({"observation_id": "current", "findings": [finding()]},
+                                      {"CIP-1.json": issue}, self.CONFIG, scanned, date)
                 [action] = [a for a in plan["actions"] if a.get("issue") == "CIP-1"]
                 self.assertEqual(action["action"], want)
                 self.assertEqual(action.get("images_missing_coverage"), missing)
                 if missing:
                     self.assertEqual(action["images"], ["cts", "zerokms"])
 
+    def test_coverage_cannot_be_replayed_on_later_fetch_or_used_with_legacy_array(self):
+        with tempfile.TemporaryDirectory() as d:
+            config = Path(d, "config.json")
+            config.write_text("{}")
+            exports = []
+            for name in ("complete", "partial", "legacy"):
+                path = Path(d, name)
+                with unittest.mock.patch.object(vanta, "token", return_value="token"), \
+                        unittest.mock.patch.object(vanta, "get_all", side_effect=[[vuln()], ASSETS.values()]), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    args = ["fetch", "--out", str(path), "--config", str(config)]
+                    if name != "legacy":
+                        args.append("--with-observation")
+                    self.assertEqual(vanta.main(args), 0)
+                exports.append(json.loads(path.read_text()))
+        complete, partial, legacy = exports
+        self.assertEqual(complete["findings"], partial["findings"])
+        self.assertEqual(complete["findings"], legacy)
+        self.assertNotEqual(complete["observation_id"], partial["observation_id"])
+        issue = self.tracked([self.f("1", "a-img")])
+        files = {"CIP-1.json": issue}
+        for snapshot, attested in ((partial, complete), (legacy, legacy)):
+            with self.subTest(snapshot=snapshot):
+                plan = run_plan_files(snapshot, files, self.CONFIG, ["cts"], coverage_snapshot=json.dumps(attested))
+                [action] = [a for a in plan["actions"] if a.get("issue") == "CIP-1"]
+                self.assertEqual(action["action"], "scan-review")
+
+    def test_keyed_issue_recovers_description_and_never_reports_repo_as_image(self):
+        issue = self.tracked([self.f("1", "a-img")])
+        key_only = {**issue, "description": "Vanta key: `container:acme/suite:openssl`"}
+        [action] = run_plan([], [key_only])["actions"]
+        self.assertEqual((action["action"], action["images"]), ("scan-review", []))
+        self.assertTrue(action["fetch_description"])
+        [action] = run_plan_files([], {"page.json": [key_only], "CIP-1.json": issue})["actions"]
+        self.assertEqual((action["action"], action["images"]), ("scan-review", ["cts"]))
+        [action] = run_plan_files([], {"page.json": [key_only], "CIP-1.json": key_only})["actions"]
+        self.assertEqual((action["action"], action["images"]), ("scan-review", []))
+        self.assertFalse(action.get("fetch_description"))
+
     def test_zero_findings_still_trips_guard_with_confirmed_coverage(self):
         issue = self.tracked([self.f("1", "a-img"), self.f("2", "a-zk")])
-        plan = run_plan_files([], {"CIP-1.json": issue}, self.CONFIG, ["cts", "zerokms"])
+        plan = run_plan_files({"observation_id": "current", "findings": []},
+                              {"CIP-1.json": issue}, self.CONFIG, ["cts", "zerokms"])
         self.assertIn("zero findings", plan["guard"])
         self.assertEqual([a["action"] for a in plan["actions"]], ["guard"])
         plan = self.plan([], issue)

@@ -12,7 +12,7 @@ Use this skill for the calling skill’s GitHub operations. A direct request mus
 
 ## Reach GitHub
 
-Use authenticated `gh api` over REST with `--hostname <host>` after the endpoint. Run each write as one plain command with the literal target repository and host. On access refusal or a denied action, stop and report it. Retry a temporary read failure once (the shared scripts already do). After a temporary write failure, read back the result before retrying.
+Use authenticated `gh api` over REST with `--hostname <host>` after the endpoint. Run each write as one plain command for the resolved repository. Preserve the documented endpoint spelling, including literal `{owner}/{repo}` where permission rules require it, and pass the resolved hostname literally. On access refusal or a denied action, stop and report it. Retry a temporary read failure once (the shared scripts already do). After a temporary write failure, read back the result before retrying.
 
 - Use no GitHub MCP server. Only the shared review-thread scripts handle thread resolution through other endpoints.
 - A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.

@@ -32,7 +32,7 @@ The outcome is the report. This skill only reads: it never resolves a thread, re
 
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 
-4. **Verify.** Group the entries as the Group section of [references/collate.md](references/collate.md#group) says. With no agent limit, dispatch all groups in parallel.
+4. **Verify.** Group the entries as the Group section of [references/collate.md](references/collate.md#group) says. With no agent limit, dispatch all groups in parallel. Use [references/verify-brief.md](references/verify-brief.md) for each verification.
 
 {% set extra_fields = "the merge base, " %}
 {% include "includes/review-verification.md" %}

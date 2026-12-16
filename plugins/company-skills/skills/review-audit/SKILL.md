@@ -30,9 +30,9 @@ A full PR URL selects its host and repository. For a named repository and PR num
 
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 
-4. **Verify.** Group the entries as the Group section of [references/collate.md](references/collate.md#group) says. With no agent limit, dispatch all groups in parallel.
+4. **Verify.** Group the entries as the Group section of [references/collate.md](references/collate.md#group) says. With no agent limit, dispatch all groups in parallel. Use [references/verify-brief.md](references/verify-brief.md) for each verification.
 
-   Dispatch one delegate per group as a slot becomes free, respecting the caller's agent limit. In Claude Code use a `general-purpose` agent. With a limit of 0 or without subagents, verify each group yourself in turn under the same brief. For each group, fill the assignment in [references/verify-brief.md](references/verify-brief.md) with the PR URL, the head commit, the merge base, the tree path, and the group's entries verbatim. Paste the rest of the brief unchanged.
+   When the caller specifies an agent limit, have never more than that many delegates active at once. Dispatch one delegate per group as a slot becomes free. In Claude Code use a `general-purpose` agent. With a limit of 0 or without subagents, verify each group yourself in turn under the same brief. For each group, fill the assignment in the brief with the PR URL, the head commit, the merge base, the tree path, and the group's entries verbatim. Paste the rest of the brief unchanged.
 
    Then check every return as [references/check-verdicts.md](references/check-verdicts.md) says. Completion: every entry has one verdict — `unresolved`, `addressed`, `refuted`, or `needs-decision` — with checked evidence, and every entry not `addressed` has a scope, `change` or `pre-existing`.
 

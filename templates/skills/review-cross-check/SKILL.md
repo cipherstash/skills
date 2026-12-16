@@ -46,7 +46,7 @@ This skill writes nothing to the PR; posting is review-post's job.
 
 4. **Existing feedback.** Build a second ledger from the JSON: every review thread — resolved ones included, marked resolved — every review body, and every conversation comment, the user's own earlier comments included. Split an item carrying several findings — a bot body listing nitpicks — into one entry each; skip items carrying none — approvals, praise, summaries, bot status. Each entry: an id (E1, E2, …), source URL, author, path:line — `originalLine` once a thread is outdated, with its `diffHunk` — the claim, its fix if one is suggested, the replies that bear on it, resolved or not. The viewer's unsubmitted review is excluded by the script. Existing entries are not verified here; auditing them is review-audit's job. Completion: every item is an entry source or skipped as carrying no finding.
 
-5. **Verify.** With no agent limit, run at most three delegates. Group new entries by the files they cite, pooling the smallest groups until there are at most three. An entry citing several files goes by its first, and entries citing no file join the smallest group.
+5. **Verify.** With no agent limit, run at most three delegates. Group new entries by the files they cite, pooling the smallest groups until there are at most three. An entry citing several files goes by its first, and entries citing no file join the smallest group. Use [references/verify-brief.md](references/verify-brief.md) for each verification.
 
 {% set extra_fields = "" %}
 {% include "includes/review-verification.md" %}

@@ -403,10 +403,15 @@ class SharedGitHubWordingTests(unittest.TestCase):
     """Filing, linking and pull request authoring take the GitHub wording rules from one include."""
 
     def test_the_include_covers_each_visibility_outcome(self):
-        text = (REPO / WORDING).read_text("utf-8")
-        for outcome in ("`false`", "`true`", "404", "`owner/repo#N`", "`Closes owner/repo#N`", "report"):
+        lines = (REPO / WORDING).read_text("utf-8").splitlines()
+        for outcome in (
+            "  - `false`: the repository is public. Name it, and use `owner/repo#N` for its issues and pull requests.",
+            "  - `true`: the repository is private. Leave its name out.",
+            "  - A 404 or any other error: you cannot check, so the visibility is unknown. Leave the name out.",
+            "  When a name is left out, go on with the rest of the text. In your report, outside GitHub, name each reference or link you did not write and why.",
+        ):
             with self.subTest(outcome=outcome):
-                self.assertIn(outcome, text)
+                self.assertIn(outcome, lines)
 
     def test_each_skill_renders_the_rules_once_and_states_no_copy_of_its_own(self):
         rule = "**Never** name a private repository anywhere on GitHub"
@@ -425,6 +430,16 @@ class SharedGitHubWordingTests(unittest.TestCase):
     def test_a_cross_repository_closing_line_needs_a_public_repository(self):
         guide = (REPO / "plugins/company-skills/skills/linking-github-issues/SKILL.md").read_text("utf-8")
         self.assertIn("Write `Closes owner/repo#N` only when that repository is public", guide)
+
+    def test_a_closing_line_left_out_reports_the_issue_and_development(self):
+        route = "name the issue URL and **Development** in the issue's sidebar, where a person can link the pull request"
+        for path in (
+            "plugins/company-skills/skills/linking-github-issues/SKILL.md",
+            "plugins/company-skills/skills/linking-github-issues/tests/prompts.md",
+            "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(route, (REPO / path).read_text("utf-8"))
 
 
 class TargetResolutionTests(unittest.TestCase):

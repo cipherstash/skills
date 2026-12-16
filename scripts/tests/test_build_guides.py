@@ -445,7 +445,6 @@ class SharedGitHubWordingTests(unittest.TestCase):
         self.assertIn("(../../linking-github-issues/SKILL.md#pull-requests-that-close-issues)", body)
         self.assertNotIn("**Development**", body)
 
-
     def test_a_filing_back_link_names_a_repository_only_when_it_is_public(self):
         guide = (REPO / "plugins/company-skills/skills/filing-github-issues/SKILL.md").read_text("utf-8")
         cases = (REPO / "plugins/company-skills/skills/filing-github-issues/tests/prompts.md").read_text("utf-8")
@@ -459,6 +458,9 @@ class SharedGitHubWordingTests(unittest.TestCase):
                 self.assertIn(text, guide)
         self.assertNotIn("post a short comment that names the new issue (`owner/repo#N`)", guide)
         self.assertIn("posts no back-link on a related issue in a public repository", cases)
+        self.assertNotIn("so links work from both sides", guide)
+        self.assertNotIn("a back-link comment is posted on each related issue,", cases)
+
 
 class TargetResolutionTests(unittest.TestCase):
     def test_issue_and_review_entry_points_render_their_repository_rule(self):

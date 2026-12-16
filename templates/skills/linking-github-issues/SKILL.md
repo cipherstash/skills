@@ -13,10 +13,14 @@ Use the host and repository from each issue or PR URL independently. For a bare 
 
 Report a missing repository or link type and stop. Name each requested link, whether it was made, and the result of its read-back. When the link needs a person, name the issue or pull request URL and the relevant control.
 
+## GitHub wording
+
+{% include "includes/github-wording.md" %}
+
 ## Pull requests that close issues
 
 1. Read the pull request and record its base. In its repository's clone, find the default branch with using-github's `checkout.py default-branch`. Without a clone read `gh api repos/<owner>/<repo> --hostname <host> --jq .default_branch`.
-2. When the pull request targets the default branch, add or keep `Closes #N` in its description. Use `Closes owner/repo#N` for a different repository. To edit, read the current body and write the full edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`.
+2. When the pull request targets the default branch, add or keep `Closes #N` in its description. For an issue in a different repository, check that repository's visibility first, as [GitHub wording](#github-wording) says. Write `Closes owner/repo#N` only when that repository is public. When it is private or its visibility is unknown, write no closing line, and report that the link could not be written safely and why. To edit, read the current body and write the full edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`.
 3. For a stacked pull request that will retarget to the default branch, keep the closing line and report when it takes effect. For an immediate link before retargeting, or a pull request into a long-lived non-default branch, point to **Development** in the issue's sidebar. A description that mentions another pull request's closing line should use “has a closing line for issue N”.
 4. Read the edited body back. To see whether GitHub has indexed a link on that pull request, search `gh api --method GET search/issues --hostname <host> -f 'q=repo:<owner>/<repo> is:pr linked:issue head:<branch>'`. The index can lag and does not identify the linked issue. Report the body and search results separately. Say the issue will close on merge only after checking the exact base and repository auto-close setting.
 

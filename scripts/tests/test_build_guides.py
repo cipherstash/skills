@@ -384,6 +384,7 @@ class SharedGitInstructionsTest(unittest.TestCase):
             "git-push": [author, workers, github, vanta],
             "git-lease": [author, stack, "authoring-pull-requests/references/rest.md", workers, github],
             "github-write": ["authoring-pull-requests/references/pr-body.md", "filing-github-issues/SKILL.md"],
+            "github-wording": [author, "filing-github-issues/SKILL.md", "linking-github-issues/SKILL.md"],
             "review-target-pr-and-branch": language_targets,
             "review-target-worktree": language_targets,
         }
@@ -392,6 +393,38 @@ class SharedGitInstructionsTest(unittest.TestCase):
                 with self.subTest(include=include, path=path):
                     template = (REPO / "templates/skills" / path).read_text()
                     self.assertIn('{% include "includes/' + include + '.md" %}', template.splitlines())
+
+
+WORDING = "templates/includes/github-wording.md"
+SKILLS_WITH_WORDING = ("authoring-pull-requests", "filing-github-issues", "linking-github-issues")
+
+
+class SharedGitHubWordingTests(unittest.TestCase):
+    """Filing, linking and pull request authoring take the GitHub wording rules from one include."""
+
+    def test_the_include_covers_each_visibility_outcome(self):
+        text = (REPO / WORDING).read_text("utf-8")
+        for outcome in ("`false`", "`true`", "404", "`owner/repo#N`", "`Closes owner/repo#N`", "report"):
+            with self.subTest(outcome=outcome):
+                self.assertIn(outcome, text)
+
+    def test_each_skill_renders_the_rules_once_and_states_no_copy_of_its_own(self):
+        rule = "**Never** name a private repository anywhere on GitHub"
+        for skill in SKILLS_WITH_WORDING:
+            with self.subTest(skill=skill):
+                guide = (REPO / f"plugins/company-skills/skills/{skill}/SKILL.md").read_text("utf-8")
+                self.assertEqual(guide.count(rule), 1)
+                self.assertIn("## GitHub wording", guide)
+                self.assertNotIn("Wording rules in the filing-github-issues skill", guide)
+
+    def test_pull_request_body_guidance_points_at_the_shared_rules(self):
+        body = (REPO / "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md").read_text("utf-8")
+        self.assertIn("(../SKILL.md#github-wording)", body)
+        self.assertNotIn("filing-github-issues", body)
+
+    def test_a_cross_repository_closing_line_needs_a_public_repository(self):
+        guide = (REPO / "plugins/company-skills/skills/linking-github-issues/SKILL.md").read_text("utf-8")
+        self.assertIn("Write `Closes owner/repo#N` only when that repository is public", guide)
 
 
 class TargetResolutionTests(unittest.TestCase):

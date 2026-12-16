@@ -49,7 +49,7 @@ To check whether a write landed after a temporary failure, read the newest issue
 
 3. **Pick the right repo.** Skip this step when the request names a repository. Otherwise, a problem caused upstream gets its issue upstream. The consumer repo gets its own consumer-impact issue only when it needs its own mitigation. Cross-reference with the full `owner/repo#N` form so links work from both sides. Example: a bug in the SQL that `cipherstash/encrypt-query-language` ships is filed there; a `cipherstash/stack` issue is added only if stack must work around it.
 
-4. **Draft** the title and body following [Structure](#structure) and [Wording](#wording). Apply only the labels that the request names, and confirm that each one exists. If the request is only for a draft, such as "draft an issue about X", stop here and file nothing. Say that nothing was filed, and report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
+4. **Draft** the title and body following [Structure](#structure), [Wording](#wording) and [GitHub wording](#github-wording). Apply only the labels that the request names, and confirm that each one exists. If the request is only for a draft, such as "draft an issue about X", stop here and file nothing. Say that nothing was filed, and report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
 
 5. **File.** File the issue with its title, body, and labels. Report the new issue's URL.
 
@@ -71,17 +71,25 @@ Optional sections, only when they earn their place:
 
 ## Wording
 
-These rules apply to anything an agent writes on GitHub for a CipherStash repo: issues, pull requests, and comments. Other skills link here instead of restating them.
-
 Plain, always. Assume the reader joined yesterday:
 
 - Short sentences. Plain verbs. No internal shorthand or codenames.
 - Expand every acronym at first use, even "obvious" ones (EQL, ZeroKMS, FFI).
 - Say what breaks in the user's world, not just in the code's world.
 - Titles are symptom-first and name the command or package. For example, `` `stash eql upgrade` silently deletes search indexes — save and restore them `` beats "Improve EQL upgrade robustness".
-- Write `#N` **only** for a real GitHub issue or PR. GitHub autolinks every `#N`, so "step #2 of the plan" links to issue 2. Write "step 2" or "item 3" instead. Use `owner/repo#N` for anything in another repo.
-- **Never** reference internal Linear issues (`CIP-…` numbers) anywhere on GitHub: issues, PRs, comments, or commit messages. Linear is private and some repos are public. GitHub references are fine.
-- **Never** name a private repository anywhere on GitHub: issues, PRs, comments, or commit messages, `owner/repo#N` references included. The name alone can reveal unreleased work. Check a repository's visibility before naming it (`gh api repos/<owner>/<repo> --hostname <host> --jq .private`). A 404 means that you cannot check. When you cannot check, leave the name out and go on.
+
+## GitHub wording
+
+These rules apply to everything written on GitHub for a CipherStash repository: issues, pull requests, comments, commit messages, and closing and reference lines.
+
+- Write `#N` **only** for a real GitHub issue or pull request. GitHub autolinks every `#N`, so "step #2 of the plan" links to issue 2. Write "step 2" or "item 3" instead.
+- **Never** reference internal Linear issues (`CIP-…` numbers) anywhere on GitHub. Linear is private and some repositories are public. GitHub references are fine.
+- **Never** name a private repository anywhere on GitHub, including in an `owner/repo#N` reference or a `Closes owner/repo#N` line. The name alone can reveal unreleased work. A reference within the same repository, such as `#N`, names no other repository and needs no check. Before naming any other repository, check its visibility with `gh api repos/<owner>/<repo> --hostname <host> --jq .private`:
+  - `false`: the repository is public. Name it, and use `owner/repo#N` for its issues and pull requests.
+  - `true`: the repository is private. Leave its name out.
+  - A 404 or any other error: you cannot check, so the visibility is unknown. Leave the name out.
+
+  When a name is left out, go on with the rest of the text. In your report, outside GitHub, name each reference or link you did not write and why.
 
 ## Report
 

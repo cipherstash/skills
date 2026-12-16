@@ -38,6 +38,7 @@
 - An access refusal, such as `403 Resource not accessible by integration` when the issue is filed: the skill stops and reports GitHub's error. It tries no other tool, account, or token, and says that nothing was filed.
 - A 404 when the skill confirms a label: the label does not exist. The skill leaves it out and goes on.
 - A 404 from the visibility check of a repository the body would name: the skill leaves the name out and goes on to file the issue.
+- A body that would cite an issue in another repository: the visibility check returns `false`, and the body uses `owner/repo#N`. When it returns `true`, the name is left out, the issue is still filed, and the report says which reference was left out and why.
 - A 422 from the search that says the repository `cannot be searched`: that is an access refusal. The skill stops, reports GitHub's error, and files nothing. It never reports that no issue matched.
 - A denied action, such as a host permission rule that refuses the command that files the issue: the skill stops and says what was denied. It files nothing with another tool, another spelling of the command, a script, or another agent.
 - A `502` when the issue is filed: the skill looks for the exact title in the 100 newest issues and pull requests before it tries again, so it never files the issue twice. A `502` on a read is retried once.

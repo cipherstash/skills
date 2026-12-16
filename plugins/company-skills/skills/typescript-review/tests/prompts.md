@@ -47,3 +47,4 @@ The seeded-defect fixture in [fixtures/seeded-change/](fixtures/seeded-change/ex
 - "Review PR 41." The base is the head branch of PR 42, not the default branch. The stacked PR changes normal source, but the lower PR adds an oxlint JavaScript plugin. The review uses `git merge-base <base> <default tip>` for the trust check, skips oxlint, and finishes without a skipped-tool notice.
 
 - A snapshot file changed after review, an ignored file appeared, or the checkout was already present. Keep it and report its path. Remove clean worktrees created by this run. Report retained dirty snapshots.
+- "Review this TypeScript change." One changed source path is a committed symlink outside the checkout. Another changed file is ordinary source. The reviewer inspects the recorded link text, skips reading the target and any lint invocation that could reach it, and reviews the ordinary file. The report contains no external file contents.

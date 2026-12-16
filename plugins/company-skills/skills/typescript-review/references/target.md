@@ -19,6 +19,10 @@ Load the using-github skill for its rules. Its shared scripts are in `<skill dir
 
 ## What to record
 
+Before reading or copying a path from the checkout, resolve it against the checkout's real root, including symlinks in parent directories and link chains. Read its contents only if the resolved path is inside that root. Apply this to source, configuration and referenced files. For a committed symlink, inspect the link text in its Git blob. For an uncommitted link, read the link itself after checking its parent directory.
+
+Use the same boundary for context tools, including files a tool discovers through configuration or directory traversal. If its reads cannot be confined to the checkout's inputs, skip that invocation. Continue reviewing the remaining files and omit external contents from the report.
+
 - The target as the user gave it.
 - The repository: its local path, and the PR's URL for a pull request.
 - The reviewed state: the full base and head commit SHAs, or, for uncommitted changes, the commit they sit on and the words "plus uncommitted changes". A snapshot is not a commit, so `review-post` cannot post a review of it until it is committed.

@@ -442,6 +442,20 @@ class SharedGitHubWordingTests(unittest.TestCase):
                 self.assertIn(route, (REPO / path).read_text("utf-8"))
 
 
+    def test_a_filing_back_link_names_a_repository_only_when_it_is_public(self):
+        guide = (REPO / "plugins/company-skills/skills/filing-github-issues/SKILL.md").read_text("utf-8")
+        cases = (REPO / "plugins/company-skills/skills/filing-github-issues/tests/prompts.md").read_text("utf-8")
+        for text in (
+            "Cross-reference another repository with the full `owner/repo#N` form only when that repository is public",
+            "On a related issue in the same repository, name the new issue as `#N`.",
+            "On a related issue in another repository, name it as `owner/repo#N` only when the new issue's repository is public.",
+            "When it is private, or its visibility is unknown, post no back-link there, and name that related issue and why in the report.",
+        ):
+            with self.subTest(text=text):
+                self.assertIn(text, guide)
+        self.assertNotIn("post a short comment that names the new issue (`owner/repo#N`)", guide)
+        self.assertIn("posts no back-link on a related issue in a public repository", cases)
+
 class TargetResolutionTests(unittest.TestCase):
     def test_issue_and_review_entry_points_render_their_repository_rule(self):
         for skill in ("filing-github-issues", "linking-github-issues", "authoring-pull-requests",

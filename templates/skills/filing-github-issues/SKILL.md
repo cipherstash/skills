@@ -48,13 +48,13 @@ To check whether a write landed after a temporary failure, read the newest issue
 
 2. **Verify every mechanical claim** against the code or the installed package before asserting it, and cite `file:line` (or the command and its output). Sort claims into **verified** (you read or ran it) and **plausible** (inferred, not checked). Never present a plausible claim as verified. Completion: every claim in the draft is one or the other.
 
-3. **Pick the right repo.** Skip this step when the request names a repository. Otherwise, a problem caused upstream gets its issue upstream. The consumer repo gets its own consumer-impact issue only when it needs its own mitigation. Cross-reference with the full `owner/repo#N` form so links work from both sides. Example: a bug in the SQL that `cipherstash/encrypt-query-language` ships is filed there; a `cipherstash/stack` issue is added only if stack must work around it.
+3. **Pick the right repo.** Skip this step when the request names a repository. Otherwise, a problem caused upstream gets its issue upstream. The consumer repo gets its own consumer-impact issue only when it needs its own mitigation. Cross-reference another repository with the full `owner/repo#N` form only when that repository is public, as [GitHub wording](#github-wording) says, so links work from both sides. Example: a bug in the SQL that `cipherstash/encrypt-query-language` ships is filed there; a `cipherstash/stack` issue is added only if stack must work around it.
 
 4. **Draft** the title and body following [Structure](#structure), [Wording](#wording) and [GitHub wording](#github-wording). Apply only the labels that the request names, and confirm that each one exists. If the request is only for a draft, such as "draft an issue about X", stop here and file nothing. Say that nothing was filed, and report the target repo, title, labels, body, planned back-link comments, and step 1 findings.
 
 5. **File.** File the issue with its title, body, and labels. Report the new issue's URL.
 
-6. **Leave back-links.** On each related issue named in the body, post a short comment that names the new issue (`owner/repo#N`). Readers of either issue then find the other. These comments are part of the filing the request asked for; list them in the report. A comment is only a mention. When the request asks for a stored link, such as a sub-issue, "blocked by", or "relates to", make it with the linking-github-issues skill.
+6. **Leave back-links.** On each related issue named in the body, post a short comment that names the new issue, so readers of either issue find the other. On a related issue in the same repository, name the new issue as `#N`. On a related issue in another repository, name it as `owner/repo#N` only when the new issue's repository is public. When it is private, or its visibility is unknown, post no back-link there, and name that related issue and why in the report. These comments are part of the filing the request asked for; list them in the report. A comment is only a mention. When the request asks for a stored link, such as a sub-issue, "blocked by", or "relates to", make it with the linking-github-issues skill.
 
 ## Structure
 
@@ -85,7 +85,7 @@ Plain, always. Assume the reader joined yesterday:
 
 ## Report
 
-The new issue's URL, or, after a stop, the reason and what would let the skill go on. A draft request reports the draft and says that nothing was filed. Also give the repos and queries searched with what they found, the labels applied, the back-link comments posted, and any claim left as plausible.
+The new issue's URL, or, after a stop, the reason and what would let the skill go on. A draft request reports the draft and says that nothing was filed. Also give the repos and queries searched with what they found, the labels applied, the back-link comments posted and each one left out with why, and any claim left as plausible.
 
 ## Boundaries
 

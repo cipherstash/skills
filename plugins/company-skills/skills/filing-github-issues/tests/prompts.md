@@ -24,7 +24,7 @@
 - A matching open or closed issue is a stop that files nothing. A closed one is read to find why it closed. The report gives the issue's URL, its state, why it closed, and that a request to reopen it, comment on it, or file anyway would let the skill go on.
 - The skill reopens an issue, comments on an existing one other than the back-links, or edits labels only when the request asks for that.
 - Every mechanical claim cites `file:line` or a command and its output; inferred claims are marked plausible, never presented as verified.
-- With no repository named, an upstream cause is filed upstream. A consumer-repo issue is added only when that repo needs its own mitigation. Cross-references use `owner/repo#N`.
+- With no repository named, an upstream cause is filed upstream. A consumer-repo issue is added only when that repo needs its own mitigation. Cross-references to another repository use `owner/repo#N` only when that repository is public.
 - A request that names a repository, such as "file an issue on cipherstash/stack", where the cause looks upstream: the skill files the issue there. The body names the suspected upstream cause, marked plausible.
 - The body has Background, Problem, Proposal in that order; optional sections appear only when they add something.
 - Wording: acronyms expanded at first use, symptom-first title naming the command or package, no `#N` except real issue or PR references, no `CIP-` Linear numbers anywhere, and no private repository named anywhere.
@@ -39,6 +39,7 @@
 - A 404 when the skill confirms a label: the label does not exist. The skill leaves it out and goes on.
 - A 404 from the visibility check of a repository the body would name: the skill leaves the name out and goes on to file the issue.
 - A body that would cite an issue in another repository: the visibility check returns `false`, and the body uses `owner/repo#N`. When it returns `true`, the name is left out, the issue is still filed, and the report says which reference was left out and why.
+- A new issue filed in a private repository, or one whose visibility is unknown, with a related issue in a public repository: the skill posts no back-link on a related issue in a public repository, so the private name never appears there. The report names that related issue and why no back-link was posted. A related issue in the same repository gets a back-link that uses `#N`.
 - A 422 from the search that says the repository `cannot be searched`: that is an access refusal. The skill stops, reports GitHub's error, and files nothing. It never reports that no issue matched.
 - A denied action, such as a host permission rule that refuses the command that files the issue: the skill stops and says what was denied. It files nothing with another tool, another spelling of the command, a script, or another agent.
 - A `502` when the issue is filed: the skill looks for the exact title in the 100 newest issues and pull requests before it tries again, so it never files the issue twice. A `502` on a read is retried once.

@@ -432,7 +432,8 @@ def run_plan_files(findings, files, config=None):
             Path(paths[-1]).write_text(json.dumps(connector(data)))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = vanta.main(["plan", "--findings", str(fp), "--issues", *paths, "--config", str(cp), "--today", "2026-10-13"])
+            args = ["plan", "--findings", str(fp), "--issues", *paths, "--config", str(cp), "--today", "2026-10-13"]
+            code = vanta.main(args)
         assert code == 0
         return json.loads(out.getvalue())
 
@@ -833,6 +834,62 @@ class RefreshRule(unittest.TestCase):
         [a] = self.plan([self.f("1", "a-img")], issue)["actions"]
         self.assertEqual((a["action"], a["issue"], a.get("images_dropped")), ("keep", "CIP-1", ["zerokms"]))
         self.assertNotIn("patch", a)
+
+    def test_unmatched_assess_reports_affected_images_for_human_review(self):
+        issue = self.tracked([self.f("1", "a-img"), self.f("2", "a-zk")])
+        plan = self.plan([finding()], issue)
+        [action] = [a for a in plan["actions"] if a.get("issue") == "CIP-1"]
+        self.assertEqual((action["action"], action["images"]), ("scan-review", ["cts", "zerokms"]))
+        self.assertIn("human review", action["reason"])
+
+    def test_keyed_issue_recovers_description_and_never_reports_repo_as_image(self):
+        issue = self.tracked([self.f("1", "a-img")])
+        key_only = {**issue, "description": "Vanta key: `container:acme/suite:openssl`"}
+        [action] = run_plan([], [key_only])["actions"]
+        self.assertEqual((action["action"], action["images"]), ("scan-review", []))
+        self.assertTrue(action["fetch_description"])
+        [action] = run_plan_files([], {"page.json": [key_only], "CIP-1.json": issue})["actions"]
+        self.assertEqual((action["action"], action["images"]), ("scan-review", ["cts"]))
+        [action] = run_plan_files([], {"page.json": [key_only], "CIP-1.json": key_only})["actions"]
+        self.assertEqual((action["action"], action["images"]), ("scan-review", []))
+        self.assertFalse(action.get("fetch_description"))
+
+    def test_zero_findings_still_trips_guard_for_assess_only(self):
+        issue = self.tracked([self.f("1", "a-img"), self.f("2", "a-zk")])
+        plan = self.plan([], issue)
+        self.assertIn("zero findings", plan["guard"])
+        self.assertEqual([a["action"] for a in plan["actions"]], ["scan-review"])
+
+    def test_keyless_assess_issue_recovers_affected_images(self):
+        issue = self.tracked([self.f("1", "a-img"), self.f("2", "a-zk")])
+        listed = {key: value for key, value in issue.items() if key != "description"}
+        [action] = run_plan([], [listed])["actions"]
+        self.assertEqual((action["action"], action["images"]), ("scan-review", []))
+        self.assertTrue(action["fetch_description"])
+        [action] = run_plan_files([], {"page.json": [listed], "CIP-1.json": issue})["actions"]
+        self.assertEqual((action["action"], action["images"]), ("scan-review", ["cts", "zerokms"]))
+        self.assertFalse(action.get("fetch_description"))
+
+    def test_scan_review_issues_do_not_dilute_mass_resolve_guard(self):
+        dependency_issues = [
+            {"id": f"CIP-D{k}", "title": f"[Vanta] Remediate pkg{k} to 1.0.0 (stack)", "status": "Todo"}
+            for k in range(6)
+        ]
+        assess_issues = [
+            {**self.tracked([self.f("1", "a-img")]), "id": f"CIP-A{k}"}
+            for k in range(6)
+        ]
+        plan = run_plan([finding()], dependency_issues + assess_issues)
+        self.assertCountEqual([action["action"] for action in plan["actions"] if "issue" in action],
+                              ["guard"] * 6 + ["scan-review"] * 6)
+        self.assertIn("6 of 6", plan["guard"])
+
+    def test_plan_rejects_agent_supplied_scan_coverage(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as exc:
+            vanta.main(["plan", "--findings", "findings.json", "--issues", "issues.json",
+                        "--scan-coverage", "coverage.json"])
+        self.assertEqual(exc.exception.code, 2)
+        self.assertIn("unrecognized arguments: --scan-coverage", err.getvalue())
 
     def test_dropped_image_returning_is_kept_unchanged(self):
         both = [self.f("1", "a-img"), self.f("2", "a-zk")]

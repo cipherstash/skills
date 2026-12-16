@@ -51,7 +51,7 @@ plan
              images for a container group), match (the open Linear issue it
              maps to, or null).
     actions  create | retarget | refresh | reopen | resolve | guard | keep |
-             await-rescan | canceled | realign | damaged, one per group or unmatched open issue, each with
+             await-rescan | scan-review | canceled | realign | damaged, one per group or unmatched open issue, each with
              the reason. Each open issue serves at most one group; an open
              issue that fits a group another issue already serves is listed
              in the first such group's duplicates, never resolved. An issue
@@ -115,11 +115,15 @@ plan
              stricter fields (priority, dueDate) and a reason naming the old
              value, the new one, and Vanta's severity or SLA. It never
              relaxes a value.
+             scan-review reports an unmatched Assess issue for human review.
+             It carries images from the sealed description, or an empty list
+             if unknown, and fetch_description: true if the planner needs
+             the full description. Active findings do not establish scan coverage.
              guard replaces every resolve when the mass-resolve guard trips
              (see guard below); its reason says why it was withheld.
     guard    null, or why every resolve was withheld: findings is empty while
              open package issues exist, or resolves would exceed 5 and exceed
-             half the open package issues. A partial Vanta response looks
+             half the open dependency issues. A partial Vanta response looks
              exactly like everything being fixed.
     unparsed open Linear issues whose title is not a recognised Vanta
              package title, left untouched.
@@ -903,6 +907,8 @@ def retitle(g: dict, issue: dict) -> tuple[str, str | None]:
 def cmd_plan(args) -> int:
     try:
         findings = json.loads(Path(args.findings).read_text())
+        if not isinstance(findings, list):
+            raise ValueError(f"{args.findings}: expected a findings array")
         listed, fetched = [], []
         for path in args.issues:
             try:
@@ -1096,13 +1102,33 @@ def cmd_plan(args) -> int:
                             for a in actions)):
             actions.append({"action": "keep", "issue": issue["id"], "ambiguous": ambiguous,
                             "fetch_description": True, "reason": "fetch the key before assigning this shared title"})
-    stale = [i for i in open_issues if i["id"] not in used]
+    stale = []
+    resolvable_count = 0
+    for issue in open_issues:
+        key = issue["key"] or ""
+        assess = key.startswith("container:") or TITLE_RES[2][1].match(issue["title"])
+        if not assess:
+            resolvable_count += 1
+        if issue["id"] in used:
+            continue
+        if assess:
+            affected = sorted(issue["block_images"] or [])
+            reason = "human review required to verify complete scans of the affected images"
+            if not affected:
+                reason += "; affected image list is unknown"
+            action = {"action": "scan-review", "issue": issue["id"], "title": issue["title"],
+                      "state": issue["state"], "images": affected, "reason": reason}
+            if not issue["described"]:
+                action["fetch_description"] = True
+            actions.append(action)
+        else:
+            stale.append(issue)
     # A partial Vanta response looks exactly like everything being fixed, so a mass resolve is withheld.
     guard = None
     if not findings and open_issues:
         guard = f"Vanta returned zero findings while {len(open_issues)} package issue(s) are open"
-    elif len(stale) > 5 and len(stale) > len(open_issues) / 2:
-        guard = f"{len(stale)} of {len(open_issues)} open package issues would be resolved"
+    elif len(stale) > 5 and len(stale) > resolvable_count / 2:
+        guard = f"{len(stale)} of {resolvable_count} open dependency issues would be resolved"
     for i in stale:
         actions.append({"action": "guard" if guard else "resolve", "issue": i["id"], "title": i["title"],
                         "state": i["state"], "reason": "no active Vanta finding matches this issue"

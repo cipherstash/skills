@@ -2,7 +2,7 @@
 """Fetch open Vanta vulnerabilities, group them into issues, and reconcile with Linear.
 
 Usage:
-  vanta.py fetch [--out FILE] [--config FILE] [--with-observation]
+  vanta.py fetch [--out FILE] [--config FILE]
   vanta.py plan --findings FILE --issues FILE [FILE ...] [--config FILE] [--today YYYY-MM-DD]
                 [--rescan-days N] [--reopen-days N]
 
@@ -115,11 +115,15 @@ plan
              stricter fields (priority, dueDate) and a reason naming the old
              value, the new one, and Vanta's severity or SLA. It never
              relaxes a value.
+             scan-review reports an unmatched Assess issue for human review.
+             It carries images from the sealed description, or an empty list
+             if unknown, and fetch_description: true if the planner needs
+             the full description. Active findings do not establish scan coverage.
              guard replaces every resolve when the mass-resolve guard trips
              (see guard below); its reason says why it was withheld.
     guard    null, or why every resolve was withheld: findings is empty while
              open package issues exist, or resolves would exceed 5 and exceed
-             half the open package issues. A partial Vanta response looks
+             half the open dependency issues. A partial Vanta response looks
              exactly like everything being fixed.
     unparsed open Linear issues whose title is not a recognised Vanta
              package title, left untouched.
@@ -157,7 +161,6 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
 from pathlib import Path
 
 API = "https://api.vanta.com"
@@ -360,8 +363,7 @@ def cmd_fetch(args) -> int:
     vulns = get_all("/v1/vulnerabilities", bearer)
     assets = {a["id"]: a for a in get_all("/v1/vulnerable-assets", bearer)}
     findings = [normalise(v, assets, config) for v in vulns if not v.get("deactivateMetadata")]
-    output = {"observation_id": uuid.uuid4().hex, "findings": findings} if args.with_observation else findings
-    text = json.dumps(output, indent=2)
+    text = json.dumps(findings, indent=2)
     if args.out:
         Path(args.out).write_text(text + "\n")
         print(f"{len(findings)} findings written to {args.out}", file=sys.stderr)
@@ -904,18 +906,9 @@ def retitle(g: dict, issue: dict) -> tuple[str, str | None]:
 
 def cmd_plan(args) -> int:
     try:
-        snapshot = Path(args.findings).read_bytes()
-        data = json.loads(snapshot)
-        observation_id = None
-        if isinstance(data, list):
-            findings = data
-        elif (isinstance(data, dict) and isinstance(data.get("findings"), list)
-              and isinstance(data.get("observation_id"), str) and data["observation_id"].strip()):
-            observation_id = data["observation_id"]
-            findings = data["findings"]
-        else:
-            raise ValueError(f"{args.findings}: expected a findings export or a legacy findings array")
-        coverage = json.loads(Path(args.scan_coverage).read_text()) if args.scan_coverage else None
+        findings = json.loads(Path(args.findings).read_text())
+        if not isinstance(findings, list):
+            raise ValueError(f"{args.findings}: expected a findings array")
         listed, fetched = [], []
         for path in args.issues:
             try:
@@ -943,12 +936,6 @@ def cmd_plan(args) -> int:
     issues = merge_issues(listed, fetched)
 
     today = dt.date.fromisoformat(args.today) if args.today else dt.date.today()
-    covered_images = set()
-    if (observation_id and isinstance(coverage, dict) and coverage.get("date") == today.isoformat()
-            and coverage.get("findings_sha256") == hashlib.sha256(snapshot).hexdigest()):
-        images = coverage.get("images")
-        if isinstance(images, list) and all(isinstance(image, str) and image for image in images):
-            covered_images = set(images)
     open_issues, recent_done, recent_canceled, unparsed, damaged = [], [], [], [], []
     for issue in issues:
         ident, title, state, cls, desc = issue_fields(issue)
@@ -1116,30 +1103,32 @@ def cmd_plan(args) -> int:
             actions.append({"action": "keep", "issue": issue["id"], "ambiguous": ambiguous,
                             "fetch_description": True, "reason": "fetch the key before assigning this shared title"})
     stale = []
+    resolvable_count = 0
     for issue in open_issues:
+        key = issue["key"] or ""
+        assess = key.startswith("container:") or TITLE_RES[2][1].match(issue["title"])
+        if not assess:
+            resolvable_count += 1
         if issue["id"] in used:
             continue
-        key = issue["key"] or ""
-        if key.startswith("container:") or TITLE_RES[2][1].match(issue["title"]):
-            verified_images = issue["block_images"]
-            affected = sorted(verified_images or [])
-            missing = sorted(set(affected) - covered_images) if verified_images else affected
-            if not verified_images or missing:
-                reason = ("missing current scan evidence for " + ", ".join(missing)
-                          if verified_images else "affected image list is unverified and scan coverage is unknown")
-                actions.append({"action": "scan-review", "issue": issue["id"], "title": issue["title"],
-                                "state": issue["state"], "images": affected, "images_missing_coverage": missing,
-                                "reason": reason})
-                if not issue["described"]:
-                    actions[-1]["fetch_description"] = True
-                continue
-        stale.append(issue)
+        if assess:
+            affected = sorted(issue["block_images"] or [])
+            reason = "human review required to verify complete scans of the affected images"
+            if not affected:
+                reason += "; affected image list is unknown"
+            action = {"action": "scan-review", "issue": issue["id"], "title": issue["title"],
+                      "state": issue["state"], "images": affected, "reason": reason}
+            if not issue["described"]:
+                action["fetch_description"] = True
+            actions.append(action)
+        else:
+            stale.append(issue)
     # A partial Vanta response looks exactly like everything being fixed, so a mass resolve is withheld.
     guard = None
     if not findings and open_issues:
         guard = f"Vanta returned zero findings while {len(open_issues)} package issue(s) are open"
-    elif len(stale) > 5 and len(stale) > len(open_issues) / 2:
-        guard = f"{len(stale)} of {len(open_issues)} open package issues would be resolved"
+    elif len(stale) > 5 and len(stale) > resolvable_count / 2:
+        guard = f"{len(stale)} of {resolvable_count} open dependency issues would be resolved"
     for i in stale:
         actions.append({"action": "guard" if guard else "resolve", "issue": i["id"], "title": i["title"],
                         "state": i["state"], "reason": "no active Vanta finding matches this issue"
@@ -1155,11 +1144,9 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fetch")
     f.add_argument("--out")
-    f.add_argument("--with-observation", action="store_true", help="include a unique observation ID with the findings")
     f.add_argument("--config")
     p = sub.add_parser("plan")
     p.add_argument("--findings", required=True)
-    p.add_argument("--scan-coverage", help="JSON attestation of current complete image scans for this findings file")
     p.add_argument("--issues", required=True, nargs="+")
     p.add_argument("--config")
     p.add_argument("--today", help="YYYY-MM-DD; defaults to the current date")

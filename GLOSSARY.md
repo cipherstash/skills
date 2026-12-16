@@ -99,8 +99,11 @@ Making a tracking issue's priority or due date stricter because it is less urgen
 _Avoid_: Reprioritise, sync
 
 **Resolve**:
-Closing a tracking issue because Vanta no longer reports any of its findings.
+Closing a dependency tracking issue because Vanta no longer reports any of its findings. A person decides whether to close an Assess issue after scan review.
 _Avoid_: Close (too general)
+
+**Scan review**:
+Human review of scan evidence for the affected images on an unmatched Assess issue. Vanta triage reports the issue as `scan-review` and lists the affected images when known.
 
 **Reopen**:
 Moving a recently resolved or Done tracking issue back to Todo because Vanta reports its findings again, instead of filing a new issue. A cancelled tracking issue is never reopened: cancelling is a human decision to accept the risk.

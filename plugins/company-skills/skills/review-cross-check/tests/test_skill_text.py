@@ -44,11 +44,14 @@ class AgentLimitTest(unittest.TestCase):
         self.verify = flatten(verify.group(0))
 
     def test_the_limit_comes_before_any_verifier_starts(self):
-        limit = self.verify.find("agent limit")
-        self.assertNotEqual(limit, -1)
         start = re.search(r"\bStart one delegate per group", self.verify)
         self.assertIsNotNone(start)
-        self.assertLess(limit, start.start())
+        # Both the limit and the cap it sets come before the first delegate starts.
+        for rule in ("agent limit", "never more than that many delegates active at once"):
+            with self.subTest(rule=rule):
+                position = self.verify.find(rule)
+                self.assertNotEqual(position, -1)
+                self.assertLess(position, start.start())
 
     def test_never_runs_more_delegates_than_the_caller_allows(self):
         self.assertRegex(self.verify, r"never more than that many delegates active at once")
@@ -88,10 +91,11 @@ class VerifyBriefSafetyTest(unittest.TestCase):
         self.assertIn(START_NO_AGENTS, self.constraints)
 
     def test_never_invites_a_reproduction(self):
-        whole = flatten(BRIEF)
-        self.assertNotIn("scratch test", whole)
-        self.assertNotIn("a script", whole)
-        self.assertNotRegex(whole, r"(?i)reproduc")
+        # Drop the generated-file header and the rule's own "package scripts", which forbid rather than invite.
+        body = flatten(re.sub(r"\A<!--.*?-->", "", BRIEF, flags=re.DOTALL)).replace("package scripts", "")
+        self.assertNotRegex(body, r"(?i)\bscratch\b")
+        self.assertNotRegex(body, r"(?i)\bscripts?\b")
+        self.assertNotRegex(body, r"(?i)\brepro")
 
     def test_evidence_is_a_trace(self):
         self.assertRegex(self.rules, r"Trace a concrete input")

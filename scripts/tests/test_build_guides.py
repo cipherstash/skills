@@ -386,6 +386,7 @@ class SharedGitInstructionsTest(unittest.TestCase):
             "github-write": ["authoring-pull-requests/references/pr-body.md", "filing-github-issues/SKILL.md"],
             "review-target-pr-and-branch": language_targets,
             "review-target-worktree": language_targets,
+            "review-target-local": language_targets,
         }
         for include, paths in callers.items():
             for path in paths:

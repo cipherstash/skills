@@ -51,7 +51,7 @@ plan
              images for a container group), match (the open Linear issue it
              maps to, or null).
     actions  create | retarget | refresh | reopen | resolve | guard | keep |
-             await-rescan | canceled | realign | damaged, one per group or unmatched open issue, each with
+             await-rescan | scan-review | canceled | realign | damaged, one per group or unmatched open issue, each with
              the reason. Each open issue serves at most one group; an open
              issue that fits a group another issue already serves is listed
              in the first such group's duplicates, never resolved. An issue
@@ -902,7 +902,9 @@ def retitle(g: dict, issue: dict) -> tuple[str, str | None]:
 
 def cmd_plan(args) -> int:
     try:
-        findings = json.loads(Path(args.findings).read_text())
+        snapshot = Path(args.findings).read_bytes()
+        findings = json.loads(snapshot)
+        coverage = json.loads(Path(args.scan_coverage).read_text()) if args.scan_coverage else None
         listed, fetched = [], []
         for path in args.issues:
             try:
@@ -930,6 +932,12 @@ def cmd_plan(args) -> int:
     issues = merge_issues(listed, fetched)
 
     today = dt.date.fromisoformat(args.today) if args.today else dt.date.today()
+    covered_images = set()
+    if (isinstance(coverage, dict) and coverage.get("date") == today.isoformat()
+            and coverage.get("findings_sha256") == hashlib.sha256(snapshot).hexdigest()):
+        images = coverage.get("images")
+        if isinstance(images, list) and all(isinstance(image, str) and image for image in images):
+            covered_images = set(images)
     open_issues, recent_done, recent_canceled, unparsed, damaged = [], [], [], [], []
     for issue in issues:
         ident, title, state, cls, desc = issue_fields(issue)
@@ -1096,7 +1104,23 @@ def cmd_plan(args) -> int:
                             for a in actions)):
             actions.append({"action": "keep", "issue": issue["id"], "ambiguous": ambiguous,
                             "fetch_description": True, "reason": "fetch the key before assigning this shared title"})
-    stale = [i for i in open_issues if i["id"] not in used]
+    stale = []
+    for issue in open_issues:
+        if issue["id"] in used:
+            continue
+        key = issue["key"] or ""
+        if key.startswith("container:") or TITLE_RES[2][1].match(issue["title"]):
+            verified_images = issue["block_images"]
+            affected = sorted(verified_images or issue["where"])
+            missing = sorted(set(affected) - covered_images) if verified_images else affected
+            if not verified_images or missing:
+                reason = ("missing current scan evidence for " + ", ".join(missing)
+                          if verified_images else "affected image list is unverified and scan coverage is unknown")
+                actions.append({"action": "scan-review", "issue": issue["id"], "title": issue["title"],
+                                "state": issue["state"], "images": affected, "images_missing_coverage": missing,
+                                "reason": reason})
+                continue
+        stale.append(issue)
     # A partial Vanta response looks exactly like everything being fixed, so a mass resolve is withheld.
     guard = None
     if not findings and open_issues:
@@ -1121,6 +1145,7 @@ def main(argv=None) -> int:
     f.add_argument("--config")
     p = sub.add_parser("plan")
     p.add_argument("--findings", required=True)
+    p.add_argument("--scan-coverage", help="JSON attestation of current complete image scans for this findings file")
     p.add_argument("--issues", required=True, nargs="+")
     p.add_argument("--config")
     p.add_argument("--today", help="YYYY-MM-DD; defaults to the current date")

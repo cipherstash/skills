@@ -420,7 +420,7 @@ class FourthReview(unittest.TestCase):
         self.assertTrue(a.get("fetch_description"))
 
 
-def run_plan_files(findings, files, config=None):
+def run_plan_files(findings, files, config=None, scanned_images=None, scan_date="2026-10-13"):
     """Plan over several --issues files, as SKILL.md step 3 passes <scratch>/issues/*; files is {name: JSON}."""
     with tempfile.TemporaryDirectory() as d:
         fp, cp = Path(d, "f.json"), Path(d, "c.json")
@@ -432,7 +432,13 @@ def run_plan_files(findings, files, config=None):
             Path(paths[-1]).write_text(json.dumps(connector(data)))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = vanta.main(["plan", "--findings", str(fp), "--issues", *paths, "--config", str(cp), "--today", "2026-10-13"])
+            args = ["plan", "--findings", str(fp), "--issues", *paths, "--config", str(cp), "--today", "2026-10-13"]
+            if scanned_images is not None:
+                coverage = Path(d, "coverage.json")
+                coverage.write_text(json.dumps({"date": scan_date, "images": scanned_images,
+                                                "findings_sha256": vanta.hashlib.sha256(fp.read_bytes()).hexdigest()}))
+                args.extend(["--scan-coverage", str(coverage)])
+            code = vanta.main(args)
         assert code == 0
         return json.loads(out.getvalue())
 
@@ -833,6 +839,31 @@ class RefreshRule(unittest.TestCase):
         [a] = self.plan([self.f("1", "a-img")], issue)["actions"]
         self.assertEqual((a["action"], a["issue"], a.get("images_dropped")), ("keep", "CIP-1", ["zerokms"]))
         self.assertNotIn("patch", a)
+
+    def test_unmatched_images_require_complete_current_scan_evidence(self):
+        issue = self.tracked([self.f("1", "a-img"), self.f("2", "a-zk")])
+        for scanned, date, want, missing in (
+            (None, "2026-10-13", "scan-review", ["cts", "zerokms"]),
+            (["cts"], "2026-10-13", "scan-review", ["zerokms"]),
+            (["cts", "zerokms"], "2026-10-12", "scan-review", ["cts", "zerokms"]),
+            (["cts", "zerokms"], "2026-10-13", "resolve", None),
+        ):
+            with self.subTest(scanned=scanned, date=date):
+                plan = run_plan_files([finding()], {"CIP-1.json": issue}, self.CONFIG, scanned, date)
+                [action] = [a for a in plan["actions"] if a.get("issue") == "CIP-1"]
+                self.assertEqual(action["action"], want)
+                self.assertEqual(action.get("images_missing_coverage"), missing)
+                if missing:
+                    self.assertEqual(action["images"], ["cts", "zerokms"])
+
+    def test_zero_findings_still_trips_guard_with_confirmed_coverage(self):
+        issue = self.tracked([self.f("1", "a-img"), self.f("2", "a-zk")])
+        plan = run_plan_files([], {"CIP-1.json": issue}, self.CONFIG, ["cts", "zerokms"])
+        self.assertIn("zero findings", plan["guard"])
+        self.assertEqual([a["action"] for a in plan["actions"]], ["guard"])
+        plan = self.plan([], issue)
+        self.assertIn("zero findings", plan["guard"])
+        self.assertEqual([a["action"] for a in plan["actions"]], ["scan-review"])
 
     def test_dropped_image_returning_is_kept_unchanged(self):
         both = [self.f("1", "a-img"), self.f("2", "a-zk")]

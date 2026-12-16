@@ -436,10 +436,14 @@ class SharedGitHubWordingTests(unittest.TestCase):
         for path in (
             "plugins/company-skills/skills/linking-github-issues/SKILL.md",
             "plugins/company-skills/skills/linking-github-issues/tests/prompts.md",
-            "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md",
         ):
             with self.subTest(path=path):
                 self.assertIn(route, (REPO / path).read_text("utf-8"))
+
+    def test_pull_request_body_guidance_leaves_the_sidebar_fallback_to_linking(self):
+        body = (REPO / "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md").read_text("utf-8")
+        self.assertIn("(../../linking-github-issues/SKILL.md#pull-requests-that-close-issues)", body)
+        self.assertNotIn("**Development**", body)
 
 
     def test_a_filing_back_link_names_a_repository_only_when_it_is_public(self):

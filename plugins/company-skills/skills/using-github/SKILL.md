@@ -12,12 +12,13 @@ Use this skill for the calling skill’s GitHub operations. A direct request mus
 
 ## Reach GitHub
 
-- Use authenticated `gh api` over REST. Use no GitHub MCP server. Put `--hostname <host>` after the endpoint. Only the shared review-thread scripts handle thread resolution through other endpoints.
+Use authenticated `gh api` over REST with `--hostname <host>` after the endpoint. Run each write as one plain command with the literal target repository and host. On access refusal or a denied action, stop and report it. Retry a temporary read failure once (the shared scripts already do). After a temporary write failure, read back the result before retrying.
+
+- Use no GitHub MCP server. Only the shared review-thread scripts handle thread resolution through other endpoints.
 - A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
   Stop on a missing target and report the resolved URL when available.
-- Create or edit PRs, issues and comments with plain commands so host permission rules match the write.
-- Run no `gh auth status`. Use the first real call to check access. On a missing `gh`, access refusal or denied action, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
-- Retry a temporary read failure once (the scripts already do). After a temporary write failure, read back the result before retrying. Never wait for a person. On a stop, report completed work and what would let the run resume.
+- Run no `gh auth status`. Use the first real call to check access. On a missing `gh`, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
+- Never wait for a person. On a stop, report completed work and what would let the run resume.
 
 ## Scripts
 

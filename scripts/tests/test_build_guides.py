@@ -383,6 +383,8 @@ class SharedGitInstructionsTest(unittest.TestCase):
             "git-signatures": [author, stack, workers, github, vanta],
             "git-push": [author, workers, github, vanta],
             "git-lease": [author, stack, "authoring-pull-requests/references/rest.md", workers, github],
+            "github-transport": [github, workers, "linking-github-issues/SKILL.md",
+                                 "authoring-pull-requests/references/pr-body.md", "filing-github-issues/SKILL.md"],
             "github-write": ["authoring-pull-requests/references/pr-body.md", "filing-github-issues/SKILL.md"],
             "github-wording": [author, "filing-github-issues/SKILL.md", "linking-github-issues/SKILL.md"],
             "review-target-pr-and-branch": language_targets,

@@ -1,0 +1,1 @@
+Use authenticated `gh api` over REST with `--hostname <host>` after the endpoint. Run each write as one plain command with the literal target repository and host. On access refusal or a denied action, stop and report it. Retry a temporary read failure once (the shared scripts already do). After a temporary write failure, read back the result before retrying.

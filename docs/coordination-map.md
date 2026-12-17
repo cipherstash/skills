@@ -58,7 +58,7 @@ flowchart TD
     RS --> RP["review-resolve replies once on trusted<br/>refuted threads, which stay open"]
     RP --> H["Session reads each trusted comment from GitHub<br/>and writes the assignment"]
     H --> FX["Separate fix agent: review-fix once, with the round's assignment,<br/>in a worktree detached at the audited head<br/>(starts its own verify and fix delegates)"]
-    FX --> PC["With agents 1 only: one fresh audit agent checks<br/>the fixer's provisional refutations, after it returns"]
+    FX --> PC["If the fixer returns provisional refutations,<br/>one fresh audit agent checks them"]
     PC --> PU["Integration agent: authoring-pull-requests<br/>signed commits, push, read back"]
     PU --> WT["CI and any due review share a 15-minute deadline"]
   end

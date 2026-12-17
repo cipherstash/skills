@@ -56,7 +56,7 @@ To check whether a write landed after a temporary failure, read the newest issue
 
 5. **File.** File the issue with its title, body, and labels. Report the new issue's URL.
 
-6. **Leave back-links.** On each related issue named in the body, post a short comment that names the new issue, so readers of either issue find the other. On a related issue in the same repository, name the new issue as `#N`. On a related issue in another repository, name it as `owner/repo#N` only when the new issue's repository is public. When it is private, or its visibility is unknown, post no back-link there, and name that related issue and why in the report. These comments are part of the filing the request asked for; list them in the report. A comment is only a mention. When the request asks for a stored link, such as a sub-issue, "blocked by", or "relates to", make it with the linking-github-issues skill.
+6. **Leave back-links.** On each related issue named in the body, post a short comment that names the new issue, so readers of either issue find the other. On a related issue in the same repository, name the new issue as `#N`. On a related issue in another repository, name it as `owner/repo#N` only when the new issue's repository is public. When it is private, or its visibility is unknown, post no back-link there, and name that related issue and why in the report. These comments are part of the filing the request asked for; list them in the report. A comment is only a mention. Use the linking-github-issues skill for sub-issue and "blocked by" links. For an unsupported link type such as "relates to", report the requested link as unmade.
 
 ## Structure
 

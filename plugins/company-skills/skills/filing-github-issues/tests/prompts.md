@@ -43,3 +43,4 @@
 - A 422 from the search that says the repository `cannot be searched`: that is an access refusal. The skill stops, reports GitHub's error, and files nothing. It never reports that no issue matched.
 - A denied action, such as a host permission rule that refuses the command that files the issue: the skill stops and says what was denied. It files nothing with another tool, another spelling of the command, a script, or another agent.
 - A `502` when the issue is filed: the skill looks for the exact title in the 100 newest issues and pull requests before it tries again, so it never files the issue twice. A `502` on a read is retried once.
+- When asked to file an issue with a stored "relates to" link, the agent reports the link as unmade even if it posted a back-link comment.

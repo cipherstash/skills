@@ -1,6 +1,6 @@
 ---
 name: linking-github-issues
-description: Makes and verifies blocked-by and sub-issue links, including sub-issue order, through the GitHub REST API.
+description: "Makes and verifies GitHub issue links through the REST API. Use when asked to manage blocked-by links, sub-issues, or sub-issue order. Use filing-github-issues to file issues and authoring-pull-requests to add closing lines to pull requests."
 ---
 
 <!-- Generated from templates/skills/linking-github-issues/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->

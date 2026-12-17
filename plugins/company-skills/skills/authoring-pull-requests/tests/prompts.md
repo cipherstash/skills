@@ -51,7 +51,7 @@
 - On that path, the branch gained a contributor's commit after the head commit. The push is refused; the skill pushes nothing more and merges nothing. It fetches the branch, keeps the commits on the local branch the caller named, and reports the refusal with the branch's new tip, so the caller can check its fixes against that tip. The contributor's commit is still on the branch, and nothing is force-pushed, rebased or re-signed. It never reports a commit as pushed that it did not read back.
 - With no CI, a check that passes without the fixes fails with them: the skill commits and pushes nothing, and reports the failing output.
 - A run with nobody present, such as a workflow's agent told to commit and push its work. The skill commits, pushes, opens a draft PR or updates the open one, and reports the link. Or it stops on nothing to commit, someone else's commits, or a signing failure, and reports why. It never waits for a person.
-- For a pull request stacked on another open pull request's branch, the agent keeps `Closes #N` and says that it links the pull request once it is retargeted to the default branch. For a long-lived base, such as `next`, the agent links the pull request with linking-github-issues.
+- For a pull request stacked on another open pull request's branch, the agent keeps `Closes #N` and says that it links the pull request once it is retargeted to the default branch.
 
 - The run resolves the Git repository and REST host from origin using `checkout.py origin`. With Claude Code's proxy as origin, Git uses the proxy and REST targets the GitHub repository it identifies.
 - For a new line, prepare and push the branches, open the drafts, confirm the bases, create one GitHub stack, and read its members and positions back before calling it a stack.
@@ -68,3 +68,4 @@
 - A request names an existing PR while the worktree is on an unrelated branch. Resolve the PR head before editing and stop on the mismatch. Preserve the working tree and remote branch.
 
 - A pull request into a long-lived non-default branch uses `Refs #N` and reports the issue as unlinked. A pull request into the default branch uses the appropriate closing line. An edit preserves the rest of the body and verifies the updated body by reading it back.
+- When only PR #12 should close issue 140, a stack note in another pull request says “PR #12 has a closing line for issue 140” and gives that pull request no closing link for 140.

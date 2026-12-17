@@ -82,6 +82,7 @@ class UpstreamPluginRemovedTests(unittest.TestCase):
 class ReadmeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.migration = (REPO / "docs" / "migration.md").read_text(encoding="utf-8")
         cls.readme = (REPO / "README.md").read_text(encoding="utf-8")
 
     def test_available_skills_lists_both_rust_skills_and_no_alias(self):
@@ -92,7 +93,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertEqual(OLD_NAME_RE.findall(section), [])
 
     def test_renamed_skills_has_a_row_for_each_alias(self):
-        section = readme_section(self.readme, "Renamed skills")
+        section = readme_section(self.migration, "Renamed skills")
         for alias in ALIASES:
             with self.subTest(alias=alias):
                 self.assertRegex(section, rf"(?m)^\| `{alias}` \| `rust-practices` \|")
@@ -104,12 +105,12 @@ class ReadmeTests(unittest.TestCase):
                 self.assertNotIn(command, self.readme)
         self.assertNotIn(UPSTREAM, readme_section(self.readme, "Optional marketplace plugins"))
 
-    def test_readme_gives_uninstall_steps_before_prune(self):
-        uninstall = self.readme.index(f"claude plugin uninstall {UPSTREAM}@company")
-        prune = self.readme.index("claude plugin prune")
+    def test_migration_guide_gives_uninstall_steps_before_prune(self):
+        uninstall = self.migration.index(f"claude plugin uninstall {UPSTREAM}@company")
+        prune = self.migration.index("claude plugin prune")
         self.assertLess(uninstall, prune)
-        self.assertIn("including if it was installed as a dependency", self.readme)
-        self.assertIn("cannot determine orphans", self.readme)
+        self.assertIn("including if it was installed as a dependency", self.migration)
+        self.assertIn("cannot determine orphans", self.migration)
 
     def test_script_test_paragraph_says_what_the_rust_tests_need(self):
         contribute = readme_section(self.readme, "Contribute")
@@ -142,10 +143,9 @@ class OldNamesTests(unittest.TestCase):
         text = (REPO / "CONTRIBUTING.md").read_text(encoding="utf-8")
         self.assertEqual(OLD_NAME_RE.findall(text), [])
 
-    def test_readme_names_old_skills_only_in_renamed_skills(self):
+    def test_readme_omits_old_skill_names(self):
         readme = (REPO / "README.md").read_text(encoding="utf-8")
-        renamed = readme_section(readme, "Renamed skills")
-        self.assertEqual(OLD_NAME_RE.findall(readme.replace(renamed, "")), [])
+        self.assertEqual(OLD_NAME_RE.findall(readme), [])
 
 
 if __name__ == "__main__":

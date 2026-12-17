@@ -259,7 +259,7 @@ A released skill name is part of the public interface: users invoke it by name, 
 
 1. Move the directory with `git mv` and update the frontmatter `name`, the heading, and every reference to it in other skills, behavior cases, the README, and this file.
 2. Leave a deprecated alias at the old name: a model-invocable `SKILL.md` with a name-only trigger in its description starting `Deprecated alias for <new-name>`, and a body that reads `../<new-name>/SKILL.md` and follows it with the same inputs, stating that the target's `<skill dir>`, `scripts/`, and `references/` paths resolve from `../<new-name>/` (the alias directory holds none of them); an `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; and a `tests/prompts.md`. Do not symlink the old directory — the validator rejects a name that differs from its directory, and both copies would trigger.
-3. Add the rename to the README's **Renamed skills** table, noting any behaviour that changed with it and the release that will remove the alias. Leave the version to the Release PR, as [Releases](#releases) says.
+3. Add the rename to the migration guide's [Renamed skills](docs/migration.md#renamed-skills) table, noting any behaviour that changed with it and the release that will remove the alias. Leave the version to the Release PR, as [Releases](#releases) says.
 4. In that later release, delete the alias directories only. Keep the table rows: they are the permanent record that points an old name to its replacement.
 
 A name that never shipped in a release needs no alias.

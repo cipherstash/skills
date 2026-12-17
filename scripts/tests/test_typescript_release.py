@@ -65,6 +65,7 @@ def readme_section(readme: str, heading: str) -> str:
 class ReadmeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.migration = (REPO / "docs" / "migration.md").read_text(encoding="utf-8")
         cls.readme = (REPO / "README.md").read_text(encoding="utf-8")
 
     def test_available_skills_lists_both_typescript_skills(self):
@@ -80,14 +81,14 @@ class ReadmeTests(unittest.TestCase):
         self.assertNotIn(f"`{UPSTREAM}`", readme_section(self.readme, "Optional marketplace plugins"))
 
     def test_update_note_names_the_retired_plugin_and_links_the_changelog(self):
-        # #344: per-release notes live in the changelog; the README keeps what still applies and links to it.
         section = readme_section(self.readme, "Update the plugin")
-        self.assertIn(f"`claude plugin uninstall {UPSTREAM}@company`", section)
+        self.assertIn("](docs/migration.md)", section)
+        self.assertIn(f"`claude plugin uninstall {UPSTREAM}@company`", self.migration)
         self.assertIn("](plugins/company-skills/CHANGELOG.md)", section)
         self.assertNotIn(f"Release {RELEASE}", section)
 
     def test_dependency_cleanup_explains_the_error_and_orders_the_commands(self):
-        section = readme_section(self.readme, "Update the plugin")
+        section = self.migration
         self.assertIn("cannot determine orphans", section)
         uninstall = f"`claude plugin uninstall {UPSTREAM}@company`"
         prune = "`claude plugin prune`"

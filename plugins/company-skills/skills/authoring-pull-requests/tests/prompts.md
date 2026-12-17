@@ -66,3 +66,5 @@
 - With nobody present, a refused REST write stops the run and reports the error and any changes already made.
 - A request to push fixes to a single stack member changes only that head. Its base and siblings remain in place; the run reports a dependent conflict. A later explicit stack sync uses the leased stack procedure.
 - A request names an existing PR while the worktree is on an unrelated branch. Resolve the PR head before editing and stop on the mismatch. Preserve the working tree and remote branch.
+
+- A pull request into a long-lived non-default branch uses `Refs #N` and reports the issue as unlinked. A pull request into the default branch uses the appropriate closing line. An edit preserves the rest of the body and verifies the updated body by reading it back.

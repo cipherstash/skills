@@ -1,31 +1,23 @@
 ---
 name: linking-github-issues
-description: Makes and verifies the links GitHub's REST API supports between issues and pull requests. Use for closing links, blocked-by links, sub-issues and their order, duplicates, relates-to links, and linked branches. When REST cannot store a requested link, report where a person can make it. Use filing-github-issues to file an issue and authoring-pull-requests for a stack.
+description: Makes and verifies blocked-by and sub-issue links, including sub-issue order, through the GitHub REST API.
 ---
 
 # linking-github-issues
 
-Use the host and repository from each issue or PR URL independently. For a bare number without an explicit repository:
+Use the host and repository from each issue URL independently. For a bare number without an explicit repository:
 
 {% with mode='origin' %}
 {% include "includes/repo-resolution.md" %}
 {% endwith %}
 
-Report a missing repository or link type and stop. Name each requested link, whether it was made, and the result of its read-back. When the link needs a person, name the issue or pull request URL and the relevant control.
+Report a missing repository or link type and stop. For a request with an unsupported link type, report the requested link as unmade and continue with any supported links. Name each requested link, whether it was made, and the result of its read-back.
 
 {% include "includes/github-transport.md" %}
 
 ## GitHub wording
 
 {% include "includes/github-wording.md" %}
-
-## Pull requests that close issues
-
-{% include "includes/github-issue-closure.md" %}
-
-1. When a cross-repository closing line cannot be written safely, name the issue URL and **Development** in the issue's sidebar, where a person can link the pull request. Give these details in your report. Also point to **Development** for an immediate link before retargeting or for a long-lived non-default base.
-2. To edit, read the current body and write the full edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`. A description that mentions another pull request's closing line should use “has a closing line for issue N”.
-3. Read the edited body back. To see whether GitHub has indexed a link on that pull request, search `gh api --method GET search/issues --hostname <host> -f 'q=repo:<owner>/<repo> is:pr linked:issue head:<branch>'`. The index can lag and does not identify the linked issue. Report the body and search results separately. For a pull request into the default branch, check the issue repository’s automatic closure setting under **Settings → General → Pull Requests**, or use the setting confirmed by a repository administrator. If enabled, report that the merge will close the issue. If disabled, report that the issue stays open on merge. If the setting is unknown, report that closure is unconfirmed.
 
 ## Issue links
 
@@ -41,12 +33,3 @@ Read the issue's numeric REST `id` when a write needs it. Use each path beneath 
 | Change sub-issue order | `PATCH issues/<parent>/sub_issues/priority -F sub_issue_id=<id> -F after_id=<id>` (or `before_id`) | `GET issues/<parent>/sub_issues` |
 
 Write the matching plain REST command. For example, `gh api --method POST repos/<owner>/<repo>/issues/<waiting>/dependencies/blocked_by --hostname <host> -F issue_id=<id of blocker>`. Read the result in a separate call. A blocked-by link goes from the issue waiting to the issue it waits for. A sub-issue has at most one parent. Change an existing parent only when asked.
-
-## Links that need a person
-
-- **Relates to:** point to the issue sidebar's relationships controls.
-- **Duplicate:** the target of a duplicate closure needs the duplicate control on the issue's page. Report the intended target and that marking it duplicate closes the issue. Make a standalone closure only when the request authorises one separately from the link.
-- **Linked branch:** point to **Development** on the issue page to create, link or unlink the branch. Report which branch operation was requested.
-- **Pull request dependency:** two dependent pull requests can form a GitHub stack with authoring-pull-requests. A comment can record a dependency when asked.
-
-For a request with several links, make and verify those supported by REST and list each remaining link with its GitHub location.

@@ -436,23 +436,21 @@ class SharedGitHubWordingTests(unittest.TestCase):
         self.assertIn("(../SKILL.md#github-wording)", body)
         self.assertNotIn("filing-github-issues", body)
 
-    def test_a_cross_repository_closing_line_needs_a_public_repository(self):
-        guide = (REPO / "plugins/company-skills/skills/linking-github-issues/SKILL.md").read_text("utf-8")
-        self.assertIn("Write `Closes owner/repo#N` only when that repository is public", guide)
+    def test_closing_guidance_uses_the_shared_github_wording(self):
+        closure = 'include "includes/github-issue-closure.md"'
+        wording = 'include "includes/github-wording.md"'
+        for path in (REPO / "templates").rglob("*.md"):
+            text = path.read_text("utf-8")
+            if closure in text:
+                with self.subTest(path=path):
+                    self.assertTrue(wording in text or "#github-wording)" in text)
 
-    def test_a_closing_line_left_out_reports_the_issue_and_development(self):
-        route = "name the issue URL and **Development** in the issue's sidebar, where a person can link the pull request"
-        for path in (
-            "plugins/company-skills/skills/linking-github-issues/SKILL.md",
-            "plugins/company-skills/skills/linking-github-issues/tests/prompts.md",
-        ):
-            with self.subTest(path=path):
-                self.assertIn(route, (REPO / path).read_text("utf-8"))
-
-    def test_pull_request_body_guidance_leaves_the_sidebar_fallback_to_linking(self):
+    def test_authoring_owns_issue_closing_guidance(self):
         body = (REPO / "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md").read_text("utf-8")
-        self.assertIn("(../../linking-github-issues/SKILL.md#pull-requests-that-close-issues)", body)
-        self.assertNotIn("**Development**", body)
+        self.assertIn("Write `Closes owner/repo#N` only when that repository is public", body)
+        self.assertIn("use `Refs #N` and report that the issue remains unlinked", body)
+        self.assertIn("then read it back to verify the change", body)
+        self.assertNotIn("linking-github-issues", body)
 
     def test_a_filing_back_link_names_a_repository_only_when_it_is_public(self):
         guide = (REPO / "plugins/company-skills/skills/filing-github-issues/SKILL.md").read_text("utf-8")

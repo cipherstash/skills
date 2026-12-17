@@ -22,7 +22,9 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
-Use authenticated `gh api` over REST. On access refusal or a denied action, stop. Run each GitHub write as one plain command with the literal target repository and host. Write the body to `<run directory>/body.md` and the title to `<run directory>/title.txt` without a trailing newline in the title. Use absolute paths in the commands.
+Use authenticated `gh api` over REST with `--hostname <host>` after the endpoint. Run each write as one plain command for the resolved repository. Preserve the documented endpoint spelling, including literal `{owner}/{repo}` where permission rules require it, and pass the resolved hostname literally. On access refusal or a denied action, stop and report it. Retry a temporary read failure once (the shared scripts already do). After a temporary write failure, read back the result before retrying.
+
+Write the body to `<run directory>/body.md` and the title to `<run directory>/title.txt` without a trailing newline in the title. Use absolute paths in the commands.
 
 Create a private run directory under `.scratch/filing-github-issues/` with `*` in its own `.gitignore`, or use `mktemp -d` outside a working tree. Remove it on every exit.
 

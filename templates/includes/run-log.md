@@ -1,0 +1,1 @@
+Follow step 2 of `company-skills:run-report` throughout the run. Only the coordinating session writes this run’s log. Append each deviation when it happens. Agents return their deviations to the coordinator. When an agent returns, append each deviation it reports once, before acting on its result.

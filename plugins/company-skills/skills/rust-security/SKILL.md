@@ -3,6 +3,8 @@ name: rust-security
 description: Deprecated alias for rust-practices. Use only when a person or routine explicitly requests rust-security by name.
 ---
 
+<!-- Generated from templates/skills/rust-security/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # rust-security
 
 1. Read `../rust-practices/SKILL.md` from this alias's installed directory. Its `<skill dir>`, `scripts/`, `assets/`, `examples/` and `references/` paths resolve from `../rust-practices/`. This alias directory holds none of them.

@@ -13,12 +13,30 @@ From the target clone, run `python3 "<skill dir>/../using-github/scripts/checkou
 
 Report a missing repository or link type and stop. Name each requested link, whether it was made, and the result of its read-back. When the link needs a person, name the issue or pull request URL and the relevant control.
 
+## GitHub wording
+
+These rules apply to everything written on GitHub for a CipherStash repository: issues, pull requests, comments, commit messages, and closing and reference lines.
+
+- Write `#N` **only** for a real GitHub issue or pull request. GitHub autolinks every `#N`, so "step #2 of the plan" links to issue 2. Write "step 2" or "item 3" instead.
+- **Never** reference internal Linear issues (`CIP-…` numbers) anywhere on GitHub. Linear is private and some repositories are public. GitHub references are fine.
+- **Never** name a private repository anywhere on GitHub, including in an `owner/repo#N` reference or a `Closes owner/repo#N` line. The name alone can reveal unreleased work. A reference within the same repository, such as `#N`, names no other repository and needs no check. Before naming any other repository, check its visibility with `gh api repos/<owner>/<repo> --hostname <host> --jq .private`:
+  - `false`: the repository is public. Name it, and use `owner/repo#N` for its issues and pull requests.
+  - `true`: the repository is private. Leave its name out.
+  - A 404 or any other error: you cannot check, so the visibility is unknown. Leave the name out.
+
+  When a name is left out, go on with the rest of the text. In your report, outside GitHub, name each reference or link you did not write and why.
+
 ## Pull requests that close issues
 
-1. Read the pull request and record its base. In its repository's clone, find the default branch with using-github's `checkout.py default-branch`. Without a clone read `gh api repos/<owner>/<repo> --hostname <host> --jq .default_branch`.
-2. When the pull request targets the default branch, add or keep `Closes #N` in its description. Use `Closes owner/repo#N` for a different repository. To edit, read the current body and write the full edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`.
-3. For a stacked pull request that will retarget to the default branch, keep the closing line and report when it takes effect. For an immediate link before retargeting, or a pull request into a long-lived non-default branch, point to **Development** in the issue's sidebar. A description that mentions another pull request's closing line should use “has a closing line for issue N”.
-4. Read the edited body back. To see whether GitHub has indexed a link on that pull request, search `gh api --method GET search/issues --hostname <host> -f 'q=repo:<owner>/<repo> is:pr linked:issue head:<branch>'`. The index can lag and does not identify the linked issue. Report the body and search results separately. Say the issue will close on merge only after checking the exact base and repository auto-close setting.
+Read the current base of an open pull request. When drafting a new pull request, use the planned base for `--base`. In its repository's clone, find the default branch with using-github's `checkout.py default-branch`. Without a clone, read `gh api repos/<owner>/<repo> --hostname <host> --jq .default_branch`.
+
+For a pull request into the default branch, use `Closes #N` in its description for an issue it should close. For a stack that will retarget to the default branch, keep the closing line and report that the link takes effect once the base changes. A closing line has no effect while the base is a long-lived non-default branch such as `next`.
+
+For a cross-repository issue, check the issue repository's visibility first. Write `Closes owner/repo#N` only when that repository is public. If it is private or its visibility is unknown, omit the closing line and report the reason outside GitHub.
+
+1. When a cross-repository closing line cannot be written safely, name the issue URL and **Development** in the issue's sidebar, where a person can link the pull request. Give these details in your report. Also point to **Development** for an immediate link before retargeting or for a long-lived non-default base.
+2. To edit, read the current body and write the full edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`. A description that mentions another pull request's closing line should use “has a closing line for issue N”.
+3. Read the edited body back. To see whether GitHub has indexed a link on that pull request, search `gh api --method GET search/issues --hostname <host> -f 'q=repo:<owner>/<repo> is:pr linked:issue head:<branch>'`. The index can lag and does not identify the linked issue. Report the body and search results separately. For a pull request into the default branch, check the issue repository’s automatic closure setting under **Settings → General → Pull Requests**, or use the setting confirmed by a repository administrator. If enabled, report that the merge will close the issue. If disabled, report that the issue stays open on merge. If the setting is unknown, report that closure is unconfirmed.
 
 ## Issue links
 

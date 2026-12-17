@@ -31,6 +31,19 @@ For a title, body or read-only request, return the requested result. For publica
 
 Read [PR writes and wording](references/pr-body.md) when finding, opening or editing an individual PR. Run shared scripts with Python 3 from the target clone. Resolve abbreviated script names under `<skill dir>/../using-github/scripts/`.
 
+## GitHub wording
+
+These rules apply to everything written on GitHub for a CipherStash repository: issues, pull requests, comments, commit messages, and closing and reference lines.
+
+- Write `#N` **only** for a real GitHub issue or pull request. GitHub autolinks every `#N`, so "step #2 of the plan" links to issue 2. Write "step 2" or "item 3" instead.
+- **Never** reference internal Linear issues (`CIP-…` numbers) anywhere on GitHub. Linear is private and some repositories are public. GitHub references are fine.
+- **Never** name a private repository anywhere on GitHub, including in an `owner/repo#N` reference or a `Closes owner/repo#N` line. The name alone can reveal unreleased work. A reference within the same repository, such as `#N`, names no other repository and needs no check. Before naming any other repository, check its visibility with `gh api repos/<owner>/<repo> --hostname <host> --jq .private`:
+  - `false`: the repository is public. Name it, and use `owner/repo#N` for its issues and pull requests.
+  - `true`: the repository is private. Leave its name out.
+  - A 404 or any other error: you cannot check, so the visibility is unknown. Leave the name out.
+
+  When a name is left out, go on with the rest of the text. In your report, outside GitHub, name each reference or link you did not write and why.
+
 ## 1. Branch
 
 A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
@@ -43,7 +56,7 @@ A full PR URL selects its host and repository. For a named repository and PR num
 - Subject: `type(scope): imperative summary`, conventional-commit style — `fix(prisma): reject null ciphertext before insert`. Use the scope names the repository's history already uses (`git log --oneline -20`).
 - Body: explain **why** the change is needed and the **mechanism** of the fix. Do not list what changed; the diff shows that.
 - Reference the GitHub issue the commit serves (`Refs #123`, or `owner/repo#123` across repositories).
-- Three wording traps apply to commits as much as to PRs: write `#N` only for a real GitHub issue or PR (GitHub autolinks it, so write "step 2", not "step #2"); never mention internal Linear issue numbers (`CIP-…`), because GitHub is public; and never name a private repository anywhere on GitHub. The full wording rules are the Wording rules in the filing-github-issues skill.
+- Follow [GitHub wording](#github-wording) in commit messages as in pull requests.
 
 ### Signed commits
 

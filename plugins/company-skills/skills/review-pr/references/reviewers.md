@@ -20,7 +20,7 @@ The security paths, listed in the script, are paths whose words name authenticat
 
 `spec` uses the `mattpocock-skills:code-review` skill, which reviews against the repository's standards and the linked issue; when `mattpocock-skills:code-review` cannot be loaded on the host, the `spec` reviewer is unavailable and the report names it as a limit of the review. With no linked issue, the reviewer still checks the standards, and the report says no spec was checked.
 
-A language reviewer whose skill is not installed is unavailable in the same way. `python-review` is planned and does not ship yet, so today a Python change always lists its language reviewer as unavailable. Check that a skill is listed in the host's skills, or a command among its commands, before starting its reviewer.
+A language reviewer whose skill is not installed is unavailable in the same way. `python-review` is not yet shipped, because Python is outside the v1.0.0 release, so today a Python change always lists its language reviewer as unavailable. That alone does not make the run `partial`: the correctness reviewer covers Python files until `python-review` ships. Check that a skill is listed in the host's skills, or a command among its commands, before starting its reviewer.
 
 On Claude Code, `correctness` is also unavailable when the pinned head is not the pull request's current head. Its command takes the pull request's URL, so it would review the current head instead. Do not start it. List it as a limit of the review, with that reason.
 

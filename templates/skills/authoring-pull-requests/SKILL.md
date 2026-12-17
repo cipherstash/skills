@@ -33,6 +33,10 @@ For a title, body or read-only request, return the requested result. For publica
 
 Read [PR writes and wording](references/pr-body.md) when finding, opening or editing an individual PR. Run shared scripts with Python 3 from the target clone. Resolve abbreviated script names under `<skill dir>/../using-github/scripts/`.
 
+## GitHub wording
+
+{% include "includes/github-wording.md" %}
+
 ## 1. Branch
 
 {% with mode='target' %}
@@ -47,7 +51,7 @@ Read [PR writes and wording](references/pr-body.md) when finding, opening or edi
 - Subject: `type(scope): imperative summary`, conventional-commit style — `fix(prisma): reject null ciphertext before insert`. Use the scope names the repository's history already uses (`git log --oneline -20`).
 - Body: explain **why** the change is needed and the **mechanism** of the fix. Do not list what changed; the diff shows that.
 - Reference the GitHub issue the commit serves (`Refs #123`, or `owner/repo#123` across repositories).
-- Three wording traps apply to commits as much as to PRs: write `#N` only for a real GitHub issue or PR (GitHub autolinks it, so write "step 2", not "step #2"); never mention internal Linear issue numbers (`CIP-…`), because GitHub is public; and never name a private repository anywhere on GitHub. The full wording rules are the Wording rules in the filing-github-issues skill.
+- Follow [GitHub wording](#github-wording) in commit messages as in pull requests.
 
 ### Signed commits
 

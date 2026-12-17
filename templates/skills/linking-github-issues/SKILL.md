@@ -13,6 +13,8 @@ Use the host and repository from each issue or PR URL independently. For a bare 
 
 Report a missing repository or link type and stop. Name each requested link, whether it was made, and the result of its read-back. When the link needs a person, name the issue or pull request URL and the relevant control.
 
+{% include "includes/github-transport.md" %}
+
 ## GitHub wording
 
 {% include "includes/github-wording.md" %}
@@ -27,7 +29,7 @@ Report a missing repository or link type and stop. Name each requested link, whe
 
 ## Issue links
 
-Read the issue's numeric REST `id` when a write needs it. Use each path beneath `repos/<owner>/<repo>/` with `gh api` and `--hostname <host>`. Page list reads to the end. For a temporary write failure, read the requested link's current state before repeating it.
+Read the issue's numeric REST `id` when a write needs it. Use each path beneath `repos/<owner>/<repo>/` with `gh api` and `--hostname <host>`. Page list reads to the end.
 
 | Link | Write | Read back |
 |---|---|---|
@@ -47,4 +49,4 @@ Write the matching plain REST command. For example, `gh api --method POST repos/
 - **Linked branch:** point to **Development** on the issue page to create, link or unlink the branch. Report which branch operation was requested.
 - **Pull request dependency:** two dependent pull requests can form a GitHub stack with authoring-pull-requests. A comment can record a dependency when asked.
 
-For a request with several links, make and verify those supported by REST and list each remaining link with its GitHub location. If a call is refused, stop under using-github's failure rules.
+For a request with several links, make and verify those supported by REST and list each remaining link with its GitHub location.

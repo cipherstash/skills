@@ -116,3 +116,7 @@ Both routes allow one fix pass by default, include minor defects in the change a
 ## Waiting after a push (tickets #305 and #398)
 
 CI and an automated review due on a pushed head share one 15-minute deadline from the push. Both routes check whether the trusted reviewer handles that event. The session uses a cancellable host wait when available. A workflow or session that cannot guarantee cancellation takes a foreground snapshot and reports what is pending. The ticket caller also reads CI once before starting the fix loop.
+
+## Fix worker reuse (ticket 504)
+
+The isolated lead works a single group directly and returns its own refutations for independent checking. For multiple groups, the lead may resume verifiers within the same budget after verdicts and ownership are settled. A fresh worker receives the same bounded fix assignment when reuse is unavailable.

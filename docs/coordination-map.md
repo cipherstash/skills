@@ -90,8 +90,11 @@ flowchart LR
 ```mermaid
 flowchart LR
   S["Session: ledger, groups, baseline<br/>(steps 1 to 3)"] --> V1["Verify delegate × group, at most 3<br/>(delegate brief)"]
+  S -->|one assigned group| L["Lead verifies, writes red tests and fixes locally"]
+  L --> T
+  L --> P["Caller independently checks provisional refutations"]
   V1 --> RC["Session checks each refuted verdict's evidence<br/>(refuted-check.md)"]
-  RC --> F1["Fix delegate × group, at most 3<br/>(delegate brief)"]
+  RC --> F1["Resume verifier or start replacement<br/>(delegate brief)"]
   F1 --> T["Fixer runs targeted and required local checks<br/>Session verifies CI on the pushed commit"]
 ```
 

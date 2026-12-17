@@ -1,3 +1,5 @@
+<!-- Generated from templates/skills/rust-practices/references/checks.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # Rust check suite
 
 The Rust check suite is the set of checks that gate every pull request in a Rust repository. They run in CI, and CI is the gate. Run any of these tools locally when it helps you get a change right, but do not treat a local run as the gate.

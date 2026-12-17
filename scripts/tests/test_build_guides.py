@@ -395,6 +395,7 @@ class SharedGitInstructionsTest(unittest.TestCase):
             "github-wording": [author, "filing-github-issues/SKILL.md", "linking-github-issues/SKILL.md"],
             "review-target-pr-and-branch": language_targets,
             "review-target-worktree": language_targets,
+            "review-target-local": language_targets,
         }
         for include, paths in callers.items():
             for path in paths:

@@ -20,6 +20,20 @@ Use this skill for the calling skill’s GitHub operations. A direct request mus
 - Run no `gh auth status`. Use the first real call to check access. On a missing `gh`, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
 - Never wait for a person. On a stop, report completed work and what would let the run resume.
 
+## Write GitHub Markdown
+
+Write a literal Markdown body with a file editor or a quoted shell here-document. Set `body_file` to the scratch file path and choose a delimiter that does not occur on a line of its own in the body.
+
+```sh
+cat > "$body_file" <<'MARKDOWN'
+The audit checked `src/price table.py:42`.
+MARKDOWN
+```
+
+For dynamic Markdown, give the rendered text to a file writer as data. Keep the body out of shell command strings and unquoted here-documents. Quoting the output path alone leaves shell expansion enabled in the body.
+
+Before posting, read the file and compare it with the intended body, including the exact markers, commit hashes and verified citations it should carry. Use the intended text from before the file write for this check. If the file differs, correct it and check it again before sending. Send the checked file with `-F body=@<file>` on the calling skill's endpoint, then read back the posted body and compare it with the checked file.
+
 ## Scripts
 
 Use `--help` for arguments, output fields and exit status. Report a non-zero exit.

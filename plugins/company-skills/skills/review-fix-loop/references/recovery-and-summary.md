@@ -28,10 +28,15 @@ Last, under a **History** heading, it gives what a later run needs to go on: for
 To publish it:
 
 1. Read the account this run posts as, with `gh api user --jq .login`, and the pull request's conversation comments, with `gh api repos/<owner>/<name>/issues/<number>/comments --paginate`.
-2. Take the newest comment from that account whose body starts with the marker. With one, update it in place: write the body to `.scratch/review-fix-loop/pr-<number>/<run>/summary.md` and run `gh api --method PATCH repos/<owner>/<name>/issues/comments/<comment id> -F body=@<that file>`. With none, post it once: `gh api --method POST repos/<owner>/<name>/issues/<number>/comments -F body=@<that file>`. Leave older marked comments, and comments the run posted before it used the marker, as they are.
-3. Read it back with `gh api repos/<owner>/<name>/issues/comments/<comment id>`, and check its body is the one the run wrote. Give its URL in the run's result.
+2. Follow **Write GitHub Markdown** in `company-skills:using-github` to write `.scratch/review-fix-loop/pr-<number>/<run>/summary.md`. Before posting, check the file against the intended marker, commit hashes and verified citations and links. Use the audit and push records for the hashes and the verified outputs and GitHub records for the citations and links.
+3. Take the newest comment from that account whose body starts with the marker. With one, update it in place: run `gh api --method PATCH repos/<owner>/<name>/issues/comments/<comment id> -F body=@<that file>`. With none, post it once: `gh api --method POST repos/<owner>/<name>/issues/<number>/comments -F body=@<that file>`. Leave older marked comments, and comments the run posted before it used the marker, as they are.
+4. Read it back with `gh api repos/<owner>/<name>/issues/comments/<comment id>`, and check its body is the one the run wrote. Give its URL in the run's result.
 
 When the update fails, or its read-back does not show the new body, the summary is a failed publication: the run's result says so, with gh's error, and is `partial`. A later run finds the same marked comment and updates it, so the summary is current again without a second comment.
+
+## Publishing replies
+
+After posting a reply under a resolved thread, read it back with `gh api repos/<owner>/<name>/pulls/comments/<reply id> --hostname <host>` and compare its body with the checked file. Report a missing or different body as a failed publication. `review-resolve` applies the same file and read-back checks to refuted replies.
 
 ## A write with no clear answer
 
@@ -39,8 +44,8 @@ A write can fail in a way that does not show whether it went through: the call t
 
 - a push: read the branch with `git ls-remote <remote> refs/heads/<branch>`. When it holds the round's commit, the push went through;
 - a thread resolution: run `company-skills:review-resolve` again on the same audit. It rechecks the head, and resolving a thread that is already resolved changes nothing;
-- a reply under a thread: read the thread's comments, as `review-resolve` does, for a reply from this account with the reply's marker, below. When it is there, the reply landed;
-- the summary comment: after an update, read it back by its id, as step 3 above says. A post with no answer has no comment id to read, so list the pull request's conversation comments again, as step 1 says, and look for this account's comment with the marker and the body the run wrote. When it is there, the post landed: take its id and URL from that list.
+- a reply under a thread: read the thread's comments, as `review-resolve` does, for a reply from this account with the reply's marker, below, and the checked body. When it is there, the reply landed. If the marker is there with a different body, report a failed publication and send no duplicate;
+- the summary comment: after an update, read it back by its id, as step 4 above says. A post with no answer has no comment id to read, so list the pull request's conversation comments again, as step 1 says, and look for this account's comment with the marker and the body the run wrote. When it is there, the post landed: take its id and URL from that list.
 
 Each write is sent again at most once. When it fails again, it is a failed publication, as above.
 

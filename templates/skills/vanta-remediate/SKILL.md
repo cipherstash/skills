@@ -6,7 +6,7 @@ argument-hint: "[CIP-XXXX ...] [dry run]"
 
 # vanta-remediate
 
-Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+{% include "includes/github-prerequisite.md" %}
 
 Turn Todo Vanta issues in Linear into verified pull requests. A patch counts only when [scripts/deps.py](scripts/deps.py) shows that no lockfile in the repository still resolves a vulnerable version. The package manager exiting 0 is not enough: a transitive pin or a second lockfile routinely survives a bump.
 

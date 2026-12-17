@@ -6,7 +6,7 @@ argument-hint: "<pull request> [<pull request>...] [rounds <n>] [agents <n>]"
 
 # review-fix-loop
 
-Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+{% include "includes/github-prerequisite.md" %}
 
 This session coordinates the rounds. The typed `/company-skills:review-fix-loop` command, a request that selects this skill, and `$review-fix-loop` in Codex all follow these same instructions. `implement-tickets` runs the skill the same way on each pull request it opens.
 
@@ -42,7 +42,9 @@ Process each distinct host, repository and PR number once. Keep a separate log, 
 
 Once the settings and local checkout are checked, load `company-skills:run-report` and follow its first step before any other work, the pull request checks above included. Generate a fresh run id per PR. Use it with the host, repository and PR number in the run name, including when `implement-tickets` called the loop. Save the PR URL, log's absolute path and start time in `.scratch/review-fix-loop/pr-<number>/<run>/run-log.md`. After compaction, read that file and resume the log whose path and start time it records. Several runs can share a session ID.
 
-Follow run-report's second step throughout the loop. Append each deviation when it happens. Have agents return their deviations to this session, which appends them as soon as each agent returns, before the next step. Only this session writes the loop's log. Leave the caller's log to the caller.
+{% include "includes/run-log.md" %}
+
+Leave the caller's log to the caller.
 
 A run that starts after an earlier one stopped part way, even after a push, opens a new log under its new run id, audits the current head and carries the earlier runs' history and decisions forward, as [Restarting a run](references/recovery-and-summary.md#restarting-a-run) says.
 

@@ -380,13 +380,22 @@ class SharedGitInstructionsTest(unittest.TestCase):
         github = "using-github/SKILL.md"
         vanta = "vanta-remediate/SKILL.md"
         callers = {
+            "github-prerequisite": [
+                f"{skill}/SKILL.md" for skill in (
+                    "review-pr", "review-post", "review-audit", "review-cross-check",
+                    "review-fix", "review-fix-loop", "review-resolve", "vanta-remediate",
+                )
+            ],
             "git-signatures": [author, stack, workers, github, vanta],
             "git-push": [author, workers, github, vanta],
             "git-lease": [author, stack, "authoring-pull-requests/references/rest.md", workers, github],
+            "github-transport": [github, workers, "linking-github-issues/SKILL.md",
+                                 "authoring-pull-requests/references/pr-body.md", "filing-github-issues/SKILL.md"],
             "github-write": ["authoring-pull-requests/references/pr-body.md", "filing-github-issues/SKILL.md"],
             "github-wording": [author, "filing-github-issues/SKILL.md", "linking-github-issues/SKILL.md"],
             "review-target-pr-and-branch": language_targets,
             "review-target-worktree": language_targets,
+            "review-target-local": language_targets,
         }
         for include, paths in callers.items():
             for path in paths:

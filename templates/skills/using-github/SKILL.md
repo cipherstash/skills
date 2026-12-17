@@ -10,14 +10,15 @@ Use this skill for the calling skill’s GitHub operations. A direct request mus
 
 ## Reach GitHub
 
-- Use authenticated `gh api` over REST. Use no GitHub MCP server. Put `--hostname <host>` after the endpoint. Only the shared review-thread scripts handle thread resolution through other endpoints.
+{% include "includes/github-transport.md" %}
+
+- Use no GitHub MCP server. Only the shared review-thread scripts handle thread resolution through other endpoints.
 {% with mode='target', prefix='- ' %}
 {% include "includes/repo-resolution.md" %}
 {% endwith %}
   Stop on a missing target and report the resolved URL when available.
-- Create or edit PRs, issues and comments with plain commands so host permission rules match the write.
-- Run no `gh auth status`. Use the first real call to check access. On a missing `gh`, access refusal or denied action, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
-- Retry a temporary read failure once (the scripts already do). After a temporary write failure, read back the result before retrying. Never wait for a person. On a stop, report completed work and what would let the run resume.
+- Run no `gh auth status`. Use the first real call to check access. On a missing `gh`, stop and report it. Keep the same route and credentials. For an unsupported operation such as marking a draft ready, report where the person can finish it.
+- Never wait for a person. On a stop, report completed work and what would let the run resume.
 
 ## Scripts
 

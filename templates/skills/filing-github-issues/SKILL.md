@@ -24,6 +24,8 @@ Invoking this skill is the request to file the issue. It never waits for a yes: 
 
 A stop takes no further action. It reports what the skill found, what it had already done, and what would let it go on.
 
+{% include "includes/github-transport.md" %}
+
 {% set skill = "filing-github-issues" %}
 {% include "includes/github-write.md" %}
 

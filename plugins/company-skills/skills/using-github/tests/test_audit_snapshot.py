@@ -33,10 +33,17 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(cached, {key: investigate(key) for key in full})
         self.assertEqual(plan(prior, record, ["comment/claim"]), ["comment/claim"])
 
+    def test_malformed_attempted_requires_full_investigation(self):
+        record = dict(pr="p", head="h", base="b", mergeBase="m",
+                      feedback=["source"], findings={"a": "claim"})
+        for malformed in ({}, "", None, [1], ["other", 1]):
+            with self.subTest(malformed=malformed):
+                self.assertEqual(plan(record, record, malformed), ["a"])
+
     def test_only_complete_trusted_sources_supply_original_text(self):
         from audit_snapshot import assignments
         sources = {"good": {"url": "good", "body": "  exact\ntext "},
                    "other": {"url": "other", "body": "untrusted"}}
-        result = assignments({"a": ["good"], "b": ["good", "other"], "c": ["missing"]},
+        result = assignments({"a": ["good"], "b": ["good", "other"], "c": ["good", "missing"]},
                              sources, ["good"])
-        self.assertEqual(result, {"a": [sources["good"]]})
+        self.assertEqual(result, {"a": [sources["good"]], "b": [sources["good"]]})

@@ -41,6 +41,6 @@ A full PR URL selects its host and repository. For a named repository and PR num
 
    Then check every return as [references/check-verdicts.md](references/check-verdicts.md) says. Completion: every entry has one verdict — `unresolved`, `addressed`, `refuted`, or `needs-decision` — with checked evidence, and every entry not `addressed` has a scope, `change` or `pre-existing`.
 
-5. **Report.** Write the report in the sections, and with the opening, that the Sections part of [references/sections.md](references/sections.md#sections) gives. Completion: every ledger entry appears in exactly one section, and every in-scope item is traceable to an entry or a tally.
+5. **Report.** Write the report in the sections, and with the opening, that the Sections part of [references/sections.md](references/sections.md#sections) gives. With every completed report, including the first audit, return the current snapshot described in [Repeat audits](references/collate.md#repeat-audits) together with the checked verdict, scope and citations for each stable finding ID. Completion: every ledger entry appears in exactly one section, and every in-scope item is traceable to an entry or a tally.
 
 6. **Next steps.** End the report with the next steps that the Next steps part of [references/sections.md](references/sections.md#next-steps) names, then stop. Completion: the report is delivered, and nothing on the pull request changed.

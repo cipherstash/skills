@@ -6,6 +6,8 @@ import sys
 def plan(previous, current, attempted):
     findings = current["findings"]
     keys = ("pr", "head", "base", "mergeBase", "feedback", "findings")
+    if not isinstance(attempted, list) or not all(isinstance(key, str) for key in attempted):
+        return list(findings)
     if any(not current.get(key) or previous.get(key) != current[key] for key in keys):
         return list(findings)
     return [key for key in findings if key in attempted]
@@ -15,10 +17,13 @@ def assignments(findings, sources, trusted):
     allowed = set(trusted)
     result = {}
     for finding, urls in findings.items():
-        if urls and all(url in allowed and url in sources
-                        and sources[url].get("url") == url
-                        and isinstance(sources[url].get("body"), str) for url in urls):
-            result[finding] = [sources[url] for url in urls]
+        if not all(isinstance(sources.get(url), dict)
+                   and sources[url].get("url") == url
+                   and isinstance(sources[url].get("body"), str) for url in urls):
+            continue
+        verified = [sources[url] for url in urls if url in allowed]
+        if verified:
+            result[finding] = verified
     return result
 
 

@@ -58,7 +58,7 @@ You can also describe your task in your own words. Both agents can select a matc
 | Task | Skill |
 | --- | --- |
 | File a GitHub issue after checking for duplicates | [`filing-github-issues`](plugins/company-skills/skills/filing-github-issues/SKILL.md) |
-| Link issues, branches, and pull requests | [`linking-github-issues`](plugins/company-skills/skills/linking-github-issues/SKILL.md) |
+| Manage issue dependencies and sub-issues | [`linking-github-issues`](plugins/company-skills/skills/linking-github-issues/SKILL.md) |
 | Open or update a draft pull request, build a stack, or sync its branches | [`authoring-pull-requests`](plugins/company-skills/skills/authoring-pull-requests/SKILL.md) |
 | Review a pull request with independent reviewers and verifiers, in Codex or Claude Code | Type `/company-skills:review-pr 42` in Claude Code or `$review-pr 42` in Codex, adding `report-only` to post nothing, to run [`review-pr`](plugins/company-skills/skills/review-pr/SKILL.md) |
 | Check which review comments still apply to the latest commit | [`review-audit`](plugins/company-skills/skills/review-audit/SKILL.md) |
@@ -116,7 +116,7 @@ These commands can push commits and update pull requests. Replace the example nu
 
 A request to publish fixes to one PR updates its head branch. Ask to sync the stack to rebase dependent branches. Stack operations use authenticated `gh` and need Git 2.38 or later to rebase. A person merges a verified stack from its top pull request.
 
-`linking-github-issues` uses authenticated `gh` for closing lines, blocked-by links, and sub-issues. When a link needs the GitHub web page, it lists the link and the control a person can use.
+`linking-github-issues` uses authenticated `gh` to make and verify blocked-by links, sub-issue links, and sub-issue order.
 
 Skills that call GitHub follow the shared `using-github` rules in both Claude Code and Codex. Shared Python scripts need Python 3.9 or later. The pull request read and thread scripts need `gh` 2.48 or later. Pull request reviews read code in detached worktrees, and pull request fixes use the actual head branch, including forks.
 

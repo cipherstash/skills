@@ -33,6 +33,6 @@ Sections, in order:
 
 {% include "includes/github-issue-closure.md" %}
 
-When visibility prevents a closing line, or for a long-lived base or a link needed before retargeting, follow [linking-github-issues](../../linking-github-issues/SKILL.md#pull-requests-that-close-issues) after opening the pull request.
+To change issue references or closing lines on an open pull request, read its current body and preserve the other content. Write the edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`, then read it back to verify the change.
 
 The PR title follows the commit-subject convention.

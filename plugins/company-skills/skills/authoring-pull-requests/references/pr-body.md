@@ -36,10 +36,12 @@ Sections, in order:
 
 Read the current base of an open pull request. When drafting a new pull request, use the planned base for `--base`. In its repository's clone, find the default branch with using-github's `checkout.py default-branch`. Without a clone, read `gh api repos/<owner>/<repo> --hostname <host> --jq .default_branch`.
 
-For a pull request into the default branch, use `Closes #N` in its description for an issue it should close. For a stack that will retarget to the default branch, keep the closing line and report that the link takes effect once the base changes. A closing line has no effect while the base is a long-lived non-default branch such as `next`.
+For a pull request into the default branch, use `Closes #N` in its description for an issue it should close. For a stack that will retarget to the default branch, keep the closing line and report that the link takes effect once the base changes. For a pull request into a long-lived non-default branch such as `next`, use `Refs #N` and report that the issue remains unlinked.
 
-For a cross-repository issue, check the issue repository's visibility first. Write `Closes owner/repo#N` only when that repository is public. If it is private or its visibility is unknown, omit the closing line and report the reason outside GitHub.
+When describing another pull request's closing line, write “PR #12 has a closing line for issue 140”. Repeating the closing keyword with the issue reference would give this pull request its own closing link.
 
-When visibility prevents a closing line, or for a long-lived base or a link needed before retargeting, follow [linking-github-issues](../../linking-github-issues/SKILL.md#pull-requests-that-close-issues) after opening the pull request.
+For a cross-repository issue, check the issue repository's visibility first. Write `Closes owner/repo#N` only when that repository is public. If it is private or its visibility is unknown, omit the issue reference and report outside GitHub which issue remains unlinked and why. Use `Refs owner/repo#N` for a reference to a public issue in another repository.
+
+To change issue references or closing lines on an open pull request, read its current body and preserve the other content. Write the edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`, then read it back to verify the change.
 
 The PR title follows the commit-subject convention.

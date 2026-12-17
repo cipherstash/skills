@@ -13,7 +13,7 @@ Published skills disagreed about how to reach GitHub. Some used the GitHub MCP s
    - The shared scripts handle this, and no skill text does. They try GraphQL first. Where the host refuses GraphQL, they use the endpoints that Claude Code's GitHub proxy adds: `pulls/<number>/ccr/review_threads` and `pulls/<number>/ccr/comments/<id>/resolve`.
    - A caller never chooses the route or passes it. A thread has the same id on both, the REST id of its first comment.
    - When neither route works, the script fails and says so. It never reports a thread's state as known when it is not.
-   - Where REST cannot do something else, the skill does not do it. It reports what is left and where a person can do it. This covers marking a draft ready, "relates to" links, linked branches, a duplicate's target, and merging a stack.
+   - Where REST cannot do something else, the skill does not do it. It reports the requested operation left undone. This covers marking a draft ready and merging a stack. A pull request can link to the issue its branch delivers through a closing line in the pull request body.
 3. **A skill stops when it cannot get through.**
    - On an access refusal, it stops and reports GitHub's error. It never switches to another route, account, or token.
    - On a denied action, it stops and never reaches the same result another way.

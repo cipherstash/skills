@@ -3,6 +3,8 @@ name: rust-testing
 description: Deprecated alias for rust-practices. Use only when a person or routine explicitly requests rust-testing by name.
 ---
 
+<!-- Generated from templates/skills/rust-testing/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # rust-testing
 
 1. Read `../rust-practices/SKILL.md` from this alias's installed directory. Its `<skill dir>`, `scripts/`, `assets/`, `examples/` and `references/` paths resolve from `../rust-practices/`. This alias directory holds none of them.

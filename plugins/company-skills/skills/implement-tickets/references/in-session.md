@@ -83,6 +83,8 @@ Accept a ticket-to-path assignment in plain language. Also treat a trusted Orca 
 - The request and Plan identify one directly named ticket. Orca explicitly links the same GitHub host, repository and issue number to a worktree path.
 - The canonical absolute path Orca supplies matches the canonical output of `git rev-parse --show-toplevel` in the starting checkout. Any branch supplied matches the checked-out branch.
 
+Before recording proposals or running preflight, compare the verified Orca link with any requested or saved assignment. If the link matches the request or a saved proposal on both ticket and canonical path, the link confirms the existing assignment. Record and check it once. Still reject repeated tickets or paths within the request.
+
 Apply the same checks below, record the assignment for resume and create no second build worktree. Orca keeps the branch and worktree. If an explicit launch assignment conflicts with the request, saved assignment or checkout, stop and report both values. Without a unique link, report the ambiguity and use only request or saved assignments. In particular, never infer an assignment from a directory, a branch name or ticket text.
 
 Create a worktree for every unassigned ticket, even when the session starts in a clean linked worktree. The owner keeps each adopted worktree ([ADR 0031](https://github.com/cipherstash/skills/blob/main/docs/adr/0031-adopt-assigned-ticket-worktrees.md)).

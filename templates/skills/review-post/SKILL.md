@@ -6,7 +6,7 @@ argument-hint: "<PR number or URL> [handoff file path]"
 
 # review-post
 
-Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+{% include "includes/github-prerequisite.md" %}
 
 Publish a review as an **attestation**: a durable record on the PR that a named commit was examined, by what, and what it found. Every review posts one, findings or not. An attestation states only what is known — never a commit that was not reviewed, a source not stated, or a model not used. Comments are terse: the defect, its trigger, the fix.
 

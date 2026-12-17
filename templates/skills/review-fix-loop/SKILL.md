@@ -6,7 +6,7 @@ argument-hint: "<pull request> [<pull request>...] [rounds <n>] [agents <n>]"
 
 # review-fix-loop
 
-Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+{% include "includes/github-prerequisite.md" %}
 
 This session coordinates the rounds. The typed `/company-skills:review-fix-loop` command, a request that selects this skill, and `$review-fix-loop` in Codex all follow these same instructions. `implement-tickets` runs the skill the same way on each pull request it opens.
 

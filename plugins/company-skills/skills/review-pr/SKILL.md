@@ -133,8 +133,8 @@ Count the raw findings and the outcomes. A finding with no outcome, or with two,
 
 Then set the run's **status**, for the report, the attestation, and the caller:
 
-- **`complete`**: the pull request's timeline was read (step 2), the scope agent returned and the script took its additions (step 4), every picked reviewer that `only` did not leave out completed, its verifier returned a verdict on each of its findings, each of its areas was covered in full (a `spec` area with no linked issue does not count against it), cross-check ran or had nothing to check, and the counts reconcile.
-- **`partial`**: at least one reviewer completed, and any of those is missing. List each **reason**: the reviewer, verifier, area, or step, and what was missing, such as no reviewer for Python or no agent to verify a reviewer's findings.
+- **`complete`**: the pull request's timeline was read (step 2), the scope agent returned and the script took its additions (step 4), every picked reviewer that `only` did not leave out completed (an unavailable `python` reviewer, whose `python-review` is not yet shipped, does not count against it: the correctness reviewer covers Python files until it ships), its verifier returned a verdict on each of its findings, each of its areas was covered in full (a `spec` area with no linked issue does not count against it), cross-check ran or had nothing to check, and the counts reconcile.
+- **`partial`**: at least one reviewer completed, and any of those is missing. List each **reason**: the reviewer, verifier, area, or step, and what was missing, such as a failed reviewer or no agent to verify a reviewer's findings.
 
 Completion: the counts reconcile, or each gap is a listed deviation; and the status is set, with every reason when it is `partial`.
 

@@ -10,7 +10,7 @@ A finding from an unverified author, one that needs a person's decision the audi
 
 ## The assignment
 
-Make one git worktree for the round, outside the person's checkout, detached at the audited head: `git worktree add --detach <path> <audited head>`. That is the sha the audit report names, never a later head of the branch. Before the first scratch write in that worktree, create `.scratch/review-fix-loop/` if needed and write `*` to its `.gitignore`. Write scratch files only inside that skill directory. Write the assignment to `.scratch/review-fix-loop/pr-<number>/<run>/fix-r<round>.json` in that worktree.
+Select the detached checkout using [the worktree handoff](worktree-handoff.md). That is the sha the audit report names, never a later head of the branch. Before the first scratch write in that worktree, create `.scratch/review-fix-loop/` if needed and write `*` to its `.gitignore`. Write scratch files only inside that skill directory. Write the assignment to `.scratch/review-fix-loop/pr-<number>/<run>/fix-r<round>.json` in that worktree.
 
 {% include "includes/review-fix-handoff.md" %}
 

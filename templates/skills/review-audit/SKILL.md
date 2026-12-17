@@ -33,7 +33,7 @@ The outcome is the report. This skill only reads: it never resolves a thread, re
 {% with observed='the `head` returned by each checkout command', expected='`pr.headRefOid` in the feedback snapshot', mismatch='On a mismatch, stop and report both commits.', prefix='   ' %}
 {% include "includes/verify-head.md" %}
 {% endwith %}
-   Fetch each thread's `originalCommit` from the PR's own repository by SHA when needed. When Git cannot fetch it, the saved `diffHunk` is the record of the earlier version. Follow using-github's worktree cleanup rules on every exit. Completion: the detached review tree and merge base match the feedback's head.
+   Fetch each thread's `originalCommit` from the PR's own repository by SHA when needed. When Git cannot fetch it, the saved `diffHunk` is the record of the earlier version. When the fix loop requests retention, record the checkout helper’s creation result, absolute path and head in the caller’s run log immediately. Return its detached checkout to the loop only after every audit reader has finished. The loop owns cleanup on every exit for a checkout recorded as created for that run. Otherwise follow using-github’s worktree cleanup rules on every exit. Completion: the detached review tree and merge base match the feedback's head.
 
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 

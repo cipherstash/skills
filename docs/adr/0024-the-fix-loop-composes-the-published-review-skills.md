@@ -117,6 +117,8 @@ Both routes allow one fix pass by default, include minor defects in the change a
 
 CI and an automated review due on a pushed head share one 15-minute deadline from the push. Both routes check whether the trusted reviewer handles that event. The session uses a cancellable host wait when available. A workflow or session that cannot guarantee cancellation takes a foreground snapshot and reports what is pending. The ticket caller also reads CI once before starting the fix loop.
 
+The loop may hand its audit checkout to the fix lead after every reader finishes and it verifies ownership, a clean detached tree and the current audited head. Standalone audits retain their usual cleanup.
+
 ## Fix worker reuse (ticket [#504](https://github.com/cipherstash/skills/issues/504))
 
 When an assignment forms a single group, the fix lead works it directly and returns its own refutations for independent checking. For multiple groups, the lead may resume verifiers within the same budget after verdicts and ownership are settled. A fresh worker receives the same bounded fix assignment when reuse is unavailable.

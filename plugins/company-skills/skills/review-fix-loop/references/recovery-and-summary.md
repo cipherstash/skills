@@ -36,7 +36,7 @@ When the update fails, or its read-back does not show the new body, the summary 
 
 ## Publishing replies
 
-After posting a reply under a resolved thread, read it back with `gh api repos/<owner>/<name>/pulls/comments/<reply id> --hostname <host>` and compare its body with the checked file. Report a missing or different body as a failed publication. `review-resolve` applies the same file and read-back checks to refuted replies.
+Before posting a reply under a resolved thread, record the ids from the complete thread read used to decide a reply is owed. After posting, read it back with `gh api repos/<owner>/<name>/pulls/comments/<reply id> --hostname <host>` and compare its body with the checked file. Report a missing or different body as a failed publication. `review-resolve` applies the same file and read-back checks to refuted replies.
 
 ## A write with no clear answer
 
@@ -44,7 +44,7 @@ A write can fail in a way that does not show whether it went through: the call t
 
 - a push: read the branch with `git ls-remote <remote> refs/heads/<branch>`. When it holds the round's commit, the push went through;
 - a thread resolution: run `company-skills:review-resolve` again on the same audit. It rechecks the head, and resolving a thread that is already resolved changes nothing;
-- a reply under a thread: read the thread's comments, as `review-resolve` does, for a reply from this account with the reply's marker, below, and the checked body. When it is there, the reply landed. If the marker is there with a different body, report a failed publication and send no duplicate;
+- a reply under a thread: read the thread's comments, as `review-resolve` does, for a reply from this account with the intended marker and an id absent from the pre-POST read. A matching body confirms the post. A different body is a failed publication. Retry once only when the complete read confirms the new reply is absent;
 - the summary comment: after an update, read it back by its id, as step 4 above says. A post with no answer has no comment id to read, so list the pull request's conversation comments again, as step 1 says, and look for this account's comment with the marker and the body the run wrote. When it is there, the post landed: take its id and URL from that list.
 
 Each write is sent again at most once. When it fails again, it is a failed publication, as above.

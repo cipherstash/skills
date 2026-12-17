@@ -276,17 +276,20 @@ class AdoptedWorktreeTests(unittest.TestCase):
             path.chmod(mode & ~0o222)
 
     @unittest.skipIf(os.geteuid() == 0, "root can write a read-only directory")
-    def test_run_stops_when_git_cannot_write_the_shared_directory(self):
+    def test_metadata_denial_allows_planning_but_blocks_build_until_retry(self):
         fetch = self.command("git fetch origin")
         self.git(self.linked, *fetch)
         (self.linked / "code").write_text("build\n")
         self.make_read_only(self.repo / ".git")
         for args in (fetch, ["add", "code"], ["commit", "--allow-empty", "-qm", "build"]):
             self.assertNotEqual(self.git(self.linked, *args, check=False).returncode, 0, args)
-        with self.subTest("stop"):
-            rules = [line for line in self.text.splitlines() if "Git cannot write the shared git directory" in line]
-            self.assertTrue(rules, "no rule for a shared git directory that Git cannot write")
-            self.assertTrue(any("stop before writing" in rule.lower() for rule in rules), rules)
+        self.assertEqual(self.git(self.linked, "branch", "--show-current").stdout.strip(), "ticket")
+        self.assertEqual((self.linked / "code").read_text(), "build\n")
+        settings = self.text.split("## Settings", 1)[1].split("## The progress file", 1)[0]
+        order = ["read-only Plan", "retry `git fetch origin`", "host’s approval mechanism",
+                 "stop before writing", "To resume", "repeat Plan"]
+        self.assertEqual(sorted(order, key=settings.index), order)
+        self.assertIn("absolute progress file path", settings)
         with self.subTest("fallback"):
             self.assertIn("while Git can still write there", self.text)
             self.assertNotIn("a sandbox puts the shared git directory off limits", self.text)

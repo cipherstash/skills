@@ -61,7 +61,9 @@ Write the file after every step that changes GitHub or a branch. It holds:
 
 The file is a working record for this session and for a resume. It never outranks GitHub: before acting on an entry, read the branch or PR it names.
 
-Follow run-report step 2 throughout the run. Append each deviation when it happens, including during read-only steps. Agents return their deviations to this session. Only this session writes the log, and it appends each agent’s deviations as soon as the agent returns, before acting on its result.
+{% include "includes/run-log.md" %}
+
+Record deviations during read-only steps too.
 
 ## Adopting a worktree
 

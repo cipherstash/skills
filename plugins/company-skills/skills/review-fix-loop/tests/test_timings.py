@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 
 
-def measure(events, end):
+def measure(events, end, **fields):
     script = Path(__file__).resolve().parents[1] / "scripts" / "timings.py"
-    data = dict(start=0, end=end, events=events)
+    data = dict(start=0, end=end, events=events, **fields)
     result = subprocess.run([sys.executable, script], input=json.dumps(data),
                             capture_output=True, text=True, check=True)
     return json.loads(result.stdout)
@@ -31,3 +31,19 @@ class TimingTests(unittest.TestCase):
         resumed = measure(events, 7)
         self.assertEqual(resumed["rounds"]["1"]["launches"], 1)
         self.assertEqual(resumed["rounds"]["1"]["agent"], 3)
+
+    def test_unknown_launch_count_is_scoped_to_round(self):
+        events = [[1, "agent", None, None], [2, "agent", None, None]]
+        rounds = measure(events, 10, unknownLaunchRounds=[1])["rounds"]
+        self.assertIsNone(rounds["1"]["launches"])
+        self.assertEqual(rounds["2"]["launches"], 1)
+
+    def test_unknown_phase_fails(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            measure([[1, "checks", 1, 2]], 10)
+
+    def test_outside_window_fails(self):
+        for start, end in [(-1, 10), (0, 11), (None, -1), (11, None)]:
+            with self.subTest(start=start, end=end):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    measure([[1, "ci", start, end]], 10)

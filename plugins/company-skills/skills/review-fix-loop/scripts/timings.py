@@ -4,6 +4,9 @@ import sys
 from collections import defaultdict
 
 
+PHASES = {"agent", "read", "write", "check", "ci", "review", "audit", "fix", "verify", "publish"}
+
+
 def duration(intervals, concurrency=1):
     points = defaultdict(int)
     for start, end in intervals:
@@ -26,7 +29,17 @@ def summarize(run):
     groups = defaultdict(lambda: defaultdict(list))
     work = []
     waits = []
+    unknown_launch_rounds = set(run.get("unknownLaunchRounds", []))
     for number, kind, start, end in run["events"]:
+        if kind not in PHASES:
+            raise ValueError(f"unknown phase: {kind}")
+        for boundary in (start, end):
+            if boundary is None:
+                continue
+            if run["start"] is not None and boundary < run["start"]:
+                raise ValueError("event boundary precedes run start")
+            if run["end"] is not None and boundary > run["end"]:
+                raise ValueError("event boundary follows run end")
         interval = (start, end)
         groups[number][kind].append(interval)
         work.append(interval)
@@ -37,7 +50,7 @@ def summarize(run):
     rounds = {}
     for number, phases in groups.items():
         row = {kind: duration(times) for kind, times in phases.items()}
-        row["launches"] = len(phases["agent"])
+        row["launches"] = None if number in unknown_launch_rounds else len(phases["agent"])
         rounds[number] = row
     return dict(wall=wall, overlap=duration(work, 2), rounds=rounds,
                 excludingCI=None if wall is None or ci is None else wall - ci)

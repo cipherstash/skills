@@ -4,6 +4,8 @@ description: "Reviews a Rust change — a diff, commit, commit range, branch, or
 argument-hint: "[PR number or URL, branch, commit range, or diff]"
 ---
 
+<!-- Generated from templates/skills/rust-review/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # rust-review
 
 Review one Rust change and report what is wrong with it. A finding is a claim about the change, and every finding carries its evidence: a location, the cause, what triggers it and what goes wrong, or the rule it breaks. Use CI and context-tool output only as evidence for a finding caused by the change. Omit skipped tools. When the shared pull request review coordinator described in [ADR 0019](https://github.com/cipherstash/skills/blob/main/docs/adr/0019-review-pr-is-the-shared-pull-request-review-skill.md) assigns the Rust dimension, return the findings and reviewed commit to its coordinator.

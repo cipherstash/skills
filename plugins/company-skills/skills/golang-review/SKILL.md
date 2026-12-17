@@ -4,6 +4,8 @@ description: "Reviews a Go change — a diff, commit, branch, commit range, or p
 argument-hint: "[PR number or URL, branch, commit range, or diff]"
 ---
 
+<!-- Generated from templates/skills/golang-review/SKILL.md in cipherstash/skills by scripts/build_guides.py. Edit the template, then run python3 scripts/build_guides.py. -->
+
 # golang-review
 
 Review one Go change and report what is wrong with it. A finding is a claim about the change, and every finding carries its evidence: a location, the cause, what triggers it and what goes wrong, or the rule it breaks.
@@ -95,7 +97,7 @@ Every finding has:
 
 End the report with `APPROVE` or `REQUEST_CHANGES` and a summary of one to three sentences.
 
-- `REQUEST_CHANGES` when any finding is critical or major.
+- `REQUEST_CHANGES` when any finding is critical or major, including a finding noticed outside the areas in scope.
 - `APPROVE` otherwise. The summary then names any limit or area not reviewed, so an approval is never read as wider than the review was.
 
-The verdict is a recommendation in the report. To publish findings, the user runs `review-post`, which posts a comment review only. To fix them, the user runs `review-fix`.
+The verdict is a recommendation in the report. The skill never submits an approving or blocking review on GitHub. To publish findings, the user runs `review-post`, which posts a comment review only. To fix them, the user runs `review-fix`.

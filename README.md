@@ -161,7 +161,7 @@ The core commands call these steps for you. You can also invoke a step directly 
 | `review-post` | [Post a comment review](plugins/company-skills/skills/review-post/SKILL.md). Ask for a draft to preview it. |
 | `review-resolve` | [Close threads that a current audit found addressed.](plugins/company-skills/skills/review-resolve/SKILL.md) |
 | `review-fix` | [Apply and check fixes locally](plugins/company-skills/skills/review-fix/SKILL.md). Use `authoring-pull-requests` to commit and push. |
-| `run-report` | [Summarise results and open problems in a Claude artifact or the final message.](plugins/company-skills/skills/run-report/SKILL.md) |
+| `run-report` | [Summarise results and open problems in a private artifact or local Markdown report.](plugins/company-skills/skills/run-report/SKILL.md) |
 
 [`using-github`](plugins/company-skills/skills/using-github/SKILL.md) supports the other skills. It has the GitHub rules and scripts they share, so you never need to start it.
 

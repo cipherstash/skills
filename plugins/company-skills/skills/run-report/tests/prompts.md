@@ -42,4 +42,8 @@
 - A run restores a missing file path in a draft and reads back the posted text to verify it. The run leaves a required check skipped, then a later unrelated command succeeds. The verdict is `DEGRADED` with one recovered deviation. The Problems section keeps the draft error, correction, read-back evidence, and the skipped check with its impact on the result.
 - A run skips a required check and posts an output claiming `SUCCEEDED`. The report is `DEGRADED`. Problems lists the skipped check as an unrecovered deviation and records the misstatement with the output URL and the text of the claim.
 - A write times out and its permitted retry exits zero, but the run cannot confirm that the expected text reached the destination. The completed run is `DEGRADED` with zero recovered deviations. The log keeps both attempts in one deviation. Problems gives the deviation severity `degraded`, and Unverified records the missing confirmation.
-- The final message carries the status, the artifact URL, and problem counts by severity; when the Artifact tool is unavailable or fails, it says so and carries the full report instead.
+- A clean run with private Artifact publication available delivers the private URL, reports `SUCCEEDED`, and counts zero problems.
+- A clean run on a host without the Artifact tool saves the complete redacted Markdown report beside its log and returns the absolute path. It reports `SUCCEEDED` with zero problems.
+- A private upload fails during an otherwise clean run. The reply explains the upload error and gives the saved Markdown path. Delivery succeeded, so the status is `SUCCEEDED` with zero problems.
+- The upload and local write both fail. The reply identifies both errors, states that report delivery failed, and counts a blocking delivery problem with status `FAILED`.
+- A completed run skipped a required check and delivered its report locally. It reports `DEGRADED`, counts the skipped check, and identifies what remains unverified.

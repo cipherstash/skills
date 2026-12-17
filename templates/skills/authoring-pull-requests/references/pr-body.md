@@ -19,14 +19,18 @@ To check whether a write landed after a temporary failure, find the open PR agai
 
 ## Title and body
 
-Write for a reviewer who is new to CipherStash and the repository: plain wording, product terms and acronyms explained at first use, effects stated in the user's world and not only the code's. Apply the Wording rules in the filing-github-issues skill.
+Write for a reviewer who is new to CipherStash and the repository: plain wording, product terms and acronyms explained at first use, effects stated in the user's world and not only the code's. Apply the [GitHub wording](../SKILL.md#github-wording) rules.
 
 Sections, in order:
 
 - **Summary** — what and why, in two or three plain sentences. Lead with the user-visible effect.
 - **Changes** — grouped by area, one line each.
 - **Verification** — exactly what was run and what it showed. Be honest: state a failing, skipped, or unrun check rather than omitting it. "Ran `cargo test -p stack-core`: 214 passed" beats "should work".
-- **Related** — `Closes #N` or `Refs #N` for the GitHub issues this serves; cross-repository refs in full `owner/repo#N` form. No Linear refs. `Closes #N` links the pull request to the issue only when its base is the default branch. When the base is another open pull request's branch, in a stack into the default branch, keep the line: it links the pull request once it is retargeted to the default branch. For a long-lived base, such as `next`, or when the link is needed sooner, link it with the linking-github-issues skill after you open the pull request.
+- **Related** — list closing lines or references (`Refs #N`) for the GitHub issues this serves. Use full `owner/repo#N` references across repositories only after confirming the repository is public. Omit Linear references.
 - **Review notes** *(optional)* — where to look first, and anything deliberately deferred with the reason.
+
+{% include "includes/github-issue-closure.md" %}
+
+When visibility prevents a closing line, or for a long-lived base or a link needed before retargeting, follow [linking-github-issues](../../linking-github-issues/SKILL.md#pull-requests-that-close-issues) after opening the pull request.
 
 The PR title follows the commit-subject convention.

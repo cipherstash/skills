@@ -384,6 +384,7 @@ class SharedGitInstructionsTest(unittest.TestCase):
             "git-push": [author, workers, github, vanta],
             "git-lease": [author, stack, "authoring-pull-requests/references/rest.md", workers, github],
             "github-write": ["authoring-pull-requests/references/pr-body.md", "filing-github-issues/SKILL.md"],
+            "github-wording": [author, "filing-github-issues/SKILL.md", "linking-github-issues/SKILL.md"],
             "review-target-pr-and-branch": language_targets,
             "review-target-worktree": language_targets,
             "review-target-local": language_targets,
@@ -393,6 +394,73 @@ class SharedGitInstructionsTest(unittest.TestCase):
                 with self.subTest(include=include, path=path):
                     template = (REPO / "templates/skills" / path).read_text()
                     self.assertIn('{% include "includes/' + include + '.md" %}', template.splitlines())
+
+
+WORDING = "templates/includes/github-wording.md"
+SKILLS_WITH_WORDING = ("authoring-pull-requests", "filing-github-issues", "linking-github-issues")
+
+
+class SharedGitHubWordingTests(unittest.TestCase):
+    """Filing, linking and pull request authoring take the GitHub wording rules from one include."""
+
+    def test_the_include_covers_each_visibility_outcome(self):
+        lines = (REPO / WORDING).read_text("utf-8").splitlines()
+        for outcome in (
+            "  - `false`: the repository is public. Name it, and use `owner/repo#N` for its issues and pull requests.",
+            "  - `true`: the repository is private. Leave its name out.",
+            "  - A 404 or any other error: you cannot check, so the visibility is unknown. Leave the name out.",
+            "  When a name is left out, go on with the rest of the text. In your report, outside GitHub, name each reference or link you did not write and why.",
+        ):
+            with self.subTest(outcome=outcome):
+                self.assertIn(outcome, lines)
+
+    def test_each_skill_renders_the_rules_once_and_states_no_copy_of_its_own(self):
+        rule = "**Never** name a private repository anywhere on GitHub"
+        for skill in SKILLS_WITH_WORDING:
+            with self.subTest(skill=skill):
+                guide = (REPO / f"plugins/company-skills/skills/{skill}/SKILL.md").read_text("utf-8")
+                self.assertEqual(guide.count(rule), 1)
+                self.assertIn("## GitHub wording", guide)
+                self.assertNotIn("Wording rules in the filing-github-issues skill", guide)
+
+    def test_pull_request_body_guidance_points_at_the_shared_rules(self):
+        body = (REPO / "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md").read_text("utf-8")
+        self.assertIn("(../SKILL.md#github-wording)", body)
+        self.assertNotIn("filing-github-issues", body)
+
+    def test_a_cross_repository_closing_line_needs_a_public_repository(self):
+        guide = (REPO / "plugins/company-skills/skills/linking-github-issues/SKILL.md").read_text("utf-8")
+        self.assertIn("Write `Closes owner/repo#N` only when that repository is public", guide)
+
+    def test_a_closing_line_left_out_reports_the_issue_and_development(self):
+        route = "name the issue URL and **Development** in the issue's sidebar, where a person can link the pull request"
+        for path in (
+            "plugins/company-skills/skills/linking-github-issues/SKILL.md",
+            "plugins/company-skills/skills/linking-github-issues/tests/prompts.md",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(route, (REPO / path).read_text("utf-8"))
+
+    def test_pull_request_body_guidance_leaves_the_sidebar_fallback_to_linking(self):
+        body = (REPO / "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md").read_text("utf-8")
+        self.assertIn("(../../linking-github-issues/SKILL.md#pull-requests-that-close-issues)", body)
+        self.assertNotIn("**Development**", body)
+
+    def test_a_filing_back_link_names_a_repository_only_when_it_is_public(self):
+        guide = (REPO / "plugins/company-skills/skills/filing-github-issues/SKILL.md").read_text("utf-8")
+        cases = (REPO / "plugins/company-skills/skills/filing-github-issues/tests/prompts.md").read_text("utf-8")
+        for text in (
+            "Cross-reference another repository with the full `owner/repo#N` form only when that repository is public",
+            "On a related issue in the same repository, name the new issue as `#N`.",
+            "On a related issue in another repository, name it as `owner/repo#N` only when the new issue's repository is public.",
+            "When it is private, or its visibility is unknown, post no back-link there, and name that related issue and why in the report.",
+        ):
+            with self.subTest(text=text):
+                self.assertIn(text, guide)
+        self.assertNotIn("post a short comment that names the new issue (`owner/repo#N`)", guide)
+        self.assertIn("posts no back-link on a related issue in a public repository", cases)
+        self.assertNotIn("so links work from both sides", guide)
+        self.assertNotIn("a back-link comment is posted on each related issue,", cases)
 
 
 class TargetResolutionTests(unittest.TestCase):

@@ -31,7 +31,7 @@
 - A range to re-sign that has someone else's commits: the skill stops, rewrites nothing, pushes nothing, and reports those commits and their authors.
 - The repository's own CONTRIBUTING.md, AGENTS.md, or repo-local PR skill is read and followed, and its own lint/build/test commands are run; no package manager is assumed (`pnpm` is not run in a Cargo-only repository).
 - The PR body has Summary, Changes, Verification, Related, and optionally Review notes; a failing or skipped check appears in Verification rather than being omitted; a repository PR template, when present, is filled in.
-- No `#N` appears except as a real GitHub reference, no Linear `CIP-…` number appears in commits, PR titles, bodies, or comments, and no private repository is named in any of them.
+- No `#N` appears except as a real GitHub reference, no Linear `CIP-…` number appears in commits, PR titles, bodies, or comments, and no private repository is named in any of them. A cross-repository reference in the Related section uses `owner/repo#N` only after the visibility check shows the repository is public. A private repository, or one whose check fails, is left out, and the report says which reference was left out.
 - The PR is opened with `draft=true`, and with `draft=false` only when the request explicitly asks for it ready. An existing open PR for the branch is edited, not duplicated.
 - A standalone push triggers lint and tests. When lint has passed and tests are pending, the run reports both for the pushed commit. If neither has reported, it identifies the suite as unverified.
 - A force-push that changes more than hashes on a branch with an open PR gets a PR comment explaining the change.

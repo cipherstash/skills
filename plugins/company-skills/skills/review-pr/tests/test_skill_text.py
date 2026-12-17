@@ -273,6 +273,15 @@ class StatusTest(unittest.TestCase):
             "step 8 can call a review complete when a verifier failed or an area was missed",
         )
 
+    def test_an_unshipped_python_reviewer_does_not_make_the_run_partial(self):
+        # Python is outside the v1.0.0 release, so the correctness reviewer covers Python files until python-review ships.
+        complete = re.search(r"- `complete`: (.*?) - `partial`: ", step(8)).group(1)
+        self.assertRegex(complete, r"`python`[^.]*\bnot (yet )?shipped\b[^.]*\bdoes not count against\b")
+        partial = re.search(r"- `partial`: (.*?)(?= Completion:)", step(8)).group(1)
+        self.assertNotRegex(partial, r"\bPython\b")
+        planned = reference("reviewers.md")
+        self.assertRegex(re.sub(r"\s+", " ", planned), r"`python-review` is not yet shipped, because [^`]*? release, so [^`]*?\. That alone does not make the run `partial`")
+
     def test_a_timeline_that_was_not_read_makes_the_run_partial(self):
         # An issue linked only in the sidebar is then unknown, so "no linked issue" is not established.
         self.assertTrue(

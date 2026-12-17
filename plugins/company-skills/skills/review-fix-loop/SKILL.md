@@ -46,6 +46,8 @@ Follow step 2 of `company-skills:run-report` throughout the run. Only the coordi
 
 Leave the caller's log to the caller.
 
+Record timings and outcomes from setup through reporting as [Measuring and reporting a loop](references/measurements.md) specifies.
+
 A run that starts after an earlier one stopped part way, even after a push, opens a new log under its new run id, audits the current head and carries the earlier runs' history and decisions forward, as [Restarting a run](references/recovery-and-summary.md#restarting-a-run) says.
 
 For multiple targets, read the PRs over REST before dispatch. Use each PR's `stack` number and position and follow branch dependencies through open PRs (`gh api 'repos/<owner>/<name>/pulls?state=open' --hostname <host> --paginate`). Match a base to a head by repository and branch. Follow links through unrequested PRs without running their loops. A successful read with no stack still needs the branch check. Treat a failed lookup as unknown stack membership. Skip affected PRs and report them as partial if the order cannot be established.

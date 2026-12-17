@@ -6,7 +6,7 @@ argument-hint: "<PR number or URL> [report-only] [only <reviewer,...>] [agents <
 
 # review-pr
 
-Load the using-github skill for its GitHub rules before working with a pull request or GitHub issue.
+{% include "includes/github-prerequisite.md" %}
 
 Review one pull request with independent reviewers and account for every finding they raise. This session is the **coordinator**. It pins the commits, picks the reviewers, starts them and their verifiers in agents of their own, keeps the ledger, and writes the report. It reviews no code itself, and never hands one agent's conclusions to another.
 

@@ -143,7 +143,17 @@ class InSessionTest(Phrases):
         verify = steps[steps.index("6. **Verify the changed heads.**"):steps.index("7. **Report.**")]
         self.assertLess(steps.index("5. **Stack.**"), steps.index("6. **Verify the changed heads.**"))
         self.assert_phrases(verify, "`ticket_line.py changed`", "git range-diff", "`company-skills:review-audit`",
-                            "read-only", "at most 15 minutes", "pending", "Make no fix here", "`verified`")
+                            "read-only", "preliminary evidence", "Make no fix here", "`verified`")
+
+    def test_final_ci_runs_after_description_readback_and_before_merge_guidance(self):
+        steps = section(self.REF, "Steps")
+        report = steps[steps.index("7. **Report.**"):]
+        readback = report.index("Read the final issue lines back from GitHub")
+        ci = report.index("Run [Final CI](#final-ci)")
+        self.assertLess(readback, ci)
+        self.assertLess(ci, report.index("`ticket_line.py merge`"))
+        self.assert_phrases(section(self.REF, "Final CI"), "at most 15 minutes",
+                            "reuse it on resume", "Start no polling process or timer", "`unknown` or `pending`")
 
     def test_one_budget_covers_every_phase_and_a_missing_agent_names_its_phase_and_pr(self):
         budget = flat(self.REF.read_text().split("### The agent budget", 1)[1].split("\n## ", 1)[0])

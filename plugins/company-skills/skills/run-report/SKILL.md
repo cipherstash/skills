@@ -6,7 +6,7 @@ argument-hint: "[run name]"
 
 # run-report
 
-Make every **deviation** visible. A deviation is any point where the run did not do what its prompt or a skill said, as written: a command that failed, a retry, a fallback route, a workaround, a step skipped or done in part, a value left `unknown` where no instruction allowed it, a gap filled by assumption. A run that patches over a deviation and carries on produces output that looks normal and is not; the report is where the patch shows.
+Make every **deviation** visible. A deviation is any point where the run did not do what its prompt or a skill said, as written: a command that failed, a retry, a fallback route, a workaround, a step skipped or done in part, a value left `unknown` where no instruction allowed it, a gap filled by assumption. Keep corrected deviations visible so readers can see what happened and how the run verified recovery.
 
 This skill records; it changes nothing about how the run behaves except that every approval gate the request has not answered becomes a stop. Follow every other skill's and the prompt's instructions as written, including each instruction to stop, and never continue past a stop to give the report more to say. An instruction to ask, or to get an approval, from any skill, is a stop, whoever is present, unless all it asks for is an approval the request already gives: do not ask, do not take the action, and never treat silence as consent. Never decide whether the run is attended, or check whether a schedule or a routine started it; the rule is the same either way. Once company skills hold no approval gates, this catches only third-party skills. The report still publishes after any stop. The skill proposes fixes and never makes them: it does not edit skills, prompts, or the environment, or file issues.
 
@@ -26,7 +26,7 @@ Every run publishes one report. A missing report means the run died before the e
    - **What happened**: the command or tool call and its exact error, exit code, or output, quoted. Quote only the lines that show the problem. Redact tokens, secrets, and credentials, and summarise rather than quote file contents, customer data, and internal hostnames.
    - **What the run did instead**: the retry, alternate command or API, manual step, assumption, or skip. When an instruction said to stop and the run continued anyway, say so; that is itself a deviation.
 
-   A non-zero exit or warning the instruction anticipates — `grep` finding nothing, a check whose failure is a planned branch — is not a deviation.
+   A non-zero exit or warning the instruction anticipates — `grep` finding nothing, a check whose failure is a planned branch — is not a deviation. When the run corrects a deviation, append the correction and the evidence that it restored the required work or output. Keep the original entry.
 
    When the run stops — obeying a stop instruction or an approval gate — append an entry for the stop with the same fields, even though obeying it is not a deviation. When the run produces an output — a posted review, a comment, a PR, an issue — append its kind and URL to the log, with any claim it makes about which skills or steps ran. When the run's work ends, append the end time. Completion, checked when the run's work ends: every output is in the log, and every unanticipated non-zero exit, tool error, retry, and alternate route still visible in the session has an entry.
 
@@ -51,12 +51,19 @@ Every run publishes one report. A missing report means the run died before the e
    - **Fix**: the change to the skill, prompt, or environment that would stop it recurring, proposed only.
    - **Severity**: `blocking` when the run's output cannot be trusted without rework, `degraded` when it stands with stated gaps, `minor` when the output is unaffected. Continuing past a stop or an approval gate the request did not give is always `blocking`.
 
-   Set the run status: `FAILED` when the run stopped before completing its work — on an error, a missing prerequisite, or an approval the request did not give. A stop the instructions name as the nothing-to-do outcome, such as "nothing to commit, stop and say so", completes the work and is not a failure; a stop caused by an error, a missing prerequisite, or an approval gate the request did not give never qualifies, even when the instructions name it. Otherwise `DEGRADED` when the run completed with any deviation — even a single `minor` one, and even a `blocking` one, which the verdict line then flags as untrusted — and `SUCCEEDED` only with no deviation. A `FAILED` run's stop is always logged and reported as a `blocking` problem with impact, cause, and fix, even when the run obeyed it, so a failed report never reads `No problems`. Completion: every deviation has impact, cause, fix, and severity, and the status follows these rules.
+   Count a deviation as recovered when it is `minor`, the correction fully restored the required work or output, and the log shows how the run verified that result. A later command's success alone leaves a skipped check unresolved. An approval bypass stays `blocking` regardless of later results.
+
+   Set the run status:
+   - `FAILED` when the run stopped before completing its work on an error, a missing prerequisite, or an approval the request did not give. Log and report the stop as a `blocking` problem with impact, cause, and fix, even when the run obeyed it. A stop the instructions name as the nothing-to-do outcome, such as "nothing to commit", counts as completion when that outcome was reached.
+   - `SUCCEEDED` when the run completed and every deviation qualifies as recovered, including a clean run with zero deviations.
+   - `DEGRADED` for every other completed run. If any problem is `blocking`, the verdict explicitly warns that the outputs cannot be trusted.
+
+   Completion: every deviation has impact, cause, fix, and severity, and every recovered deviation has evidence.
 
 5. **Publish.** Write the report as a page and publish it with the host's Artifact tool, following that tool's instructions for authoring the page. The artifact stays private; sharing it is the user's choice. Title it with the run name and the **run date**: the calendar date the run started, in the timezone the prompt names, followed by that timezone, as in `Vanta triage 2026-11-12 (Australia/Sydney)`. When the prompt names no timezone, use the UTC date labelled `UTC`, as in `Vanta triage 2026-11-11 UTC`. Never title a report with a bare date: a scheduled run's UTC date can be a day behind the date it was scheduled on. Sections, in order:
-   - **Status** — the status, run name, start and end time, host product, model ID, skills loaded and missing, and a one-line verdict on whether the outputs can be trusted.
+   - **Status** — the status, run name, start and end time, host product, model ID, skills loaded and missing, and a one-line verdict on whether the outputs can be trusted with the recovered deviation count alongside it.
    - **Outputs** — each output the run produced, with its URL, and the deviations it rests on.
-   - **Problems** — blocking first, then degraded, then minor; each with where, what happened, what the run did instead, impact, cause, and fix.
+   - **Problems** — blocking first, then degraded, then minor. For each, give the severity, where it occurred, what happened, what the run did instead, impact, cause, and fix. Include the recovery evidence for each recovered deviation.
    - **Unverified** — what this run could not confirm, and why.
 
    With no deviations, the Problems section reads `No problems: every step ran as written.` and the report still publishes. Step 2's redaction rule applies to every copy of the report: the artifact, the fallback file, and the final message; output URLs are exempt, since the reader needs them. When the Artifact tool is unavailable or publishing fails, record its error, write the report to `<slug>-<start>.report.md` beside the log, and carry the full report in the final message instead. Completion: the artifact URL is recorded, or the publishing error and the report file are.

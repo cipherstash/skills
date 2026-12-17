@@ -1,5 +1,7 @@
 # Pull request writes and wording
 
+{% include "includes/github-transport.md" %}
+
 {% set skill = "authoring-pull-requests" %}
 {% include "includes/github-write.md" %}
 

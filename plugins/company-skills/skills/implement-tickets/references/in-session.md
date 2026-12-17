@@ -32,7 +32,7 @@ Validate the entire typed command before any change, including a fetch, log or a
 
 Read a plain-language request as prose. It may assign a worktree to a ticket, for example “build ticket 57 in the worktree at `/work/57`”. See [Adopting a worktree](#adopting-a-worktree).
 
-For every valid request, first run `git fetch origin` to check that Git can write. When it fails because Git cannot write the shared git directory, as under some sandboxes, stop before writing anything. Name the directory and give Git's error. A linked worktree keeps its index, refs and objects there, so no commit could succeed. If the fetch fails for another reason, go on, and record the failure as a deviation once the log is open.
+For every valid request, first run `git fetch origin` to check that Git can write. If Git lacks permission to write metadata (for example, opening `FETCH_HEAD`), record the worktree root, absolute Git directory and common directory, failing path and exact error. Follow the exception below. For other fetch failures, go on and record the failure as a deviation once the log is open.
 
 Then load `company-skills:run-report` now. If asked only for a plan in prose, use a separate progress file named `plan-<sorted issue numbers joined with hyphens>.json` in the same locations below. Read and write only that file, including for [Report delivery](#report-delivery). Use the usual log and report steps.
 
@@ -44,6 +44,15 @@ Before Plan, read the progress file. On a resume, follow [Report delivery](#repo
 The report name is the run name given to run-report: `Implement tickets <sorted issue numbers> <id>`, where `<id>` is the output of `openssl rand -hex 4`. It identifies this run's report, because run-report puts the run name in the report's title. Choose it once for each run. Keep it for a retry or a resume of that run, even when the log is lost.
 
 If interrupted before the new log opens, the pending ledger has no start time or log path. Open its first log under the saved report name without recording a loss. Immediately save the current log’s absolute path and start time in the progress file, before Plan starts. When the request or a host rule keeps the run's own files out of the main checkout and no worktree is adopted yet, state the report name, log path and start time in the session, and save them with the status `pending` as soon as the run adopts one.
+
+**Metadata permission failure.** Keep the log and progress file outside the checkout. After the usual lookup, copy the selected ledger or start a fresh one under a new private directory beside the log, using the usual filename. Do this before any ledger write. Save the original location. Run read-only Plan and layout, saving both there. Record each proposed assignment from the request or verified Orca context separately from adopted worktrees, with its ticket, canonical path, branch and starting commit. Use GitHub for remote state. Do not change Git, the worktree or GitHub. A plan-only request ends with its report as usual.
+
+Before worktree selection or any write to Git or GitHub, retry `git fetch origin` once through the host’s approval mechanism if available. Never ask or wait for a person or bypass a refusal.
+
+- If unavailable, refused or unsuccessful, stop before writing to the repository. Keep the worktree and branch intact. Finish Report as stopped early, including the recorded paths, Git error, retry result and absolute progress file path. To resume, use plain language once access is available, for example “Resume ticket 57 with the progress file at /tmp/run/spec-57.json”. Keep the original settings.
+- On success, repeat Plan and layout with fresh data, then apply all assignment and preflight checks below. Use the same host mechanism for subsequent required Git writes. A refusal stops the run.
+
+On a repeat request naming that external progress file, include it in normal ledger discovery only for the same common directory and matching settings. Follow Report delivery before continuing. Reuse the proposed assignments even without the original launch context. Stop on a conflicting assignment or changed path, branch or tip. Run full preflight before adopting any proposal. After access returns, save the current ledger at its usual writable location before dispatch and use that path from then on. If still blocked, keep reporting the current external path.
 
 ## The progress file
 
@@ -69,13 +78,20 @@ Record deviations during read-only steps too.
 
 ## Adopting a worktree
 
-Accept a ticket-to-path assignment in plain language. Create a worktree for every unassigned ticket, even when the session starts in a clean linked worktree. The owner keeps each adopted worktree ([ADR 0031](https://github.com/cipherstash/skills/blob/main/docs/adr/0031-adopt-assigned-ticket-worktrees.md)).
+Accept a ticket-to-path assignment in plain language. Also treat a trusted Orca launch context as an explicit assignment when all of these hold:
+
+- The request and Plan identify one directly named ticket. Orca explicitly links the same GitHub host, repository and issue number to a worktree path.
+- The canonical absolute path Orca supplies matches the canonical output of `git rev-parse --show-toplevel` in the starting checkout. Any branch supplied matches the checked-out branch.
+
+Apply the same checks below, record the assignment for resume and create no second build worktree. Orca keeps the branch and worktree. If an explicit launch assignment conflicts with the request, saved assignment or checkout, stop and report both values. Without a unique link, report the ambiguity and use only request or saved assignments. In particular, never infer an assignment from a directory, a branch name or ticket text.
+
+Create a worktree for every unassigned ticket, even when the session starts in a clean linked worktree. The owner keeps each adopted worktree ([ADR 0031](https://github.com/cipherstash/skills/blob/main/docs/adr/0031-adopt-assigned-ticket-worktrees.md)).
 
 Choose the worktree after Plan and before any other step writes. Only the run log and its entry in the progress file come earlier. For a single assigned ticket use the checks below. For multiple tickets follow the preflight in Plan for every assignment and the Stack brief.
 
-Run `git fetch origin` first. `<base>` below is the base the Build step chooses for the ticket.
+Run `git fetch origin` first, using the host’s approval mechanism if the initial fetch required it. Stop on refusal. `<base>` below is the base the Build step chooses for the ticket.
 
-1. **The request assigns a worktree.** Use that one. Stop before writing, name the path, and say what is wrong when any of these is true:
+1. **Check the assigned worktree.** Use that one. Stop before writing, name the path, and say what is wrong when any of these is true:
    - It is not a linked worktree of this clone. `git worktree list` in the working directory does not show it, or `git rev-parse --path-format=absolute --git-dir --git-common-dir` prints the same path twice there. The same path twice means the main checkout, which a run never adopts.
    - `git status --porcelain` prints anything there.
    - It has no branch checked out, or has the default branch checked out.

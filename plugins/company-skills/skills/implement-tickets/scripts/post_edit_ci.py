@@ -2,8 +2,9 @@
 """Classify a read of CI after a PR description edit. Read one JSON object on stdin."""
 
 import json
+import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 def timestamp(value):
@@ -20,8 +21,13 @@ def classify(data):
     latest = {}
     for run in data["runs"]:
         check, run_id = run["check"], run["id"]
-        created = timestamp(run["createdAt"])
-        if run_id in data["baseline"].get(check, []) or created <= cutoff:
+        created_at = run["createdAt"]
+        created = timestamp(created_at)
+        fraction = re.search(r"[.,](\d+)", created_at)
+        digits = len(fraction[1]) if fraction else 0
+        # The provider can truncate a run created just after the checkpoint.
+        resolution = timedelta(microseconds=10 ** max(0, 6 - digits))
+        if run_id in data["baseline"].get(check, []) or cutoff - created >= resolution:
             continue
         if check not in latest or (created, run_id) > latest[check][0]:
             latest[check] = ((created, run_id), run)

@@ -72,6 +72,7 @@ class SkillTest(Phrases):
     def test_the_merge_instruction_follows_the_scripts_answer(self):
         result = section(self.SKILL, "The result")
         self.assert_phrases(result, "`stack`:", "`single`:", "`hold`:", "press Merge on the top PR",
+                            "`pending`, `unknown` or `unverified`",
                             "hold the merge", "the exact head", "`python3 <skill dir>/../using-github/scripts/checkout.py remove-clean <path>`")
 
 
@@ -145,15 +146,23 @@ class InSessionTest(Phrases):
         self.assert_phrases(verify, "`ticket_line.py changed`", "git range-diff", "`company-skills:review-audit`",
                             "read-only", "preliminary evidence", "Make no fix here", "`verified`")
 
-    def test_final_ci_runs_after_description_readback_and_before_merge_guidance(self):
+    def test_final_ci_brackets_the_issue_line_update(self):
         steps = section(self.REF, "Steps")
         report = steps[steps.index("7. **Report.**"):]
-        readback = report.index("Read the final issue lines back from GitHub")
-        ci = report.index("Run [Final CI](#final-ci)")
-        self.assertLess(readback, ci)
-        self.assertLess(ci, report.index("`ticket_line.py merge`"))
-        self.assert_phrases(section(self.REF, "Final CI"), "at most 15 minutes",
-                            "reuse it on resume", "Start no polling process or timer", "`unknown` or `pending`")
+        self.assertRegex(report, r"settle required acceptance checks.*follow the issue line update.*"
+                                  r"Read the final issue lines back from GitHub.*Read \[post-edit CI\].*"
+                                  r"`ticket_line.py merge`")
+        self.assertIn("`pending`, `unknown` or `unverified`, hold the merge", report)
+        self.assert_phrases(section(self.REF, "Final CI"), "save `finalCiDeadline` once", "at most 15 minutes",
+                            "Reuse it on resume", "Start no polling process or timer",
+                            "use the remaining time on the saved shared deadline",
+                            "Keep `Refs` and report criteria that remain unproven")
+
+    def test_final_ci_attributes_runs_to_the_description_write(self):
+        self.assert_phrases(section(self.REF, "Final CI"),
+                            "ties each run to the particular description write",
+                            "list the competing runs and mark the edit's CI unverified",
+                            "Pass only observations attributed to this description write")
 
     def test_one_budget_covers_every_phase_and_a_missing_agent_names_its_phase_and_pr(self):
         budget = flat(self.REF.read_text().split("### The agent budget", 1)[1].split("\n## ", 1)[0])

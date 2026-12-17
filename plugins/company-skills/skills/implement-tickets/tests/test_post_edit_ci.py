@@ -11,11 +11,12 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "post_edit_ci.py"
 
 
 class PostEditCI(unittest.TestCase):
-    def decide(self, runs, *, expected=("validate",), current_head="abc"):
+    def decide(self, runs, *, expected=("validate",), current_head="abc",
+               before_write="2026-12-17T08:00:00Z"):
         request = {
             "head": "abc",
             "currentHead": current_head,
-            "beforeWrite": "2026-12-17T08:00:00Z",
+            "beforeWrite": before_write,
             "expected": expected,
             "baseline": {"validate": [1]},
             "runs": runs,
@@ -63,3 +64,25 @@ class PostEditCI(unittest.TestCase):
             "status": "completed", "conclusion": "success",
         }
         self.assertEqual(self.decide([old]), {"state": "pending", "waitingFor": ["validate"]})
+
+
+    def test_freshness_at_provider_timestamp_precision(self):
+        cases = (
+            ("baseline run in checkpoint second", 1, "08:00:00Z", "pending"),
+            ("baseline run after checkpoint", 1, "08:00:01Z", "pending"),
+            ("new run in earlier second", 2, "07:59:59Z", "pending"),
+            ("new run in checkpoint second", 2, "08:00:00Z", "failed"),
+            ("new run before checkpoint at millisecond precision", 2, "08:00:00.249Z", "pending"),
+            ("new run in checkpoint millisecond", 2, "08:00:00.250Z", "failed"),
+            ("new run after checkpoint", 2, "08:00:01Z", "failed"),
+        )
+        for name, run_id, created_at, state in cases:
+            with self.subTest(name=name):
+                run = {
+                    "check": "validate", "id": run_id, "createdAt": f"2026-12-17T{created_at}",
+                    "status": "completed", "conclusion": "failure",
+                }
+                self.assertEqual(
+                    self.decide([run], before_write="2026-12-17T08:00:00.250500Z"),
+                    {"state": state, "waitingFor": ["validate"] if state == "pending" else []},
+                )

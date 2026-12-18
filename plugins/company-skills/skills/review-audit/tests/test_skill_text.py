@@ -158,5 +158,19 @@ class CollateReferenceTest(unittest.TestCase):
         self.assertNotRegex(flat(self.collate).lower(), r"grouping|groups the ledger|to group\b")
 
 
+class CollateRepliesTest(unittest.TestCase):
+    def setUp(self):
+        self.collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+
+    def test_a_same_claim_reply_with_no_prior_entry_is_entered_new_from_the_reply(self):
+        # A resolved root is tallied, not entered, so a first audit has no entry to recheck.
+        self.assertIn(
+            "When no prior audit entry holds that claim, such as on a first audit, enter it as a new claim. Source it "
+            "from the reply, never from the resolved root, and mint its id by the new-claim rule below, so a reply "
+            "that is its only source gives the reply’s URL fragment. Keep the resolved root closed.",
+            self.collate,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

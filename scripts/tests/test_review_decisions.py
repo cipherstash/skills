@@ -22,3 +22,10 @@ class ReviewDecisions(unittest.TestCase):
     def test_gap_fix_can_pass_without_a_production_change(self):
         brief = (SKILLS / "review-fix/references/delegate-brief.md").read_text()
         self.assertIn("may pass at once", brief)
+        assignment, rules = brief.split("## Rules")
+        heuristic, report = rules.split("7. **Table tests")[1].split("## Return format")
+        self.assertIn("missing assertion", assignment)
+        self.assertIn("behavioural regression", heuristic)
+        self.assertIn("passing result", report)
+        guide = (SKILLS / "review-fix/SKILL.md").read_text()
+        self.assertIn("missing assertion", guide.split("4. **Delegate.**")[1])

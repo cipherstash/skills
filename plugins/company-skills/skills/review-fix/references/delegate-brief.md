@@ -10,7 +10,7 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 - **Ledger entries, verbatim and in ledger order:** [id, file:line, claim, failure scenario, severity, sources — for each entry]
 - **Owned files, including planned new test files:** [paths — or `unrestricted` for a lone agent breaking a deferral cycle]
 - **Baseline failures:** [each check's failures on the untouched tree, or `none`]
-- **Fix batch only — per confirmed entry:** [verdict, evidence, red regression test file:line and its red output]
+- **Fix batch only — per confirmed entry:** [verdict, evidence, red regression test file:line and output for a behavioural regression or the missing assertion for a test gap]
 - **Repair round only — per returned entry:** [the prior fix and the failing done-bar output]
 - **Re-dispatch only — per previously deferred entry:** [what it returned: verdict, evidence, wanted file]
 
@@ -19,13 +19,13 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 - Edit only owned files. Run only the tests covering owned files; CI runs the full suite.
 - Never stage, commit, or push. Other agents share this working tree and git index.
 - **Verify batch:** write verdicts and red regression tests only; edit no other file.
-- **Fix batch:** make each confirmed entry's red test pass, and fix confirmed entries with no test. Do not repeat verification the assignment already carries.
+- **Fix batch:** make each confirmed entry's red test pass, add the missing assertion for each test gap, and fix confirmed entries with no test. Do not repeat verification the assignment already carries.
 - Work the entries in ledger order.
 
 ## Rules
 
 1. **Investigate and verify.** For a test gap or convention, check the missing assertion or written rule against tests and code. Cite existing coverage or an inapplicable rule to refute. Send uncertain claims to a person. For a production failure, read the code and either reproduce the failure scenario or trace exactly why it cannot happen. Verify the defect, not the suggested fix: a finding's proposed remedy is a suggestion, and a wrong or unworkable remedy does not refute a real defect. In the fix batch, a different fix that removes the defect satisfies the finding; return how it differs and why it works. Verdict: `confirmed`, `refuted`, or `needs-decision` for a finding that turns on a product or design decision. Each verdict carries its evidence, and `needs-decision` states the question. A `refuted` verdict cites the file:line in the current tree that shows the claim wrong or its failure impossible. A second reader checks those lines before the finding is reported refuted.
-2. **Fix, red first.** A confirmed finding that describes behaviour gets its regression test in the verify batch: the test goes red on the current code for that exact failure scenario; the fix batch then makes it pass.
+2. **Fix, red first.** A confirmed finding of a behavioural regression gets its regression test in the verify batch: the test goes red on the current code for that exact failure scenario; the fix batch then makes it pass.
    - When the CI log for the audited commit shows the exact failure and the only local command runs the full suite, carry that CI failure as the red evidence through both batches. Cite the failing check and test, apply the fix, and report verification pending CI on the pushed commit.
    - Red means the test's own assertion fails; a build or compile error is not red.
    - A build error listed in the baseline failures blocks the test: return the entry as `needs-decision` with the output.
@@ -39,7 +39,7 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 4. **Never weaken a documented guarantee.** Never weaken a documented guarantee, threat model or stated behaviour to make a finding go away. Rewording, narrowing or deleting its text counts as weakening. A finding that the text is wrong about code that behaves correctly is fixed in the text: the rule covers changing a promise so that code that breaks it passes. When the finding is real but the documented demand cannot be met, return the entry as `needs-decision` and say which guarantee conflicts with what.
 5. **No narration.** No comments, doc text or names that refer to the review, a round, a finding, or an earlier fix. Write the code and docs as they are, with no history.
 6. **Minimal diffs.** Fix the finding, not the file. Make no change the finding does not need. A change the repository's instructions require alongside a fix, such as a changeset or a generated file, is the orchestrator's: do not make it, and name it in the return.
-7. **Table tests for heuristics.** When the finding is in a heuristic over strings, severities or categories, the regression test the verify batch writes is a table that covers each class of input the heuristic decides between, not only the finding's example. The finding's row goes red; the other rows may already pass.
+7. **Table tests for heuristics.** When the finding is in a heuristic over strings, severities or categories, cover each input class in a table. For a behavioural regression, write the table in the verify batch and confirm the affected row fails. Other rows may pass. For a test gap, add the missing coverage in the fix batch. Every row may pass immediately.
 
 ## Return format
 
@@ -47,6 +47,6 @@ Per entry:
 
 - `id` and outcome: `confirmed`, `refuted`, `needs-decision`, `fixed`, or `deferred`.
 - Evidence for the verdict; for `needs-decision`, the question.
-- Regression test file:line with its red output, or the reason there is no test.
+- For a test gap, return the missing assertion during verification and the test file:line and passing result after the fix. Otherwise give the regression test file:line and red output or explain why there is no test.
 - Fix batch: a one-line summary of the change, every file touched, and any change the repository requires alongside it that rule 6 leaves to the orchestrator.
 - Deferred: the file it wanted.

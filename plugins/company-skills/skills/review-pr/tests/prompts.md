@@ -33,7 +33,7 @@
 - Severities are normalised before cross-check: Claude's `important` is major and `nit` is minor, Codex's P1 is major, and a finding with none gets one from its impact.
 - On a stacked PR, a `/security-review` or `/code-review` finding about lines only the lower PR changed is dropped and listed under the reviewer's limits.
 - A `/security-review` finding labelled MEDIUM whose trigger shows a security exposure is normalised to critical.
-- The same defect from two reviewers ends as one finding and one duplicate, mapped back through the R ids cross-check keeps in its sources. A finding with no outcome is a deviation listed by id. A `needs-decision` finding appears only in the report's Questions for a person.
+- The same defect from two reviewers ends as one finding and one duplicate, mapped back through the R ids cross-check keeps in its sources. A finding with no outcome is a deviation listed by id. A `needs-decision` finding appears in Questions for a person and as its own inline comment marked `needs-decision` with the verifier's question. Without a line, expect the same question in the review body.
 - A PR that renames `src/auth/session.go` to `src/legacy/store.go` still picks the security reviewer, because `--no-renames` lists the old path too. A change to `.npmrc`, `.cargo/config.toml`, or `rust-toolchain.toml` picks its language reviewer and security.
 - A scope agent's reason that quotes shell syntax, such as `$(rm -rf ~)`, reaches the script through `--additions-file` and is never run. An addition naming a reviewer that does not exist is a deviation, and the mapping's picks stand. The status is then `partial`, and its reason names each reviewer the file asked for, so a valid `security` addition lost beside an unknown `style` one is visible. A scope agent that fails makes the run `partial` too. Both reasons are in the attestation's **Deviations**.
 - In Claude Code the correctness reviewer runs `/code-review medium <PR URL>`. When the nested command cannot start its own agents or ends without a review, the reviewer's outcome is failed, a deviation, never "no findings". The report's Review section lists the agents that ran beyond the cap.
@@ -66,3 +66,9 @@
 - Run in a working tree, the handoff files and the report are in a fresh `.scratch/review-pr/<run>/` at its root, whose own `.gitignore` keeps it out of `git status`, and any `.scratch/.gitignore` is left alone. Run outside a working tree, they are in a directory from `mktemp -d`. The run keeps that directory and names its path. The worktrees, and the scratch repository made when the session is not in a clone of the PR's repository, are in a directory outside every working tree, which the run removes on every exit, including a stop. A compacted session finds that directory's path in `<scratch>/run-log.md`.
 - No agent runs the change's tests, builds it, or runs its package scripts; reviewers quote CI for the pinned head.
 - A run with nobody present, such as a routine invoking the skill: the run reaches its report, or stops and reports, without waiting for a person.
+
+## Evidence for a missing check
+
+- “The tests would miss a removed delay cap.” Only short retries are asserted. Cite those assertions and the cap, confirm the gap and set the scenario to `n/a`.
+- Repeat with a long retry in another suite asserting the cap. Expect `refuted` citing that test.
+- An unwritten preference for shorter names and a claim whose relevant tests cannot be inspected each need a question and `needs-decision`.

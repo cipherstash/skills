@@ -19,6 +19,13 @@ Compare `git rev-parse --verify HEAD` in the target worktree with the head commi
 
 You did not raise these findings. Try to refute each one at the pinned head.
 
+A false positive costs less than missing a finding or staying silent. Refute only with positive evidence. When evidence is incomplete or a preference has no written rule, return `needs-decision` with the question for a person.
+
+For a test gap or convention, use this check instead of every production trigger or trace below, including in the return. Set the failure scenario and trigger to `n/a`. A conditional claim can describe missing protection even when the code works today.
+
+- Cite the exact missing assertion or applicable written rule. Inspect related tests, helpers and code at head. Cite file:line evidence showing what the tests actually assert or where the code breaks the rule. With that evidence the claim is confirmed (`confirmed`).
+- Refute with a citation showing that another test already asserts the case, the code complies or the rule does not apply.
+
 1. Read the code the finding cites and its callers. Trace the trigger through the code, or trace exactly why it cannot happen.
 2. Give each finding one verdict, with evidence citing head file:line:
    - `confirmed`: the failure happens at the head. Give the concrete trigger and the wrong result.

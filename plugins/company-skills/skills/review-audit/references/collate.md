@@ -15,6 +15,8 @@ Build one ledger of findings from the JSON:
 - The same issue raised in several items is one entry listing every source, at the higher severity. Order most-severe first.
 - When prior audit entries are supplied, match distinct claims against their source links and evidence before minting ids. For the same claim, reuse the prior id even when wording, order or the set of duplicate sources has changed. Do not reuse an id for a different claim, or reset a retry count or decision because a match is uncertain: report an ambiguous match under **Needs decision**. For a new claim, use the oldest source item's URL fragment (or JSON `id` when there is no fragment), then `/` and a short lowercase slug naming the specific problem, such as `discussion_r123/stale-checkout`. Use distinct slugs for distinct claims in the same comment. Never key by position.
 
+Keep a posted `needs-decision —` question separate from defects, including in review summaries. Carry its question to **Needs decision** for a person. Never classify it as unresolved or assign it to a fixer, even from a trusted source. Judge other claims separately.
+
 ## Group
 
 Follow step 4 of [review-audit](../SKILL.md) for the entries that need investigation.

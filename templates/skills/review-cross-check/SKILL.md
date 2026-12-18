@@ -51,7 +51,7 @@ This skill writes nothing to the PR; posting is review-post's job.
 {% set extra_fields = "" %}
 {% include "includes/review-verification.md" %}
 
-   Read the head lines each `confirmed` verdict cites. If they do not show the failure, mark the entry `needs-decision`. Apply each confirmed entry's corrections — line, scope, affected sites, fix. A different defect a delegate reports alongside becomes its own `needs-decision` entry, never part of the confirmed one. Completion: every new entry is `confirmed`, `refuted`, or `needs-decision`, with checked evidence.
+   Read the head lines each `confirmed` verdict cites. If they do not show the failure, missing coverage or rule violation, mark the entry `needs-decision`. Apply each confirmed entry's corrections — line, scope, affected sites, fix. A different defect a delegate reports alongside becomes its own `needs-decision` entry, never part of the confirmed one. Completion: every new entry is `confirmed`, `refuted`, or `needs-decision`, with checked evidence.
 
 6. **Cross-check.** Match each `confirmed` entry against the existing ledger. A match is the same defect — the same root cause and failure — not merely the same file or line; one existing entry can cover several new ones, and one new entry can span several existing ones. Each confirmed entry gets one outcome:
    - `new` — no existing entry reports the defect.

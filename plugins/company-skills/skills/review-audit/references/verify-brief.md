@@ -27,6 +27,13 @@ Compare `git rev-parse --verify HEAD` in the target worktree with the head commi
 
 ## Rules
 
+A false positive costs less than missing a finding or staying silent. Refute only with positive evidence. When evidence is incomplete or a preference has no written rule, return `needs-decision` with the question for a person.
+
+For a test gap or convention, use this check instead of every production trigger or trace below, including in the return. Set the failure scenario and trigger to `n/a`. A conditional claim can describe missing protection even when the code works today.
+
+- Cite the exact missing assertion or applicable written rule. Inspect related tests, helpers and code at head. Cite file:line evidence showing what the tests actually assert or where the code breaks the rule. With that evidence the claim is confirmed (return `unresolved`).
+- Refute with a citation showing that another test already asserts the case, the code complies or the rule does not apply. If later work closed a real gap, return `addressed` with that evidence instead. Keep a posted `needs-decision` question in that state for a person, even from a trusted reviewer.
+
 1. **Understand the claim as written.** Read the code the reviewer saw: `git -C <tree> show <originalCommit>:<path>` around `originalLine`, or the entry's diffHunk when no commit is given. `side: LEFT` means a line the PR deleted: the claim is about its removal. A whole-file comment has no line; read the file. A conversation comment carries no commit; judge it at head alone. Restate the failure the claim describes before judging it.
 2. **Find the code now.** Lines move. Locate the same code at head by content, not line number; `git -C <tree> log --oneline <originalCommit>..HEAD -- <path>` lists the commits that touched it since — after a force-push the commit may not be an ancestor, so fall back to `git -C <tree> log --oneline -- <path>`.
 3. **Verdict**, each with evidence citing head file:line:

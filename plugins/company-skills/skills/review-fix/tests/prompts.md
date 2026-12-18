@@ -84,3 +84,5 @@
 - Give a standalone run the same findings with subagents available. Expect a delegate to verify the group and the lead to check its refutation independently.
 - Give the lead two disjoint groups with one confirmed defect each and three slots. Delay the second verification. Expect no implementation while it is outstanding. Repeat with worker resumption disabled. Expect two nested launches with reuse and four with fresh workers, identical fixed IDs, red evidence, changed files and combined check results.
 - Have a verifier defer for a file owned by its sibling. Before any implementation, expect repartition and verification under the revised ownership. Include an unassigned finding in worker output. Neither a resumed worker nor a replacement receives it as work.
+
+- “The tests would miss a removed delay cap.” With a confirmed gap, add a long retry assertion that passes at once. Expect no production changes. When another test already asserts it, cite that test and make no edit.

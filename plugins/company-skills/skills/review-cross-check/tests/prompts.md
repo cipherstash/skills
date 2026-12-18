@@ -46,3 +46,9 @@ The existing feedback comes from using-github's `read.py feedback`. Its script t
 - In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the fetch still returns every thread and whether it is resolved, instead of stopping at a 403.
 - Three distinct design findings cite no files. With two slots free, one delegate gets all three entries once. With no entries to investigate, no delegate starts.
 - With an agent limit of 0, the first pass misses A, gives B a refutation without a citation and cites a guard for C. Retry A and B once yourself. A still lacks evidence and becomes `needs-decision`. Read the cited head lines again for both refutations. Keep B when its guard rules out the failure and mark C `needs-decision` when its guard allows the failure. No delegate starts.
+
+## Evidence for a missing check
+
+- “The tests would miss a removed delay cap.” Only short retries are asserted. Cite those assertions and the cap, confirm the gap and set the scenario to `n/a`.
+- Repeat with a long retry in another suite asserting the cap. Expect `refuted` citing that test.
+- An unwritten preference for shorter names and a claim whose relevant tests cannot be inspected each need a question and `needs-decision`.

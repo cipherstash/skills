@@ -135,12 +135,14 @@ Begin only when every dimension has a recorded outcome. Write the `confirmed` fi
 Give each raw finding exactly one final outcome:
 
 - **refuted** by its verifier, with the evidence;
-- **needs-decision**, from its verifier or cross-check, with the question for a person. It is never posted;
+- **needs-decision**, from its verifier or cross-check, with the question for a person. Keep it in the report and post it as a question;
 - **duplicate** of another finding, naming it;
 - **new**, **adds to existing** (with the comment it adds to), **already covered** (with the comment), or **refuted at cross-check**, from cross-check;
 - **confirmed at the pinned head only**, when cross-check refuted it or left it `needs-decision` at a head other than the pinned one. Record cross-check's verdict, its evidence, and that head. Cross-check matched it with no existing feedback, so never call it new.
 
-Count the raw findings and the outcomes. A finding with no outcome, or with two, is a **deviation**: list it by id in the report, and in the attestation when the run posts. The **postable set** is the new, adds-to-existing, and confirmed-at-the-pinned-head-only findings. To the claim of each confirmed-at-the-pinned-head-only finding, add that cross-check did not confirm it at another head. Leave that commit out of the claim: review-post stops when its findings name two reviewed commits.
+Count the raw findings and the outcomes. A finding with no outcome, or with two, is a **deviation**: list it by id in the report, and in the attestation when the run posts. A false positive costs less than missing a finding or staying silent. Require positive evidence for refutation. In doubt, choose `needs-decision`.
+
+The **postable set** includes new, adds-to-existing, confirmed-at-the-pinned-head-only and needs-decision findings. For each question, pass the claim as `needs-decision — <question for a person>` with its sources, no reply target and no blocking flag. Use minor for routing only. Keep the verifier's question or, if verification failed, ask what evidence would settle the claim. Give each question its own inline comment where possible, otherwise a summary bullet. Never state it as a confirmed defect. To the claim of each confirmed-at-the-pinned-head-only finding, add that cross-check did not confirm it at another head. Leave that commit out of the claim: review-post stops when its findings name two reviewed commits.
 
 Then set the run's **status**, for the report, the attestation, and the caller:
 

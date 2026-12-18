@@ -24,6 +24,9 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 
 ## Rules
 
+{% set verifier = "cross-check" %}
+{% include "includes/review-verification.md" %}
+
 1. **Investigate.** Read the code the finding cites and its callers. Trace a concrete input through that code to the failure the finding claims, or trace exactly why it cannot happen.
 2. **Verdict**, each with evidence citing head file:line:
    - `confirmed` — the failure happens at head. Give the concrete trigger: the input or state, and the wrong result.

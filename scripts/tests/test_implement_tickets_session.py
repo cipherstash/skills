@@ -85,13 +85,13 @@ class InSessionTest(Phrases):
         self.assertNotIn("Adopt the working directory", adoption)
         self.assertNotIn("check the starting worktree", section(self.REF, "Steps"))
 
-    def test_orca_assignment_requires_the_ticket_and_the_current_root(self):
+    def test_host_assignment_requires_the_ticket_and_the_current_root(self):
         adoption = section(self.REF, "Adopting a worktree")
-        self.assert_phrases(adoption, "Orca launch context", "one directly named ticket",
+        self.assert_phrases(adoption, "trusted host launch context", "one directly named ticket",
                             "host, repository and issue number", "git rev-parse --show-toplevel",
                             "never infer an assignment", "create no second build worktree")
 
-    def test_matching_orca_link_confirms_one_assignment(self):
+    def test_matching_host_link_confirms_one_assignment(self):
         adoption = section(self.REF, "Adopting a worktree")
         self.assert_phrases(adoption, "Before recording proposals or running preflight",
                             "matches the request or a saved proposal",

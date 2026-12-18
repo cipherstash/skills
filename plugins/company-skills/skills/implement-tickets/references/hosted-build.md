@@ -1,0 +1,9 @@
+# Tracking a hosted Build
+
+Keep `hostedBuilds` in the coordinator’s progress file, keyed by ticket. Before asking the host for a workspace, save the intended repository, branch and expected starting commit. On create or selection, immediately record the workspace ID, canonical path, observed branch and HEAD, and whether this run created the workspace and branch. Record unknown ownership explicitly. Save this receipt before comparing the checkout with the assignment.
+
+On mismatch, record the reason and both values. Preserve the checkout. Report a workspace this run created in `worktreesLeft`; report a caller-owned assignment separately. On resume, reuse the recorded receipt and report the mismatch until the assignment can be verified. If creation was interrupted before its receipt was saved, reconcile the pending request with the host before attempting another create. Stop if its outcome is uncertain.
+
+After verification, record the adopted assignment and prepare the Build brief. Before dispatch, mark the ticket building and reserve its slot. Save the worker handle and launch operation ID as soon as the host returns them. An interrupted launch requires reconciling the same operation or uniquely identifying its worker before proceeding. If neither is possible, preserve the workspace and report the uncertainty.
+
+Use the host’s foreground status and result reads to follow the original worker, including on resume. Count an active worker against the budget. Its edits and new commits are expected. Collect its return before rerunning idle-worktree checks or putting its ticket back on the frontier. When the worker ends, save its Build result and release its slot. A successful launch receipt alone cannot complete Build. Check the returned status and branch, and verify a successful headSha against the remote branch before opening the PR. Record a failed or missing result as blocked with its evidence and recovery path.

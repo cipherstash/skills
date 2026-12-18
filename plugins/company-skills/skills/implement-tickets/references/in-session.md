@@ -12,6 +12,7 @@ The tickets are a task graph. A frontier of ready tickets builds at once, and ag
 
 - [Settings](#settings)
 - [The progress file](#the-progress-file)
+- [Harness and IDE notes](#harness-and-ide-notes)
 - [Adopting a worktree](#adopting-a-worktree)
 - [Steps](#steps)
   - [The agent budget](#the-agent-budget)
@@ -46,7 +47,7 @@ The report name is the run name given to run-report: `Implement tickets <sorted 
 
 If interrupted before the new log opens, the pending ledger has no start time or log path. Open its first log under the saved report name without recording a loss. Immediately save the current log’s absolute path and start time in the progress file, before Plan starts. When the request or a host rule keeps the run's own files out of the main checkout and no worktree is adopted yet, state the report name, log path and start time in the session, and save them with the status `pending` as soon as the run adopts one.
 
-**Metadata permission failure.** Keep the log and progress file outside the checkout. After the usual lookup, copy the selected ledger or start a fresh one under a new private directory beside the log, using the usual filename. Do this before any ledger write. Save the original location. Run read-only Plan and layout, saving both there. Record each proposed assignment from the request or verified Orca context separately from adopted worktrees, with its ticket, canonical path, branch and starting commit. Use GitHub for remote state. Do not change Git, the worktree or GitHub. A plan-only request ends with its report as usual.
+**Metadata permission failure.** Keep the log and progress file outside the checkout. After the usual lookup, copy the selected ledger or start a fresh one under a new private directory beside the log, using the usual filename. Do this before any ledger write. Save the original location. Run read-only Plan and layout, saving both there. Record each proposed assignment from the request or verified launch context separately from adopted worktrees, with its ticket, canonical path, branch and starting commit. Use GitHub for remote state. Do not change Git, the worktree or GitHub. A plan-only request ends with its report as usual.
 
 Before worktree selection or any write to Git or GitHub, retry `git fetch origin` once through the host’s approval mechanism if available. Never ask or wait for a person or bypass a refusal.
 
@@ -78,16 +79,20 @@ Follow step 2 of `company-skills:run-report` throughout the run. Only the coordi
 
 Record deviations during read-only steps too.
 
+## Harness and IDE notes
+
+For an Orca-managed checkout, see [Orca worktree handoff](harnesses/orca.md).
+
 ## Adopting a worktree
 
-Accept a ticket-to-path assignment in plain language. Also treat a trusted Orca launch context as an explicit assignment when all of these hold:
+Accept a ticket-to-path assignment in plain language. Also treat a trusted host launch context as an explicit assignment when all of these hold:
 
-- The request and Plan identify one directly named ticket. Orca explicitly links the same GitHub host, repository and issue number to a worktree path.
-- The canonical absolute path Orca supplies matches the canonical output of `git rev-parse --show-toplevel` in the starting checkout. Any branch supplied matches the checked-out branch.
+- The request and Plan identify one directly named ticket. The host explicitly links the same GitHub host, repository and issue number to a worktree path.
+- The canonical absolute path the host supplies matches the canonical output of `git rev-parse --show-toplevel` in the starting checkout. Any branch supplied matches the checked-out branch.
 
-Before recording proposals or running preflight, compare the verified Orca link with any requested or saved assignment. If the link matches the request or a saved proposal on both ticket and canonical path, the link confirms the existing assignment. Record and check it once. Still reject repeated tickets or paths within the request.
+Before recording proposals or running preflight, compare the verified launch link with any requested or saved assignment. If the link matches the request or a saved proposal on both ticket and canonical path, the link confirms the existing assignment. Record and check it once. Still reject repeated tickets or paths within the request.
 
-Apply the same checks below, record the assignment for resume and create no second build worktree. Orca keeps the branch and worktree. If an explicit launch assignment conflicts with the request, saved assignment or checkout, stop and report both values. Without a unique link, report the ambiguity and use only request or saved assignments. In particular, never infer an assignment from a directory, a branch name or ticket text.
+Apply the same checks below, record the assignment for resume and create no second build worktree. The owner keeps the branch and worktree. If an explicit launch assignment conflicts with the request, saved assignment or checkout, stop and report both values. Without a unique link, report the ambiguity and use only request or saved assignments. In particular, never infer an assignment from a directory, a branch name or ticket text.
 
 Create a worktree for every unassigned ticket, even when the session starts in a clean linked worktree. The owner keeps each adopted worktree ([ADR 0031](https://github.com/cipherstash/skills/blob/main/docs/adr/0031-adopt-assigned-ticket-worktrees.md)).
 
@@ -124,6 +129,9 @@ Run the script as `python3 <skill dir>/scripts/ticket_line.py <command> <progres
 
 2. **Feature PR.** Clear any stale `feature` entry. Only when `featurePr` is true, run the [Feature PR brief](agent-briefs.md#feature-pr) before any build and save the verified PR as `feature`. If the brief returns no PR, build nothing and report the phase that failed.
 3. **Build the frontier.** Run `ticket_line.py frontier`. Never use GitHub's blocked-by counts, which drop only when a blocker closes. Before dispatch, save the build worktree’s absolute path, starting branch and commit for each session-created build outside its ticket status entry. Record its ticket branch and whether this run created that branch before editing or pushing. Start a build for each `ready` ticket, on the `base` it gives, with the [Build brief](agent-briefs.md#build), up to `agents` at once. Save its status as `building`. Record each `notBuilt` ticket with its reason. For an adopted worktree, save the returned pushed head as its new `expected` after readback. When a build returns `done` with a pushed `headSha`, run the [Pull request brief](agent-briefs.md#pull-request) on the same base, save the ticket as `open` with the acceptance criteria it has not met, and run `frontier` again. A build that is blocked, failed, or pushed nothing gets no PR. Save it as `not built`, and `frontier` then rules out the tickets that need it.
+
+   When the host prepares a checkout, follow [Tracking a hosted Build](hosted-build.md) from workspace selection through result collection. Pin the intended ticket branch and base commit before dispatch. Reuse an existing assigned checkout for a continued ticket when available. Compare the actual repository, canonical path, branch and HEAD with the assignment. On mismatch, preserve the checkout and report expected and observed values before launching Build. Check ticket, path and branch uniqueness across all assignments. Check registration, cleanliness, absence of an in-progress Git operation and the pinned tip only on the checkout awaiting dispatch. Record the verified assignment, give Build the brief and assignment intact, and leave the adopted branch attached.
+
 4. **Review, check CI, fix.** For each PR, once it opens:
    1. **Review and post.** Read the PR's `base.sha` and `head.sha` over REST. Then run `company-skills:review-pr` in this session on the PR's URL with `base <base.sha> head <head.sha> agents <slots>`, where `<slots>` comes from [The agent budget](#the-agent-budget). This session coordinates the review itself, because a subagent may have no way to start the reviewers. `review-pr` picks the reviewers, verifies their findings, sends a checklist area they missed to another reviewer, and posts one review, even with no findings. Add no reviewer, brief, finding or posting step of your own, and post nothing when it stops. When it returns:
       - Save the result in the progress file before anything else: the reviewed commit, the review's URL, the posting login, the status, each area not covered in full, and the link to its run report or its fallback file. Save any posting handoff path with the result. A later step that fails never removes it.
@@ -257,6 +265,7 @@ After recovering a link or handing over a fallback path, follow the delivered-st
 
 A run that stops partway, from an interruption, a context limit, or a session that ended, continues when the person repeats the request or command. Reuse the ledger only when the saved settings match the requested run, including its repository and sorted issue numbers. With missing or different settings, start a fresh ledger and use Plan to rediscover existing PRs and branches on GitHub. An unfinished run keeps its saved ticket-to-path assignments when the request omits them. An explicit conflicting assignment stops the resume and names both paths. Recheck the saved branch and expected head before dispatch. Never infer ownership from the current directory or discard the mapping when clearing a ticket's build status. After an interrupted publication, compare the complete set of old and prepared tips with GitHub. If all match the prepared tips, retry restoration from the saved pre-rebase heads; if all match the old tips, rerun preflight. Mixed or unrelated heads stop the run. For a matching run, check each entry against GitHub before using it. If the saved layout has `closes` instead of `issueNumbers`, rerun Plan and `ticket_line.py layout` before any write. Replace the old layout, clear `stack.bottomClosuresVerified`, and retain the ticket results and log. A saved closing line is never acceptance evidence.
 
+- Before Plan, idle-worktree preflight or frontier recovery, reconcile every saved hosted Build as [Tracking a hosted Build](hosted-build.md) describes. Finish collecting active workers before resuming those steps. A preserved mismatch or uncertain launch stops that ticket before another workspace or worker is created.
 - A ticket whose branch or PR exists on GitHub is continued, never rebuilt or opened again. The Plan step finds its open PR, and the Build and Pull request steps reuse it. A ticket saved as `building` with no agent running for it goes back on the frontier, and so does one saved as `not built`: remove its status entry but retain its worktree record. If a stopped worker still holds the pushed ticket branch, reuse that build worktree without isolation only after matching the registered path, branch, clean status and published tip against the saved path and branch and freshly fetched origin head. Use the original starting branch and commit for Release. Stop and report any mismatch or unknown ownership before dispatch. Never switch the occupied branch in a fresh worktree.
 - Before Fix starts, reuse each review, post and CI result only on its recorded head.
   Compare the current PR head from `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> --jq .head.sha` with the head recorded for that step. Repeat a missing or stale step on the current head.

@@ -40,6 +40,8 @@ def summarize(run):
                 raise ValueError("event boundary precedes run start")
             if run["end"] is not None and boundary > run["end"]:
                 raise ValueError("event boundary follows run end")
+        if start is not None and end is not None and end < start:
+            raise ValueError("event ends before it starts")
         interval = (start, end)
         groups[number][kind].append(interval)
         work.append(interval)

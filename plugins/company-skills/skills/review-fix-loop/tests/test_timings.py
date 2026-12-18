@@ -47,3 +47,7 @@ class TimingTests(unittest.TestCase):
             with self.subTest(start=start, end=end):
                 with self.assertRaises(subprocess.CalledProcessError):
                     measure([[1, "ci", start, end]], 10)
+
+    def test_reversed_interval_after_unknown_boundary_fails(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            measure([[1, "check", None, 5], [1, "check", 6, 2]], 10)

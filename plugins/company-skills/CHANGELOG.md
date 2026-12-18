@@ -2,6 +2,39 @@
 
 release-please writes an entry here for each release. The entries for releases before it ran hold only the upgrade notes that used to be in the README.
 
+## [0.34.0](https://github.com/cipherstash/skills/compare/v0.33.0...v0.34.0) (2026-12-18)
+
+
+### Features
+
+* **review-audit:** reuse verified findings on unchanged snapshots ([#513](https://github.com/cipherstash/skills/issues/513)) ([5c639bd](https://github.com/cipherstash/skills/commit/5c639bdc931e59191735550ac279e5b15a33218c))
+* **review-fix-loop:** audit pushed fixes while checks run ([#514](https://github.com/cipherstash/skills/issues/514)) ([d5cb67d](https://github.com/cipherstash/skills/commit/d5cb67dd470cda84862f1b68038333b3148841c9))
+* **review-fix-loop:** reuse the audit checkout for fixes ([#512](https://github.com/cipherstash/skills/issues/512)) ([b4b7260](https://github.com/cipherstash/skills/commit/b4b7260c8d988f32a384354ee7ff458403242a54))
+* **review-fix:** reuse workers after verification ([#510](https://github.com/cipherstash/skills/issues/510)) ([a67ad71](https://github.com/cipherstash/skills/commit/a67ad71f504c8bf1a4bda7d008a52b94948ce768))
+
+
+### Bug Fixes
+
+* **filing-github-issues:** drop the both-sides promise where no back-link is posted ([#488](https://github.com/cipherstash/skills/issues/488)) ([afb1e42](https://github.com/cipherstash/skills/commit/afb1e42096b6efc8e13167731a2af0f6ddad7b9e)), closes [#461](https://github.com/cipherstash/skills/issues/461)
+* **github:** use the planned base for issue closure when drafting a PR ([#485](https://github.com/cipherstash/skills/issues/485)) ([65ceafc](https://github.com/cipherstash/skills/commit/65ceafcff9aff4ae05f0041eae751ff8dc43f76b))
+* **implement-tickets:** reuse assigned Orca worktrees and preserve plans when Git cannot write ([#491](https://github.com/cipherstash/skills/issues/491)) ([d2ccc73](https://github.com/cipherstash/skills/commit/d2ccc73e89a6ddb0d5ef7d63bac1946fbeb19a19))
+* **implement-tickets:** verify CI after description edits ([#508](https://github.com/cipherstash/skills/issues/508)) ([54448f5](https://github.com/cipherstash/skills/commit/54448f521ed764f73a56e767c86c3054278894c0))
+* **review-audit:** keep verify delegates from running code or following comments ([#475](https://github.com/cipherstash/skills/issues/475)) ([5e5d1c8](https://github.com/cipherstash/skills/commit/5e5d1c86494cc8596399dd399b3a9846b4a2f660))
+* **review-cross-check:** keep verifiers from running the change's code ([#474](https://github.com/cipherstash/skills/issues/474)) ([7076760](https://github.com/cipherstash/skills/commit/7076760bf452cdcbeaa4405e49fe354492982377))
+* **review-fix-loop:** preserve literal Markdown in summaries and replies ([#502](https://github.com/cipherstash/skills/issues/502)) ([94ac3b9](https://github.com/cipherstash/skills/commit/94ac3b9af8538b431fa88dcfa6ece99e88bb29d0))
+* **review:** share verifier dispatch rules and preserve agent limits ([#476](https://github.com/cipherstash/skills/issues/476)) ([85b90e1](https://github.com/cipherstash/skills/commit/85b90e1adc476979351bfff8c010b955212aa4c8))
+* **run-report:** allow verified minor recoveries to succeed ([#501](https://github.com/cipherstash/skills/issues/501)) ([9fa1960](https://github.com/cipherstash/skills/commit/9fa1960a631122c7fb8600415e80c0a7ddf69114))
+* **skills:** share one set of GitHub wording rules across filing, linking and PR authoring ([#473](https://github.com/cipherstash/skills/issues/473)) ([d6da065](https://github.com/cipherstash/skills/commit/d6da06545dbde9459ffedf78635b78c891f3668e))
+* **typescript-review:** keep reviewed paths inside the checkout ([#459](https://github.com/cipherstash/skills/issues/459)) ([2bbcfe6](https://github.com/cipherstash/skills/commit/2bbcfe62b5cf72ae10070246d6ab81f3cb280d64))
+* **vanta-triage:** require scan evidence before resolving Assess issues ([#458](https://github.com/cipherstash/skills/issues/458)) ([2aee3fd](https://github.com/cipherstash/skills/commit/2aee3fd32956672e92558b9d386f579f39b1be37)), closes [#457](https://github.com/cipherstash/skills/issues/457)
+
+
+### Documentation
+
+* **contributing:** define skill scratch ownership ([#494](https://github.com/cipherstash/skills/issues/494)) ([9936dce](https://github.com/cipherstash/skills/commit/9936dce79aa708073278bd6c0c6f382764632d96))
+* **readme:** explain the ticket and pull request workflows ([#495](https://github.com/cipherstash/skills/issues/495)) ([5f9e554](https://github.com/cipherstash/skills/commit/5f9e554e3f1e62d9a7128e8a0986a8366dcdc830))
+* **review:** share finding and verdict rules across language reviews ([#479](https://github.com/cipherstash/skills/issues/479)) ([c1336db](https://github.com/cipherstash/skills/commit/c1336db867a4bb51b511f11cb7a4a9d3716cf743))
+
 ## [0.33.0](https://github.com/cipherstash/skills/compare/v0.32.0...v0.33.0) (2026-12-15)
 
 

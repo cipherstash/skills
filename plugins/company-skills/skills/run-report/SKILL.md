@@ -1,6 +1,6 @@
 ---
 name: run-report
-description: Logs every problem a run hits and publishes a run report (status, and each problem's analysis and impact) as a Claude artifact or in the final message, even for a clean run. Use when a scheduled task's or routine's prompt lists this skill or asks for a run report, or when asked to report what went wrong in a run. Does not diagnose a single failure, post review findings (review-post), or file issues (filing-github-issues).
+description: "Logs every problem a run hits and publishes a run report (status, and each problem's analysis and impact) as a private artifact or local Markdown file, even for a clean run. Use when a scheduled task's or routine's prompt lists this skill or asks for a run report, or when asked to report what went wrong in a run. Does not diagnose a single failure, post review findings (review-post), or file issues (filing-github-issues)."
 argument-hint: "[run name]"
 ---
 
@@ -10,7 +10,7 @@ Make every **deviation** visible. A deviation is any point where the run did not
 
 This skill records; it changes nothing about how the run behaves except that every approval gate the request has not answered becomes a stop. Follow every other skill's and the prompt's instructions as written, including each instruction to stop, and never continue past a stop to give the report more to say. An instruction to ask, or to get an approval, from any skill, is a stop, whoever is present, unless all it asks for is an approval the request already gives: do not ask, do not take the action, and never treat silence as consent. Never decide whether the run is attended, or check whether a schedule or a routine started it; the rule is the same either way. Once company skills hold no approval gates, this catches only third-party skills. The report still publishes after any stop. The skill proposes fixes and never makes them: it does not edit skills, prompts, or the environment, or file issues.
 
-Every run publishes one report. A missing report means the run died before the end.
+Every run must deliver a report. Count a delivery problem only when no supported method delivers it.
 
 ## Inputs
 
@@ -60,12 +60,14 @@ Every run publishes one report. A missing report means the run died before the e
 
    Completion: every deviation has impact, cause, fix, and severity, and every recovered deviation has evidence.
 
-5. **Publish.** Write the report as a page and publish it with the host's Artifact tool, following that tool's instructions for authoring the page. The artifact stays private; sharing it is the user's choice. Title it with the run name and the **run date**: the calendar date the run started, in the timezone the prompt names, followed by that timezone, as in `Vanta triage 2026-11-12 (Australia/Sydney)`. When the prompt names no timezone, use the UTC date labelled `UTC`, as in `Vanta triage 2026-11-11 UTC`. Never title a report with a bare date: a scheduled run's UTC date can be a day behind the date it was scheduled on. Sections, in order:
+5. **Deliver the report.** Choose a supported method before publishing. When the host can publish privately with its Artifact tool, follow its instructions and keep the artifact private. Otherwise save the complete report as `<slug>-<start>.report.md` beside the log. For every local delivery, including an upload fallback, create a new file exclusively with owner-only access from creation (POSIX mode 0600 or the host equivalent). When the path holds a report this run created in an earlier attempt, replace it: create a new owner-only file the same way beside it, then rename it over the old one. Treat any other existing path or inability to enforce these permissions as a local write failure. Sharing either copy is the user’s choice. Title it with the run name and the **run date**: the calendar date the run started, in the timezone the prompt names, followed by that timezone, as in `Vanta triage 2026-11-12 (Australia/Sydney)`. When the prompt names no timezone, use the UTC date labelled `UTC`, as in `Vanta triage 2026-11-11 UTC`. Never title a report with a bare date: a scheduled run's UTC date can be a day behind the date it was scheduled on. Sections, in order:
    - **Status** — the status, run name, start and end time, host product, model ID, skills loaded and missing, and a one-line verdict on whether the outputs can be trusted, followed by the number of recovered deviations.
    - **Outputs** — each output the run produced, with its URL, and the deviations it rests on.
    - **Problems** — blocking first, then degraded, then minor. For each, give the severity, where it occurred, what happened, what the run did instead, impact, cause, and fix. Include the recovery evidence for each recovered deviation.
    - **Unverified** — what this run could not confirm, and why.
 
-   Include every blocking stop identified in step 4 in the Problems section. If the report has zero problems, the Problems section reads `No problems: every step ran as written.` and the report still publishes. Step 2's redaction rule applies to every copy of the report: the artifact, the fallback file, and the final message; output URLs are exempt, since the reader needs them. When the Artifact tool is unavailable or publishing fails, record its error, write the report to `<slug>-<start>.report.md` beside the log, and carry the full report in the final message instead. Completion: the artifact URL is recorded, or the publishing error and the report file are.
+   Include every blocking stop identified in step 4 in the Problems section. Apply step 2’s redaction rules to the artifact, local file and final message. With zero problems the Problems section reads `No problems: every step ran as written.`
 
-6. **Report.** End the run's final message with the status, the artifact URL, and a count of problems by severity — or, when publishing failed, the error and the full report. Completion: the final message carries the status and either the artifact URL or the full report.
+   If private publication fails, record the redacted error as a delivery note and save the complete Markdown report beside the log. Successful delivery by either method preserves the status and counts from step 4. If every supported method fails, log the errors, count one blocking delivery problem, and set the status to `FAILED`. Preserve all work problems and counts.
+
+6. **Report.** End the final message with the status, counts by severity and the private URL or absolute Markdown path. If an upload failed, explain the error and identify where the report was saved. When the report was delivered only as a local file, also carry the complete redacted report in the final message, since the file may not outlive the host. If delivery failed, state that plainly, give the redacted errors and carry the complete redacted report in the final message.

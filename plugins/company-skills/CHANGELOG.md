@@ -90,4 +90,4 @@ Release 0.15.0 replaced the bundled `golang-pro` plugin with `golang-practices` 
 
 ### Upgrade notes
 
-Release 0.8.0 renamed three review skills: `address-code-review` to `review-fix`, `audit-pr-feedback` to `review-audit`, and `cross-check-review-findings` to `review-cross-check`. Use their new names from release 0.10.0 onward. The README's [Renamed skills](../../README.md#renamed-skills) table lists them.
+Release 0.8.0 renamed three review skills: `address-code-review` to `review-fix`, `audit-pr-feedback` to `review-audit`, and `cross-check-review-findings` to `review-cross-check`. Use their new names from release 0.10.0 onward. The migration guide's [Renamed skills](../../docs/migration.md#renamed-skills) table lists them.

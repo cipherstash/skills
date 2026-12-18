@@ -1,6 +1,85 @@
 # CipherStash skills for Codex and Claude Code
 
-The `company-skills` plugin gives your coding agent CipherStash’s instructions for everyday engineering tasks. Use it to write code, review a pull request, file an issue, or edit a document in plain language.
+Use `company-skills` to turn GitHub tickets into stacked draft pull requests, review an existing PR, or fix review findings and failing CI. You decide when to mark PRs ready and merge them.
+
+[Install](#install-and-try-a-skill) · [Core commands](#core-commands) · [Workflow](#from-decision-to-merge) · [All skills](#available-skills) · [Update](#update-the-plugin)
+
+## Core commands
+
+Use issue or PR numbers in the current repository, or paste GitHub URLs. Separate multiple targets with spaces.
+
+| Task | Codex | Claude Code |
+| --- | --- | --- |
+| [Build a stack](plugins/company-skills/skills/implement-tickets/SKILL.md) from one or more issues | `$implement-tickets 56 57` | `/company-skills:implement-tickets 56 57` |
+| [Review one PR](plugins/company-skills/skills/review-pr/SKILL.md) without posting | `$review-pr 42 report-only` | `/company-skills:review-pr 42 report-only` |
+| [Fix feedback and CI](plugins/company-skills/skills/review-fix-loop/SKILL.md) on one or more PRs | `$review-fix-loop 456 457` | `/company-skills:review-fix-loop 456 457` |
+
+**Ticket builds and fix loops push signed commits and update GitHub.** A review posts one comment review by default. Keep `report-only` to avoid posting. To preview a build, ask “Plan the tickets for spec 56 without building them.”
+
+### Parameters
+
+Append options after the numbers or URLs. For example, `$implement-tickets 56 agents 2 rounds 3` limits the run to two concurrent agents and up to three fix rounds per PR.
+
+| Option | Applies to | What it controls |
+| --- | --- | --- |
+| `agents <n>` | All three | Maximum concurrent delegates, including nested delegates. Defaults to 4, subject to host limits. |
+| `rounds <n>` | Build and fix | Maximum fix rounds per PR. Defaults to 1. |
+| `report-only` | Review | Return the report without writing to GitHub. |
+| `only <reviewer,...>` | Review | Narrow the selected reviewers to a list such as `only correctness,go`. Other names are `spec`, `typescript`, `python`, `rust` and `security`. |
+| `base <sha> head <sha>` | Review | Pin both commits with full 40-character SHAs. By default the review reads them from the PR. |
+
+## From decision to merge
+
+An **architecture decision record (ADR)** explains a design choice and why it matters. A **spec** is a GitHub issue describing the outcome. Link relevant ADRs from the spec, split the work into **tickets** as sub-issues, and record which tickets block others.
+
+Give `implement-tickets` the spec number to build only its open `ready-for-agent` children. **Naming an open ticket with no children approves it directly**, regardless of its label.
+
+```mermaid
+flowchart TD
+  S["Spec and approved tickets"] --> B["Build one draft PR per ticket"]
+  B --> R["review-pr · independent review"]
+  R --> F["review-fix-loop · audit feedback and CI"]
+  F -->|Fix needed and rounds left| P["Check, sign and push fixes"]
+  P --> F
+  F -->|Report results| T["Assemble the stack and check changed commits"]
+  T --> H["You mark PRs ready, review and merge"]
+```
+
+### Agents and worktrees
+
+Your session coordinates the work. Independent tickets can build in parallel. A dependent build can start when its blocker has an open PR. Each build gets a separate Git worktree, so agents can edit different branches without switching your checkout. To reuse a prepared worktree, ask “Build ticket 12 in /work/ticket-12.” For a single ticket, Orca can also link the issue to the current worktree at launch. Repeat the request to resume against the current GitHub state.
+
+If Git can’t write its metadata, the run saves a read-only plan and retries the fetch with host approval when available. If access is still blocked, restore it and repeat the request with the reported progress file path.
+
+`review-pr` gives independent reviewers the same commits in detached worktrees. They check correctness, the spec, relevant languages and security-sensitive changes. Separate agents challenge their findings before the coordinator checks existing feedback. Without subagents, builds can run serially, but the independent review stops and the run reports the gap. See the [agent diagrams](docs/coordination-map.md) for each step.
+
+### Feedback and automated review
+
+`review-fix-loop` audits the current head and resolves eligible threads. A fresh agent fixes confirmed problems introduced by the PR and failing CI. A separate agent publishes the fixes. The loop acts on comments from people with write access and automated reviewers identified by the repository’s review workflows at the base commit. It reports other feedback for a person to assess.
+
+**GitHub automation is separate from the review during a build.** This repository’s [Claude review workflow](.github/workflows/claude-review.yml) reviews PRs from the developers team when opened or reopened as ready, or when marked ready. Push reviews are off here. A team member can request a review even on a draft by selecting `cipherstash-agent` in **Reviewers** or starting a comment with `@cipherstash-agent review`. The fix loop never requests a review.
+
+<details>
+<summary>How to read a fix loop result</summary>
+
+The loop checks the last pushed commit even at the round limit. A fix counts as verified when its CI passes. CI and any review due for that event share a 15-minute deadline. Without a cancellable timer the session checks once and reports pending work.
+
+Each PR gets one summary comment marked `complete` or `partial`. Check **Refuted, with evidence** for disputed findings left open. If a fixed finding returns, the loop retries it once if a round remains. A `merge conflict` or `CI missing` stops work on that PR. Rerunning audits the current head and updates the same comment.
+
+</details>
+
+### Stacked pull requests
+
+Each PR targets the branch below it. For example, if ticket 58 depends on 57 and 57 depends on 56, the arrows show each PR’s base.
+
+```mermaid
+flowchart RL
+  C["PR 58 · top"] --> B["PR 57"] --> A["PR 56 · bottom"] --> M["Default branch"]
+```
+
+Only the bottom PR carries closing lines for verified tickets. The build checks commits changed by stacking. The fix loop handles requested stack members bottom up and can work on unrelated PRs in parallel.
+
+**Mark PRs ready from the bottom up.** Once the full stack is verified, reviewed and green, merge from the top PR. Merging the bottom alone can close tickets prematurely. If an existing stack targets a feature branch, review and merge its feature PR afterwards.
 
 ## Install and try a skill
 
@@ -34,124 +113,80 @@ In chat, type the skill’s slash command followed by your request:
 /company-skills:plain-language Rewrite the opening paragraph of README.md for a new contributor.
 ```
 
+### Requirements for GitHub workflows
+
+Use Git 2.38 or later for stack rebases, Python 3.9 or later and authenticated `gh` 2.48 or later. Publishing needs a signing key and push access. The fix loop needs to read collaborator permissions. See [tool requirements](docs/skill-requirements.md) for language tools, downloads and Vanta credentials.
+
+`implement-tickets` runs in both hosts. With `mattpocock-skills` installed, builders use its `tdd` skill and reviewers use its `code-review` skill. Without it, builders follow its steps themselves and the review is partial because it lacks the ticket check.
+
 ## Available skills
 
-You can also describe your task in your own words. Both agents can select a matching skill automatically.
-
-[`using-github`](plugins/company-skills/skills/using-github/SKILL.md) supports the other skills. It has the GitHub rules and scripts they share, so you never need to start it.
+Alongside the [core commands](#core-commands), you can ask for a single task in your own words. Use `$company-skills:<name>` in Codex or `/company-skills:<name>` in Claude Code to choose a skill explicitly.
 
 ### Write and review code
 
-| Task | Skill |
+| Language | Write code | Review a PR, branch, commit range or diff |
+| --- | --- | --- |
+| Go | [`golang-practices`](plugins/company-skills/skills/golang-practices/SKILL.md) | [`golang-review`](plugins/company-skills/skills/golang-review/SKILL.md) |
+| Rust | [`rust-practices`](plugins/company-skills/skills/rust-practices/SKILL.md) | [`rust-review`](plugins/company-skills/skills/rust-review/SKILL.md) |
+| TypeScript and JavaScript | [`typescript-practices`](plugins/company-skills/skills/typescript-practices/SKILL.md) | [`typescript-review`](plugins/company-skills/skills/typescript-review/SKILL.md) |
+
+Language reviewers read the change and use CI for test results. See [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md).
+
+### Issues, publishing, design and writing
+
+| Skill | When to use it |
 | --- | --- |
-| Write Go code using CipherStash conventions | [`golang-practices`](plugins/company-skills/skills/golang-practices/SKILL.md) |
-| Review a Go change and get a verdict | [`golang-review`](plugins/company-skills/skills/golang-review/SKILL.md) |
-| Write TypeScript or JavaScript in a TypeScript project | [`typescript-practices`](plugins/company-skills/skills/typescript-practices/SKILL.md) |
-| Review a TypeScript change and get a verdict | [`typescript-review`](plugins/company-skills/skills/typescript-review/SKILL.md) |
-| Write Rust code using CipherStash conventions | [`rust-practices`](plugins/company-skills/skills/rust-practices/SKILL.md) |
-| Review a Rust change and get a verdict | [`rust-review`](plugins/company-skills/skills/rust-review/SKILL.md) |
-| Design or review an AWS service | [`aws-service-architecture`](plugins/company-skills/skills/aws-service-architecture/SKILL.md) |
-| Write, revise, or check prose for your readers | [`plain-language`](plugins/company-skills/skills/plain-language/SKILL.md) |
+| `filing-github-issues` | [File an issue after checking for duplicates](plugins/company-skills/skills/filing-github-issues/SKILL.md). Ask for a draft to preview it. |
+| `linking-github-issues` | [Use authenticated `gh` to set and verify issue dependencies, sub-issues and their order.](plugins/company-skills/skills/linking-github-issues/SKILL.md) |
+| `authoring-pull-requests` | [Publish signed commits, open a draft PR or sync a stack](plugins/company-skills/skills/authoring-pull-requests/SKILL.md). It opens ready only when asked and stops if signing fails or re-signing would include someone else’s commits. |
+| `aws-service-architecture` | [Design or review an AWS service.](plugins/company-skills/skills/aws-service-architecture/SKILL.md) |
+| `plain-language` | [Edit prose for a specific audience](plugins/company-skills/skills/plain-language/SKILL.md). The skill stops without text and assumes a conservative reader when the audience is unclear. |
 
-### Work with GitHub issues and pull requests
+### Security findings
 
-| Task | Skill |
+Both skills use Linear. Add `dry run` to preview the changes.
+
+- [`vanta-triage`](plugins/company-skills/skills/vanta-triage/SKILL.md) syncs Vanta findings with Linear. Filter by severity or repository.
+- [`vanta-remediate`](plugins/company-skills/skills/vanta-remediate/SKILL.md) patches dependencies and opens PRs. Pass one or more Linear issue IDs to select work.
+
+### Internal skills
+
+The core commands call these steps for you. You can also invoke a step directly when you only need part of a workflow.
+
+| Skill | What it does |
 | --- | --- |
-| File a GitHub issue after checking for duplicates | [`filing-github-issues`](plugins/company-skills/skills/filing-github-issues/SKILL.md) |
-| Manage issue dependencies and sub-issues | [`linking-github-issues`](plugins/company-skills/skills/linking-github-issues/SKILL.md) |
-| Open or update a draft pull request, build a stack, or sync its branches | [`authoring-pull-requests`](plugins/company-skills/skills/authoring-pull-requests/SKILL.md) |
-| Review a pull request with independent reviewers and verifiers, in Codex or Claude Code | Type `/company-skills:review-pr 42` in Claude Code or `$review-pr 42` in Codex, adding `report-only` to post nothing, to run [`review-pr`](plugins/company-skills/skills/review-pr/SKILL.md) |
-| Check which review comments still apply to the latest commit | [`review-audit`](plugins/company-skills/skills/review-audit/SKILL.md) |
-| Compare new findings with feedback already on the pull request | [`review-cross-check`](plugins/company-skills/skills/review-cross-check/SKILL.md) |
-| Publish a finished review as comments on the pull request | [`review-post`](plugins/company-skills/skills/review-post/SKILL.md) |
-| Fix confirmed findings and run checks in your working tree | [`review-fix`](plugins/company-skills/skills/review-fix/SKILL.md) |
-| Close review threads that an audit found addressed | [`review-resolve`](plugins/company-skills/skills/review-resolve/SKILL.md) |
-| Work through feedback and failing checks in Codex or Claude Code | Ask “Keep working PR 456’s review feedback until it is clean” to run [`review-fix-loop`](plugins/company-skills/skills/review-fix-loop/SKILL.md) in the current session |
+| `review-audit` | [Read-only check of existing feedback against the current PR head.](plugins/company-skills/skills/review-audit/SKILL.md) |
+| `review-cross-check` | [Compare new findings with existing feedback](plugins/company-skills/skills/review-cross-check/SKILL.md). It stops if the PR or findings are missing. Use `review-post` to publish. |
+| `review-post` | [Post a comment review](plugins/company-skills/skills/review-post/SKILL.md). Ask for a draft to preview it. |
+| `review-resolve` | [Close threads that a current audit found addressed.](plugins/company-skills/skills/review-resolve/SKILL.md) |
+| `review-fix` | [Apply and check fixes locally](plugins/company-skills/skills/review-fix/SKILL.md). Use `authoring-pull-requests` to commit and push. |
+| `run-report` | [Summarise results and open problems in a Claude artifact or the final message.](plugins/company-skills/skills/run-report/SKILL.md) |
 
-### Track security findings and report results
-
-| Task | Skill |
-| --- | --- |
-| Keep Linear issues in sync with open Vanta findings | [`vanta-triage`](plugins/company-skills/skills/vanta-triage/SKILL.md) |
-| Patch vulnerable dependencies and open pull requests | [`vanta-remediate`](plugins/company-skills/skills/vanta-remediate/SKILL.md) |
-| Report what happened during a run and which problems it encountered | [`run-report`](plugins/company-skills/skills/run-report/SKILL.md) |
-
-### Run ticket builds and review workflows
-
-These commands can push commits and update pull requests. Replace the example number with your own.
-
-| Task | Example command |
-| --- | --- |
-| Build and review named tickets, or stack a spec’s approved sub-issues | Claude Code: `/company-skills:implement-tickets 123` · Codex: `$implement-tickets 123` |
-| Work through pull requests’ feedback and failing checks in rounds | Claude Code: `/company-skills:review-fix-loop 456` · Codex: `$review-fix-loop 456` |
+[`using-github`](plugins/company-skills/skills/using-github/SKILL.md) supports the other skills. It has the GitHub rules and scripts they share, so you never need to start it.
 
 <details>
-<summary>Workflow requirements, permissions, and stopping conditions</summary>
+<summary>Tools and Claude Code permissions</summary>
 
-| Skill | Behavior | How it starts |
-| --- | --- | --- |
-| `review-pr` | Review one PR at its pinned base and head with independent reviewers in agents of their own (correctness at medium effort, standards and the linked spec, each language the change touches, and security for mapped security paths), a separate verifier per reviewer, then `review-cross-check`; accounts for every finding and ends with a run report. Posts one comment review by default; `report-only` posts nothing. `only <reviewer,...>` keeps the named reviewers and `agents <n>` caps the agents running at once (4). The result says whether the review is complete or partial and which checklist areas it covered. Needs a host that can start subagents, Git, Python 3, and `gh`; stops before reviewing without delegation | Type `/company-skills:review-pr <PR>` in Claude Code or `$review-pr <PR>` in Codex, or ask to review a PR |
-| `review-audit` | Read-only check of existing feedback against the latest commit | Explicit or automatic |
-| `review-resolve` | Close threads an audit found addressed | Explicit or automatic |
-| `review-cross-check` | Verify new findings and report which are new against existing PR feedback; reports only and names `review-post` as the next step, and stops when the PR or the findings are missing, or a named handoff file cannot be read. Takes findings from the conversation, the request, or a handoff file | Explicit or automatic |
-| `review-fix` | Verify findings and fix confirmed defects, ending with the fixes in the working tree and the checks passing; run `authoring-pull-requests` to commit and push them | Explicit or automatic |
-| `golang-review` | Review a Go change against a ten-area checklist, from error handling and concurrency to security, dependencies and breaking changes, ending in a verdict. It runs none of the change's code. `go vet`, `gofmt`, `go mod tidy -diff` and an exported-API comparison give it context | Explicit or automatic |
-| `filing-github-issues` | File well-structured GitHub issues on CipherStash repos; stops at a draft only when you ask for one, and stops on a matching open or closed issue instead of filing a duplicate | Explicit or automatic |
-| `authoring-pull-requests` | Publish signed commits to a draft PR or build and maintain a stack. The skill opens ready only when you ask and stops before pushing when signing fails or a range to re-sign holds someone else's commits | Use `/company-skills:authoring-pull-requests` in Claude Code or `$authoring-pull-requests` in Codex, or ask to publish a PR or sync a stack |
-| `plain-language` | Write, rewrite, and review prose in plain language (ISO 24495 and GOV.UK), with a bundled checker; stops when the text is missing, and takes the conservative reader when the reader is unclear | Explicit or automatic |
-| `implement-tickets` | Build named tickets or a spec's approved sub-issues into one GitHub stack of draft PRs, review each one, work its feedback through with `review-fix-loop`, and write a run report | Pass one or more issue numbers or URLs in Claude Code or Codex, or ask to implement the issue |
-| `review-fix-loop` | Work through feedback on one or more PRs in rounds. From the first audit, resolve eligible threads before fixing confirmed findings about each PR’s change and failing CI. Push and check CI and any due review. Publish a run report and one summary comment on the PR, updated on each run and marked `complete` or `partial` | Type `/company-skills:review-fix-loop <PR number>` in Claude Code or `$review-fix-loop <PR number>` in Codex, or ask to keep working a PR's feedback until it is clean |
+`review-post` posts when invoked unless you request a draft. It leaves approval to a person. To have Claude Code ask before posting or resolving, add these [permission rules](CONTRIBUTING.md#where-a-wanted-approval-goes) to `permissions.ask`.
 
-`review-post` posts when invoked: it shows the target pull request, the reviewed commit, the head, and the full draft, then posts without waiting for approval. To see the draft without posting, ask for a draft, such as "draft the review for PR 42". It always posts a comment review. A request to approve or to request changes still posts the findings as a comment review, and the verdict is left to a person in GitHub. It stops, and posts nothing more, when the head moved since the review, another review appears while it posts, you have a pending review of your own on the pull request, or the pull request, the findings, or the reviewed commit is missing. After a moved head, re-verify the findings with `review-cross-check`. To have Claude Code ask before every review and reply it posts, add a `permissions.ask` rule, as [CONTRIBUTING.md](CONTRIBUTING.md#where-a-wanted-approval-goes) shows, that matches the `gh api` calls it posts with: `"ask": ["Bash(gh api --method POST repos/*/pulls/*/reviews*)", "Bash(gh api --method POST repos/*/pulls/*/comments/*/replies*)"]`. The rules rely on the skill writing `--method POST` straight after `gh api`; on a GitHub Enterprise host it puts `--hostname` after the endpoint, so they still match.
-
-`review-resolve` resolves when invoked: invoking it is the request to resolve the threads a current `review-audit` report found addressed. It resolves them inside its script, `resolve_threads.py`, and posts a reply to a refuted thread only when the request asks. To have Claude Code ask first, add `permissions.ask` rules that match both: `"ask": ["Bash(python3 *resolve_threads.py*)", "Bash(gh api --method POST repos/*/pulls/*/comments/*/replies*)"]`. The first also matches the script's read-only head check, which it runs with no thread ids.
-
-`authoring-pull-requests` and `filing-github-issues` require `gh` authenticated for the target repository, and `authoring-pull-requests` also requires Git with push access and a signing key. They reach GitHub only with `gh api`, and do not use the GitHub MCP server. Without `gh`, or where GitHub refuses the login, they stop and say so. `authoring-pull-requests` cannot mark an open draft ready. When you ask for that, it says that the pull request is still a draft, and you mark it ready on the pull request page.
-
-`review-audit` and `review-cross-check` require Python 3, Git, and `gh` (2.48 or later) authenticated for the target repository; `review-resolve` requires Python 3 and `gh` (2.48 or later), and Git when it runs `review-audit` or is given a bare PR number. All three read a bare PR number from the repository at `origin`; pass the full URL for another repository. `review-post` requires `gh` and `python3` or `jq`. `golang-review` requires Git and the Go toolchain to run its context tools, and Python 3.9 or later and authenticated `gh` to review a pull request; without them it reviews by reading. When `golangci-lint` or `govulncheck` is not installed, it fetches it from the Go module proxy at the version `golang-practices` pins. `typescript-review` requires Git, and Python 3.9 or later and authenticated `gh` to review a pull request. When a tool of the TypeScript check suite is not installed, it fetches it with `npm`, or osv-scanner with the Go toolchain, at the version `typescript-practices` pins, with install scripts off. It never installs the change's own dependencies, so without them it reviews by reading. These are local CLI dependencies; the plugin does not bundle an MCP server.
-
-`golang-review` never runs a change's tests and never builds it, as [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md) says. CI owns check results. The review reports findings about the change, not CI status or skipped tools. A request to run tests is directed to CI. When a change touches the files or flags that would make one of its context tools run code from the repository, such as cgo or a golangci-lint config, the review skips that tool and continues by reading.
-
-`rust-review` also runs none of the change’s code. It uses CI results from the reviewed commit as evidence for findings. It needs Git for local reviews and Python 3.9 or later and authenticated `gh` for pull requests. Its optional context tools are rustfmt from the stable Rust toolchain, cargo-deny, cargo-shear, and semgrep. It uses cargo-deny’s RustSec advisory database and semgrep’s `p/rust` ruleset only when the request allows network access. It reviews by reading when it cannot use those tools.
-
-A request to publish fixes to one PR updates its head branch. Ask to sync the stack to rebase dependent branches. Stack operations use authenticated `gh` and need Git 2.38 or later to rebase. A person merges a verified stack from its top pull request.
-
-`linking-github-issues` uses authenticated `gh` to make and verify blocked-by links, sub-issue links, and sub-issue order.
-
-Skills that call GitHub follow the shared `using-github` rules in both Claude Code and Codex. Shared Python scripts need Python 3.9 or later. The pull request read and thread scripts need `gh` 2.48 or later. Pull request reviews read code in detached worktrees, and pull request fixes use the actual head branch, including forks.
-
-The Vanta skills also need the Linear connector, read-only Vanta API credentials (`vanta-api.all:read`) with network access to `api.vanta.com` for `vanta-triage`, either as an environment network secret of type OAuth 2.0 client credentials for `api.vanta.com` or as `VANTA_CLIENT_ID` and `VANTA_CLIENT_SECRET`, and each target ecosystem's toolchain (`cargo`, `pnpm`/`npm`/`yarn`/`bun`, `go`, `poetry`/`uv`) for `vanta-remediate`. `vanta-remediate` also needs `git` push access to the target repos and an authenticated `gh` CLI (2.48 or later) for pull requests; it does not use the GitHub MCP server. Neither asks a question, and both behave the same whether a person is present or not, so they suit Claude Code routines. `vanta-triage` reports unmatched Assess issues for human scan review. A `vanta-triage` filter that names no known repo or image runs as an unfiltered dry run, and a `vanta-remediate` request that names a package is reported as skipped only when no matching open Remediate issue exists and the repo or the fix version is missing; each report says what it could not resolve.
-
-`plain-language` is ported from [auxesis/plain-language-skill](https://github.com/auxesis/plain-language-skill) under the Apache License 2.0; its `LICENSE` and `NOTICE` files carry the licence, the Open Government Licence credit for the GOV.UK material, and the changes made here. The port ships the skill and its checker, `scripts/check.py`, which needs Python 3.9 or later and no packages. It does not ship the upstream plugin's hooks, which add the rules to every session and send back chat replies that break them; install that plugin separately if you want them.
-
-`implement-tickets` and `review-fix-loop` each take one or more numbers or GitHub URLs. Add `rounds <n>` to set the maximum rounds per PR (default 1) or `agents <n>` to limit how many delegates are active at once across the run (default 4). Nested delegates count. The coordinating session does not. An unknown word in a typed command stops the run before any changes.
-
-`implement-tickets` runs in Claude Code and Codex. Use `/company-skills:implement-tickets 56 57` or `$implement-tickets 56 57`. It needs Git, Python 3, GitHub access and the fix loop’s prerequisites below. With `mattpocock-skills` installed, builds use its `tdd` skill and reviews use its `code-review` skill to check the ticket. Without it, build agents follow its steps themselves and record a deviation. The review is partial because no reviewer checks the ticket.
-
-Naming an open issue with no sub-issues approves it regardless of label. For a parent, the run selects only open `ready-for-agent` children. It skips parents with no eligible children and reports failed lookups without building those issues. To see the order without building, ask in plain language for a plan only.
-
-Independent builds can run in parallel. Each ticket gets one draft PR. The run posts an independent review, reads CI once and runs the fix loop for each PR. The loop acts on that review only if it trusts the posting account. Missing reviewers leave the review partial. The run checks heads changed by stacking and reports any pending work.
-
-New stacks start on the default branch, blockers first. Only the bottom PR carries closing lines for verified tickets. Repeat the request to resume. The run checks saved progress against GitHub and discovers existing stacks even without the file. It keeps their trunk, PRs and bases. Mark PRs ready from the bottom up and merge the top once all are reviewed and green. If an existing stack targets a feature branch, review and merge its separate feature PR afterwards. The run never marks PRs ready or merges them.
-
-Name a ticket and its prepared linked worktree in the request, for example “Build ticket 12 in /work/ticket-12”. For a single ticket, Orca can also explicitly link the GitHub issue to the current worktree in the launch context. The run creates a worktree for each unassigned ticket. If Git cannot write its metadata, the run saves a read-only plan and retries the fetch through the host’s approval mechanism when available. If still blocked, repeat the request with the reported progress file path after restoring access. The run checks every assignment before building, records the paths for resume, and updates each clean assigned branch after verifying its published commit.
-
-`review-fix-loop` runs in Claude Code and Codex. Use `/company-skills:review-fix-loop 456 457` or `$review-fix-loop 456 457`, or ask to keep working through review feedback. Independent PRs run in parallel within the shared agent limit. Requested members of a stack run bottom up. The loop reads each PR’s own base when its turn comes.
-
-The loop acts only on trusted feedback: failing CI, and comments from people with write access or from the repository's automated reviewers. The automated reviewers are the accounts that the review workflows at the PR's base commit post reviews as. Write access means admin or write, as GitHub's collaborator permission API reports it. That API counts the maintain role as write. Anyone else's feedback, including other GitHub App accounts, is listed in the report. A repository needs no setting for this. A pushed fix counts as fixed once CI passes on that commit. When applicable checks are missing, skipped or incomplete, or no CI applies, the loop names what remains unverified and reports a partial result. The loop fixes confirmed findings about the change at every severity and reports pre-existing problems without fixing them. It never requests a review, force-pushes, rebases, approves or merges, and it leaves the PR's draft state as it was. It needs Git, `gh` authenticated for the repository and able to read its collaborators' permissions, and push access to the PR's branch.
-
-Each round runs `review-audit` on the PR's current head, which gives every finding a stable id, its source links, trust and scope. It then passes a trust- and CI-filtered report to `review-resolve`, including on the first audit. A stale or incomplete filtered report resolves nothing until the loop has re-audited and reapplied its filters. A failed check about other code does not hold a thread back, and a thread someone replied on after the audit read it stays open. Next a separate fix agent runs `review-fix` once, with an assignment file in a run-specific directory under `.scratch/review-fix-loop/` in a worktree detached at the audited head, which the run keeps out of every commit, and one integration agent runs `authoring-pull-requests` to push new signed commits to the PR's branch. The fixer runs targeted local checks for the changed code and required pre-push checks. The publisher returns the verified SHA and releases its slot while the session verifies CI. CI runs the full suite on the pushed head. The loop corrects stale claims in the PR description and reports any dependent PRs that now conflict. When someone pushed meanwhile, the agent leaves out a fix already on the branch and sends a finding whose code changed back to the audit. It reports the commit it pushed, or the local branch that keeps what it could not push. A refutation is checked by an agent that did not make it: a refuted thread whose sources are all trusted gets one reply with a fixed verdict and verified file and line citations and stays open, and a disputed or weak refutation goes to a person. The round cap counts `review-fix` runs, and the last pushed head is always audited, even at the cap. If no new commit was pushed and a checked fixer refutation is still pending, a final audit checks it before the run ends. A fixed finding that comes back open is not a stop: the session retries it once if a round remains, then records a decision for a person, and goes on with the other findings. The session diagnoses CI on each head: it stops with `merge conflict` when the PR conflicts with its base, reruns a check once when its runner failed, reports a failure the PR did not cause apart, and stops with `CI missing` when a workflow should have run and nothing did. CI and an expected review share a 15-minute deadline after a push. The session waits only with a host-owned cancellable timer and otherwise reports pending work after checking once. It expects a review only when the repository's review workflow runs on the event that made the head, such as a push, and works on the feedback already there meanwhile. It stops when nothing that keeps it going is open, when a round pushes nothing and sends nothing back to the audit, or at the cap, and at a merge conflict whatever is open. It ends with a `run-report` and one summary comment on the PR, which a later run updates in place rather than posting another. The report and the comment give the feedback, CI and review outcomes apart, a **Refuted, with evidence** section, the result of each write to GitHub, and whether the run is `complete` or `partial`. A write with no clear answer is read back before it is sent again. A run started again after an earlier one stopped, even after a push, audits the current head, carries the earlier runs' attempts and decisions forward from the summary comment, and says which history it could not recover. A commenter whose permission cannot be read leaves their findings open and the run `partial`.
-
-The summary comment gives structured fields such as the finding id, outcome and source comment links, and can include verified citations. Feedback with any untrusted source appears by id, link and author only. The run report keeps the full claims, questions, evidence and error messages.
-
-`run-report` publishes through Claude's Artifact tool; on a host without it, the report goes in the run's final message. List it first in a routine's prompt so it logs problems from the start of the run, for example:
-
-```text
-/company-skills:run-report Code review
-/code-review medium
-/company-skills:review-cross-check
-/company-skills:review-post
+```json
+[
+  "Bash(gh api --method POST repos/*/pulls/*/reviews*)",
+  "Bash(gh api --method POST repos/*/pulls/*/comments/*/replies*)",
+  "Bash(python3 *resolve_threads.py*)"
+]
 ```
+
+The rules rely on `--method POST` straight after `gh api`. The last rule also matches the script’s read-only head check.
+
+`review-audit` and `review-cross-check` require Git, Python and authenticated `gh`.
+
+| Reviewer | Optional tools |
+| --- | --- |
+| `golang-review` | Uses Go tools for context and runs none of the change's code. |
+| `rust-review` | Can use rustfmt, cargo-deny, cargo-shear and semgrep. |
+| `typescript-review` | Can fetch pinned tools with npm and the Go toolchain. |
 
 </details>
 
@@ -174,20 +209,7 @@ claude plugin marketplace update company
 claude plugin update company-skills@company
 ```
 
-<details>
-<summary>Updating an older Claude Code installation</summary>
-
-If you still have a retired plugin installed, including if it was installed as a dependency, uninstall it to stop Claude Code reporting a load error:
-
-- `typescript-pro`: run `claude plugin uninstall typescript-pro@company`. Company Skills now provides `typescript-practices` and `typescript-review`.
-- `rust-engineer`: run `claude plugin uninstall rust-engineer@company`. Company Skills now provides `rust-practices` and `rust-review`.
-- `golang-pro`: run `claude plugin uninstall golang-pro@company`. Company Skills now provides `golang-practices` and `golang-review`.
-
-If Claude Code reports `cannot determine orphans`, uninstall the retired plugin first. If you want to remove other unused dependencies, preview them with `claude plugin prune --dry-run`, then run `claude plugin prune`.
-
-The [changelog](plugins/company-skills/CHANGELOG.md) says which releases each step applies to.
-
-</details>
+See the [migration guide](docs/migration.md) for retired plugins and renamed skills.
 
 ## Optional marketplace plugins
 
@@ -220,24 +242,6 @@ codex plugin add company-skills@company
 ```
 
 Use one source for the `company` marketplace at a time. After editing a local skill, remove and add the plugin again in Codex, then start a new session.
-
-## Renamed skills
-
-Release 0.8.0 renamed three review skills. Use their new names from release 0.10.0 onward.
-
-Use `rust-practices` in place of the three retired Rust convention skills. Their old names remain available for one release. The first Company Skills release after the one that introduces `rust-practices` removes all three aliases.
-
-In Claude routine prompts, request `company-skills:rust-practices` by its full name. This selects the installed company skill even when the target repository has a skill with the same name.
-
-| Old name | New name | Notes |
-| --- | --- | --- |
-| `stacking-pull-requests` | `authoring-pull-requests` | Select the old name explicitly for stack requests. The first release after the combined skill ships removes the alias |
-| `address-code-review` | `review-fix` | Same task |
-| `audit-pr-feedback` | `review-audit` | Same task |
-| `cross-check-review-findings` | `review-cross-check` | Produces a report. Run `review-post` to publish the findings |
-| `rust-sdk-dx` | `rust-practices` | Use its API design and documentation references |
-| `rust-security` | `rust-practices` | Use its secrets, cryptography, and serialization references |
-| `rust-testing` | `rust-practices` | Use its testing references |
 
 ## Contribute
 

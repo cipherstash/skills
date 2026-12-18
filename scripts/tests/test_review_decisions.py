@@ -34,9 +34,14 @@ class ReviewDecisions(unittest.TestCase):
             ("brief keeps an unanswered question", brief, "for a person"),
             ("brief judges a trusted answer", brief, "trusted person answers"),
             ("behaviour case for an answered question", cases, "answers"),
+            ("collate leaves other answers to a person", collate, "resolving the question's thread"),
+            ("brief leaves other answers to a person", brief, "resolving its thread"),
         ):
             with self.subTest(name=name):
                 self.assertIn(phrase, paragraph)
+        for name, paragraph in (("collate", collate), ("brief", brief), ("behaviour case", cases)):
+            with self.subTest(name=f"{name} never refutes on an answer"):
+                self.assertNotIn("citing the answer", paragraph)
 
     def test_gap_fix_can_pass_without_a_production_change(self):
         brief = (SKILLS / "review-fix/references/delegate-brief.md").read_text()

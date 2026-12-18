@@ -35,7 +35,7 @@ A full PR URL selects its host and repository. For a named repository and PR num
 
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 
-4. **Verify.** Apply [Repeat audits](references/collate.md#repeat-audits) when prior records are available. Group the entries requiring investigation as the Group section of [references/collate.md](references/collate.md#group) says.
+4. **Verify.** Apply [Repeat audits](references/collate.md#repeat-audits) when prior records are available.
 
    Group only the entries requiring investigation. With none, start no delegate. If no entry cites a file, put all entries in one group. Otherwise group entries by the first file each cites, pool the smallest groups until at most three remain, then add each entry without a file to the smallest group.
 

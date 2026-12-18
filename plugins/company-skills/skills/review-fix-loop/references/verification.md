@@ -8,7 +8,7 @@ Read this for steps 5 and 7 of [Running the rounds in this session](../SKILL.md#
 
 The round cap counts `review-fix` runs: each round runs `review-fix` once, and the cap is 1 unless the request names another number. Audits, resolutions, publishing and waits count none. A round whose audit leaves nothing eligible starts no `review-fix` run and uses none of the cap.
 
-The run verifies the last head it pushed even when the cap is spent: after the last push, it waits as step 6 says, then audits that head and resolves its addressed threads, steps 1 and 2, before it stops. No fix counts as fixed without that audit.
+The run verifies the last head it pushed even when the cap is spent: after the last push, it audits that head while CI runs, reconciles the audit with CI and any due review, then resolves eligible addressed threads, before it stops. No fix counts as fixed without that audit.
 
 ## Accounting for every finding
 

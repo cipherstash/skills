@@ -4,7 +4,7 @@ Read this for steps 3 and 6 of [Running the rounds in this session](../SKILL.md#
 
 ## Reading CI on the head
 
-At each audit, read with `gh api` (REST), for the audited head:
+For a pushed head without a cancellable wait, take the following readings once at reconciliation. Otherwise, at each audit read with `gh api` (REST), for the audited head:
 
 - the pull request, `repos/<owner>/<name>/pulls/<number>`, for `draft`, `mergeable` and `mergeable_state`. While `mergeable` is `null`, GitHub is still working it out: read it again once within the current deadline using a cancellable host wait. Without one, report mergeability as unknown;
 - all pages of check runs at `repos/<owner>/<name>/commits/<sha>/check-runs` and commit statuses at `repos/<owner>/<name>/commits/<sha>/statuses`, using `gh api --paginate`. For each status context use its latest result;
@@ -57,7 +57,7 @@ A session gives a review due on its starting head up to 30 minutes from the trig
 - in step 6, for the review due on each commit the run pushed;
 - before the run ends, within the same post-push deadline if the run pushed, for every due review that has not landed: the one due on the last head, or, when none is due there, the one due on the head the run started on, whose findings still apply to the code.
 
-Read status immediately. At the deadline, report pending checks and finish partial. If CI or a due review is pending, use a host-owned wait that ends when the run is cancelled and wake by the deadline. Read status again after waking. If the host cannot guarantee cancellation, take one foreground snapshot and return the outstanding work as pending. Start no Monitor, shell loop, background command or detached timer. When the attestation or other new trusted feedback lands, audit it from step 1 on the same head before deciding the stop. When the applicable deadline passes with no attestation, the review is `timed out`: the report says how long the run waited, on which head, and names the reviewed head when known.
+With a cancellable wait, read status immediately. At the deadline, report pending checks and finish partial. If CI or a due review is pending, use a host-owned wait that ends when the run is cancelled and wake by the deadline. Read status again after waking. If the host cannot guarantee cancellation, take one foreground snapshot at reconciliation for a pushed head, or immediately for the starting head, and return the outstanding work as pending. Start no Monitor, shell loop, background command or detached timer. When the attestation or other new trusted feedback lands, audit it from step 1 on the same head before deciding the stop. When the applicable deadline passes with no attestation, the review is `timed out`: the report says how long the run waited, on which head, and names the reviewed head when known.
 
 The run never adds a reviewer, posts a comment to start a review, or reruns the review workflow, even after a timeout. A review workflow's own failing check is never rerun as a transient failure.
 

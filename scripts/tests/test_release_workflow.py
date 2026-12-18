@@ -7,8 +7,12 @@ release-please with the release GitHub App's token, and that release-please's co
 
 import importlib.util
 import json
+from hashlib import sha256
+import os
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -61,6 +65,51 @@ class ValidateJobTests(unittest.TestCase):
         # changes. Without it, fixing a title, or retargeting a stacked pull request to main, keeps the old result.
         types = (triggers(VALIDATE)["pull_request"] or {}).get("types")
         self.assertEqual(types, ["opened", "synchronize", "reopened", "edited"], msg="pull_request activity types")
+
+    def test_body_edit_run_records_evidence_for_the_verified_write(self):
+        record = step_running("GITHUB_EVENT_PATH")
+        upload = uses(STEPS, "actions/upload-artifact")
+        self.assertEqual(record.get("if"), "${{ github.event_name == 'pull_request' && github.event.action == 'edited' }}")
+        self.assertEqual(upload.get("if"), "${{ steps.pr-body-edit.outputs.recorded == 'true' }}")
+        self.assertEqual(upload["with"]["name"], "pr-body-edit-${{ github.run_attempt }}")
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pr-body-edit.json")
+        pr = {
+            "number": 508,
+            "head": {"sha": "head"},
+            "base": {"ref": "main", "sha": "base"},
+            "body": "Café\r\n\r\nCloses #500\r\n",
+            "updated_at": "2026-12-17T08:00:01Z",
+        }
+
+        def digest(body):
+            return sha256(body.encode("utf-8")).hexdigest()
+
+        cases = (
+            ("description edit", {"body": {"from": None}}, {
+                "pr": 508, "head": "head", "base": pr["base"], "updatedAt": pr["updated_at"],
+                "beforeBodySha256": digest(""), "afterBodySha256": digest(pr["body"]),
+            }),
+            ("description replacement", {"body": {"from": "Café\r\n"}}, {
+                "pr": 508, "head": "head", "base": pr["base"], "updatedAt": pr["updated_at"],
+                "beforeBodySha256": digest("Café\r\n"), "afterBodySha256": digest(pr["body"]),
+            }),
+            ("title edit", {"title": {"from": "Original title"}}, None),
+            ("base edit", {"base": {"ref": {"from": "feature"}}}, None),
+        )
+        for name, changes, expected in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                event_path = Path(tmp) / "event.json"
+                event_path.write_text(json.dumps({"pull_request": pr, "changes": changes}))
+                outputs = Path(tmp) / "outputs"
+                subprocess.run(
+                    ["bash", "-e", "-c", record["run"]], check=True, cwd=tmp,
+                    env={**os.environ, "GITHUB_EVENT_PATH": str(event_path),
+                         "GITHUB_OUTPUT": str(outputs), "RUNNER_TEMP": tmp},
+                )
+                evidence = Path(tmp) / "pr-body-edit.json"
+                self.assertEqual(json.loads(evidence.read_text()) if evidence.exists() else None, expected)
+                self.assertEqual(outputs.read_text() if outputs.exists() else None,
+                                 "recorded=true\n" if expected else None)
 
     def test_the_version_bump_check_is_gone(self):
         self.assertFalse((REPO / "scripts/check_version_bump.py").exists())

@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "post_edit_ci.py"
 
 class PostEditCI(unittest.TestCase):
     def decide(self, runs, *, expected=("validate",), current_head="abc",
-               before_write="2026-12-17T08:00:00Z"):
+               before_write="2026-12-17T08:00:00Z", provider_date=None):
         request = {
             "head": "abc",
             "currentHead": current_head,
@@ -21,6 +21,8 @@ class PostEditCI(unittest.TestCase):
             "baseline": {"validate": [1]},
             "runs": runs,
         }
+        if provider_date is not None:
+            request["providerDate"] = provider_date
         result = subprocess.run(
             [sys.executable, str(SCRIPT)], input=json.dumps(request),
             text=True, capture_output=True, check=True,
@@ -64,6 +66,15 @@ class PostEditCI(unittest.TestCase):
             "status": "completed", "conclusion": "success",
         }
         self.assertEqual(self.decide([old]), {"state": "pending", "waitingFor": ["validate"]})
+
+    def test_provider_date_sets_cutoff_when_the_host_clock_is_fast(self):
+        run = {
+            "check": "validate", "id": 2, "createdAt": "2026-12-17T08:00:01Z",
+            "status": "completed", "conclusion": "success",
+        }
+        self.assertEqual(self.decide([run], before_write="2026-12-17T08:00:04.250Z",
+                                     provider_date="Thu, 17 Dec 2026 08:00:00 GMT"),
+                         {"state": "passed", "waitingFor": []})
 
 
     def test_freshness_at_provider_timestamp_precision(self):

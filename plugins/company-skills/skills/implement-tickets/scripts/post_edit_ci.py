@@ -5,6 +5,7 @@ import json
 import re
 import sys
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 
 
 def timestamp(value):
@@ -17,7 +18,12 @@ def classify(data):
     expected = data["expected"]
     if expected is None:
         return {"state": "unknown", "waitingFor": []}
-    cutoff = timestamp(data["beforeWrite"])
+    if "providerDate" in data:
+        cutoff = parsedate_to_datetime(data["providerDate"])
+        if cutoff.tzinfo is None:
+            raise ValueError("providerDate must include a timezone")
+    else:
+        cutoff = timestamp(data["beforeWrite"])
     latest = {}
     for run in data["runs"]:
         check, run_id = run["check"], run["id"]

@@ -10,6 +10,7 @@ The tickets are a task graph. A frontier of ready tickets builds at once, and ag
 
 - [Settings](#settings)
 - [The progress file](#the-progress-file)
+- [Harness and IDE notes](#harness-and-ide-notes)
 - [Adopting a worktree](#adopting-a-worktree)
 - [Steps](#steps)
   - [The agent budget](#the-agent-budget)
@@ -44,7 +45,7 @@ The report name is the run name given to run-report: `Implement tickets <sorted 
 
 If interrupted before the new log opens, the pending ledger has no start time or log path. Open its first log under the saved report name without recording a loss. Immediately save the current log’s absolute path and start time in the progress file, before Plan starts. When the request or a host rule keeps the run's own files out of the main checkout and no worktree is adopted yet, state the report name, log path and start time in the session, and save them with the status `pending` as soon as the run adopts one.
 
-**Metadata permission failure.** Keep the log and progress file outside the checkout. After the usual lookup, copy the selected ledger or start a fresh one under a new private directory beside the log, using the usual filename. Do this before any ledger write. Save the original location. Run read-only Plan and layout, saving both there. Record each proposed assignment from the request or verified Orca context separately from adopted worktrees, with its ticket, canonical path, branch and starting commit. Use GitHub for remote state. Do not change Git, the worktree or GitHub. A plan-only request ends with its report as usual.
+**Metadata permission failure.** Keep the log and progress file outside the checkout. After the usual lookup, copy the selected ledger or start a fresh one under a new private directory beside the log, using the usual filename. Do this before any ledger write. Save the original location. Run read-only Plan and layout, saving both there. Record each proposed assignment from the request or verified launch context separately from adopted worktrees, with its ticket, canonical path, branch and starting commit. Use GitHub for remote state. Do not change Git, the worktree or GitHub. A plan-only request ends with its report as usual.
 
 Before worktree selection or any write to Git or GitHub, retry `git fetch origin` once through the host’s approval mechanism if available. Never ask or wait for a person or bypass a refusal.
 
@@ -76,16 +77,20 @@ The file is a working record for this session and for a resume. It never outrank
 
 Record deviations during read-only steps too.
 
+## Harness and IDE notes
+
+For an Orca-managed checkout, see [Orca worktree handoff](harnesses/orca.md).
+
 ## Adopting a worktree
 
-Accept a ticket-to-path assignment in plain language. Also treat a trusted Orca launch context as an explicit assignment when all of these hold:
+Accept a ticket-to-path assignment in plain language. Also treat a trusted host launch context as an explicit assignment when all of these hold:
 
-- The request and Plan identify one directly named ticket. Orca explicitly links the same GitHub host, repository and issue number to a worktree path.
-- The canonical absolute path Orca supplies matches the canonical output of `git rev-parse --show-toplevel` in the starting checkout. Any branch supplied matches the checked-out branch.
+- The request and Plan identify one directly named ticket. The host explicitly links the same GitHub host, repository and issue number to a worktree path.
+- The canonical absolute path the host supplies matches the canonical output of `git rev-parse --show-toplevel` in the starting checkout. Any branch supplied matches the checked-out branch.
 
-Before recording proposals or running preflight, compare the verified Orca link with any requested or saved assignment. If the link matches the request or a saved proposal on both ticket and canonical path, the link confirms the existing assignment. Record and check it once. Still reject repeated tickets or paths within the request.
+Before recording proposals or running preflight, compare the verified launch link with any requested or saved assignment. If the link matches the request or a saved proposal on both ticket and canonical path, the link confirms the existing assignment. Record and check it once. Still reject repeated tickets or paths within the request.
 
-Apply the same checks below, record the assignment for resume and create no second build worktree. Orca keeps the branch and worktree. If an explicit launch assignment conflicts with the request, saved assignment or checkout, stop and report both values. Without a unique link, report the ambiguity and use only request or saved assignments. In particular, never infer an assignment from a directory, a branch name or ticket text.
+Apply the same checks below, record the assignment for resume and create no second build worktree. The owner keeps the branch and worktree. If an explicit launch assignment conflicts with the request, saved assignment or checkout, stop and report both values. Without a unique link, report the ambiguity and use only request or saved assignments. In particular, never infer an assignment from a directory, a branch name or ticket text.
 
 Create a worktree for every unassigned ticket, even when the session starts in a clean linked worktree. The owner keeps each adopted worktree ([ADR 0031](https://github.com/cipherstash/skills/blob/main/docs/adr/0031-adopt-assigned-ticket-worktrees.md)).
 
@@ -122,9 +127,8 @@ Run the script as `python3 <skill dir>/scripts/ticket_line.py <command> <progres
 
 2. **Feature PR.** Clear any stale `feature` entry. Only when `featurePr` is true, run the [Feature PR brief](agent-briefs.md#feature-pr) before any build and save the verified PR as `feature`. If the brief returns no PR, build nothing and report the phase that failed.
 3. **Build the frontier.** Run `ticket_line.py frontier`. Never use GitHub's blocked-by counts, which drop only when a blocker closes. Before dispatch, save the build worktree’s absolute path, starting branch and commit for each session-created build outside its ticket status entry. Record its ticket branch and whether this run created that branch before editing or pushing. Start a build for each `ready` ticket, on the `base` it gives, with the [Build brief](agent-briefs.md#build), up to `agents` at once. Save its status as `building`. Record each `notBuilt` ticket with its reason. For an adopted worktree, save the returned pushed head as its new `expected` after readback. When a build returns `done` with a pushed `headSha`, run the [Pull request brief](agent-briefs.md#pull-request) on the same base, save the ticket as `open` with the acceptance criteria it has not met, and run `frontier` again. A build that is blocked, failed, or pushed nothing gets no PR. Save it as `not built`, and `frontier` then rules out the tickets that need it.
-   **Dispatching Build through Orca.** For a fresh ticket on the ready frontier, choose the ticket branch and pin the commit of its build base first. Use `orca worktree create --name <workspace> --branch <ticket-branch> --base-branch <pinned-base-commit> --json` in the target repository. Choose Orca lineage separately with `--no-parent` for an independent workspace or `--parent-worktree <selector>` for a requested parent. For an existing assigned Orca workspace, use its verified assignment and checkout. For a continued ticket, locate and verify its existing workspace before dispatch. Use the ordinary continuation path if it has none.
 
-   Read the workspace ID and canonical checkout path from Orca. Compare the actual repository, path, checked-out branch and HEAD with the intended assignment before launching Build. Orca can suffix a taken branch name. On a branch or commit mismatch, stop before edits or publication, report the expected and observed values and preserve the workspace. Check the ticket, canonical path and branch for uniqueness against every recorded assignment. For the checkout awaiting dispatch, check its registration as a linked worktree of the target clone, clean status, absence of an in-progress Git operation and pinned tip. Leave running workers free to edit and advance their branches. Save the verified assignment in the ledger. Pass the Build brief and adopted assignment as one prompt argument. For example, write their literal text to a file outside the build checkout, read it into a shell variable with `build_prompt=$(cat "$brief_file")`, and run `orca agent launch --worktree "id:$workspace_id" --agent codex --prompt "$build_prompt" --json`, selecting the requested agent when specified. Count the worker against the frontier budget. Build follows the adopted path and returns with the ticket branch attached.
+   When the host prepares a checkout, pin the intended ticket branch and base commit before dispatch. Reuse an existing assigned checkout for a continued ticket when available. Compare the actual repository, canonical path, branch and HEAD with the assignment. On mismatch, preserve the checkout and report expected and observed values before launching Build. Check ticket, path and branch uniqueness across all assignments. Check registration, cleanliness, absence of an in-progress Git operation and the pinned tip only on the checkout awaiting dispatch. Record the verified assignment, give Build the brief and assignment intact, and leave the adopted branch attached.
 
 4. **Review, check CI, fix.** For each PR, once it opens:
    1. **Review and post.** Read the PR's `base.sha` and `head.sha` over REST. Then run `company-skills:review-pr` in this session on the PR's URL with `base <base.sha> head <head.sha> agents <slots>`, where `<slots>` comes from [The agent budget](#the-agent-budget). This session coordinates the review itself, because a subagent may have no way to start the reviewers. `review-pr` picks the reviewers, verifies their findings, sends a checklist area they missed to another reviewer, and posts one review, even with no findings. Add no reviewer, brief, finding or posting step of your own, and post nothing when it stops. When it returns:

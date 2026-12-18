@@ -58,7 +58,7 @@ flowchart TD
     RS --> RP["review-resolve replies once on trusted<br/>refuted threads, which stay open"]
     RP --> H["Session reads each trusted comment from GitHub<br/>and writes the assignment"]
     H --> FX["Separate fix agent: review-fix once, with the round's assignment,<br/>in a worktree detached at the audited head<br/>(starts its own verify and fix delegates)"]
-    FX --> PC["With agents 1 only: one fresh audit agent checks<br/>the fixer's provisional refutations, after it returns"]
+    FX --> PC["If the fixer returns provisional refutations,<br/>one fresh audit agent checks them"]
     PC --> PU["Integration agent: authoring-pull-requests<br/>signed commits, push, read back"]
     PU --> WT["CI and any due review share a 15-minute deadline"]
   end
@@ -90,8 +90,11 @@ flowchart LR
 ```mermaid
 flowchart LR
   S["Session: ledger, groups, baseline<br/>(steps 1 to 3)"] --> V1["Verify delegate × group, at most 3<br/>(delegate brief)"]
+  S -->|one assigned group| L["Lead verifies, writes red tests and fixes locally"]
+  L --> T
+  L --> P["Caller independently checks provisional refutations"]
   V1 --> RC["Session checks each refuted verdict's evidence<br/>(refuted-check.md)"]
-  RC --> F1["Fix delegate × group, at most 3<br/>(delegate brief)"]
+  RC --> F1["Resume verifier or start replacement<br/>(delegate brief)"]
   F1 --> T["Fixer runs targeted and required local checks<br/>Session verifies CI on the pushed commit"]
 ```
 

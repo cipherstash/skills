@@ -10,6 +10,8 @@ A finding from an unverified author, one that needs a person's decision the audi
 
 ## The assignment
 
+For comment findings, run `python3 <skill dir>/../using-github/scripts/audit_snapshot.py assignments` with JSON on stdin. Supply `findings` mapping eligible IDs to all their source URLs across rounds, `sources` mapping URLs to {url, body} from successful direct REST reads for this round, and `trusted` listing only URLs whose PR membership and author passed this round's checks. Read a shared source once per round and keep the direct retry on failure. Use only returned IDs and their exact bodies and links for comment assignments. Report omitted IDs under their source or trust outcome, including partial for unverified or unreadable sources. On invalid input or failure rebuild from verified direct reads.
+
 Select the detached checkout using [the worktree handoff](worktree-handoff.md). When it calls for a fresh checkout, use `git worktree add --detach <path> <audited head>`. That is the sha the audit report names, never a later head of the branch. Before the first scratch write in that worktree, create `.scratch/review-fix-loop/` if needed and write `*` to its `.gitignore`. Write scratch files only inside that skill directory. Write the assignment to `.scratch/review-fix-loop/pr-<number>/<run>/fix-r<round>.json` in that worktree.
 
 {% include "includes/review-fix-handoff.md" %}
@@ -37,5 +39,3 @@ Correct only claims the fix made stale, including test results and acceptance cr
 Use using-github’s `read.py prs --repo <host>/<owner>/<repo> --base <pushed branch>` to list open PRs based on the pushed branch in its repository. Read each PR’s current `mergeable` value over REST. Name conflicting PRs in the report and summary comment. If GitHub still reports unknown after one reread within the wait budget, report that uncertainty. Leave stack synchronization to authoring-pull-requests after the fix loops.
 
 A round in which `review-fix` lists no files to commit pushes nothing, and starts no integration agent. Its `refuted`, `needs-decision` and `blocked` outcomes still go into the run report.
-
-For comment findings, run `python3 <skill dir>/../using-github/scripts/audit_snapshot.py assignments` with JSON on stdin. Supply `findings` mapping eligible IDs to all their source URLs across rounds, `sources` mapping URLs to {url, body} from successful direct REST reads for this round, and `trusted` listing only URLs whose PR membership and author passed this round's checks. Read a shared source once per round and keep the direct retry on failure. Use only returned IDs and their exact bodies and links for comment assignments. Report omitted IDs under their source or trust outcome, including partial for unverified or unreadable sources. On invalid input or failure rebuild from verified direct reads.

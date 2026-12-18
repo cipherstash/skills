@@ -1,4 +1,5 @@
 """Local review helpers. Read a JSON request on stdin and write JSON to stdout."""
+import argparse
 import json
 import sys
 
@@ -28,6 +29,19 @@ def assignments(findings, sources, trusted):
 
 
 if __name__ == "__main__":
-    request = json.load(sys.stdin)
-    operation = {"plan": plan, "assignments": assignments}[sys.argv[1]]
-    print(json.dumps(operation(**request)))
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Exit 0 on success or 2 for invalid arguments or input.",
+    )
+    operations = {"plan": plan, "assignments": assignments}
+    parser.add_argument("operation", choices=operations, help=(
+        "plan accepts previous and current snapshot objects plus attempted finding IDs. "
+        "Snapshots contain pr, head, base, mergeBase, feedback and findings. "
+        "assignments accepts findings (IDs to URL lists), sources (URLs to url/body "
+        "objects) and trusted (verified URLs)."))
+    operation = operations[parser.parse_args().operation]
+    try:
+        result = operation(**json.load(sys.stdin))
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        parser.exit(2, f"Invalid snapshot request: {exc}\n")
+    print(json.dumps(result))

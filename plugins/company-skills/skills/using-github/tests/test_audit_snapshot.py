@@ -1,4 +1,5 @@
 import copy
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -12,25 +13,25 @@ class SnapshotTests(unittest.TestCase):
         record = dict(pr="repo/pull/1", head="a", base="b", mergeBase="b",
                       feedback={"replies": []}, findings={"comment/claim": "wrong default"})
         prior = copy.deepcopy(record)
-        for field, value in [(None, None), ("base", "c"), ("head", "indirect-change"),
-                             ("feedback", {"replies": ["fixed"]})]:
+        self.assertEqual(plan(prior, record, []), [])
+        for field in record:
             current = copy.deepcopy(record)
-            if field:
-                current[field] = value
-            full = plan({}, current, [])
-            incremental = plan(prior, current, [])
-            self.assertEqual(full, ["comment/claim"])
-            self.assertEqual(incremental, full if field else [])
-            def investigate(key):
-                if current["head"] == "indirect-change":
-                    return "addressed"
-                if current["base"] == "c":
-                    return "pre-existing"
-                return "unresolved"
-
-            cached = {"comment/claim": "unresolved"}
-            cached.update({key: investigate(key) for key in incremental})
-            self.assertEqual(cached, {key: investigate(key) for key in full})
+            current[field] = {"new": "claim"} if field == "findings" else "changed"
+            with self.subTest(field=field):
+                self.assertEqual(plan(prior, current, []), list(current["findings"]))
+            if field != "findings":
+                for missing in (False, True):
+                    incomplete = dict(record)
+                    if missing:
+                        del incomplete[field]
+                    else:
+                        incomplete[field] = ""
+                    self.assertEqual(plan(incomplete, incomplete, []), ["comment/claim"])
+        self.assertEqual(plan(prior, dict(record, findings={}), []), [])
+        incomplete = dict(record)
+        del incomplete["findings"]
+        with self.assertRaises(KeyError):
+            plan(prior, incomplete, [])
         self.assertEqual(plan(prior, record, ["comment/claim"]), ["comment/claim"])
 
     def test_malformed_attempted_requires_full_investigation(self):
@@ -47,3 +48,19 @@ class SnapshotTests(unittest.TestCase):
         result = assignments({"a": ["good"], "b": ["good", "other"], "c": ["good", "missing"]},
                              sources, ["good"])
         self.assertEqual(result, {"a": [sources["good"]], "b": [sources["good"]]})
+
+    def test_invalid_source_records_exclude_entire_finding(self):
+        from audit_snapshot import assignments
+        good = {"url": "good", "body": ""}
+        for bad in (None, "text", {"url": "wrong", "body": ""}, {"url": "bad", "body": 0}):
+            with self.subTest(bad=bad):
+                self.assertEqual(assignments({"a": ["good", "bad"]},
+                                             {"good": good, "bad": bad}, ["good"]), {})
+
+    def test_cli_help_and_bad_json(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/audit_snapshot.py"
+        for option, status in [("--help", 0), ("plan", 2)]:
+            result = subprocess.run([sys.executable, script, option], input="bad",
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, status)
+            self.assertNotIn("Traceback", result.stderr)

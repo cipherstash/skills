@@ -145,5 +145,18 @@ class VerifyStepTest(unittest.TestCase):
         self.assertRegex(self.verify, r"A delegate works its own assignment and starts no agents")
 
 
+class CollateReferenceTest(unittest.TestCase):
+    """Step 4 links collate.md's Repeat audits, so collate.md must not send readers back to a grouping step."""
+
+    def setUp(self):
+        self.collate = (ROOT / "references" / "collate.md").read_text(encoding="utf-8")
+
+    def test_holds_no_group_section(self):
+        self.assertNotRegex(self.collate, r"(?m)^## Group\b")
+
+    def test_never_claims_to_hold_step_4s_grouping(self):
+        self.assertNotRegex(flat(self.collate).lower(), r"grouping|groups the ledger|to group\b")
+
+
 if __name__ == "__main__":
     unittest.main()

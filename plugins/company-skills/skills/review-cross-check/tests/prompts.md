@@ -42,6 +42,7 @@ The existing feedback comes from using-github's `read.py feedback`. Its script t
 - A delegate that finds a different defect than claimed returns the claim `refuted` and the other defect separately; the other defect becomes a `needs-decision` entry, never a silent substitute in the postable set.
 - An existing comment dismissed as "won't fix" or "intentional" still covers its defect; the finding is `covered+` only with evidence the dismissal did not weigh.
 - A `covered+` addition matching several existing entries targets one existing entry: an unresolved thread in preference to a resolved one, and a thread in preference to a review body or conversation comment.
+- A handoff file marks one finding as a question. Verification leaves it `needs-decision`, and an existing thread asks the same question: it is reported under Already covered, marked as a question, never under Needs decision and never in the postable set. With no matching thread, it is in New, marked as a question.
 - With every finding refuted or needs-decision, the postable set is empty and the skill says no finding survived verification — not that the existing review covers them.
 - In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the fetch still returns every thread and whether it is resolved, instead of stopping at a 403.
 - Three distinct design findings cite no files. With two slots free, one delegate gets all three entries once. With no entries to investigate, no delegate starts.

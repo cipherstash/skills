@@ -26,7 +26,7 @@ Every run publishes one report. A missing report means the run died before the e
    - **What happened**: the command or tool call and its exact error, exit code, or output, quoted. Quote only the lines that show the problem. Redact tokens, secrets, and credentials, and summarise rather than quote file contents, customer data, and internal hostnames.
    - **What the run did instead**: the retry, alternate command or API, manual step, assumption, or skip. When an instruction said to stop and the run continued anyway, say so; that is itself a deviation.
 
-   A non-zero exit or warning the instruction anticipates — `grep` finding nothing, a check whose failure is a planned branch — is not a deviation. When the run corrects a deviation, append the correction and the evidence that it restored the required work or output. Keep the original entry.
+   A non-zero exit or warning planned as an outcome of a step, such as `grep` finding nothing or a check whose failure selects a branch, is not a deviation. Log a timeout or other failure and its retry as one deviation even when the instructions permit the retry. When the run corrects a deviation, append the correction and the evidence that it restored the required work or output. Keep the original entry.
 
    When the run stops — obeying a stop instruction or an approval gate — append an entry for the stop with the same fields, even though obeying it is not a deviation. When the run produces an output — a posted review, a comment, a PR, an issue — append its kind and URL to the log, with any claim it makes about which skills or steps ran. When the run's work ends, append the end time. Completion, checked when the run's work ends: every output is in the log, and every unanticipated non-zero exit, tool error, retry, and alternate route still visible in the session has an entry.
 
@@ -49,19 +49,19 @@ Every run publishes one report. A missing report means the run died before the e
    - **Impact**: which outputs, findings, or claims rest on it, and what is now unverified or wrong. A fallback that fetched less data than the written route says which data, and which conclusions depended on it.
    - **Cause**: what the evidence shows, separated from what is inferred; label each inference.
    - **Fix**: the change to the skill, prompt, or environment that would stop it recurring, proposed only.
-   - **Severity**: `blocking` when the run's output cannot be trusted without rework, `degraded` when it stands with stated gaps, `minor` when the output is unaffected. Continuing past a stop or an approval gate the request did not give is always `blocking`.
+   - **Severity**: `blocking` when the run's output cannot be trusted without rework, `degraded` when it stands with stated gaps, `minor` when the output is unaffected. Continuing past a stop or an approval gate the request did not give is always `blocking`. If a write’s delivery remains unconfirmed after a retry, give the deviation at least `degraded` severity and record the missing confirmation in **Unverified**.
 
    Count a deviation as recovered when it is `minor`, the correction fully restored the required work or output, and the log shows how the run verified that result. A later command's success alone leaves a skipped check unresolved. An approval bypass stays `blocking` regardless of later results.
 
    Set the run status:
-   - `FAILED` when the run stopped before completing its work on an error, a missing prerequisite, or an approval the request did not give. Log and report the stop as a `blocking` problem with impact, cause, and fix, even when the run obeyed it. A stop the instructions name as the nothing-to-do outcome, such as "nothing to commit", counts as completion when that outcome was reached.
+   - `FAILED` when the run stopped before completing its work on an error, a missing prerequisite, or an approval the request did not give. Log and report the stop as a `blocking` problem with impact, cause, and fix, even when the run obeyed it. Count a stop the instructions name as the nothing-to-do outcome, such as "nothing to commit", as completion only when the run reached that outcome without an error, a missing prerequisite, or an approval the request did not give causing the stop.
    - `SUCCEEDED` when the run completed and every deviation qualifies as recovered, including a clean run with zero deviations.
    - `DEGRADED` for every other completed run. If any problem is `blocking`, the verdict explicitly warns that the outputs cannot be trusted.
 
    Completion: every deviation has impact, cause, fix, and severity, and every recovered deviation has evidence.
 
 5. **Publish.** Write the report as a page and publish it with the host's Artifact tool, following that tool's instructions for authoring the page. The artifact stays private; sharing it is the user's choice. Title it with the run name and the **run date**: the calendar date the run started, in the timezone the prompt names, followed by that timezone, as in `Vanta triage 2026-11-12 (Australia/Sydney)`. When the prompt names no timezone, use the UTC date labelled `UTC`, as in `Vanta triage 2026-11-11 UTC`. Never title a report with a bare date: a scheduled run's UTC date can be a day behind the date it was scheduled on. Sections, in order:
-   - **Status** — the status, run name, start and end time, host product, model ID, skills loaded and missing, and a one-line verdict on whether the outputs can be trusted with the recovered deviation count alongside it.
+   - **Status** — the status, run name, start and end time, host product, model ID, skills loaded and missing, and a one-line verdict on whether the outputs can be trusted, followed by the number of recovered deviations.
    - **Outputs** — each output the run produced, with its URL, and the deviations it rests on.
    - **Problems** — blocking first, then degraded, then minor. For each, give the severity, where it occurred, what happened, what the run did instead, impact, cause, and fix. Include the recovery evidence for each recovered deviation.
    - **Unverified** — what this run could not confirm, and why.

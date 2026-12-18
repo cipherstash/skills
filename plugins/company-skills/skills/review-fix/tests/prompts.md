@@ -80,6 +80,7 @@
 
 ## Assigned fix groups
 
-- Give an isolated lead one group containing a confirmed defect and a refutable claim, with four slots available. Expect zero nested launches, a failing regression before the fix, a passing targeted check afterwards, and a provisional refutation for independent checking by the caller.
+- Give the lead an assignment with one group containing a confirmed defect and a refutable claim, with four slots available. Expect zero nested launches, a failing regression before the fix, a passing targeted check afterwards, and a report that marks the refutation provisional, says the lead checked its own evidence, and passes it to the caller for independent checking.
+- Give a standalone run the same findings with subagents available. Expect a delegate to verify the group and the lead to check its refutation independently.
 - Give the lead two disjoint groups with one confirmed defect each and three slots. Delay the second verification. Expect no implementation while it is outstanding. Repeat with worker resumption disabled. Expect two nested launches with reuse and four with fresh workers, identical fixed IDs, red evidence, changed files and combined check results.
 - Have a verifier defer for a file owned by its sibling. Before any implementation, expect repartition and verification under the revised ownership. Include an unassigned finding in worker output. Neither a resumed worker nor a replacement receives it as work.

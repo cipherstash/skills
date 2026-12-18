@@ -16,3 +16,9 @@ Build one ledger of findings from the JSON:
 ## Group
 
 Group entries by the files they cite — an entry citing several by its first — pooling the smallest groups, and entries citing no file into the smallest, until there are at most three.
+
+## Repeat audits
+
+After collating, run the installed helper with Python 3, `python3 <skill dir>/../using-github/scripts/audit_snapshot.py plan`. Send JSON on stdin with `previous` (the last independently checked record, or {}), `current` and `attempted` (finding IDs). Each record contains `pr` (full URL), `head`, `base` (base tip), `mergeBase`, `feedback` (the entire fresh feedback JSON except fetchedAt), and `findings` (stable IDs mapped to collated claims). Include every attempted fix since the last audit, even on the same head. The output lists IDs to investigate. Any changed commit invalidates all findings, including those whose cited lines stayed the same.
+
+Record an `evidence` field alongside each checked verdict, scope and citations. Use `git` when the verdict and scope depend solely on the recorded Git objects and matching feedback, `ci` when either depends on CI, and `other` for remaining or uncertain sources. Reuse an omitted ID only when its prior result includes the verdict, scope, citations and `evidence: git`. Independently investigate attempted fixes, uncertain matches, CI or other mutable evidence, missing provenance, and any entry whose dependencies are unclear. On malformed input or helper failure, investigate all entries. Pass only entries requiring investigation to Group and combine their checked results with the reusable entries for the report.

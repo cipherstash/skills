@@ -37,13 +37,13 @@ The outcome is the report. This skill only reads: it never resolves a thread, re
 
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 
-4. **Verify.** Group the entries as the Group section of [references/collate.md](references/collate.md#group) says.
+4. **Verify.** Apply [Repeat audits](references/collate.md#repeat-audits) when prior records are available. Group the entries requiring investigation as the Group section of [references/collate.md](references/collate.md#group) says.
 
 {% set extra_fields = "the merge base, " %}
 {% include "includes/review-verification.md" %}
 
    Then check every return as [references/check-verdicts.md](references/check-verdicts.md) says. Completion: every entry has one verdict — `unresolved`, `addressed`, `refuted`, or `needs-decision` — with checked evidence, and every entry not `addressed` has a scope, `change` or `pre-existing`.
 
-5. **Report.** Write the report in the sections, and with the opening, that the Sections part of [references/sections.md](references/sections.md#sections) gives. Completion: every ledger entry appears in exactly one section, and every in-scope item is traceable to an entry or a tally.
+5. **Report.** Write the report in the sections, and with the opening, that the Sections part of [references/sections.md](references/sections.md#sections) gives. With every completed report, including the first audit, return the current snapshot described in [Repeat audits](references/collate.md#repeat-audits) together with the checked verdict, scope, citations and evidence provenance (`evidence` as defined in Repeat audits) for each stable finding ID. Completion: every ledger entry appears in exactly one section, and every in-scope item is traceable to an entry or a tally.
 
 6. **Next steps.** End the report with the next steps that the Next steps part of [references/sections.md](references/sections.md#next-steps) names, then stop. Completion: the report is delivered, and nothing on the pull request changed.

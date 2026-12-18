@@ -35,12 +35,12 @@ A full PR URL selects its host and repository. For a named repository and PR num
 
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 
-4. **Verify.** Group the entries as the Group section of [references/collate.md](references/collate.md#group) says.
+4. **Verify.** Apply [Repeat audits](references/collate.md#repeat-audits) when prior records are available. Group the entries requiring investigation as the Group section of [references/collate.md](references/collate.md#group) says.
 
    When the request names an agent limit, have never more than that many delegates active at once. With a limit of 0, or without subagents, start no delegate. Verify each group yourself, in turn, following [references/verify-brief.md](references/verify-brief.md) exactly as a delegate would. With no limit given, run at most three delegates, and start every group's delegate together. Start one delegate per group otherwise, in Claude Code a `general-purpose` agent. With a limit, start the next group's delegate as a slot becomes free. Build each delegate's prompt from that brief: fill its assignment with the PR URL, the head commit, the merge base, the tree path, and the group's entries verbatim, and paste the rest of the brief unchanged. A prompt naming ids alone arrives empty. A delegate works its own assignment and starts no agents.
 
    Then check every return as [references/check-verdicts.md](references/check-verdicts.md) says. Completion: every entry has one verdict — `unresolved`, `addressed`, `refuted`, or `needs-decision` — with checked evidence, and every entry not `addressed` has a scope, `change` or `pre-existing`.
 
-5. **Report.** Write the report in the sections, and with the opening, that the Sections part of [references/sections.md](references/sections.md#sections) gives. Completion: every ledger entry appears in exactly one section, and every in-scope item is traceable to an entry or a tally.
+5. **Report.** Write the report in the sections, and with the opening, that the Sections part of [references/sections.md](references/sections.md#sections) gives. With every completed report, including the first audit, return the current snapshot described in [Repeat audits](references/collate.md#repeat-audits) together with the checked verdict, scope, citations and evidence provenance (`evidence` as defined in Repeat audits) for each stable finding ID. Completion: every ledger entry appears in exactly one section, and every in-scope item is traceable to an entry or a tally.
 
 6. **Next steps.** End the report with the next steps that the Next steps part of [references/sections.md](references/sections.md#next-steps) names, then stop. Completion: the report is delivered, and nothing on the pull request changed.

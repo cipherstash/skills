@@ -65,6 +65,7 @@ The shared GitHub scripts live in the `using-github` skill, and each kind of acc
 | Pattern | What it can do |
 | --- | --- |
 | `python3 *using-github/scripts/read.py*` | Reads GitHub only, so it is safe to allow by its exact path |
+| `python3 *using-github/scripts/audit_snapshot.py*` | Processes supplied audit records locally and prints investigation IDs or verified assignment sources |
 | `python3 *using-github/scripts/checkout.py*` | Reads GitHub, creates local branches, and creates or removes local worktrees |
 | `python3 *using-github/scripts/signatures.py*` | Reads local commit signatures |
 | `python3 *using-github/scripts/resolve_threads.py*` | Resolves review threads |

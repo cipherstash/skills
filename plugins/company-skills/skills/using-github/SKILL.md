@@ -41,6 +41,7 @@ Use `--help` for arguments, output fields and exit status. Report a non-zero exi
 | Script | What it does | Writes to GitHub |
 | --- | --- | --- |
 | `read.py` | Reads a pull request (`pr`), a repository's pull requests (`prs`), review feedback (`feedback`), reviews (`reviews`), comments (`comments`), and check runs (`checks`), to the last page. Needs `gh` 2.48 or later | No |
+| `audit_snapshot.py` | Reads JSON from stdin and prints finding IDs to investigate (`plan`) or verified comment sources by ID (`assignments`) | No |
 | `find_attestation.py` | Matches a posted review by login and reviewed head and lists missing replies from saved GitHub responses | No |
 | `checkout.py` | Resolves the remote repository (`origin`), finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`). Removes a clean worktree (`remove-clean`) | No |
 | `resolve_threads.py` | Resolves review threads, after checking the pull request's head and any new replies. Needs `gh` 2.48 or later | Yes |

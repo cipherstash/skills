@@ -1,0 +1,66 @@
+import copy
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from audit_snapshot import plan
+
+
+class SnapshotTests(unittest.TestCase):
+    def test_full_and_incremental_investigations(self):
+        record = dict(pr="repo/pull/1", head="a", base="b", mergeBase="b",
+                      feedback={"replies": []}, findings={"comment/claim": "wrong default"})
+        prior = copy.deepcopy(record)
+        self.assertEqual(plan(prior, record, []), [])
+        for field in record:
+            current = copy.deepcopy(record)
+            current[field] = {"new": "claim"} if field == "findings" else "changed"
+            with self.subTest(field=field):
+                self.assertEqual(plan(prior, current, []), list(current["findings"]))
+            if field != "findings":
+                for missing in (False, True):
+                    incomplete = dict(record)
+                    if missing:
+                        del incomplete[field]
+                    else:
+                        incomplete[field] = ""
+                    self.assertEqual(plan(incomplete, incomplete, []), ["comment/claim"])
+        self.assertEqual(plan(prior, dict(record, findings={}), []), [])
+        incomplete = dict(record)
+        del incomplete["findings"]
+        with self.assertRaises(KeyError):
+            plan(prior, incomplete, [])
+        self.assertEqual(plan(prior, record, ["comment/claim"]), ["comment/claim"])
+
+    def test_malformed_attempted_requires_full_investigation(self):
+        record = dict(pr="p", head="h", base="b", mergeBase="m",
+                      feedback=["source"], findings={"a": "claim"})
+        for malformed in ({}, "", None, [1], ["other", 1]):
+            with self.subTest(malformed=malformed):
+                self.assertEqual(plan(record, record, malformed), ["a"])
+
+    def test_only_complete_trusted_sources_supply_original_text(self):
+        from audit_snapshot import assignments
+        sources = {"good": {"url": "good", "body": "  exact\ntext "},
+                   "other": {"url": "other", "body": "untrusted"}}
+        result = assignments({"a": ["good"], "b": ["good", "other"], "c": ["good", "missing"]},
+                             sources, ["good"])
+        self.assertEqual(result, {"a": [sources["good"]], "b": [sources["good"]]})
+
+    def test_invalid_source_records_exclude_entire_finding(self):
+        from audit_snapshot import assignments
+        good = {"url": "good", "body": ""}
+        for bad in (None, "text", {"url": "wrong", "body": ""}, {"url": "bad", "body": 0}):
+            with self.subTest(bad=bad):
+                self.assertEqual(assignments({"a": ["good", "bad"]},
+                                             {"good": good, "bad": bad}, ["good"]), {})
+
+    def test_cli_help_and_bad_json(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/audit_snapshot.py"
+        for option, status in [("--help", 0), ("plan", 2)]:
+            result = subprocess.run([sys.executable, script, option], input="bad",
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, status)
+            self.assertNotIn("Traceback", result.stderr)

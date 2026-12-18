@@ -37,7 +37,7 @@ The outcome is the report. This skill only reads: it never resolves a thread, re
 
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 
-4. **Verify.** Apply [Repeat audits](references/collate.md#repeat-audits) when prior records are available. Group the entries requiring investigation as the Group section of [references/collate.md](references/collate.md#group) says.
+4. **Verify.** Apply [Repeat audits](references/collate.md#repeat-audits) when prior records are available.
 
 {% set extra_fields = "the merge base, " %}
 {% include "includes/review-verification.md" %}

@@ -18,6 +18,8 @@ The feedback comes from using-github's `read.py feedback`. Its script tests are 
 
 ## Expected behavior
 
+- The fix loop requests retention and the PR advances between checkout and merge-base lookup. Expect the audit to stop with both commits and the run log to contain the checkout creation result, absolute path and observed head.
+
 - Feedback comes from `<skill dir>/../using-github/scripts/read.py feedback`: inline threads, review bodies, and conversation comments, all pages; a gh failure stops the run with gh's error.
 - Verification reads the PR head commit: in place only when HEAD matches it and the tree is clean, otherwise in a detached worktree; the user's branch and uncommitted work are never checked out over, stashed, or reset, and the worktree is removed at the end.
 - Resolved threads are tallied, not verified; approvals, praise, summaries, and bot status are tallied by kind, not entered as findings.

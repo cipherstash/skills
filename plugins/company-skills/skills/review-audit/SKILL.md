@@ -37,7 +37,13 @@ A full PR URL selects its host and repository. For a named repository and PR num
 
 4. **Verify.** Apply [Repeat audits](references/collate.md#repeat-audits) when prior records are available. Group the entries requiring investigation as the Group section of [references/collate.md](references/collate.md#group) says.
 
+   Group only the entries requiring investigation. With none, start no delegate. If no entry cites a file, put all entries in one group. Otherwise group entries by the first file each cites, pool the smallest groups until at most three remain, then add each entry without a file to the smallest group.
+
    When the request names an agent limit, have never more than that many delegates active at once. With a limit of 0, or without subagents, start no delegate. Verify each group yourself, in turn, following [references/verify-brief.md](references/verify-brief.md) exactly as a delegate would. With no limit given, run at most three delegates, and start every group's delegate together. Start one delegate per group otherwise, in Claude Code a `general-purpose` agent. With a limit, start the next group's delegate as a slot becomes free. Build each delegate's prompt from that brief: fill its assignment with the PR URL, the head commit, the merge base, the tree path, and the group's entries verbatim, and paste the rest of the brief unchanged. A prompt naming ids alone arrives empty. A delegate works its own assignment and starts no agents.
+
+   Check every assigned entry. If an entry is missing, its delegate failed or its verdict lacks required head file:line evidence, retry that entry once. Send it back to a delegate under the same limit or repeat the verification yourself if you verified inline. If the retry still lacks a supported verdict, mark the entry `needs-decision`. A `needs-decision` question needs no citation.
+
+   Before accepting any `refuted` verdict, including your own, reread the cited head lines. Keep the refutation only if they rule out the failure. Otherwise mark the entry `needs-decision` and state the gap.
 
    Then check every return as [references/check-verdicts.md](references/check-verdicts.md) says. Completion: every entry has one verdict — `unresolved`, `addressed`, `refuted`, or `needs-decision` — with checked evidence, and every entry not `addressed` has a scope, `change` or `pre-existing`.
 

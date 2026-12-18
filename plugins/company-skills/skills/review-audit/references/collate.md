@@ -17,7 +17,7 @@ Build one ledger of findings from the JSON:
 
 ## Group
 
-Group entries by the files they cite — an entry citing several by its first — pooling the smallest groups, and entries citing no file into the smallest, until there are at most three.
+Follow step 4 of [review-audit](../SKILL.md) for the entries that need investigation.
 
 ## Repeat audits
 

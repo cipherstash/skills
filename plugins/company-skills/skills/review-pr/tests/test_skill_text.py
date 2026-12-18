@@ -169,6 +169,18 @@ class SharedBudgetTest(unittest.TestCase):
             "step 7 starts cross-check without telling it how many delegates it may run",
         )
 
+    def test_gap_work_finishes_before_cross_check(self):
+        for number in (5, 7):
+            with self.subTest(step=number):
+                self.assertTrue(states(step(number), r"queued", r"running", r"gap reviewer", r"verifier", r"finished"))
+
+    def test_failed_gap_preserves_the_first_review(self):
+        self.assertTrue(states(step(5), r"gap reviewer", r"retry", r"once"))
+        self.assertTrue(states(step(5), r"gap reviewer", r"deviation", r"partial", r"outcome", r"coverage", r"unchanged"))
+
+    def test_spec_load_failure_is_a_failed_assignment(self):
+        self.assertTrue(states(assignment("spec"), r"cannot be loaded", r"failed assignment", r"limits"))
+
     def test_the_spec_reviewer_starts_no_agents(self):
         # mattpocock-skills:code-review starts one sub-agent for each of its two axes unless it is told not to.
         self.assertTrue(

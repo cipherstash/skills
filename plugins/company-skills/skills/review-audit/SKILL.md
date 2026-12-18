@@ -43,7 +43,7 @@ A full PR URL selects its host and repository. For a named repository and PR num
 
    Check every assigned entry. If an entry is missing, its delegate failed or its verdict lacks required head file:line evidence, retry that entry once. Send it back to a delegate under the same limit or repeat the verification yourself if you verified inline. If the retry still lacks a supported verdict, mark the entry `needs-decision`. A `needs-decision` question needs no citation.
 
-   Before accepting any `refuted` verdict, including your own, reread the cited head lines. Keep the refutation only if they rule out the failure. Otherwise mark the entry `needs-decision` and state the gap.
+   Before accepting any `refuted` verdict, including your own, reread the cited head lines. Keep the refutation only if they disprove the claim, including a claimed gap or rule violation. Otherwise mark the entry `needs-decision` and state the gap.
 
    Then check every return as [references/check-verdicts.md](references/check-verdicts.md) says. Completion: every entry has one verdict — `unresolved`, `addressed`, `refuted`, or `needs-decision` — with checked evidence, and every entry not `addressed` has a scope, `change` or `pre-existing`.
 

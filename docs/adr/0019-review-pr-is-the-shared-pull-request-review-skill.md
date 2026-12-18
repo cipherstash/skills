@@ -1,6 +1,6 @@
 # review-pr is the shared pull request review skill
 
-Status: accepted, 2026-12-08. Grill of #117, PR #34, PR #48 and PR #118. Amended 2026-12-10 by [ADR 0025](0025-in-a-workflow-the-script-starts-every-agent.md): in a workflow the script starts every agent, so `review-pr` also ships a workflow script, which a workflow caller runs with `workflow()`. Amended 2026-12-12: `review-post` takes the skills used, the review's own sources and the deviations apart from the findings. Amended 2026-12-13, for #327: implement-tickets runs this skill from its session and passes it a share of `agents`, as the last section says. The workflow script is not built. Amended 2026-12-14 by [ADR 0029](0029-the-session-coordinates-ticket-builds-and-fix-loops.md): the implement-tickets workflow is retired, so every ticket run reviews with this skill.
+Status: accepted, 2026-12-08. Grill of #117, PR #34, PR #48 and PR #118. Amended 2026-12-10 by [ADR 0025](0025-in-a-workflow-the-script-starts-every-agent.md): in a workflow the script starts every agent, so `review-pr` also ships a workflow script, which a workflow caller runs with `workflow()`. Amended 2026-12-12: `review-post` takes the skills used, the review's own sources and the deviations apart from the findings. Amended 2026-12-13, for #327: implement-tickets runs this skill from its session and passes it a share of `agents`, as the last section says. The workflow script is not built. Amended 2026-12-14 by [ADR 0029](0029-the-session-coordinates-ticket-builds-and-fix-loops.md): the implement-tickets workflow is retired, so every ticket run reviews with this skill. Partly superseded 2026-12-18 by [ADR 0033](0033-post-review-questions.md): a needs-decision finding is posted as a question for a person.
 
 Three earlier attempts tried to give a pull request a full review. PR #34 added a `review-code` entry point with its own language reviewers. PR #48 added `review-assessment`, which picks reviewers from changed file paths. PR #118 added a `review-pr` workflow script. None merged. The language reviewers in PR #34 are now replaced by the `<lang>-review` skills, and PR #118 predates ADRs 0013, 0014, 0017 and 0018. implement-tickets meanwhile runs its own single review agent.
 
@@ -31,7 +31,7 @@ The Review phase of `implement-tickets` invokes the skill for each pull request 
 
 - A separate agent, which did not raise the findings, tries to refute each reviewer's findings at the pinned head.
 - `review-cross-check` then merges duplicates across dimensions and matches each finding against the feedback already on the pull request. The coordinator compares the head that cross-check verified with the pinned head.
-- A finding that ends as needs-decision is not posted. It goes in the run report as a question for a person, as in PR #118.
+- The original report-only rule for needs-decision findings is superseded by [ADR 0033](0033-post-review-questions.md).
 - The coordinator checks that every raw finding ends in exactly one outcome. A finding a step dropped is a deviation, listed in the attestation and the run report.
 - The run does not audit the feedback already on the pull request. The fix loop does that every round (ADR 0014).
 

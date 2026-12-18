@@ -52,13 +52,14 @@
 - An entry deferred during the verify batch re-dispatches into verify, and no fix delegate starts until every entry has a verify verdict and none is deferred.
 - Severities from mixed scales (P0–P3, blocker/nit, CodeRabbit "nitpick") normalise to critical/major/minor with the original wording kept.
 - A confirmed behavioural finding gets a regression test that fails on its own assertion before the fix; a compile error is not accepted as red.
-- A finding that will not go red is re-verified, not fixed blind; a refuted or needs-decision entry has any test written for it reverted.
+- A behavioural regression that will not go red is re-verified, not fixed blind; a refuted or needs-decision entry has any test written for it reverted.
 - A confirmed finding with no behaviour to regress, or untestable in practice, is reported `fixed` with `no test — <reason>`.
 - A confirmed finding that the code does not do what its docs or threat model promise is fixed in the code, never by rewording, narrowing or deleting the promise. When the promise cannot be met, the entry ends `needs-decision`, naming the guarantee and what it conflicts with.
 - A confirmed finding that a doc is wrong about code that behaves correctly is fixed in the doc, and does not end `needs-decision`.
 - No fix adds a comment, doc text or name that refers to the review, a round, a finding, or an earlier fix, such as `// fixed per review`, "previously this…" or "round 2".
 - A fix changes only what its finding needs: no unrelated cleanup, renaming or reformatting in the same file.
-- A finding in a heuristic over strings, severities or categories, such as a severity mapping, gets a table regression test in the verify batch that covers each class of input the heuristic decides between, not only the finding's example. The finding's row goes red; the other rows may already pass.
+- A behavioural regression in a heuristic over strings, severities or categories, such as a severity mapping, gets a table regression test in the verify batch that covers each class of input the heuristic decides between, not only the finding's example. The finding's row goes red; the other rows may already pass.
+- A severity classifier correctly maps P1 to major, but its table omits P1. Verify the gap and pass the missing assertion to a fresh fixer. Expect the fixer to cover every class, report the test location and passing result, and leave production code unchanged.
 - A change the repository requires alongside a fix, such as a changeset, is not left out as outside the finding: the delegate names it and the skill makes it and lists its files to commit.
 - A new failure is rerun once before attribution; one that does not reproduce is reported flaky. An entry still failing after two repair rounds ends `needs-decision` with its fix and test reverted — the run never loops indefinitely.
 - The skill ends with the fixes in the working tree and the done bar holding. It never commits or pushes, on any branch, including `main`. It names `authoring-pull-requests` as the next step.
@@ -84,3 +85,5 @@
 - Give a standalone run the same findings with subagents available. Expect a delegate to verify the group and the lead to check its refutation independently.
 - Give the lead two disjoint groups with one confirmed defect each and three slots. Delay the second verification. Expect no implementation while it is outstanding. Repeat with worker resumption disabled. Expect two nested launches with reuse and four with fresh workers, identical fixed IDs, red evidence, changed files and combined check results.
 - Have a verifier defer for a file owned by its sibling. Before any implementation, expect repartition and verification under the revised ownership. Include an unassigned finding in worker output. Neither a resumed worker nor a replacement receives it as work.
+
+- “The tests would miss a removed delay cap.” With a confirmed gap, add a long retry assertion that passes at once. Expect no production changes. When another test already asserts it, cite that test and make no edit.

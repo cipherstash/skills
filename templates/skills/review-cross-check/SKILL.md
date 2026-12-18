@@ -18,6 +18,8 @@ Reduce a fresh set of review findings to what the existing review has not said. 
   - findings pasted into the request;
   - a handoff file whose path the request names. It is a Markdown or JSON file that lists findings. Each finding has a file:line, a claim, a severity, its source, and a failure scenario where there is one.
 
+  A finding may be marked as a **question**: a claim not yet settled, with a question for a person.
+
   A handoff file the request names that cannot be read, or holds no findings, is a stop that names the file. Never treat it as no findings.
 
   With no findings in any of these sources, stop and say the findings are missing. Producing them is a review's job.
@@ -34,7 +36,7 @@ This skill writes nothing to the PR; posting is review-post's job.
 {% include "includes/repo-resolution.md" %}
 {% endwith %}
 
-1. **Ledger.** Merge the new findings into one ledger: an id minted here (N1, N2, …), file:line, claim, failure scenario, severity, sources. Normalise severity to critical/major/minor — P0, blocker, or critical → critical; P1, major, or high → major; P2 and below, minor, nit, or nitpick → minor — keeping the original wording. The same defect reported twice is one entry listing both sources, at the higher severity. Order most-severe first. Completion: every input finding appears in exactly one entry.
+1. **Ledger.** Merge the new findings into one ledger: an id minted here (N1, N2, …), file:line, claim, failure scenario, severity, sources. Normalise severity to critical/major/minor — P0, blocker, or critical → critical; P1, major, or high → major; P2 and below, minor, nit, or nitpick → minor — keeping the original wording. The same defect reported twice is one entry listing both sources, at the higher severity. An entry is a question only when every finding in it is one. Order most-severe first. Completion: every input finding appears in exactly one entry.
 
 2. **Fetch.** Create a private run directory under `.scratch/review-cross-check/` at the working tree root. Put `*` in the run directory’s `.gitignore`. Outside a working tree, use `mktemp -d`. Use this directory as `<scratch>` for the feedback JSON and remove it on exit. Run the using-github skill's script as `python3 <skill dir>/../using-github/scripts/read.py feedback <PR>` and save its JSON to a scratch file — `read.py --help` documents its fields; it needs `gh` authenticated for the PR's host. A non-zero exit stops the run with gh's error shown to the user. Record the head commit, `pr.headRefOid`. Completion: the JSON is saved and the head commit recorded.
 
@@ -51,16 +53,16 @@ This skill writes nothing to the PR; posting is review-post's job.
 {% set extra_fields = "" %}
 {% include "includes/review-verification.md" %}
 
-   Read the head lines each `confirmed` verdict cites. If they do not show the failure, mark the entry `needs-decision`. Apply each confirmed entry's corrections — line, scope, affected sites, fix. A different defect a delegate reports alongside becomes its own `needs-decision` entry, never part of the confirmed one. Completion: every new entry is `confirmed`, `refuted`, or `needs-decision`, with checked evidence.
+   Read the head lines each `confirmed` verdict cites. If they do not show the failure, missing coverage or rule violation, mark the entry `needs-decision`. Apply each confirmed entry's corrections — line, scope, affected sites, fix. A different defect a delegate reports alongside becomes its own `needs-decision` entry, never part of the confirmed one. Completion: every new entry is `confirmed`, `refuted`, or `needs-decision`, with checked evidence.
 
-6. **Cross-check.** Match each `confirmed` entry against the existing ledger. A match is the same defect — the same root cause and failure — not merely the same file or line; one existing entry can cover several new ones, and one new entry can span several existing ones. Each confirmed entry gets one outcome:
+6. **Cross-check.** Match each `confirmed` entry, and each question left `needs-decision`, against the existing ledger. A question is matched as a confirmed entry is, and keeps its question; a question verified `confirmed` is a confirmed entry and no longer a question. A match is the same defect — the same root cause and failure — not merely the same file or line; one existing entry can cover several new ones, and one new entry can span several existing ones. Each gets one outcome:
    - `new` — no existing entry reports the defect.
    - `covered` — an existing entry reports it and the new entry adds nothing material. Dropped from the postable set.
    - `covered+` — an existing entry reports it, and the new entry adds material content. Record the addition alone, against the existing entry.
 
    An existing entry covers a new one only if it reports the same failure; existing entries are unverified, so a wrong or vaguer one does not swallow a correct finding — that is `covered+`. An existing entry its thread dismissed — "intentional", "won't fix", withdrawn — still covers the defect: `covered+` only with evidence the dismissal did not weigh, otherwise `covered`. A `covered+` addition attaches to one existing entry: an unresolved thread first, then a resolved thread, then a review body or conversation comment.
 
-   Material content changes what the author would fix, where, or how urgently: a concrete trigger where the existing entry has none, further affected sites, a different root cause, a fix where the existing suggestion is wrong or incomplete, higher severity with evidence, or a resolved thread whose defect is still present at head. Rewording, extra explanation, and agreement are not material. Completion: every confirmed entry has one outcome, and every `covered` or `covered+` entry names the existing entries it matched.
+   Material content changes what the author would fix, where, or how urgently: a concrete trigger where the existing entry has none, further affected sites, a different root cause, a fix where the existing suggestion is wrong or incomplete, higher severity with evidence, or a resolved thread whose defect is still present at head. Rewording, extra explanation, and agreement are not material. Completion: every confirmed entry and every question left `needs-decision` has one outcome, and every `covered` or `covered+` entry names the existing entries it matched.
 
 7. **Report.** Report the ledger to the user, every new entry once:
    - **New** — id, severity, head file:line, the defect in one line, evidence.
@@ -69,4 +71,6 @@ This skill writes nothing to the PR; posting is review-post's job.
    - **Refuted** — id and evidence.
    - **Needs decision** — id, and what evidence would settle it.
 
-   The **New** and **Adds to existing** entries are the **postable set**. Each keeps its sources, severity, head file:line, and claim. An addition carries only what it adds, with the existing comment's URL as its reply target. State the head commit verified. Name review-post as the next step: it publishes the postable set. With an empty postable set, say the existing review already covers every confirmed finding, or, with nothing confirmed, that no finding survived verification. Completion: every input finding traces to one report section through its entry. The postable set has nothing from Already covered, Refuted, or Needs decision.
+   A question left `needs-decision` goes in New, Adds to existing, or Already covered by its match, marked as a question with its question for a person, and not in Needs decision.
+
+   The **New** and **Adds to existing** entries are the **postable set**. Each keeps its sources, severity, head file:line, and claim. An addition carries only what it adds, with the existing comment's URL as its reply target. State the head commit verified. Name review-post as the next step: it publishes the postable set. With an empty postable set, say the existing review already covers every confirmed finding, or, with nothing confirmed, that no finding survived verification. Completion: every input finding traces to one report section through its entry. The postable set has nothing from Already covered, Refuted, or Needs decision, and every question in it is marked as one.

@@ -17,6 +17,9 @@ Build every verifier's prompt from this file at step 5, when its reviewer return
 
 You did not raise these findings. Try to refute each one at the pinned head.
 
+{% set verifier = "pr" %}
+{% include "includes/review-verification.md" %}
+
 1. Read the code the finding cites and its callers. Trace the trigger through the code, or trace exactly why it cannot happen.
 2. Give each finding one verdict, with evidence citing head file:line:
    - `confirmed`: the failure happens at the head. Give the concrete trigger and the wrong result.

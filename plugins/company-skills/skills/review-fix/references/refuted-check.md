@@ -4,7 +4,7 @@ Read this for step 4 of review-fix, once every entry has a verify verdict and no
 
 ## Evidence
 
-Read the head lines each `refuted` verdict cites: evidence that does not show the claim's failure absent, or impossible, at the head downgrades the entry to `needs-decision`, the gap as its question — the rule review-audit step 4 applies to its own `refuted` verdicts.
+Read the head lines each `refuted` verdict cites: evidence that does not show at the head the claim's failure absent or impossible, that another test already asserts the case, that the code complies, or that the rule does not apply downgrades the entry to `needs-decision`, the gap as its question — the rule review-audit step 4 applies to its own `refuted` verdicts.
 
 ## A verdict with no file:line
 

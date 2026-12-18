@@ -25,6 +25,9 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 
 ## Rules
 
+{% set verifier = "audit" %}
+{% include "includes/review-verification.md" %}
+
 1. **Understand the claim as written.** Read the code the reviewer saw: `git -C <tree> show <originalCommit>:<path>` around `originalLine`, or the entry's diffHunk when no commit is given. `side: LEFT` means a line the PR deleted: the claim is about its removal. A whole-file comment has no line; read the file. A conversation comment carries no commit; judge it at head alone. Restate the failure the claim describes before judging it.
 2. **Find the code now.** Lines move. Locate the same code at head by content, not line number; `git -C <tree> log --oneline <originalCommit>..HEAD -- <path>` lists the commits that touched it since — after a force-push the commit may not be an ancestor, so fall back to `git -C <tree> log --oneline -- <path>`.
 3. **Verdict**, each with evidence citing head file:line:

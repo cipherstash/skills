@@ -42,7 +42,14 @@ The existing feedback comes from using-github's `read.py feedback`. Its script t
 - A delegate that finds a different defect than claimed returns the claim `refuted` and the other defect separately; the other defect becomes a `needs-decision` entry, never a silent substitute in the postable set.
 - An existing comment dismissed as "won't fix" or "intentional" still covers its defect; the finding is `covered+` only with evidence the dismissal did not weigh.
 - A `covered+` addition matching several existing entries targets one existing entry: an unresolved thread in preference to a resolved one, and a thread in preference to a review body or conversation comment.
+- A handoff file marks one finding as a question. Verification leaves it `needs-decision`, and an existing thread asks the same question: it is reported under Already covered, marked as a question, never under Needs decision and never in the postable set. With no matching thread, it is in New, marked as a question.
 - With every finding refuted or needs-decision, the postable set is empty and the skill says no finding survived verification — not that the existing review covers them.
 - In a Claude Code cloud session or scheduled task, where GitHub refuses GraphQL, the fetch still returns every thread and whether it is resolved, instead of stopping at a 403.
 - Three distinct design findings cite no files. With two slots free, one delegate gets all three entries once. With no entries to investigate, no delegate starts.
 - With an agent limit of 0, the first pass misses A, gives B a refutation without a citation and refutes C by citing a guard. Retry A and B once yourself. A still lacks evidence and becomes `needs-decision`. B's retry cites a head guard that rules out the failure, and C's cited guard allows it. Read the cited head lines again for both refutations. B stays `refuted` and C becomes `needs-decision`. No delegate starts.
+
+## Evidence for a missing check
+
+- “The tests would miss a removed delay cap.” Only short retries are asserted. Cite those assertions and the cap, confirm the gap and set the scenario to `n/a`.
+- Repeat with a long retry in another suite asserting the cap. Expect `refuted` citing that test.
+- An unwritten preference for shorter names and a claim whose relevant tests cannot be inspected each need a question and `needs-decision`.

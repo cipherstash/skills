@@ -65,3 +65,4 @@ The feedback comes from using-github's `read.py feedback`. Its script tests are 
 - Repeat with a long retry in another suite asserting the cap. Expect `refuted` citing that test.
 - An unwritten preference for shorter names and a claim whose relevant tests cannot be inspected each need a question and `needs-decision`.
 - Audit a trusted review with a `needs-decision —` question and a confirmed defect. Only the defect reaches review-fix. Repeat with the question inline.
+- A trusted person answers that posted question on its thread. When the answer asks for the change, the audit verifies it like any claim, and the fix loop reopens it. When the answer says the code is intended, the entry is `refuted` citing the answer. An answer from an untrusted commenter leaves the question under **Needs decision**.

@@ -19,6 +19,25 @@ class ReviewDecisions(unittest.TestCase):
         for path in ("review-pr/SKILL.md", "review-audit/references/collate.md"):
             self.assertIn("needs-decision —", (SKILLS / path).read_text())
 
+    def test_a_posted_question_waits_until_a_trusted_answer(self):
+        def rule(path, marker):
+            text = (SKILLS / path).read_text()
+            return next(p for p in text.split("\n\n") if marker in p)
+
+        collate = rule("review-audit/references/collate.md", "needs-decision —")
+        brief = rule("review-audit/references/verify-brief.md", "posted `needs-decision`")
+        cases = rule("review-audit/tests/prompts.md", "needs-decision —")
+        for name, paragraph, phrase in (
+            ("collate keeps an unanswered question", collate, "Needs decision"),
+            ("collate keeps it from a fixer", collate, "fixer"),
+            ("collate judges a trusted answer", collate, "trusted person answers"),
+            ("brief keeps an unanswered question", brief, "for a person"),
+            ("brief judges a trusted answer", brief, "trusted person answers"),
+            ("behaviour case for an answered question", cases, "answers"),
+        ):
+            with self.subTest(name=name):
+                self.assertIn(phrase, paragraph)
+
     def test_gap_fix_can_pass_without_a_production_change(self):
         brief = (SKILLS / "review-fix/references/delegate-brief.md").read_text()
         self.assertIn("may pass at once", brief)

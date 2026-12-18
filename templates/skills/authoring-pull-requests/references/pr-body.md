@@ -33,6 +33,6 @@ Sections, in order:
 
 {% include "includes/github-issue-closure.md" %}
 
-To change issue references or closing lines on an open pull request, read its current body and preserve the other content. Write the edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`, then read it back to verify the change.
+To change issue references or closing lines on an open pull request, read its current body and preserve the other content. If the intended body already matches, return the read-back without writing. Otherwise, confirm any head, base and original body supplied by the caller still match the latest PR. Stop and report a mismatch. Write the edited body with `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> --hostname <host> -F body=@<file>`, then read it back to verify the change.
 
 The PR title follows the commit-subject convention.

@@ -39,8 +39,10 @@ flowchart TD
   RV --> W["Read CI once"]
   W --> FL["Session runs review-fix-loop, one PR at a time,<br/>after every build and review has returned<br/>(a fresh fix agent per round)"]
   FL --> SY["Stack step, own worktree<br/>(authoring-pull-requests, only with more than one PR)"]
-  SY --> VH["For each head the rebase changed, one at a time:<br/>session runs review-audit, read-only, and reads CI"]
-  VH --> RR["Run report"]
+  SY --> VH["For each head the rebase changed, one at a time:<br/>session runs review-audit, read-only, and reads preliminary CI"]
+  VH --> CL["Prepare final issue lines and delegate only a changed description<br/>to authoring-pull-requests, then read it back"]
+  CL --> FC["Read final-head CI and verify any edit-triggered runs<br/>with one shared wait"]
+  FC --> RR["Run report"]
 ```
 
 ## review-fix-loop

@@ -126,3 +126,5 @@ When an assignment forms a single group, the fix lead works it directly and retu
 ## Repeated audits (ticket #506)
 
 The session refreshes feedback and trust each round. It may carry an independently checked verdict across identical feedback, findings, head, base tip and merge base when all supporting evidence is immutable. A changed commit can affect a finding through an indirect dependency. Every attempted fix receives independent verification. The fix handoff uses original trusted source bodies keyed by membership on the audited PR.
+
+In the session, a full read-only audit starts on the verified pushed SHA while CI runs (#507). Resolution and completion use refreshed feedback, head, review and CI state. The same deadline and agent budget cover the overlap.

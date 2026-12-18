@@ -61,8 +61,11 @@ flowchart TD
     FX --> PC["If the fixer returns provisional refutations,<br/>one fresh audit agent checks them"]
     PC --> PU["Integration agent: authoring-pull-requests<br/>signed commits, push, read back"]
     PU --> WT["CI and any due review share a 15-minute deadline"]
+    PU --> PA["Audit the pushed head while CI runs"]
+    PA --> RC["Reconcile audit, feedback, workflow trust and checks"]
+    WT --> RC
+    RC --> RS
   end
-  WT -->|next round, on the new head| A
   PU -->|no push, checked refutation still pending| A
   Round -->|stop| RR["Run report and per-PR summary comments"]
 ```

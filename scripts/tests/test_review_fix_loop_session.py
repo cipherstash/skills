@@ -333,7 +333,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertNotIn("it should merge", text)
         self.assertNotIn("If nothing was pushed, stop.", text)
         reference = self.verification()
-        self.assertIn("or the push is refused because it moved", reference)
+        self.assertIn("when the tip matched but the push was then refused, for example because the branch moved", reference)
         publish = " ".join((SKILL_DIR / "references" / "fix-round.md").read_text().split())
         self.assertNotIn("is merged and pushed once more", publish)
         authoring = " ".join((SKILL_DIR.parent / "authoring-pull-requests" / "SKILL.md").read_text().split())

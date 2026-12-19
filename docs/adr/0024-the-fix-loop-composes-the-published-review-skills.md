@@ -117,6 +117,8 @@ Both routes allow one fix pass by default, include minor defects in the change a
 
 CI and an automated review due on a pushed head share one 15-minute deadline from the push. Both routes check whether the trusted reviewer handles that event. The session uses a cancellable host wait when available. A workflow or session that cannot guarantee cancellation takes a foreground snapshot and reports what is pending. The ticket caller also reads CI once before starting the fix loop.
 
+Amended by [#532](https://github.com/cipherstash/skills/issues/532): the session waits for CI with one foreground command, `wait_ci.py`, after its other post-push work. It reads the checks at a short interval and returns when they pass, one fails, the head moves, or the deadline comes, so the session makes no step per sleep and no wait outlasts the deadline or the run. A host that cannot stop the command reads once with its `--once`. Rejected: fixed sleeps with a check read around each, which in the #503 benchmark cost 18 to 64 seconds of coordinator steps a run and kept sleeping after CI finished.
+
 The loop may hand its audit checkout to the fix lead after every reader finishes and it verifies ownership, a clean detached tree and the current audited head. Standalone audits retain their usual cleanup.
 
 ## Fix worker reuse (ticket [#504](https://github.com/cipherstash/skills/issues/504))

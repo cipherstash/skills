@@ -2,22 +2,25 @@
 """Check a caller's prepared audit inputs against the pull request's current head. Reads only local files and Git.
 
 Usage:
-  prepared_inputs.py check <PR> --snapshot FILE --tree DIR --merge-base SHA --pr-head SHA [--permissions]
+  prepared_inputs.py check <PR> --snapshot FILE --tree DIR --merge-base SHA --base-commit SHA --pr-head SHA
+                           [--permissions]
 
-<PR> is the pull request's number or URL. The caller supplies:
+<PR> is the pull request's number or URL, in any form using-github's scripts accept. The caller supplies:
   --snapshot     the JSON that using-github's `read.py feedback <PR>` printed, saved to a file
   --tree         a checkout of the head, such as `checkout.py read <PR> --head <sha> --path DIR` made
   --merge-base   the mergeBase that `checkout.py merge-base <PR> --head <sha>` printed
+  --base-commit  the baseCommit, the base branch's tip, that the same command printed
   --pr-head      the pull request's current head, read from GitHub just before this check
   --permissions  require a snapshot fetched with --permissions (its authors and unverified fields)
 
-The inputs are accepted when the snapshot is for <PR>; its pr.headRefOid, the tree's HEAD and --pr-head are the same
+The inputs are accepted when the snapshot is for <PR> (the same number and, for a URL, the same host, owner and
+repository, ignoring case); its pr.headRefOid, the tree's HEAD and --pr-head are the same
 commit; the tree is detached, with no staged, unstaged, untracked or ignored files; and the merge base is an ancestor
-of that commit. The check changes nothing and needs Git and Python 3.9 or later.
+of that commit and of the base commit. The check changes nothing and needs Git and Python 3.9 or later.
 
-On success prints {pr, head, fetchedAt, tree, mergeBase} as JSON and exits 0. On a mismatch or an unreadable input
+On success prints {pr, head, fetchedAt, tree, mergeBase, baseCommit} as JSON and exits 0. On a mismatch or an unreadable input
 it prints nothing to stdout, names the reason on stderr, with both commits when two commits differ, and exits 1.
-Bad usage, such as a --pr-head or --merge-base that is not a full SHA, exits 2.
+Bad usage, such as a --pr-head, --merge-base or --base-commit that is not a full SHA, exits 2.
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ import sys
 from pathlib import Path
 
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
+# The pull request URL forms using-github's _github.URL_RE accepts, such as .../pull/42/files or ...#discussion_r1.
+PR_URL = re.compile(r"^https?://(?P<host>[^/]+)/(?P<owner>[^/]+)/(?P<name>[^/]+)/pull/(?P<number>\d+)(?=[/?#]|$)")
 
 
 class Stop(Exception):
@@ -49,7 +54,10 @@ def git(tree: Path, *args: str) -> subprocess.CompletedProcess:
 def same_pr(requested: str, pr: dict) -> bool:
     if requested.isdigit():
         return int(requested) == pr.get("number")
-    return requested.rstrip("/") == str(pr.get("url", "")).rstrip("/")
+    asked, found = PR_URL.match(requested), PR_URL.match(str(pr.get("url", "")))
+    if not asked or not found or int(asked["number"]) != pr.get("number"):
+        return False
+    return all(asked[part].lower() == found[part].lower() for part in ("host", "owner", "name", "number"))
 
 
 def read_snapshot(path: Path, requested: str, permissions: bool) -> dict:
@@ -69,7 +77,7 @@ def read_snapshot(path: Path, requested: str, permissions: bool) -> dict:
     return {"pr": pr.get("url") or requested, "head": head, "fetchedAt": fetched_at}
 
 
-def check_tree(tree: Path, head: str, merge_base: str) -> None:
+def check_tree(tree: Path, head: str, merge_base: str, base_commit: str) -> None:
     if not tree.is_dir():
         raise Stop(f"the checkout {tree} does not exist")
     found = git(tree, "rev-parse", "--verify", "HEAD")
@@ -85,6 +93,8 @@ def check_tree(tree: Path, head: str, merge_base: str) -> None:
         raise Stop(f"the checkout {tree} has uncommitted, untracked or ignored files, or its status failed")
     if git(tree, "merge-base", "--is-ancestor", merge_base, head).returncode != 0:
         raise Stop(f"the merge base {merge_base} is not an ancestor of the head {head}")
+    if git(tree, "merge-base", "--is-ancestor", merge_base, base_commit).returncode != 0:
+        raise Stop(f"the merge base {merge_base} is not an ancestor of the base commit {base_commit}")
 
 
 def check(args: argparse.Namespace) -> dict:
@@ -93,8 +103,8 @@ def check(args: argparse.Namespace) -> dict:
     if args.pr_head != head:
         raise Stop(f"the pull request's current head is {args.pr_head}, but the feedback snapshot's head is {head}")
     tree = Path(args.tree).resolve()
-    check_tree(tree, head, args.merge_base)
-    return {**snapshot, "tree": str(tree), "mergeBase": args.merge_base}
+    check_tree(tree, head, args.merge_base, args.base_commit)
+    return {**snapshot, "tree": str(tree), "mergeBase": args.merge_base, "baseCommit": args.base_commit}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -105,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--snapshot", required=True)
     run.add_argument("--tree", required=True)
     run.add_argument("--merge-base", required=True, type=full_sha)
+    run.add_argument("--base-commit", required=True, type=full_sha)
     run.add_argument("--pr-head", required=True, type=full_sha)
     run.add_argument("--permissions", action="store_true")
     args = parser.parse_args(argv)

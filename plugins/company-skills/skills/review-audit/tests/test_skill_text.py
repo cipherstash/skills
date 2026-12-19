@@ -179,6 +179,11 @@ class PreparedInputsTest(unittest.TestCase):
     def test_the_caller_keeps_its_checkout(self):
         self.assertIn("never remove", self.reference)
 
+    def test_the_base_commit_is_a_prepared_input_and_the_repeat_audit_base(self):
+        self.assertIn("the merge base and the base commit", self.inputs)
+        self.assertIn("--base-commit <base commit>", self.reference)
+        self.assertIn("the base commit as the repeat-audit record's `base`", self.reference)
+
 
 class InlineVerifyTest(unittest.TestCase):
     """A small ledger is verified by the audit lead itself, under the same brief a delegate gets (#533)."""
@@ -186,6 +191,8 @@ class InlineVerifyTest(unittest.TestCase):
     def setUp(self):
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         verify = re.search(r"^4\. \*\*Verify\.\*\*.*?(?=^5\. )", skill, re.MULTILINE | re.DOTALL)
+        if verify is None:
+            self.fail("SKILL.md has no step 4 before step 5")
         self.verify = flat(verify.group(0))
 
     def test_a_ledger_at_or_below_the_inline_size_starts_no_delegate(self):

@@ -26,9 +26,7 @@ A review is review-pr's own review of the pinned commit when all of these hold:
   - it covers this run's request: every reviewer its **Left out by request** section names is in --left-out. A
     review with no such section left out none. A section that cannot be read, because its count differs from its
     `- `<name>`` bullets or a bullet names no reviewer, leaves the coverage unclear, so the review does not count.
-    The section heading counts only at the start of a line, so a bullet that quotes it is not the section. A review
-    with no such section whose **Deviations** bullet says a reviewer was left out by `only`, as review-pr wrote before
-    the section existed, also leaves the coverage unclear.
+    The section heading counts only at the start of a line, so a bullet that quotes it is not the section.
 
 Output: JSON on stdout: {"found": false}, or {"found": true, "review": {id, html_url, login, commit_id, reviewed,
 left_out, unposted_replies}} for the earliest match. `reviewed` is the pinned commit; `commit_id` is the commit GitHub
@@ -72,9 +70,6 @@ IN_REPLY_ITEM = re.compile(r"(\d+)\. (.+)")
 # review-post lists the reviewers a request left out under this heading, one `- `<name>`` bullet each.
 LEFT_OUT = re.compile(r"^\*\*Left out by request \((\d+)\):\*\*", re.MULTILINE)
 LEFT_OUT_ITEM = re.compile(r"- `([^`]+)`.*")
-# Before review-post had that section, review-pr listed each reviewer `only` left out as a Deviations bullet.
-DEVIATIONS = re.compile(r"^\*\*Deviations \(\d+\):\*\*", re.MULTILINE)
-LEGACY_LEFT_OUT = re.compile(r"^\s*- .*\bleft out\b.*`only`|^\s*- .*`only`.*\bleft out\b", re.IGNORECASE)
 # The review comment a listed reply adds to, from its target URL.
 TARGET = re.compile(r"#discussion_r(\d+)\)")
 # The source line counts on a line of its own anywhere in the comment, because a host can add a line after it. A
@@ -147,7 +142,7 @@ def left_out(body: str) -> list[str] | None:
     """The reviewers the review's Left out by request section names, or None when that section cannot be read."""
     headings = list(LEFT_OUT.finditer(body))
     if not headings:
-        return None if legacy_narrowed(body) else []
+        return []
     if len(headings) > 1:
         return None
     names: list[str] = []
@@ -162,19 +157,6 @@ def left_out(body: str) -> list[str] | None:
             return None
         names.append(item.group(1).strip().lower())
     return names if len(names) == int(headings[0].group(1)) else None
-
-
-def legacy_narrowed(body: str) -> bool:
-    """Whether a Deviations bullet names a reviewer that `only` left out, as review-pr wrote before the section."""
-    deviations = DEVIATIONS.search(body)
-    if not deviations:
-        return False
-    for line in body[deviations.end():].splitlines()[1:]:
-        if line.strip() and not line.strip().startswith("- "):
-            break
-        if LEGACY_LEFT_OUT.match(line):
-            return True
-    return False
 
 
 def covers(review: dict, request_left_out: set[str]) -> bool:

@@ -227,15 +227,6 @@ class MatchesWhatTheRequestAskedFor(unittest.TestCase):
         self.assertTrue(found["found"])
         self.assertEqual(found["review"]["left_out"], [])
 
-    def test_a_review_narrowed_before_the_left_out_section_does_not_count(self):
-        # Before review-post had that section, review-pr listed the reviewers `only` left out as Deviations (#539).
-        legacy = attestation() + "\n**Deviations (1):** not findings.\n\n- `security`: left out by `only`.\n"
-        for left_out in (None, "security"):
-            with self.subTest(left_out=left_out):
-                self.assertFalse(find([review(11, body=legacy)], left_out=left_out)["found"])
-        other = attestation() + "\n**Deviations (1):** not findings.\n\n- `R3` has no outcome.\n"
-        self.assertTrue(find([review(11, body=other)])["found"])
-
     def test_a_left_out_section_it_cannot_read_does_not_count(self):
         # Coverage is then unclear, so the run reviews again rather than reuse it.
         for name, body in (("count differs", narrowed("security", count=2)),

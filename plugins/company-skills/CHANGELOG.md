@@ -2,6 +2,22 @@
 
 release-please writes an entry here for each release. The entries for releases before it ran hold only the upgrade notes that used to be in the README.
 
+## [0.35.0](https://github.com/cipherstash/skills/compare/v0.34.0...v0.35.0) (2026-12-19)
+
+
+### Features
+
+* **implement-tickets:** launch Orca workers on the assigned branch ([#518](https://github.com/cipherstash/skills/issues/518)) ([ad7330d](https://github.com/cipherstash/skills/commit/ad7330d7505bd3f4fab7df19df9e8757fc8ab4ae))
+
+
+### Bug Fixes
+
+* **review-audit:** inspect replies on resolved threads ([#526](https://github.com/cipherstash/skills/issues/526)) ([23a87d1](https://github.com/cipherstash/skills/commit/23a87d10c1a95eb38161de9d57defb524844654e))
+* **review-audit:** leave a non-change answer to a posted question to a person ([#530](https://github.com/cipherstash/skills/issues/530)) ([5739153](https://github.com/cipherstash/skills/commit/573915315ad718fbc50d244083d5596961180ffc))
+* **review:** account for fileless findings and retry unsupported verdicts ([#525](https://github.com/cipherstash/skills/issues/525)) ([2f98a20](https://github.com/cipherstash/skills/commit/2f98a204d433fed5a776ce0dcedd122779022d72))
+* **review:** verify test gaps and conventions against evidence ([#528](https://github.com/cipherstash/skills/issues/528)) ([e99d858](https://github.com/cipherstash/skills/commit/e99d8588f88b199e1d257525fbf4dc0299483f1a))
+* **run-report:** count delivery failures only when all methods fail ([#497](https://github.com/cipherstash/skills/issues/497)) ([67f6b0c](https://github.com/cipherstash/skills/commit/67f6b0ce1080b4413dc35c48f0356723e507daca))
+
 ## [0.34.0](https://github.com/cipherstash/skills/compare/v0.33.0...v0.34.0) (2026-12-18)
 
 

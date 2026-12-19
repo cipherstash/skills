@@ -178,6 +178,23 @@ class SharedBudgetTest(unittest.TestCase):
         self.assertTrue(states(step(5), r"gap reviewer", r"retry", r"once"))
         self.assertTrue(states(step(5), r"gap reviewer", r"deviation", r"partial", r"outcome", r"coverage", r"unchanged"))
 
+    def test_a_second_failure_makes_the_run_partial_only_when_a_reviewer_completed(self):
+        # Step 8 defines `partial` as a run where at least one reviewer completed; `only spec` with two spec failures
+        # completes no reviewer and stops, so step 5 cannot mark every second failure `partial`.
+        sentences = re.split(r"(?<=\.)\s+", step(5))
+        for sentence in sentences:
+            if re.search(r"second failure", sentence) and re.search(r"`?partial`?", sentence):
+                with self.subTest(sentence=sentence):
+                    self.assertRegex(sentence, r"\b(complet|step 8)")
+
+    def test_only_a_spec_skill_the_host_does_not_list_makes_the_spec_reviewer_unavailable(self):
+        # A listed skill that fails to load is a failed assignment (the spec assignment), not an unavailable reviewer.
+        text = re.sub(r"\s+", " ", reference("reviewers.md").replace("**", ""))
+        paragraph = re.search(r"`spec` uses the [^\n]*?(?=A language reviewer)", text).group(0)
+        self.assertNotRegex(paragraph, r"cannot be loaded on the host, the `spec` reviewer is unavailable")
+        self.assertTrue(states(paragraph, r"\bnot (listed|installed)\b", r"\bunavailable\b"))
+        self.assertTrue(states(paragraph, r"\bfails? to load\b|\bcannot (be )?load\b", r"\bfailed assignment\b"))
+
     def test_spec_load_failure_is_a_failed_assignment(self):
         self.assertTrue(states(assignment("spec"), r"cannot be loaded", r"failed assignment", r"limits"))
 

@@ -109,7 +109,7 @@ class WhatToPostTest(unittest.TestCase):
 
     def test_the_attestation_names_the_reviewers_that_only_left_out(self):
         # A later run or a caller's resume reads a posted review with no Left out by request section as a whole one.
-        self.assertRegex(step(9), r"- the left out by request: [^;]*`only`[^;]*`excluded`")
+        self.assertRegex(step(9), r"- the left out by request: [^;]*`only`[^;]*`dimension` of each `excluded` entry")
         deviations = re.search(r"- the deviations from step 8, (.*?)(?= - | \d\. )", step(9)).group(1)
         self.assertNotIn("`only`", deviations, "the reviewers `only` left out are handed over as deviations")
 
@@ -369,7 +369,7 @@ class StatusTest(unittest.TestCase):
     def test_a_found_review_is_judged_against_what_this_request_left_out(self):
         # A review narrowed with `only` was whole for its request, so only its Deviations are gaps (#446).
         found = step(9).split("2. Check the head", 1)[0]
-        self.assertIn("--left-out <excluded names>`, with the `excluded` names", found)
+        self.assertIn("--left-out <excluded dimensions>`, with the `dimension` of each `excluded` entry", found)
         self.assertTrue(states(found, r"\bLeft out by request\b", r"\bnot (a gap|gaps)\b|\bonly\b[^.]*\bDeviations\b"),
                         "a reused review narrowed by the same request is `partial` for the reviewers it asked to leave out")
 
@@ -379,7 +379,6 @@ class StatusTest(unittest.TestCase):
         self.assertLess(found.index("found: true"), found.index("/comments --hostname"))
         self.assertTrue(states(found, r"\bcomments\b[^.]*\bfails\b", r"\bkeep\b[^.]*\breview\b", r"`partial`"),
                         "a failed read of the comments stops the run, or loses the review it found")
-
 
     def test_a_failure_after_the_post_keeps_what_identifies_the_review(self):
         self.assertTrue(

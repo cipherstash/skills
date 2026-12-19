@@ -81,6 +81,23 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
 
+    def test_setup_is_one_preflight_command_and_the_opening_audit_follows_it(self):
+        # Ticket #531: five setup steps took 28 to 45 seconds before the opening audit.
+        text = self.in_session()
+        before = text[:text.index("Each round:")]
+        command = 'python3 "<skill dir>/scripts/preflight.py" <PR>'
+        self.assertTrue(before.startswith(f"## Running the rounds in this session Set up each pull request with one "
+                                          f"preflight command, run from the target clone: `{command}`"))
+        self.assertIn("With one pull request, run it first, before any other step.", before)
+        self.assertIn("Start the opening audit, step 1 of the first round, straight after a ready preflight", before)
+        self.assertIn("with no other setup step between them", before)
+        self.assertNotIn("First check that `git rev-parse --show-toplevel` succeeds", before)
+        for result in ("notAClone", "repositoryUnresolved", "pullUnreadable", "`closed`", "`merged`", "headGone",
+                       "wrongClone", "noPushAccess", "pushAccessUnknown", "runExists", "runDirUnwritable"):
+            with self.subTest(result=result):
+                self.assertIn(result, before)
+        self.assertTrue((SKILL_DIR / "scripts" / "preflight.py").is_file())
+
     def in_session(self):
         text = self.SKILL.read_text()
         start = text.index("## Running the rounds in this session")

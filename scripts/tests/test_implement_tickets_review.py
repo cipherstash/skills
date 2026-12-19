@@ -124,6 +124,24 @@ class RecordTest(unittest.TestCase):
             "a resume reports `complete` for a review whose reply never reached the pull request",
         )
 
+    def closing_status(self):
+        """Return the sentence that ends a reused review's status rule with `complete` otherwise."""
+        found = flat(section("Resuming"))
+        found = found[found.index("Before repeating a review"):]
+        return next(s for s in re.split(r"(?<=\.)\s+", found) if "`complete` otherwise" in s)
+
+    def test_a_failed_comments_read_keeps_the_reused_review_partial(self):
+        self.assertRegex(
+            self.closing_status(), r"\bcomments\b[^.]*\bfail",
+            "a review with no Deviations reads as `complete` after its comments could not be read",
+        )
+
+    def test_a_resume_keeps_the_status_the_progress_file_saved(self):
+        self.assertIn(
+            "progress file has no status", self.closing_status(),
+            "a resume recomputes a reused review's status that the progress file already saved",
+        )
+
 
 class BudgetTest(unittest.TestCase):
     def setUp(self):

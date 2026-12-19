@@ -16,9 +16,11 @@ Usage: python3 wait_ci.py <pull request URL> --head <sha> --deadline <time> [--l
   --interval  seconds between reads, 10 by default.
   --check     a check that covers the change, by check run name or status context. Repeat it for each. When given,
               only these checks count, and each must appear. Without it, every check run and status on the commit
-              counts, and the wait goes on while there are none or while a check suite that has check runs has
-              not finished, such as a workflow whose later jobs have not started. A check that appears only later,
-              such as one from a workflow another workflow starts, can be waited for only by naming it.
+              counts, and the wait goes on while there are none or while a check suite has not finished: a
+              GitHub Actions suite, such as a workflow whose later jobs have not started or one queued with no
+              runs yet, or another app's suite that has check runs. Without it, `passed` covers only the checks
+              GitHub knows of at that read: a check created only later, such as one from a workflow another
+              workflow starts or an outside status service, can be waited for only by naming it.
   --ignore    a check that no longer counts, such as a failure diagnosed as unrelated or not trusted. Repeat it.
   --rerun     the id of a check run whose job was rerun. Until a newer attempt of it appears, it counts as pending,
               not as its old result. Repeat it.
@@ -72,6 +74,7 @@ TEMPORARY_RE = re.compile(
     r"HTTP 5\d\d|error connecting to|dial tcp|no such host|i/o timeout|TLS handshake|context deadline exceeded"
     r"|Client\.Timeout|connection (?:reset|refused)|\bEOF\b|stream error")
 PASSED = {"success", "neutral", "skipped"}
+ACTIONS = "github-actions"
 PAUSE = 1.0
 SIGNAL_EXIT = {getattr(signal, name): code for name, code in (("SIGINT", 130), ("SIGTERM", 143), ("SIGHUP", 129))
                if hasattr(signal, name)}
@@ -150,14 +153,18 @@ def check_runs(pages: object, rerun: set[int]) -> list[dict]:
 
 
 def unfinished_suites(pages: object) -> list[dict]:
-    """Check suites with check runs that have not finished. A suite with no runs, as other apps leave, is skipped."""
+    """Check suites that have not finished. GitHub Actions makes a suite for each workflow run it starts, and a
+    workflow queued behind a concurrency group or waiting for approval has one with no runs yet, so an unfinished
+    GitHub Actions suite counts even with none. Other apps, such as claude or linear-code, can leave a queued suite
+    with no runs on every commit and never finish it, so theirs count only once they have runs."""
     if not isinstance(pages, list) or not all(isinstance(p, dict) and isinstance(p.get("check_suites"), list)
                                               for p in pages):
         raise ReadError("gh did not return pages of check suites")
     return [{"name": f"{(s.get('app') or {}).get('slug') or 'check suite'} #{s['id']}", "kind": "check suite",
              "status": s.get("status"), "conclusion": s.get("conclusion"), "state": "pending"}
             for page in pages for s in page["check_suites"]
-            if s.get("status") != "completed" and s.get("latest_check_runs_count")]
+            if s.get("status") != "completed"
+            and (s.get("latest_check_runs_count") or (s.get("app") or {}).get("slug") == ACTIONS)]
 
 
 def statuses(pages: object) -> list[dict]:

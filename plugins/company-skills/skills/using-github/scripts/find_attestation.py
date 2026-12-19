@@ -3,15 +3,18 @@
 name each of that review's replies that never reached the pull request.
 
 Usage: gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> > <reviews file>
-       gh api --paginate repos/<owner>/<repo>/pulls/<number>/comments --hostname <host> > <comments file>
        python3 find_attestation.py --reviewed <pinned head sha> --login <posting login> \\
-         --comments <comments file> < <reviews file>
+         [--left-out <reviewer,...>] [--comments <comments file>] < <reviews file>
 
   Reads the pull request's reviews as JSON on stdin: the arrays `gh api --paginate` prints, one page after another.
   --reviewed  the pinned head, as a full 40-character sha.
   --login     the account the run posts as (`gh api user --hostname <host> --jq .login`).
-  --comments  a file holding the pull request's review comments, as the same kind of arrays. Read them after the
-              reviews, so that no reply to a review in the first list is missed.
+  --left-out  the reviewers this run's request left out, such as the `excluded` names of review-pr's
+              select_reviewers.py, comma-separated. Leave it out for a request for a whole review.
+  --comments  a file holding the pull request's review comments, as the same kind of arrays, from
+              `gh api --paginate repos/<owner>/<repo>/pulls/<number>/comments --hostname <host>`. Run the script
+              without it first, and read the comments only when it finds a review, after the reviews, so that no
+              reply to a review in the first list is missed. Then run it again with them.
 
 A review is review-pr's own review of the pinned commit when all of these hold:
   - its author is --login, and it is submitted, not PENDING;
@@ -19,16 +22,22 @@ A review is review-pr's own review of the pinned commit when all of these hold:
   - its `Reviewed `<sha>`` line names the pinned commit, by at least 7 characters of it. A summary-only
     attestation, posted when the head moved, names the pinned commit the same way;
   - its `Skills:` line names `review-pr`, which review-pr's handoff to review-post always lists. The name counts
-    bare or as `company-skills:review-pr`, in backticks or not. Another plugin's `review-pr` does not count.
+    bare or as `company-skills:review-pr`, in backticks or not. Another plugin's `review-pr` does not count;
+  - it covers this run's request: every reviewer its **Left out by request** section names is in --left-out. A
+    review with no such section left out none. A section that cannot be read, because its count differs from its
+    `- `<name>`` bullets or a bullet names no reviewer, leaves the coverage unclear, so the review does not count.
 
 Output: JSON on stdout: {"found": false}, or {"found": true, "review": {id, html_url, login, commit_id, reviewed,
-unposted_replies}} for the earliest match. `reviewed` is the pinned commit; `commit_id` is the commit GitHub anchored
-the review to, which is the head at posting time and differs from it for a summary-only attestation.
-`unposted_replies` has one line for each finding the review placed in reply that is not on the pull request, and is
-empty when every reply posted. review-post posts the replies after the review, so the review cannot record one that
-failed. It numbers them under the review's **In reply** heading, and ends each reply with `reply <n> of [review](<the
-review's URL>)`. A reply counts as posted when --login wrote a comment ending with that number and this review's id. A
-number that the **Findings** line counts and the list leaves out is reported as one whose finding is not known.
+left_out, unposted_replies}} for the earliest match. `reviewed` is the pinned commit; `commit_id` is the commit GitHub
+anchored the review to, which is the head at posting time and differs from it for a summary-only attestation.
+`left_out` lists the reviewers the review's request left out.
+`unposted_replies` is null without --comments. Otherwise it has one line for each finding the review placed in reply
+that is not on the pull request, and is empty when every reply posted. review-post posts the replies after the
+review, so the review cannot record one that failed. It numbers them under the review's **In reply** heading, with
+the comment each adds to, and each reply's source line ends `reply <n> of [review](<the review's URL>)`. A reply
+counts as posted when --login wrote a comment with that source line on a line of its own, carrying that number and
+this review's id, on the thread of the comment the list gives for it. A number that the **Findings** line counts and
+the list leaves out is reported as one whose finding is not known.
 
 Exit status: 0 on success; 2 with a message on stderr for input that is not those JSON arrays or holds none of
 them, a --comments file it cannot read, a --reviewed that is not a full sha, or an empty --login. A pull request with no
@@ -56,7 +65,15 @@ REVIEW_PR = re.compile(r"(?:^|[\s,`])(?:company-skills:)?review-pr`?(?=$|[\s,`])
 COUNTED = re.compile(r"^\*\*Findings \(\d+\):\*\*.*?\b(\d+) in reply\b", re.MULTILINE)
 IN_REPLY = re.compile(r"\*\*In reply \(\d+\)")
 IN_REPLY_ITEM = re.compile(r"(\d+)\. (.+)")
-REPLY_FOOTER = re.compile(r"<sub>Source: .* · reply (\d+) of \[review\]\(\S*#pullrequestreview-(\d+)\)</sub>\s*$")
+# review-post lists the reviewers a request left out under this heading, one `- `<name>`` bullet each.
+LEFT_OUT = re.compile(r"\*\*Left out by request \((\d+)\):\*\*")
+LEFT_OUT_ITEM = re.compile(r"- `([^`]+)`.*")
+# The review comment a listed reply adds to, from its target URL.
+TARGET = re.compile(r"#discussion_r(\d+)\)")
+# The source line counts on a line of its own anywhere in the comment, because a host can add a line after it. A
+# quoted copy starts with `>`, so it does not count.
+REPLY_FOOTER = re.compile(
+    r"^<sub>Source: .* · reply (\d+) of \[review\]\(\S*#pullrequestreview-(\d+)\)</sub>[ \t]*\r?$", re.MULTILINE)
 
 
 class InputError(Exception):
@@ -119,26 +136,72 @@ def listed_replies(body: str) -> dict[int, str]:
     return listed
 
 
+def left_out(body: str) -> list[str] | None:
+    """The reviewers the review's Left out by request section names, or None when that section cannot be read."""
+    headings = list(LEFT_OUT.finditer(body))
+    if not headings:
+        return []
+    if len(headings) > 1:
+        return None
+    names: list[str] = []
+    for line in body[headings[0].end():].splitlines()[1:]:
+        line = line.strip()
+        if not line:
+            continue
+        if not line.startswith("- "):
+            break
+        item = LEFT_OUT_ITEM.fullmatch(line)
+        if not item:
+            return None
+        names.append(item.group(1).strip().lower())
+    return names if len(names) == int(headings[0].group(1)) else None
+
+
+def covers(review: dict, request_left_out: set[str]) -> bool:
+    """Whether the review left out no reviewer that this run's request kept."""
+    names = left_out(review["body"])
+    return names is not None and set(names) <= request_left_out
+
+
+def thread(comment_id: int, by_id: dict[int, dict]) -> int:
+    """The id of the first comment of the thread holding comment_id: a reply's in_reply_to_id, else its own id."""
+    first = by_id.get(comment_id, {}).get("in_reply_to_id")
+    return first if isinstance(first, int) else comment_id
+
+
 def unposted_replies(review: dict, comments: list[dict]) -> list[str]:
-    """One line for each finding the review placed in reply that no reply on the pull request carries."""
+    """One line for each finding the review placed in reply that no reply on the pull request carries.
+
+    A reply counts only on the thread of the comment the review lists for it. One the list gives no target for counts
+    on any thread.
+    """
     listed = listed_replies(review["body"])
     counted = COUNTED.search(review["body"])
     total = max([int(counted.group(1)) if counted else 0, *listed])
+    by_id = {c["id"]: c for c in comments if isinstance(c.get("id"), int)}
+    targets = {n: int(t.group(1)) for n, text in listed.items() if (t := TARGET.search(text))}
     posted = set()
     for comment in comments:
-        footer = REPLY_FOOTER.search(str(comment.get("body") or ""))
-        own = author(comment).lower() == author(review).lower()
-        if footer and own and footer.group(2) == str(review.get("id")):
-            posted.add(int(footer.group(1)))
+        if author(comment).lower() != author(review).lower():
+            continue
+        for footer in REPLY_FOOTER.finditer(str(comment.get("body") or "")):
+            number = int(footer.group(1))
+            if footer.group(2) != str(review.get("id")):
+                continue
+            target = targets.get(number)
+            if target is None or comment.get("in_reply_to_id") == thread(target, by_id):
+                posted.add(number)
     unlisted = "not found on the pull request, and the review does not list which finding it carries"
     return [f"reply {n} of {total}: {listed.get(n, unlisted)}" for n in range(1, total + 1) if n not in posted]
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=" ".join(__doc__.split("\n\n", 1)[0].split()))
     parser.add_argument("--reviewed", required=True, help="the pinned head, a full sha")
     parser.add_argument("--login", required=True, help="the account the run posts as")
-    parser.add_argument("--comments", required=True, help="a file holding the pull request's review comments")
+    parser.add_argument("--left-out", default="",
+                        help="the reviewers this run's request left out, comma-separated; none for a whole review")
+    parser.add_argument("--comments", help="a file holding the pull request's review comments")
     args = parser.parse_args(argv)
     reviewed = args.reviewed.strip().lower()
     login = args.login.strip().lstrip("@")
@@ -148,17 +211,20 @@ def main(argv: list[str] | None = None) -> int:
         if not login:
             raise InputError("--login must name the posting account")
         reviews = read_pages(sys.stdin.read(), "reviews")
-        try:
-            comments_text = Path(args.comments).read_text(encoding="utf-8")
-        except (OSError, ValueError) as err:
-            raise InputError(f"--comments cannot be read: {err}") from None
-        comments = read_pages(comments_text, "review comments")
+        comments = None
+        if args.comments is not None:
+            try:
+                comments_text = Path(args.comments).read_text(encoding="utf-8")
+            except (OSError, ValueError) as err:
+                raise InputError(f"--comments cannot be read: {err}") from None
+            comments = read_pages(comments_text, "review comments")
     except InputError as err:
         print(f"find_attestation.py: {err}", file=sys.stderr)
         return 2
+    request_left_out = {name.strip().lower() for name in args.left_out.split(",") if name.strip()}
     out: dict = {"found": False}
     for review in reviews:
-        if is_own_attestation(review, reviewed, login):
+        if is_own_attestation(review, reviewed, login) and covers(review, request_left_out):
             out = {
                 "found": True,
                 "review": {
@@ -167,7 +233,8 @@ def main(argv: list[str] | None = None) -> int:
                     "login": author(review),
                     "commit_id": review.get("commit_id"),
                     "reviewed": reviewed,
-                    "unposted_replies": unposted_replies(review, comments),
+                    "left_out": left_out(review["body"]),
+                    "unposted_replies": None if comments is None else unposted_replies(review, comments),
                 },
             }
             break

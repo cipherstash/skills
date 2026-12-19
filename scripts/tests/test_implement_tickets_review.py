@@ -101,6 +101,20 @@ class RecordTest(unittest.TestCase):
         self.assertIn("stop this ticket", found)
         self.assertIn("found: false", found)
 
+    def test_a_resume_reuses_only_a_whole_review_and_counts_only_its_deviations(self):
+        # implement-tickets asks for a whole review, so a review narrowed with `only` covers part of it (#446).
+        found = flat(section("Resuming"))
+        found = found[found.index("Before repeating a review"):]
+        self.assertNotIn("--left-out", found)
+        self.assertTrue(states(found, r"\bLeft out by request\b", r"`review-pr`", r"\bcurrent head\b"))
+        self.assertTrue(states(found, r"\bonly\b[^.]*\bDeviations\b", r"`partial`"))
+
+    def test_a_resume_reads_the_comments_only_after_it_finds_a_review(self):
+        found = flat(section("Resuming"))
+        found = found[found.index("Before repeating a review"):]
+        self.assertLess(found.index("found: true"), found.index("/comments --hostname"))
+        self.assertTrue(states(found, r"\bcomments\b[^.]*\bfails\b", r"\bkeep\b", r"`partial`"))
+
     def test_a_resume_reads_the_replies_that_were_not_posted(self):
         self.assertTrue(
             states(section("Resuming"), r"`unposted_replies`", r"`partial`", r"`complete`"),

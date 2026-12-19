@@ -154,7 +154,8 @@ class NamesTheRepliesThatWereNotPosted(unittest.TestCase):
         self.assertEqual(self.unposted(generated, reply(2)), [])
 
     def test_a_reply_on_another_thread_does_not_count(self):
-        self.assertEqual(self.unposted(reply(1, thread=555), reply(2)), [f"reply 1 of 2: {IN_REPLY[0]}"])
+        target = {"id": 900, "user": {"login": "a-person"}, "body": "Please fix."}
+        self.assertEqual(self.unposted(target, reply(1, thread=555), reply(2)), [f"reply 1 of 2: {IN_REPLY[0]}"])
 
     def test_a_reply_counts_on_the_thread_of_a_target_that_is_a_later_comment_in_it(self):
         # review-post attaches a reply to the thread's first comment, whichever comment of the thread it adds to.
@@ -163,6 +164,12 @@ class NamesTheRepliesThatWereNotPosted(unittest.TestCase):
         target = {"id": 901, "in_reply_to_id": 900, "user": {"login": "a-person"}, "body": "Agreed."}
         self.assertEqual(self.unposted(target, reply(1), body=body), [])
         self.assertEqual(len(self.unposted(target, reply(1, thread=555), body=body)), 1)
+
+    def test_a_reply_counts_on_any_thread_when_its_target_was_deleted(self):
+        # With the target gone, its thread is unknown, so the reply's source line alone shows that it posted.
+        later = "https://github.com/o/r/pull/7#discussion_r901"
+        body = with_replies(listed=[f"`src/db.rs:10` **major** on [this comment]({later})"])
+        self.assertEqual(self.unposted(reply(1), body=body), [])
 
     def test_a_reply_the_review_counts_but_does_not_list_is_unknown_not_posted(self):
         # An attestation from before review-post listed its replies gives only their count.
@@ -212,6 +219,22 @@ class MatchesWhatTheRequestAskedFor(unittest.TestCase):
 
     def test_the_earliest_review_that_covers_the_request_is_found(self):
         self.assertEqual(find([review(11, body=narrowed("security")), review(12)])["review"]["id"], 12)
+
+    def test_a_quoted_left_out_heading_is_not_the_section(self):
+        # Only a heading at the start of a line is review-post's section; a bullet quoting one is not (#539).
+        quoting = "\n**Deviations (1):** not findings.\n\n- `R2` quotes `**Left out by request (1):**`.\n"
+        found = find([review(11, body=attestation() + quoting)])
+        self.assertTrue(found["found"])
+        self.assertEqual(found["review"]["left_out"], [])
+
+    def test_a_review_narrowed_before_the_left_out_section_does_not_count(self):
+        # Before review-post had that section, review-pr listed the reviewers `only` left out as Deviations (#539).
+        legacy = attestation() + "\n**Deviations (1):** not findings.\n\n- `security`: left out by `only`.\n"
+        for left_out in (None, "security"):
+            with self.subTest(left_out=left_out):
+                self.assertFalse(find([review(11, body=legacy)], left_out=left_out)["found"])
+        other = attestation() + "\n**Deviations (1):** not findings.\n\n- `R3` has no outcome.\n"
+        self.assertTrue(find([review(11, body=other)])["found"])
 
     def test_a_left_out_section_it_cannot_read_does_not_count(self):
         # Coverage is then unclear, so the run reviews again rather than reuse it.

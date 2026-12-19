@@ -9,8 +9,8 @@ Usage: gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname 
   Reads the pull request's reviews as JSON on stdin: the arrays `gh api --paginate` prints, one page after another.
   --reviewed  the pinned head, as a full 40-character sha.
   --login     the account the run posts as (`gh api user --hostname <host> --jq .login`).
-  --left-out  the reviewers this run's request left out, such as the `excluded` names of review-pr's
-              select_reviewers.py, comma-separated. Leave it out for a request for a whole review.
+  --left-out  the reviewers this run's request left out, such as the `dimension` of each `excluded` entry of
+              review-pr's select_reviewers.py, comma-separated. Leave it out for a request for a whole review.
   --comments  a file holding the pull request's review comments, as the same kind of arrays, from
               `gh api --paginate repos/<owner>/<repo>/pulls/<number>/comments --hostname <host>`. Run the script
               without it first, and read the comments only when it finds a review, after the reviews, so that no
@@ -26,6 +26,9 @@ A review is review-pr's own review of the pinned commit when all of these hold:
   - it covers this run's request: every reviewer its **Left out by request** section names is in --left-out. A
     review with no such section left out none. A section that cannot be read, because its count differs from its
     `- `<name>`` bullets or a bullet names no reviewer, leaves the coverage unclear, so the review does not count.
+    The section heading counts only at the start of a line, so a bullet that quotes it is not the section. A review
+    with no such section whose **Deviations** bullet says a reviewer was left out by `only`, as review-pr wrote before
+    the section existed, also leaves the coverage unclear.
 
 Output: JSON on stdout: {"found": false}, or {"found": true, "review": {id, html_url, login, commit_id, reviewed,
 left_out, unposted_replies}} for the earliest match. `reviewed` is the pinned commit; `commit_id` is the commit GitHub
@@ -36,8 +39,9 @@ that is not on the pull request, and is empty when every reply posted. review-po
 review, so the review cannot record one that failed. It numbers them under the review's **In reply** heading, with
 the comment each adds to, and each reply's source line ends `reply <n> of [review](<the review's URL>)`. A reply
 counts as posted when --login wrote a comment with that source line on a line of its own, carrying that number and
-this review's id, on the thread of the comment the list gives for it. A number that the **Findings** line counts and
-the list leaves out is reported as one whose finding is not known.
+this review's id, on the thread of the comment the list gives for it, or on any thread when that comment is no longer
+on the pull request. A number that the **Findings** line counts and the list leaves out is reported as one whose
+finding is not known.
 
 Exit status: 0 on success; 2 with a message on stderr for input that is not those JSON arrays or holds none of
 them, a --comments file it cannot read, a --reviewed that is not a full sha, or an empty --login. A pull request with no
@@ -66,8 +70,11 @@ COUNTED = re.compile(r"^\*\*Findings \(\d+\):\*\*.*?\b(\d+) in reply\b", re.MULT
 IN_REPLY = re.compile(r"\*\*In reply \(\d+\)")
 IN_REPLY_ITEM = re.compile(r"(\d+)\. (.+)")
 # review-post lists the reviewers a request left out under this heading, one `- `<name>`` bullet each.
-LEFT_OUT = re.compile(r"\*\*Left out by request \((\d+)\):\*\*")
+LEFT_OUT = re.compile(r"^\*\*Left out by request \((\d+)\):\*\*", re.MULTILINE)
 LEFT_OUT_ITEM = re.compile(r"- `([^`]+)`.*")
+# Before review-post had that section, review-pr listed each reviewer `only` left out as a Deviations bullet.
+DEVIATIONS = re.compile(r"^\*\*Deviations \(\d+\):\*\*", re.MULTILINE)
+LEGACY_LEFT_OUT = re.compile(r"^\s*- .*\bleft out\b.*`only`|^\s*- .*`only`.*\bleft out\b", re.IGNORECASE)
 # The review comment a listed reply adds to, from its target URL.
 TARGET = re.compile(r"#discussion_r(\d+)\)")
 # The source line counts on a line of its own anywhere in the comment, because a host can add a line after it. A
@@ -140,7 +147,7 @@ def left_out(body: str) -> list[str] | None:
     """The reviewers the review's Left out by request section names, or None when that section cannot be read."""
     headings = list(LEFT_OUT.finditer(body))
     if not headings:
-        return []
+        return None if legacy_narrowed(body) else []
     if len(headings) > 1:
         return None
     names: list[str] = []
@@ -157,6 +164,19 @@ def left_out(body: str) -> list[str] | None:
     return names if len(names) == int(headings[0].group(1)) else None
 
 
+def legacy_narrowed(body: str) -> bool:
+    """Whether a Deviations bullet names a reviewer that `only` left out, as review-pr wrote before the section."""
+    deviations = DEVIATIONS.search(body)
+    if not deviations:
+        return False
+    for line in body[deviations.end():].splitlines()[1:]:
+        if line.strip() and not line.strip().startswith("- "):
+            break
+        if LEGACY_LEFT_OUT.match(line):
+            return True
+    return False
+
+
 def covers(review: dict, request_left_out: set[str]) -> bool:
     """Whether the review left out no reviewer that this run's request kept."""
     names = left_out(review["body"])
@@ -165,7 +185,7 @@ def covers(review: dict, request_left_out: set[str]) -> bool:
 
 def thread(comment_id: int, by_id: dict[int, dict]) -> int:
     """The id of the first comment of the thread holding comment_id: a reply's in_reply_to_id, else its own id."""
-    first = by_id.get(comment_id, {}).get("in_reply_to_id")
+    first = by_id[comment_id].get("in_reply_to_id")
     return first if isinstance(first, int) else comment_id
 
 
@@ -189,7 +209,8 @@ def unposted_replies(review: dict, comments: list[dict]) -> list[str]:
             if footer.group(2) != str(review.get("id")):
                 continue
             target = targets.get(number)
-            if target is None or comment.get("in_reply_to_id") == thread(target, by_id):
+            # A target no longer on the pull request leaves its thread unknown, so the reply counts on any thread.
+            if target is None or target not in by_id or comment.get("in_reply_to_id") == thread(target, by_id):
                 posted.add(number)
     unlisted = "not found on the pull request, and the review does not list which finding it carries"
     return [f"reply {n} of {total}: {listed.get(n, unlisted)}" for n in range(1, total + 1) if n not in posted]

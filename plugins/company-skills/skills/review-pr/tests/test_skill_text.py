@@ -369,9 +369,17 @@ class StatusTest(unittest.TestCase):
     def test_a_found_review_is_judged_against_what_this_request_left_out(self):
         # A review narrowed with `only` was whole for its request, so only its Deviations are gaps (#446).
         found = step(9).split("2. Check the head", 1)[0]
-        self.assertIn("--left-out <excluded dimensions>`, with the `dimension` of each `excluded` entry", found)
+        self.assertIn("--reviewers <kept dimensions>`, with the `dimension` of each `reviewers` entry", found)
         self.assertTrue(states(found, r"\bLeft out by request\b", r"\bnot (a gap|gaps)\b|\bonly\b[^.]*\bDeviations\b"),
                         "a reused review narrowed by the same request is `partial` for the reviewers it asked to leave out")
+
+    def test_a_narrowed_request_passes_the_reviewers_it_kept(self):
+        # The scope agent may add a different reviewer on each try, so what `only` left out changes between tries;
+        # the reviewers it kept do not, and that list is never empty at this step.
+        found = step(9).split("2. Check the head", 1)[0]
+        self.assertNotIn("--left-out <excluded dimensions>", found,
+                         "a retry whose scope agent adds fewer reviewers misses its own review and posts twice")
+        self.assertRegex(found, r"`--reviewers <[^>]+>`[^.]*`dimension` of each `reviewers` entry from step 4")
 
     def test_the_comments_are_read_only_after_a_review_is_found(self):
         # A failed read of comments nobody needs must not stop a finished review from posting (#446).

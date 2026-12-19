@@ -86,8 +86,9 @@ def run(stdin: str, *args: str, comments: str = "[]") -> subprocess.CompletedPro
                               capture_output=True, text=True)
 
 
-def find(reviews, reviewed: str = PINNED, login: str = "cipherstash-agent", comments=(), left_out: str | None = None) -> dict:
-    extra = () if left_out is None else ("--left-out", left_out)
+def find(reviews, reviewed: str = PINNED, login: str = "cipherstash-agent", comments=(), left_out: str | None = None,
+         reviewers: str | None = None) -> dict:
+    extra = (() if left_out is None else ("--left-out", left_out)) + (() if reviewers is None else ("--reviewers", reviewers))
     out = run(json.dumps(reviews), "--reviewed", reviewed, "--login", login, *extra, comments=json.dumps(list(comments)))
     if out.returncode != 0:
         raise AssertionError(out.stderr)
@@ -233,6 +234,32 @@ class MatchesWhatTheRequestAskedFor(unittest.TestCase):
                            ("a bullet without a name", narrowed(count=1, bullets="- the security reviewer\n"))):
             with self.subTest(name=name):
                 self.assertFalse(find([review(11, body=body)], left_out="security")["found"])
+
+
+class MatchesTheReviewersTheRequestKept(unittest.TestCase):
+    """A narrowed request counts a review that left out none of the reviewers it kept, whatever else that one left out."""
+
+    def test_a_review_counts_when_it_left_out_none_of_the_kept_reviewers(self):
+        for name, body, counts in (
+            ("a whole review", attestation(), True),
+            ("the same reviewers left out", narrowed("correctness", "spec"), True),
+            ("a reviewer the scope agent added on that try also left out",
+             narrowed("correctness", "spec", "security"), True),
+            ("a kept reviewer left out", narrowed("go"), False),
+            ("a kept reviewer among others left out", narrowed("correctness", "go"), False),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(find([review(11, body=body)], reviewers="go")["found"], counts)
+
+    def test_the_kept_reviewers_are_read_whatever_their_case_or_spacing(self):
+        self.assertTrue(find([review(11, body=narrowed("security"))], reviewers=" Go , Correctness ")["found"])
+
+    def test_kept_reviewers_that_name_none_or_come_with_left_out_are_refused(self):
+        for args in (("--reviewers", " , "), ("--reviewers", "go", "--left-out", "security")):
+            with self.subTest(args=args):
+                out = run("[]", "--reviewed", PINNED, "--login", "cipherstash-agent", *args)
+                self.assertEqual(out.returncode, 2)
+                self.assertEqual(out.stdout, "")
 
 
 class ReadsEveryPage(unittest.TestCase):

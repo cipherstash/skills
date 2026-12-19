@@ -4,13 +4,15 @@ name each of that review's replies that never reached the pull request.
 
 Usage: gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> > <reviews file>
        python3 find_attestation.py --reviewed <pinned head sha> --login <posting login> \\
-         [--left-out <reviewer,...>] [--comments <comments file>] < <reviews file>
+         [--reviewers <reviewer,...> | --left-out <reviewer,...>] [--comments <comments file>] < <reviews file>
 
   Reads the pull request's reviews as JSON on stdin: the arrays `gh api --paginate` prints, one page after another.
   --reviewed  the pinned head, as a full 40-character sha.
   --login     the account the run posts as (`gh api user --hostname <host> --jq .login`).
-  --left-out  the reviewers this run's request left out, such as the `dimension` of each `excluded` entry of
-              review-pr's select_reviewers.py, comma-separated. Leave it out for a request for a whole review.
+  --reviewers the reviewers this run's request kept, such as the `dimension` of each `reviewers` entry of
+              review-pr's select_reviewers.py, comma-separated, for a request narrowed with `only`. Leave it and
+              --left-out out for a request for a whole review.
+  --left-out  the reviewers this run's request left out, comma-separated. It cannot be given with --reviewers.
   --comments  a file holding the pull request's review comments, as the same kind of arrays, from
               `gh api --paginate repos/<owner>/<repo>/pulls/<number>/comments --hostname <host>`. Run the script
               without it first, and read the comments only when it finds a review, after the reviews, so that no
@@ -23,8 +25,9 @@ A review is review-pr's own review of the pinned commit when all of these hold:
     attestation, posted when the head moved, names the pinned commit the same way;
   - its `Skills:` line names `review-pr`, which review-pr's handoff to review-post always lists. The name counts
     bare or as `company-skills:review-pr`, in backticks or not. Another plugin's `review-pr` does not count;
-  - it covers this run's request: every reviewer its **Left out by request** section names is in --left-out. A
-    review with no such section left out none. A section that cannot be read, because its count differs from its
+  - it covers this run's request: its **Left out by request** section names none of --reviewers, or, without
+    --reviewers, names only reviewers in --left-out. A review with no such section left out none, so it covers
+    every request. A section that cannot be read, because its count differs from its
     `- `<name>`` bullets or a bullet names no reviewer, leaves the coverage unclear, so the review does not count.
     The section heading counts only at the start of a line, so a bullet that quotes it is not the section.
 
@@ -42,7 +45,8 @@ on the pull request. A number that the **Findings** line counts and the list lea
 finding is not known.
 
 Exit status: 0 on success; 2 with a message on stderr for input that is not those JSON arrays or holds none of
-them, a --comments file it cannot read, a --reviewed that is not a full sha, or an empty --login. A pull request with no
+them, a --comments file it cannot read, a --reviewed that is not a full sha, an empty --login, a --reviewers that names
+no reviewer, or --reviewers given with --left-out. A pull request with no
 reviews is the array `[]`. Never prints "not found" for input it could not read.
 Standard library only: no network, no Git.
 """
@@ -159,10 +163,15 @@ def left_out(body: str) -> list[str] | None:
     return names if len(names) == int(headings[0].group(1)) else None
 
 
-def covers(review: dict, request_left_out: set[str]) -> bool:
-    """Whether the review left out no reviewer that this run's request kept."""
+def covers(review: dict, request_left_out: set[str], kept: set[str] | None = None) -> bool:
+    """Whether the review left out no reviewer that this run's request kept.
+
+    kept names those reviewers; without it, every reviewer outside request_left_out is kept.
+    """
     names = left_out(review["body"])
-    return names is not None and set(names) <= request_left_out
+    if names is None:
+        return False
+    return not set(names) & kept if kept is not None else set(names) <= request_left_out
 
 
 def thread(comment_id: int, by_id: dict[int, dict]) -> int:
@@ -202,8 +211,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=" ".join(__doc__.split("\n\n", 1)[0].split()))
     parser.add_argument("--reviewed", required=True, help="the pinned head, a full sha")
     parser.add_argument("--login", required=True, help="the account the run posts as")
-    parser.add_argument("--left-out", default="",
-                        help="the reviewers this run's request left out, comma-separated; none for a whole review")
+    narrowed = parser.add_mutually_exclusive_group()
+    narrowed.add_argument("--reviewers",
+                          help="the reviewers this run's request kept, comma-separated; none for a whole review")
+    narrowed.add_argument("--left-out", default="",
+                          help="the reviewers this run's request left out, comma-separated; none for a whole review")
     parser.add_argument("--comments", help="a file holding the pull request's review comments")
     args = parser.parse_args(argv)
     reviewed = args.reviewed.strip().lower()
@@ -213,6 +225,9 @@ def main(argv: list[str] | None = None) -> int:
             raise InputError(f"--reviewed must be a full 40-character sha, not {args.reviewed!r}")
         if not login:
             raise InputError("--login must name the posting account")
+        kept = None if args.reviewers is None else {n.strip().lower() for n in args.reviewers.split(",") if n.strip()}
+        if kept is not None and not kept:
+            raise InputError("--reviewers must name at least one reviewer")
         reviews = read_pages(sys.stdin.read(), "reviews")
         comments = None
         if args.comments is not None:
@@ -227,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     request_left_out = {name.strip().lower() for name in args.left_out.split(",") if name.strip()}
     out: dict = {"found": False}
     for review in reviews:
-        if is_own_attestation(review, reviewed, login) and covers(review, request_left_out):
+        if is_own_attestation(review, reviewed, login) and covers(review, request_left_out, kept):
             out = {
                 "found": True,
                 "review": {

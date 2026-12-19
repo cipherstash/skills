@@ -62,8 +62,8 @@ def status(context, state, id=1):
     return {"id": id, "context": context, "state": state}
 
 
-def suite(id, status="completed", runs=1):
-    return {"id": id, "status": status, "latest_check_runs_count": runs, "app": {"slug": "github-actions"}}
+def suite(id, status="completed", runs=1, app="github-actions"):
+    return {"id": id, "status": status, "latest_check_runs_count": runs, "app": {"slug": app}}
 
 
 def deadline(seconds):
@@ -252,11 +252,30 @@ class WaitCI(unittest.TestCase):
         self.assertGreaterEqual(took, 1.0)
         self.assertEqual([c["name"] for c in result["checks"]], ["build", "test"])
 
-    def test_a_check_suite_with_no_runs_is_not_waited_for(self):
-        self.scenario([{"after": 0, "runs": [run("lint")], "suites": [suite(1), suite(2, status="queued", runs=0)]}])
+    def test_an_empty_suite_from_another_app_is_not_waited_for(self):
+        # Apps such as claude or linear-code leave a queued suite with no runs on every commit, and never finish it.
+        self.scenario([{"after": 0, "runs": [run("lint")],
+                        "suites": [suite(1), suite(2, status="queued", runs=0, app="claude")]}])
         result, _ = self.wait()
         self.assertEqual(result["result"], "passed")
         self.assertEqual(result["polls"], 1)
+
+    def test_a_queued_actions_workflow_with_no_runs_yet_holds_the_wait(self):
+        # A workflow waiting on a concurrency group or an approval has a GitHub Actions suite but no runs yet.
+        self.scenario([
+            {"after": 0, "runs": [run("lint")], "suites": [suite(1), suite(2, status="queued", runs=0)]},
+            {"after": 1.0, "runs": [run("lint"), run("test", id=2, suite=2)], "suites": [suite(1), suite(2)]},
+        ])
+        result, took = self.wait(seconds=10, interval="0.3")
+        self.assertEqual(result["result"], "passed")
+        self.assertGreaterEqual(took, 1.0)
+        self.assertEqual([c["name"] for c in result["checks"]], ["lint", "test"])
+
+    def test_a_queued_actions_workflow_that_never_starts_is_pending_at_the_deadline(self):
+        self.scenario([{"after": 0, "runs": [run("lint")], "suites": [suite(1), suite(2, status="queued", runs=0)]}])
+        result, _ = self.wait(seconds=1.5)
+        self.assertEqual(result["result"], "deadline")
+        self.assertEqual(result["pending"], ["github-actions #2"])
 
     def test_an_ignored_failure_does_not_end_the_wait(self):
         self.scenario([{"after": 0, "runs": [run("preview", conclusion="failure"), run("test", status="queued", id=2)]},

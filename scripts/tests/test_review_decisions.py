@@ -43,6 +43,24 @@ class ReviewDecisions(unittest.TestCase):
             with self.subTest(name=f"{name} never refutes on an answer"):
                 self.assertNotIn("citing the answer", paragraph)
 
+    def test_a_question_without_a_thread_can_be_settled(self):
+        # A question posted as a review body's summary bullet has no thread to
+        # answer on or resolve, so it needs an exit of its own.
+        def rule(path, marker):
+            text = (SKILLS / path).read_text()
+            return next(p for p in text.split("\n\n") if marker in p)
+
+        adr = Path(__file__).resolve().parents[2] / "docs/adr/0033-post-review-questions.md"
+        for name, paragraph in (
+            ("collate", rule("review-audit/references/collate.md", "needs-decision —")),
+            ("brief", rule("review-audit/references/verify-brief.md", "posted `needs-decision`")),
+            ("behaviour case", rule("review-audit/tests/prompts.md", "needs-decision —")),
+            ("ADR 0033", rule(str(adr), "resolves the question's thread")),
+        ):
+            with self.subTest(name=name):
+                self.assertIn("no thread", paragraph)
+                self.assertIn("conversation comment", paragraph)
+
     def test_gap_fix_can_pass_without_a_production_change(self):
         brief = (SKILLS / "review-fix/references/delegate-brief.md").read_text()
         self.assertIn("may pass at once", brief)

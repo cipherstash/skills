@@ -105,7 +105,7 @@ If a reviewer (including a gap reviewer) or verifier fails or omits required fie
 
 A reviewer **completed** when it ran its review and returned its required fields, with findings or with none, whatever its verifier did. When no reviewer completed, because every picked one failed or is unavailable, stop here: run no cross-check and post nothing, not even a no-findings attestation. Report each reviewer's outcome and that no review was completed.
 
-Completion: Wait until every queued or running gap reviewer and its verifier have finished, including any retries. Every review dimension has a recorded **outcome**: findings verified, no findings, failed, unavailable, or left out by `only`; every one of its checklist areas has a recorded **coverage** of `full`, `part`, or `none`, where an area no reviewer reported on is `none`, and an unavailable reviewer has one entry in place of its areas; and at least one reviewer completed, or the run stopped.
+Completion: every gap reviewer and its verifier have finished, retries included, and none is queued or running; every review dimension has a recorded **outcome**: findings verified, no findings, failed, unavailable, or left out by `only`; every one of its checklist areas has a recorded **coverage** of `full`, `part`, or `none`, where an area no reviewer reported on is `none`, and an unavailable reviewer has one entry in place of its areas; and at least one reviewer completed, or the run stopped.
 
 ### 6. Keep the ledger
 

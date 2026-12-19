@@ -174,6 +174,12 @@ class SharedBudgetTest(unittest.TestCase):
             with self.subTest(step=number):
                 self.assertTrue(states(step(number), r"queued", r"running", r"gap reviewer", r"verifier", r"finished"))
 
+    def test_step_5_completion_states_a_condition_not_an_order(self):
+        # Step 7 gives the order to wait; step 5's Completion line states what is true once the wait is over.
+        completion = re.search(r"Completion:[^\n]*", step(5)).group(0)
+        self.assertNotRegex(completion, r"^Completion:\s*Wait\b")
+        self.assertTrue(states(completion, r"gap reviewer", r"verifier", r"finished", r"none is queued or running"))
+
     def test_failed_gap_preserves_the_first_review(self):
         self.assertTrue(states(step(5), r"gap reviewer", r"retry", r"once"))
         self.assertTrue(states(step(5), r"gap reviewer", r"deviation", r"partial", r"outcome", r"coverage", r"unchanged"))

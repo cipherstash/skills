@@ -157,9 +157,13 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
 
     def test_in_session_publishes_through_authoring_pull_requests_without_rewriting(self):
         # Ticket #385: one integration step pushes new signed commits with authoring-pull-requests, never a rewrite.
+        # Ticket #534: the session runs the publish command itself, and starts that agent only when the branch moved.
         text = self.in_session()
-        self.assertIn("Publish through the integration agent", text)
+        self.assertIn("Publish with `scripts/publish_round.py`, run by this session", text)
+        self.assertIn("Start the integration agent only when it returns `branch-moved` or `push-refused`", text)
         reference = " ".join((SKILL_DIR / "references" / "fix-round.md").read_text().split())
+        self.assertIn('publish_round.py" publish', reference)
+        self.assertIn("never force-pushes, rebases or rewrites a commit", reference)
         self.assertIn("Adding commits to an existing pull request", reference)
         self.assertIn("fast-forward push", reference)
         self.assertIn("git ls-remote", reference)

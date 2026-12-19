@@ -340,5 +340,59 @@ class StatusTest(unittest.TestCase):
         )
 
 
+class BuiltInCommandTest(unittest.TestCase):
+    """Issue #545: Claude Code's built-in `/security-review` and `/code-review` read the session's working directory,
+    not the worktree the brief names, and `/security-review` diffs against `origin/HEAD`."""
+
+    def test_reviewers_md_says_why_the_built_in_commands_need_an_isolated_agent(self):
+        self.assertTrue(
+            states(reference("reviewers.md"), r"\bbuilt-in\b", r"\bsession'?s? (own )?working directory\b",
+                   r"\bnot\b[^.]*\bworktree\b"),
+            "reviewers.md does not say the built-in commands read the session's working directory",
+        )
+
+    def test_the_command_agents_start_in_the_hosts_worktree_isolation_at_the_pinned_head(self):
+        for reviewer in ("correctness, Claude Code", "security, Claude Code"):
+            with self.subTest(reviewer=reviewer):
+                text = assignment(reviewer)
+                self.assertRegex(text, r"worktree isolation")
+                self.assertRegex(text, r"git rev-parse HEAD")
+                self.assertNotRegex(text, r"from your worktree at `<head>`")
+
+    def test_security_checks_origin_head_and_names_the_fix_for_a_person(self):
+        text = assignment("security, Claude Code")
+        self.assertIn("git rev-parse --verify origin/HEAD", text)
+        self.assertIn("git remote set-head origin --auto", text)
+        self.assertTrue(states(text, r"\bperson\b", r"\b(shared|every worktree|all worktrees)\b"),
+                        "the security assignment does not leave the ref change to a person")
+        self.assertTrue(states(text, r"\bbefore\b[^.]*`/security-review`|`/security-review`[^.]*\bbefore\b",
+                               r"\bfailed assignment\b"),
+                        "the security assignment runs the command before its checks")
+
+    def test_a_session_outside_a_clone_leaves_the_command_reviewers_unavailable(self):
+        text = step(4) + " " + reference("reviewers.md")
+        self.assertTrue(
+            states(text, r"\b(not (a|in a) (git repository|clone)|outside (a|the) clone|no clone)\b",
+                   r"\bunavailable\b"),
+            "a session whose directory is not a clone of the PR's repository still starts the command reviewers",
+        )
+
+    def test_a_failure_a_retry_cannot_fix_is_not_retried_and_the_report_says_so(self):
+        self.assertTrue(
+            states(step(5), r"`origin/HEAD`", r"\bnot (a git repository|started again|retried)\b"),
+            "step 5 retries a reviewer that failed on a missing origin/HEAD",
+        )
+        self.assertTrue(
+            states(step(5), r"\bnot started again\b|\bno retry\b", r"\b(report|limits?)\b"),
+            "step 5 does not say the skipped retry is reported",
+        )
+
+    def test_the_run_removes_what_the_hosts_isolation_leaves(self):
+        self.assertTrue(
+            states(step(5), r"\bisolat\w*\b", r"\bremove\w*\b", r"\bbranch\b"),
+            "step 5 leaves the isolated worktree and its branch in the person's clone",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

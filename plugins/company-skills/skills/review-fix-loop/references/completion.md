@@ -33,6 +33,26 @@ A head with no check runs and no commit statuses is one of two cases.
 - **No CI applies.** No workflow at the base commit runs on this pull request's events, once its branch and path filters are read, and the repository has no other CI that posts statuses. CI is `not applicable, full suite unverified`, and the stop is `no CI`, never `nothing open`.
 - **CI is missing.** A workflow at the base commit should have run for the event that made this head, and after the round's wait there is still no check run, or the run cannot explain why there is none, for example Actions is disabled or delayed. The stop is `CI missing`, never `nothing open`, and the report names the workflows that should have run.
 
+## Waiting for CI
+
+After a push, do the other post-push work first: start the post-push audit, and check the description and the dependent pull requests. When no CI applies, as [When there is no CI](#when-there-is-no-ci) says, there is nothing to wait for: skip the wait, and CI is `not applicable, full suite unverified`. Otherwise wait for CI on the pushed commit with one foreground command, given the time left before the shared deadline:
+
+```sh
+python3 "<skill dir>/scripts/wait_ci.py" <pull request URL> --head <pushed sha> --deadline <push time + 15 minutes, such as 2026-12-19T10:15:00Z> --check <name> ...
+```
+
+Pass one `--check` for each check that covers the change, as [Reading CI on the head](#reading-ci-on-the-head) identifies them. When you cannot name them, leave `--check` out, and every check on the commit counts. The wait then also goes on while a GitHub Actions check suite has not finished, such as a workflow whose later jobs have not started or one queued with no runs yet, and while another app's unfinished suite has check runs. A check that only a later workflow or an outside service creates is waited for only when `--check` names it, so without `--check`, `passed` can come before such a check exists. The script reads the checks every 10 seconds and returns as soon as every check has passed, one has failed, or the head has moved. It never waits past the deadline and starts no background process. Stopping the run stops it. Give the host's command a timeout longer than the time left. When the host cannot run a command that long, pass `--limit <seconds>` within the host's limit, and on the `limit` result call it once more with the time left.
+
+Act on its one JSON result:
+
+- `passed`: CI passed on the pushed commit. Without `--check`, it covers the checks GitHub knew of at the last read: when the repository has a workflow another workflow starts, or an outside status service, and `--check` did not name its check, report CI as `CI incomplete` and name that check as unverified.
+- `failed`: diagnose each check in `failed` as [A failing check](#a-failing-check) says. When other checks are still to wait for, call the command again with the time left, adding `--ignore <name>` for each failure diagnosed as unrelated or not trusted, and `--rerun <check run id>` for each check rerun, so that its old result counts as pending until the new attempt appears. When the deadline has passed, read once with `--once` in place of `--deadline`.
+- `deadline`: the checks in `pending` were still running at the deadline, so CI is `still running`. A check in `missing` never started: read [When there is no CI](#when-there-is-no-ci) for `CI missing`. When `checks`, `pending` and `missing` are all empty, no check appeared by the deadline: read [When there is no CI](#when-there-is-no-ci) to decide between no CI and `CI missing`.
+- `head moved`: someone pushed meanwhile. Check the fixes against `currentHead`, as [verification.md](verification.md#when-someone-else-pushed-meanwhile) says.
+- `interrupted`: the run was stopped. `error`: log the deviation, and read the checks once with `gh api` as [Reading CI on the head](#reading-ci-on-the-head) says.
+
+A host that cannot stop a foreground command when the run stops runs the same command with `--once` in place of `--deadline`, once, at reconciliation. Its `pending` result names what is still running or missing, and the run reports it as pending. A `pending` result with `checks`, `pending` and `missing` all empty saw no check: read [When there is no CI](#when-there-is-no-ci).
+
 ## Waiting for the automated review
 
 The run never requests a review. It waits only for a review the repository runs on its own, and only when one is due on the head.
@@ -57,7 +77,7 @@ A session gives a review due on its starting head up to 30 minutes from the trig
 - in step 6, for the review due on each commit the run pushed;
 - before the run ends, within the same post-push deadline if the run pushed, for every due review that has not landed: the one due on the last head, or, when none is due there, the one due on the head the run started on, whose findings still apply to the code.
 
-With a cancellable wait, read status immediately. At the deadline, report pending checks and finish partial. If CI or a due review is pending, use a host-owned wait that ends when the run is cancelled and wake by the deadline. Read status again after waking. If the host cannot guarantee cancellation, take one foreground snapshot at reconciliation for a pushed head, or immediately for the starting head, and return the outstanding work as pending. Start no Monitor, shell loop, background command or detached timer. When the attestation or other new trusted feedback lands, audit it from step 1 on the same head before deciding the stop. When the applicable deadline passes with no attestation, the review is `timed out`: the report says how long the run waited, on which head, and names the reviewed head when known.
+With a cancellable wait, read status immediately. At the deadline, report pending checks and finish partial. If CI or a due review is pending, use a host-owned wait that ends when the run is cancelled and wake by the deadline. For CI that wait is the one command [Waiting for CI](#waiting-for-ci) gives. Read status again after waking. If the host cannot guarantee cancellation, take one foreground snapshot at reconciliation for a pushed head, or immediately for the starting head, and return the outstanding work as pending. Start no Monitor, shell loop, background command or detached timer. When the attestation or other new trusted feedback lands, audit it from step 1 on the same head before deciding the stop. When the applicable deadline passes with no attestation, the review is `timed out`: the report says how long the run waited, on which head, and names the reviewed head when known.
 
 The run never adds a reviewer, posts a comment to start a review, or reruns the review workflow, even after a timeout. A review workflow's own failing check is never rerun as a transient failure.
 

@@ -72,6 +72,8 @@ The shared GitHub scripts live in the `using-github` skill, and each kind of acc
 | `python3 *using-github/scripts/guard_push.py* push-branch *` | Force-pushes one branch |
 | `python3 *using-github/scripts/guard_push.py* push-stack *` | Atomically pushes stack branches over their recorded tips |
 
+One skill script also pushes: `review-fix-loop`'s `python3 *review-fix-loop/scripts/publish_round.py* publish *` commits a fix round and fast-forward pushes it to the pull request's head branch. Its `tree` subcommand only reads.
+
 In Claude Code, write one as `Bash(<pattern>)`, under `ask` or `deny`. A skill reaches the scripts through its own directory, as `<skill dir>/../using-github/scripts/`, and can put quotes round the path. A rule with using-github's own path misses that command. These patterns match it, with or without the quotes, wherever the plugin is installed. The first `*` also matches any other text, so never use these patterns under `allow`. There, write the path exactly as the skill runs it, quotes included, such as `Bash(python3 /absolute/path/to/skills/review-audit/../using-github/scripts/read.py *)`, with one rule for each skill.
 
 A Codex rule takes no `*`. It compares each word of the command exactly, after the shell removes the quotes, so give it the path as the skill runs it. For a shared script rule, replace `/absolute/path/to/skills` with the literal directory that holds the installed skills, and keep the `..`. Update the path when the installed location changes.

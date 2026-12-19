@@ -145,6 +145,71 @@ class VerifyStepTest(unittest.TestCase):
         self.assertRegex(self.verify, r"A delegate works its own assignment and starts no agents")
 
 
+class PreparedInputsTest(unittest.TestCase):
+    """A caller such as review-fix-loop can hand over the feedback snapshot, the checkout and the merge base (#533)."""
+
+    def setUp(self):
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        self.inputs = section(skill, "Inputs")
+        fetch = re.search(r"^1\. \*\*Fetch\.\*\*.*?(?=^3\. )", skill, re.MULTILINE | re.DOTALL)
+        if fetch is None:
+            self.fail("SKILL.md has no steps 1 and 2 before step 3")
+        self.fetch = flat(fetch.group(0))
+        self.reference = flat((ROOT / "references" / "prepared-inputs.md").read_text(encoding="utf-8"))
+
+    def test_inputs_name_the_prepared_inputs_and_keep_the_default(self):
+        self.assertIn("prepared inputs", self.inputs)
+        self.assertIn("Without them, steps 1 and 2 fetch and check out as they describe.", self.inputs)
+
+    def test_prepared_inputs_replace_the_fetch_and_the_checkout(self):
+        self.assertIn(
+            "With prepared inputs, check them as [references/prepared-inputs.md](references/prepared-inputs.md) "
+            "says instead of steps 1 and 2: make no feedback fetch and no checkout of your own.",
+            self.fetch,
+        )
+
+    def test_the_check_runs_the_script_against_the_current_head(self):
+        self.assertIn('python3 "<skill dir>/scripts/prepared_inputs.py" check', self.reference)
+        self.assertIn("--pr-head", self.reference)
+        self.assertIn("gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> --jq .head.sha", self.reference)
+
+    def test_a_mismatch_stops_naming_both_commits(self):
+        self.assertIn("stop and report both commits", self.reference)
+
+    def test_the_caller_keeps_its_checkout(self):
+        self.assertIn("never remove", self.reference)
+
+    def test_the_base_commit_is_a_prepared_input_and_the_repeat_audit_base(self):
+        self.assertIn("the merge base and the base commit", self.inputs)
+        self.assertIn("--base-commit <base commit>", self.reference)
+        self.assertIn("the base commit as the repeat-audit record's `base`", self.reference)
+
+
+class InlineVerifyTest(unittest.TestCase):
+    """A small ledger is verified by the audit lead itself, under the same brief a delegate gets (#533)."""
+
+    def setUp(self):
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        verify = re.search(r"^4\. \*\*Verify\.\*\*.*?(?=^5\. )", skill, re.MULTILINE | re.DOTALL)
+        if verify is None:
+            self.fail("SKILL.md has no step 4 before step 5")
+        self.verify = flat(verify.group(0))
+
+    def test_a_ledger_at_or_below_the_inline_size_starts_no_delegate(self):
+        self.assertIn(
+            "When three or fewer entries require investigation, start no delegate, whatever the agent limit: "
+            "verify them yourself, following [references/verify-brief.md](references/verify-brief.md) exactly as "
+            "a delegate would, with the same head file:line evidence.",
+            self.verify,
+        )
+
+    def test_the_inline_size_comes_before_any_grouping_or_start(self):
+        inline = self.verify.find("When three or fewer entries require investigation")
+        self.assertGreaterEqual(inline, 0)
+        self.assertLess(inline, self.verify.find("Group only the entries requiring investigation"))
+        self.assertLess(inline, self.verify.find("Start one delegate per group"))
+
+
 class CollateReferenceTest(unittest.TestCase):
     """Step 4 links collate.md's Repeat audits, so collate.md must not send readers back to a grouping step."""
 

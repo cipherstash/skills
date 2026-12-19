@@ -52,9 +52,10 @@ The session coordinates the steps and gives the fix assignment to a separate age
 ```mermaid
 flowchart TD
   S["Requested PRs"] --> D["Run independent PRs in parallel and each stack bottom up"]
-  D --> A
+  D --> PI
   subgraph Round["Each round, run by the session"]
-    A["review-audit on the current head, with author permissions<br/>(starts its own verify delegates)"] --> RS["review-resolve, on every audit, the first included"]
+    PI["Session fetches feedback, checks out the head<br/>and reads the merge base and base tip"] --> A
+    A["review-audit on the current head, with author permissions<br/>and the prepared inputs (verifies three or fewer entries itself,<br/>otherwise starts its own verify delegates)"] --> RS["review-resolve, on every audit, the first included"]
     RS --> RP["review-resolve replies once on trusted<br/>refuted threads, which stay open"]
     RP --> H["Session reads each trusted comment from GitHub<br/>and writes the assignment"]
     H --> FX["Separate fix agent: review-fix once, with the round's assignment,<br/>in a worktree detached at the audited head<br/>(starts its own verify and fix delegates)"]
@@ -66,7 +67,7 @@ flowchart TD
     WT --> RC
     RC --> RS
   end
-  PU -->|no push, checked refutation still pending| A
+  PU -->|no push, checked refutation still pending| PI
   Round -->|stop| RR["Run report and per-PR summary comments"]
 ```
 
@@ -76,11 +77,13 @@ The session starts one delegate per group with the Agent tool, at most three in 
 
 ### review-audit
 
-`review-audit` verifies in a temporary worktree at the head. Its delegates share that worktree and only read.
+`review-audit` verifies in a temporary worktree at the head. Its delegates share that worktree and only read. A caller such as `review-fix-loop` can hand it the feedback, the worktree, the merge base and the base tip, and then steps 1 and 2 only check them. With three or fewer entries to verify, the session verifies them itself and starts no delegate.
 
 ```mermaid
 flowchart LR
-  S["Session: fetch, tree at head, collate<br/>(steps 1 to 3)"] --> D1["Delegate, group 1<br/>(verify brief)"]
+  S["Session: fetch or check prepared inputs,<br/>tree at head, collate (steps 1 to 3)"] --> D1["Delegate, group 1<br/>(verify brief)"]
+  S -->|three or fewer entries| L["Session verifies them itself<br/>(verify brief)"]
+  L --> C
   S --> D2["Delegate, group 2"]
   S --> D3["Delegate, group 3"]
   D1 & D2 & D3 --> C["Session re-reads the evidence for each<br/>addressed and refuted verdict, then reports"]

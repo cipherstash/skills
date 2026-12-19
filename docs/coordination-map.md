@@ -54,7 +54,7 @@ flowchart TD
   S["Requested PRs"] --> D["Run independent PRs in parallel and each stack bottom up"]
   D --> PI
   subgraph Round["Each round, run by the session"]
-    PI["Session fetches feedback, checks out the head<br/>and reads the merge base"] --> A
+    PI["Session fetches feedback, checks out the head<br/>and reads the merge base and base tip"] --> A
     A["review-audit on the current head, with author permissions<br/>and the prepared inputs (verifies three or fewer entries itself,<br/>otherwise starts its own verify delegates)"] --> RS["review-resolve, on every audit, the first included"]
     RS --> RP["review-resolve replies once on trusted<br/>refuted threads, which stay open"]
     RP --> H["Session reads each trusted comment from GitHub<br/>and writes the assignment"]
@@ -77,7 +77,7 @@ The session starts one delegate per group with the Agent tool, at most three in 
 
 ### review-audit
 
-`review-audit` verifies in a temporary worktree at the head. Its delegates share that worktree and only read. A caller such as `review-fix-loop` can hand it the feedback, the worktree and the merge base, and then steps 1 and 2 only check them. With three or fewer entries to verify, the session verifies them itself and starts no delegate.
+`review-audit` verifies in a temporary worktree at the head. Its delegates share that worktree and only read. A caller such as `review-fix-loop` can hand it the feedback, the worktree, the merge base and the base tip, and then steps 1 and 2 only check them. With three or fewer entries to verify, the session verifies them itself and starts no delegate.
 
 ```mermaid
 flowchart LR

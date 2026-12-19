@@ -58,12 +58,14 @@ class PreparedInputsTest(unittest.TestCase):
         data.update(changes)
         self.snapshot.write_text(json.dumps(data))
 
-    def run_check(self, *extra: str, pr_head: str | None = None, merge_base: str | None = None, tree: Path | None = None):
+    def run_check(self, *extra: str, pr_head: str | None = None, merge_base: str | None = None,
+                  tree: Path | None = None, pr: str = PR_URL, base_commit: str | None = None):
         args = [
-            sys.executable, str(SCRIPT), "check", PR_URL,
+            sys.executable, str(SCRIPT), "check", pr,
             "--snapshot", str(self.snapshot),
             "--tree", str(tree or self.tree),
             "--merge-base", merge_base or self.base,
+            "--base-commit", base_commit or self.base,
             "--pr-head", pr_head or self.head,
             *extra,
         ]
@@ -81,8 +83,30 @@ class PreparedInputsTest(unittest.TestCase):
         self.assertEqual(
             json.loads(result.stdout),
             {"pr": PR_URL, "head": self.head, "fetchedAt": "2026-12-10T04:05:06Z",
-             "tree": str(self.tree), "mergeBase": self.base},
+             "tree": str(self.tree), "mergeBase": self.base, "baseCommit": self.base},
         )
+
+    def test_any_url_form_read_py_accepts_names_the_same_pull_request(self):
+        for form in (f"{PR_URL}/files", f"{PR_URL}#discussion_r1", f"{PR_URL}?w=1", f"{PR_URL}/",
+                     "http://github.com/org/repo/pull/42", "https://GitHub.com/Org/Repo/pull/42", "42"):
+            with self.subTest(form=form):
+                result = self.run_check(pr=form)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["pr"], PR_URL)
+
+    def test_a_url_for_another_repository_or_number_stops(self):
+        for form in ("https://github.com/org/other/pull/42", "https://github.com/else/repo/pull/42",
+                     "https://example.com/org/repo/pull/42", "https://github.com/org/repo/pull/420",
+                     "https://github.com/org/repo/issues/42"):
+            with self.subTest(form=form):
+                self.assert_stops(self.run_check(pr=form), PR_URL)
+
+    def test_a_base_commit_the_merge_base_is_not_an_ancestor_of_stops(self):
+        other = git(self.clone, "commit-tree", "-m", "other", git(self.clone, "rev-parse", "HEAD^{tree}"))
+        self.assert_stops(self.run_check(base_commit=other), self.base, other)
+
+    def test_a_short_base_commit_is_bad_usage(self):
+        self.assertEqual(self.run_check(base_commit="abc123").returncode, 2)
 
     def test_a_pr_that_moved_since_the_snapshot_stops_naming_both_commits(self):
         moved = "f" * 40
@@ -115,8 +139,17 @@ class PreparedInputsTest(unittest.TestCase):
         (self.tree / "a.txt").write_text("edited\n")
         self.assert_stops(self.run_check(), "uncommitted")
 
-    def test_an_untracked_or_ignored_file_stops(self):
+    def test_an_untracked_file_stops(self):
         (self.tree / "new.txt").write_text("x\n")
+        self.assert_stops(self.run_check(), "uncommitted")
+
+    def test_an_ignored_file_stops(self):
+        exclude = Path(git(self.clone, "rev-parse", "--git-common-dir"))
+        exclude = (exclude if exclude.is_absolute() else self.clone / exclude) / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text("*.log\n")
+        (self.tree / "x.log").write_text("x\n")
+        self.assertEqual(git(self.tree, "status", "--porcelain", "--untracked-files=all"), "")
         self.assert_stops(self.run_check(), "uncommitted")
 
     def test_a_merge_base_that_is_not_an_ancestor_stops(self):

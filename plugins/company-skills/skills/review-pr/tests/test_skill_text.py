@@ -393,6 +393,40 @@ class BuiltInCommandTest(unittest.TestCase):
             "step 5 leaves the isolated worktree and its branch in the person's clone",
         )
 
+    def test_the_command_agents_detach_with_hooks_and_lfs_smudge_off(self):
+        # Review of #555: a bare `git checkout --detach` runs the clone's hooks, and a relative `core.hooksPath` can
+        # name a directory the pull request changes, so its `post-checkout` would run on the reviewer's machine.
+        safe = "GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null checkout --detach"
+        for reviewer in ("correctness, Claude Code", "security, Claude Code"):
+            with self.subTest(reviewer=reviewer):
+                text = assignment(reviewer)
+                self.assertIn(safe, text)
+                self.assertNotRegex(text, r"(?<!core\.hooksPath=/dev/null )`?git checkout --detach")
+        self.assertIn(safe.replace("<head>", ""), step(5))
+        self.assertNotRegex(step(5), r"(?<!core\.hooksPath=/dev/null )git checkout --detach")
+
+    def test_the_branch_guard_uses_the_commit_the_agent_started_at(self):
+        # Review of #555: the host may branch an isolated worktree from the remote default branch, not from the
+        # session's commit, so a guard on the session's commit never deletes the branch.
+        for reviewer in ("correctness, Claude Code", "security, Claude Code"):
+            with self.subTest(reviewer=reviewer):
+                text = assignment(reviewer)
+                self.assertRegex(text, r"before\b[^.]*\bdetach|`git rev-parse HEAD`[^.]*`git branch --show-current`")
+                self.assertIn("git branch --show-current", text)
+        self.assertNotRegex(step(5), r"record the commit the session's checkout is at")
+        self.assertTrue(states(step(5), r"git branch -D", r"\b(reported|start(ed)? (at|commit))\b"),
+                        "step 5 does not guard the branch deletion on the commit the agent reported")
+
+    def test_the_rules_name_the_hosts_worktrees_in_the_persons_checkout(self):
+        self.assertTrue(states(rules(), r"`\.claude/worktrees/`", r"\bstep 5\b[^.]*\bremoves?\b"),
+                        "the rules say only .scratch/ is written in the person's checkout")
+
+    def test_an_isolated_worktree_with_copied_ignored_files_is_left_and_named(self):
+        self.assertTrue(states(step(5), r"`\.worktreeinclude`", r"\bignored\b"),
+                        "step 5 does not say what happens when remove-clean refuses copied ignored files")
+        self.assertTrue(states(step(5), r"`\.worktreeinclude`|\bignored files?\b", r"\b(leave|left)\b[^.]*\b(report|name)"),
+                        "step 5 does not say a refused isolated worktree is left in place and named")
+
 
 if __name__ == "__main__":
     unittest.main()

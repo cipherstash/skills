@@ -15,11 +15,19 @@ publish, in order, stopping at the first failure:
      `git commit -S --only`. Other staged files stay staged and out of the commit.
   3. Checks the new commits' signatures with using-github's signatures.py. Stops on an
      unsigned (N) or bad (B) signature. Other statuses are reported and allowed.
-  4. Runs each --check command in the worktree. Stops on the first that fails. When
-     --passed-tree equals the new commit's tree, records the checks as accepted and runs none.
-  5. Reads the branch tip with `git ls-remote`. When it is not the audited head, pushes nothing.
+  4. When any --check is named, stops if `git status` shows a changed or untracked path that
+     is not ignored, since the checks would see a tree other than the commit's. Then runs each
+     --check command in the worktree with `sh -c`, so shell syntax works, and stops on the
+     first that fails. When --passed-tree equals the new commit's tree, records the checks as
+     accepted and runs none.
+  5. Reads the branch tip with `git ls-remote`. When the branch is absent, or the tip is not the
+     audited head, pushes nothing.
   6. Pushes with `git push <remote> HEAD:refs/heads/<branch>`, a plain fast-forward push.
-  7. Reads the tip back and reports the push only when it matches the local HEAD.
+  7. Reads the tip back, once more if the read fails, and reports the push only when it matches
+     the local HEAD.
+
+A named --remote is read and pushed through its push URL (`git remote get-url --push`), so
+a remote that fetches from one repository and pushes to another is read where it is pushed.
 
 It never force-pushes, rebases or rewrites a commit. Whenever it made commits and did not
 verify a push, it keeps them on --recovery-branch, created at the local HEAD.
@@ -27,7 +35,8 @@ verify a push, it keeps them on --recovery-branch, created at the local HEAD.
 Output: one JSON object on stdout, with these fields:
 
   result          pushed, wrong-head, nothing-to-commit, commit-failed, signature-failed,
-                  check-failed, branch-moved, push-refused, unverified, error or usage
+                  unlisted-changes, check-failed, branch-missing, branch-moved, push-refused,
+                  unverified, error or usage
   pushed          the commit read back from the remote, only when result is pushed; else null
   head            the worktree's HEAD when the command stopped
   auditedHead     the audited head as given
@@ -45,7 +54,8 @@ Exit status:
   0  pushed: the remote tip matches the new commit.
   1  stopped: any result but pushed, branch-moved or push-refused. Nothing was pushed, or the
      push could not be verified (unverified).
-  2  usage: bad arguments, or the recovery branch already exists.
+  2  usage: bad arguments, a missing worktree or unreadable message file, or the recovery
+     branch already exists.
   3  branch-moved or push-refused: someone else pushed, or the remote refused the push.
      Nothing was pushed. The commits are on the recovery branch for the integration agent.
 """
@@ -54,7 +64,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -81,6 +90,12 @@ def git(worktree, *args, stdin=None, check=True):
 def rev(worktree, revision):
     result = git(worktree, "rev-parse", "--verify", "--quiet", "--end-of-options", revision, check=False)
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+def push_url(worktree, remote):
+    """The URL `git push` uses for a named remote; a URL or path is returned as given."""
+    result = git(worktree, "remote", "get-url", "--push", "--", remote, check=False)
+    return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else remote
 
 
 def remote_tip(worktree, remote, branch):
@@ -115,14 +130,31 @@ def check_signatures(worktree, audited, out):
         raise Stop("signature-failed", f"bad signature on {', '.join(bad)}")
 
 
+def changed_paths(worktree):
+    """Every changed, staged or untracked path that is not ignored, from `git status -z`."""
+    entries = iter(git(worktree, "status", "--porcelain", "-z", "--untracked-files=all").stdout.split("\0"))
+    paths = set()
+    for entry in entries:
+        if len(entry) > 3:
+            paths.add(entry[3:])
+            if set(entry[:2]) & {"R", "C"}:
+                paths.add(next(entries, ""))
+    return sorted(path for path in paths if path)
+
+
 def run_checks(worktree, commands, passed_tree, out):
+    if not commands:
+        return
+    unlisted = changed_paths(worktree)
+    if unlisted:
+        raise Stop("unlisted-changes", "the checks would see changes the commit leaves out: " + ", ".join(unlisted))
     tree = rev(worktree, "HEAD^{tree}")
     if passed_tree and rev(worktree, f"{passed_tree}^{{tree}}") == tree:
         out["checks"] = [{"command": command, "status": "accepted", "exit": None} for command in commands]
         return
     for command in commands:
         try:
-            code = subprocess.run(shlex.split(command), cwd=worktree, stdout=sys.stderr).returncode
+            code = subprocess.run(["sh", "-c", command], cwd=worktree, stdout=sys.stderr).returncode
         except OSError as error:
             out["checks"].append({"command": command, "status": "failed", "exit": None})
             raise Stop("check-failed", f"{command}: {error}")
@@ -155,19 +187,25 @@ def push_round(args, out):
     check_signatures(worktree, audited, out)
     run_checks(worktree, args.check, args.passed_tree, out)
 
-    out["observedTip"] = remote_tip(worktree, args.remote, args.branch)
+    remote = push_url(worktree, args.remote)
+    out["observedTip"] = remote_tip(worktree, remote, args.branch)
+    if out["observedTip"] is None:
+        raise Stop("branch-missing", f"{args.branch} does not exist on {args.remote}")
     if out["observedTip"] != audited:
         raise Stop("branch-moved", f"{args.branch} is at {out['observedTip']}, not the audited head {audited}")
 
-    pushed = git(worktree, "push", "--", args.remote, f"HEAD:refs/heads/{args.branch}", check=False)
+    pushed = git(worktree, "push", "--", remote, f"HEAD:refs/heads/{args.branch}", check=False)
     sys.stderr.write(pushed.stdout + pushed.stderr)
-    try:
-        out["observedTip"] = remote_tip(worktree, args.remote, args.branch)
-    except subprocess.CalledProcessError as error:
-        out["observedTip"] = None
-        if pushed.returncode:
-            raise Stop("push-refused", pushed.stderr.strip())
-        raise Stop("unverified", f"could not read the branch back: {error.stderr.strip()}")
+    for attempt in (1, 2):
+        try:
+            out["observedTip"] = remote_tip(worktree, remote, args.branch)
+            break
+        except subprocess.CalledProcessError as error:
+            out["observedTip"] = None
+            if attempt == 2:
+                if pushed.returncode:
+                    raise Stop("push-refused", pushed.stderr.strip())
+                raise Stop("unverified", f"could not read the branch back: {error.stderr.strip()}")
     if out["observedTip"] == out["head"]:
         out["pushed"] = out["head"]
         return "pushed"
@@ -180,15 +218,17 @@ def publish(args):
     out = {"result": None, "pushed": None, "head": None, "auditedHead": args.audited_head, "observedTip": None,
            "recoveryBranch": None, "commits": [], "signatures": [], "checks": [], "error": None}
     worktree = args.worktree
-    problems = []
-    if git(worktree, "check-ref-format", "--branch", args.recovery_branch, check=False).returncode:
-        problems.append(f"bad recovery branch name {args.recovery_branch!r}")
-    elif rev(worktree, f"refs/heads/{args.recovery_branch}"):
-        problems.append(f"recovery branch {args.recovery_branch} already exists")
-    if git(worktree, "check-ref-format", f"refs/heads/{args.branch}", check=False).returncode:
-        problems.append(f"bad branch name {args.branch!r}")
-    if not args.message.strip():
-        problems.append("the commit message is empty")
+    if args.message_error:
+        out.update(result="usage", error=args.message_error)
+        return out
+    if not Path(worktree).is_dir():
+        out.update(result="usage", error=f"worktree {worktree} is not a directory")
+        return out
+    try:
+        problems = preflight(args)
+    except (OSError, subprocess.CalledProcessError) as error:
+        out.update(result="error", error=(getattr(error, "stderr", None) or str(error)).strip())
+        return out
     if problems:
         out.update(result="usage", error="; ".join(problems))
         return out
@@ -205,6 +245,20 @@ def publish(args):
         else:
             out["error"] = f"{out['error']}; could not create {args.recovery_branch}: {kept.stderr.strip()}"
     return out
+
+
+def preflight(args):
+    worktree = args.worktree
+    problems = []
+    if git(worktree, "check-ref-format", "--branch", args.recovery_branch, check=False).returncode:
+        problems.append(f"bad recovery branch name {args.recovery_branch!r}")
+    elif rev(worktree, f"refs/heads/{args.recovery_branch}"):
+        problems.append(f"recovery branch {args.recovery_branch} already exists")
+    if git(worktree, "check-ref-format", f"refs/heads/{args.branch}", check=False).returncode:
+        problems.append(f"bad branch name {args.branch!r}")
+    if not args.message.strip():
+        problems.append("the commit message is empty")
+    return problems
 
 
 def main(argv=None):
@@ -236,11 +290,12 @@ def main(argv=None):
             return 1
         return 0
 
+    args.message_error = None
     if args.message_file is not None:
         try:
-            args.message = args.message_file.read_text()
-        except OSError as error:
-            parser.error(str(error))
+            args.message = args.message_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            args.message, args.message_error = "", f"cannot read --message-file {args.message_file}: {error}"
     out = publish(args)
     print(json.dumps(out, indent=2))
     return EXIT.get(out["result"], 1)

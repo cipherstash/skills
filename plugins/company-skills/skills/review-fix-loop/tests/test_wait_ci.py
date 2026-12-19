@@ -33,10 +33,18 @@ FAKE_GH = textwrap.dedent('''\
         calls.write(json.dumps(sys.argv[1:]) + "\\n")
     (state / "pid").write_text(str(os.getpid()))
     time.sleep(scenario.get("delay", 0))
+    count_file = state / "count"
+    count = int(count_file.read_text()) + 1 if count_file.exists() else 1
+    count_file.write_text(str(count))
+    if count <= scenario.get("errors", 0):
+        sys.stderr.write("HTTP 502: Bad Gateway\\n")
+        sys.exit(1)
     stage = [s for s in scenario["stages"] if s["after"] <= elapsed][-1]
     path = next(arg for arg in sys.argv[1:] if arg.startswith("repos/"))
     if "/check-runs" in path:
         out = [{{"total_count": len(stage.get("runs", [])), "check_runs": stage.get("runs", [])}}]
+    elif "/check-suites" in path:
+        out = [{{"total_count": len(stage.get("suites", [])), "check_suites": stage.get("suites", [])}}]
     elif "/statuses" in path:
         out = [stage.get("statuses", [])]
     else:
@@ -54,6 +62,10 @@ def status(context, state, id=1):
     return {"id": id, "context": context, "state": state}
 
 
+def suite(id, status="completed", runs=1):
+    return {"id": id, "status": status, "latest_check_runs_count": runs, "app": {"slug": "github-actions"}}
+
+
 def deadline(seconds):
     return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
 
@@ -65,8 +77,8 @@ class WaitCI(unittest.TestCase):
         (self.dir / "gh").chmod(0o755)
         self.env = {**os.environ, "PATH": f"{self.dir}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_DIR": str(self.dir)}
 
-    def scenario(self, stages, delay=0):
-        (self.dir / "scenario.json").write_text(json.dumps({"stages": stages, "delay": delay}))
+    def scenario(self, stages, delay=0, errors=0):
+        (self.dir / "scenario.json").write_text(json.dumps({"stages": stages, "delay": delay, "errors": errors}))
 
     def wait(self, *args, seconds=5, interval="0.2"):
         started = time.monotonic()
@@ -229,6 +241,65 @@ class WaitCI(unittest.TestCase):
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 2)
         self.assertFalse((self.dir / "calls").exists())
+
+    def test_an_unfinished_check_suite_holds_the_wait_for_checks_not_created_yet(self):
+        self.scenario([
+            {"after": 0, "runs": [run("build")], "suites": [suite(1, status="in_progress")]},
+            {"after": 1.0, "runs": [run("build"), run("test", id=2)], "suites": [suite(1)]},
+        ])
+        result, took = self.wait(seconds=10, interval="0.3")
+        self.assertEqual(result["result"], "passed")
+        self.assertGreaterEqual(took, 1.0)
+        self.assertEqual([c["name"] for c in result["checks"]], ["build", "test"])
+
+    def test_a_check_suite_with_no_runs_is_not_waited_for(self):
+        self.scenario([{"after": 0, "runs": [run("lint")], "suites": [suite(1), suite(2, status="queued", runs=0)]}])
+        result, _ = self.wait()
+        self.assertEqual(result["result"], "passed")
+        self.assertEqual(result["polls"], 1)
+
+    def test_an_ignored_failure_does_not_end_the_wait(self):
+        self.scenario([{"after": 0, "runs": [run("preview", conclusion="failure"), run("test", status="queued", id=2)]},
+                       {"after": 0.6, "runs": [run("preview", conclusion="failure"), run("test", id=2)]}])
+        result, _ = self.wait("--ignore", "preview", seconds=10)
+        self.assertEqual(result["result"], "passed")
+        self.assertEqual([c["name"] for c in result["checks"]], ["test"])
+
+    def test_a_rerun_not_visible_yet_counts_as_pending(self):
+        self.scenario([{"after": 0, "runs": [run("test", conclusion="failure", id=3)]},
+                       {"after": 0.6, "runs": [run("test", conclusion="failure", id=3),
+                                               run("test", status="queued", id=7)]},
+                       {"after": 1.0, "runs": [run("test", conclusion="failure", id=3), run("test", id=7)]}])
+        result, took = self.wait("--rerun", "3", seconds=10)
+        self.assertEqual(result["result"], "passed")
+        self.assertGreaterEqual(took, 1.0)
+
+    def test_a_deadline_already_passed_is_refused_before_any_read(self):
+        self.scenario([{"after": 0, "runs": [run("lint")]}])
+        result = subprocess.run([sys.executable, str(SCRIPT), URL, "--head", HEAD, "--deadline", deadline(-5)],
+                                env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--once", result.stderr)
+        self.assertFalse((self.dir / "calls").exists())
+
+    def test_temporary_read_errors_are_missed_polls_until_the_deadline(self):
+        self.scenario([{"after": 0, "runs": [run("lint")]}], errors=3)
+        result, _ = self.wait(seconds=10)
+        self.assertEqual(result["result"], "passed")
+
+    def test_a_check_named_twice_is_missing_once(self):
+        self.scenario([{"after": 0, "runs": [run("lint")]}])
+        result, _ = self.wait("--once", "--check", "e2e", "--check", "e2e")
+        self.assertEqual(result["missing"], ["e2e"])
+
+    def test_it_runs_where_the_platform_has_no_sighup(self):
+        self.scenario([{"after": 0, "runs": [run("lint")]}])
+        code = ("import runpy, signal, sys; del signal.SIGHUP; sys.argv = sys.argv[1:]; "
+                "runpy.run_path(sys.argv[0], run_name='__main__')")
+        result = subprocess.run([sys.executable, "-c", code, str(SCRIPT), URL, "--head", HEAD, "--once"],
+                                env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["result"], "passed")
 
     def test_reads_name_the_host_and_use_rest(self):
         self.scenario([{"after": 0, "runs": [run("lint")]}])

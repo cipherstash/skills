@@ -35,23 +35,23 @@ A head with no check runs and no commit statuses is one of two cases.
 
 ## Waiting for CI
 
-After a push, do the other post-push work first: start the post-push audit, and check the description and the dependent pull requests. Then wait for CI on the pushed commit with one foreground command, given the time left before the shared deadline:
+After a push, do the other post-push work first: start the post-push audit, and check the description and the dependent pull requests. When no CI applies, as [When there is no CI](#when-there-is-no-ci) says, there is nothing to wait for: skip the wait, and CI is `not applicable, full suite unverified`. Otherwise wait for CI on the pushed commit with one foreground command, given the time left before the shared deadline:
 
 ```sh
 python3 "<skill dir>/scripts/wait_ci.py" <pull request URL> --head <pushed sha> --deadline <push time + 15 minutes, such as 2026-12-19T10:15:00Z> --check <name> ...
 ```
 
-Pass one `--check` for each check that covers the change, as [Reading CI on the head](#reading-ci-on-the-head) identifies them. When you cannot name them, leave `--check` out, and every check on the commit counts. The script reads the checks every 10 seconds and returns as soon as every check has passed, one has failed, or the head has moved. It never waits past the deadline and starts no background process. Stopping the run stops it. Give the host's command a timeout longer than the time left. When the host cannot run a command that long, pass `--limit <seconds>` within the host's limit, and on the `limit` result call it once more with the time left.
+Pass one `--check` for each check that covers the change, as [Reading CI on the head](#reading-ci-on-the-head) identifies them. When you cannot name them, leave `--check` out, and every check on the commit counts. The wait then also goes on while a check suite with check runs has not finished, such as a workflow whose later jobs have not started. A check that only a later workflow or an outside service creates is waited for only when `--check` names it. The script reads the checks every 10 seconds and returns as soon as every check has passed, one has failed, or the head has moved. It never waits past the deadline and starts no background process. Stopping the run stops it. Give the host's command a timeout longer than the time left. When the host cannot run a command that long, pass `--limit <seconds>` within the host's limit, and on the `limit` result call it once more with the time left.
 
 Act on its one JSON result:
 
 - `passed`: CI passed on the pushed commit.
-- `failed`: diagnose each check in `failed` as [A failing check](#a-failing-check) says. Wait for a rerun with the same command and the time left.
-- `deadline`: the checks in `pending` were still running at the deadline, so CI is `still running`. A check in `missing` never started: read [When there is no CI](#when-there-is-no-ci) for `CI missing`.
+- `failed`: diagnose each check in `failed` as [A failing check](#a-failing-check) says. When other checks are still to wait for, call the command again with the time left, adding `--ignore <name>` for each failure diagnosed as unrelated or not trusted, and `--rerun <check run id>` for each check rerun, so that its old result counts as pending until the new attempt appears. When the deadline has passed, read once with `--once` in place of `--deadline`.
+- `deadline`: the checks in `pending` were still running at the deadline, so CI is `still running`. A check in `missing` never started: read [When there is no CI](#when-there-is-no-ci) for `CI missing`. When `checks`, `pending` and `missing` are all empty, no check appeared by the deadline: read [When there is no CI](#when-there-is-no-ci) to decide between no CI and `CI missing`.
 - `head moved`: someone pushed meanwhile. Check the fixes against `currentHead`, as [verification.md](verification.md#when-someone-else-pushed-meanwhile) says.
 - `interrupted`: the run was stopped. `error`: log the deviation, and read the checks once with `gh api` as [Reading CI on the head](#reading-ci-on-the-head) says.
 
-A host that cannot stop a foreground command when the run stops runs the same command with `--once` in place of `--deadline`, once, at reconciliation. Its `pending` result names what is still running or missing, and the run reports it as pending.
+A host that cannot stop a foreground command when the run stops runs the same command with `--once` in place of `--deadline`, once, at reconciliation. Its `pending` result names what is still running or missing, and the run reports it as pending. A `pending` result with `checks`, `pending` and `missing` all empty saw no check: read [When there is no CI](#when-there-is-no-ci).
 
 ## Waiting for the automated review
 

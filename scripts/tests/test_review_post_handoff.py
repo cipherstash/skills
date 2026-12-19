@@ -133,6 +133,25 @@ class ReplyRecoveryTest(unittest.TestCase):
                             for sentence in re.split(r"(?<=\.) ", flat(POSTING))),
                         "a stop before the replies post reports only review.json, which holds no reply")
 
+    def test_a_reply_file_without_the_review_url_never_counts_as_posted(self):
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        body = SummaryTest.attestation(None, sha)
+        [unposted] = find(body, sha, left_out="security")["review"]["unposted_replies"]
+        thread = int(re.search(r"#discussion_r(\d+)", unposted).group(1))
+        for url, counts in (("<review URL>", False), ("https://example.test/pull/7#pullrequestreview-1", True)):
+            with self.subTest(url=url):
+                reply = {"user": {"login": "bot"}, "in_reply_to_id": thread,
+                         "body": f"**major** Also on retry.\n\n{reply_footer().replace('<review URL>', url)}"}
+                left = find(body, sha, [reply], left_out="security")["review"]["unposted_replies"]
+                self.assertEqual(left == [], counts)
+
+    def test_a_stop_after_this_attempts_review_posted_fills_its_url_into_the_reply_files(self):
+        # The stop on another new review can come after this attempt's review posted, before step 5 fills the URL in.
+        rejection = flat(section(POSTING, "4. Handle a rejection"))
+        stop = rejection[rejection.index("Any other new review"):rejection.index("Otherwise read the 422")]
+        self.assertRegex(stop, r"`html_url`[^.]*`<review URL>`[^.]*reply files?|reply files?[^.]*`html_url`",
+                         "the stop hands over reply files whose source line still reads <review URL>")
+
     def test_the_recovery_instructions_name_the_posting_account(self):
         replies = flat(section(POSTING, "5. Post the replies"))
         failed = replies[replies.index("A failed reply"):]

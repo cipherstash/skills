@@ -33,14 +33,15 @@ Stop, name the problem and start nothing when:
 
 ## Running the rounds in this session
 
-First check that `git rev-parse --show-toplevel` succeeds. Outside a working tree, stop with the current path and the required PR clone before creating run files or contacting GitHub.
+Set up each pull request with one preflight command, run from the target clone: `python3 "<skill dir>/scripts/preflight.py" <PR>`. With one pull request, run it first, before any other step. With several, run it for each when its turn comes, below. It checks that the clone is a Git working tree, resolves the host and repository from `origin` (an explicit PR URL selects its own), reads the pull request over REST, decides whether this account can push to its head branch, and creates the run directory, `.scratch/review-fix-loop/pr-<number>/<run>/`, with `*` in `.scratch/review-fix-loop/.gitignore`. It sends GitHub only GET requests and writes nothing in the clone unless every check passes. It prints one JSON object, whose fields its `--help` documents. Exit 0, with `result` `ready`, gives the run id, the run directory, its `run-log.md`, the start time, the head and base commits and the pull request's state. Exit 1 is a stop before round 1, named by `result`, with a `reason` for the report. Exit 2 is bad usage. Start the opening audit, step 1 of the first round, straight after a ready preflight and the log below, with no other setup step between them.
 
+With several pull requests, resolve the clone before ordering them:
 From the target clone, run `python3 "<skill dir>/../using-github/scripts/checkout.py" origin`. Use the returned `host`, `owner` and `name` for that clone.
 An explicit PR URL selects its host and repository. For a bare PR number use the resolved clone.
 
 Process each distinct host, repository and PR number once. Keep a separate log, report, summary comment, worktree, round counter and deadline for each PR. A stop below ends that PR's loop. Report each outcome, marking the whole run partial if any PR is partial.
 
-Once the settings and local checkout are checked, load `company-skills:run-report` and follow its first step before any other work, the pull request checks above included. Generate a fresh run id per PR. Use it with the host, repository and PR number in the run name, including when `implement-tickets` called the loop. Before the first scratch write in the session worktree, create `.scratch/review-fix-loop/` if needed and write `*` to its `.gitignore`. Write scratch files only inside that skill directory. Save the PR URL, log's absolute path and start time in `.scratch/review-fix-loop/pr-<number>/<run>/run-log.md`. After compaction, read that file and resume the log whose path and start time it records. Several runs can share a session ID.
+Straight after each preflight, ready or stopped, load `company-skills:run-report` and follow its first step, with the preflight's `startedAt` as the run's start time, and record the preflight's result as the log's first entry. The preflight makes a fresh run id per PR; pass `--run <id>` only to reuse one a caller gave. Use the run id with the host, repository and PR number in the run name, including when `implement-tickets` called the loop. Write scratch files only inside `.scratch/review-fix-loop/`, which the preflight made with its `.gitignore`. The preflight saves the PR URL and start time in the run directory's `run-log.md`; add the log's absolute path to that file. After compaction, read that file and resume the log whose path and start time it records. Several runs can share a session ID.
 
 Follow step 2 of `company-skills:run-report` throughout the run. Only the coordinating session writes this run’s log. Append each deviation when it happens. Agents return their deviations to the coordinator. When an agent returns, append each deviation it reports once, before acting on its result.
 
@@ -54,12 +55,17 @@ For each host, combine the open PR records from all pages and relevant repositor
 
 Run independent PRs in parallel under one budget, as [The agent budget](references/refutations.md#the-agent-budget) says. Process each requested stack bottom up, finishing lower loops before starting higher ones. Serialize work on the same head branch and operations that change shared Git refs. Report ambiguous or cyclic dependencies as partial and skip affected PRs.
 
-When each PR's turn comes, read `repos/<owner>/<name>/pulls/<number>` with `gh api` on its host. If dependencies changed, recompute the remaining order before starting. Audit the fresh head against its own current base, using their merge base to identify changes. For workflow trust, keep using the merge base of the PR's base and the default branch (ADR 0014). Before round 1, stop with the reason when:
+When each PR's turn comes, run the preflight on it, which reads `repos/<owner>/<name>/pulls/<number>` with `gh api` on its host. If dependencies changed, recompute the remaining order before starting. Audit the fresh head against its own current base, using their merge base to identify changes. For workflow trust, keep using the merge base of the PR's base and the default branch (ADR 0014). Before round 1, the preflight stops with a named `result` and the reason when:
 
-- the pull request is closed or merged;
-- the resolved clone matches neither the pull request’s repository nor its head repository. Name both repositories;
-- its head repository is gone or cannot be read;
-- this account cannot push to its head branch. It can when it has write access to the head repository, or when the pull request comes from a fork and `maintainer_can_modify` is `true`.
+- the clone is not a Git working tree (`notAClone`, naming the current path), or `origin` names no repository (`repositoryUnresolved`);
+- the pull request cannot be read (`pullUnreadable`);
+- the pull request is closed or merged (`closed`, `merged`);
+- its head repository is gone or cannot be read (`headGone`);
+- the resolved clone matches neither the pull request’s repository nor its head repository (`wrongClone`). Name both repositories;
+- this account cannot push to its head branch (`noPushAccess`, or `pushAccessUnknown` when GitHub gives no permissions). It can when it has write access to the head repository, or when the pull request comes from a fork, `maintainer_can_modify` is `true` and it has write access to the base repository;
+- the run directory for its run id exists already (`runExists`) or cannot be made (`runDirUnwritable`).
+
+A stop ends that PR's loop before round 1, and the report gives its `result` and `reason`.
 
 For a fork, fetch and push the head branch in the fork. Use `origin` for that push only when its push URL identifies the head repository.
 
@@ -109,7 +115,7 @@ The run never requests a review: after a push, it checks for a review only when 
 
 The audit script (`read.py`) and the resolver (`resolve_threads.py`) work the same where GraphQL is refused, as in Claude Code cloud sessions and routines. Pass the filtered report to `review-resolve` with its thread ids unchanged.
 
-Each round's fix step makes signed commits and runs `git push` to the pull request's head branch. The audit reads feedback with `python3 "${CLAUDE_SKILL_DIR}/../using-github/scripts/read.py" feedback`. The resolver checks the audited head and resolves eligible threads with `python3 "${CLAUDE_SKILL_DIR}/../using-github/scripts/resolve_threads.py"`. The loop uses `gh api` (REST) to read pull request facts, checks, collaborator permissions and source comments. It also uses `gh api` to post thread replies, and to create or update the summary comment. The person's permission settings cover both Python scripts and the loop's Git and GitHub CLI commands, so an unattended run needs them allowed (ADR 0018). Otherwise the run can stop at a permission prompt or a refusal. A refused push ends the round, and the run report says why.
+The preflight, `python3 "${CLAUDE_SKILL_DIR}/scripts/preflight.py"`, reads GitHub only and writes only the run directory. Each round's fix step makes signed commits and runs `git push` to the pull request's head branch. The audit reads feedback with `python3 "${CLAUDE_SKILL_DIR}/../using-github/scripts/read.py" feedback`. The resolver checks the audited head and resolves eligible threads with `python3 "${CLAUDE_SKILL_DIR}/../using-github/scripts/resolve_threads.py"`. The loop uses `gh api` (REST) to read pull request facts, checks, collaborator permissions and source comments. It also uses `gh api` to post thread replies, and to create or update the summary comment. The person's permission settings cover the three Python scripts and the loop's Git and GitHub CLI commands, so an unattended run needs them allowed (ADR 0018). Otherwise the run can stop at a permission prompt or a refusal. A refused push ends the round, and the run report says why.
 
 ## Where it works
 

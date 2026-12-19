@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,8 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(out["result"], name)
         for phrase in phrases:
             self.assertIn(phrase, out["reason"])
+        self.assertRegex(out.get("runId", ""), r"^[A-Za-z0-9._-]+$")
+        self.assertRegex(out.get("startedAt", ""), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual(self.git("status", "--porcelain", "--ignored"), "")
         self.assertFalse((self.clone / ".scratch").exists())
         self.assert_only_reads()
@@ -146,6 +149,16 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
 
+    def test_a_malformed_pull_request_is_bad_usage(self):
+        for target in ("abc", "#7", "7a", f"https://github.com/{BASE}/issues/7", ""):
+            with self.subTest(target=target):
+                result = self.run_preflight(target)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("pull request", result.stderr)
+        self.assertEqual(self.gh_calls(), [])
+        self.assertFalse((self.clone / ".scratch").exists())
+
     def test_a_url_selects_its_repository(self):
         result = self.run_preflight(f"https://github.com/{BASE}/pull/7")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -167,6 +180,24 @@ class PreflightTest(unittest.TestCase):
         result = self.run_preflight("7")
         self.assert_stop(result, "repositoryUnresolved", "origin")
         self.assertEqual(self.gh_calls(), [])
+
+    def test_a_url_still_needs_a_github_origin_and_the_reason_says_so(self):
+        self.git("remote", "set-url", "origin", str(self.tmp / "local-mirror"))
+        out = self.assert_stop(self.run_preflight(f"https://github.com/{BASE}/pull/7"), "repositoryUnresolved",
+                               "origin")
+        self.assertNotIn("pass the pull request's URL", out["reason"])
+        self.assertIn("even with a pull request URL", out["reason"])
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_a_run_directory_that_cannot_be_made_is_a_stop_with_the_run_id_and_start_time(self):
+        (self.clone / ".scratch").write_text("not a directory\n")
+        result = self.run_preflight("7", "--run", "r-1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        out = json.loads(result.stdout)
+        self.assertEqual(out["result"], "runDirUnwritable")
+        self.assertEqual(out["runId"], "r-1")
+        self.assertRegex(out.get("startedAt", ""), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual((self.clone / ".scratch").read_text(), "not a directory\n")
 
     def test_an_unreadable_pull_request_is_a_stop(self):
         self.state["rest"].pop(f"repos/{BASE}/pulls/7")
@@ -251,11 +282,18 @@ class PreflightTest(unittest.TestCase):
     def test_help_documents_the_output_fields_and_exit_status(self):
         result = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
-        for word in ("ready", "notAClone", "repositoryUnresolved", "pullUnreadable", "closed", "merged",
-                     "wrongClone", "headGone", "noPushAccess", "pushAccessUnknown", "runExists", "runDir", "runLog",
-                     "runId", "startedAt", "head", "base", "pushAccess", "maintainerCanModify", "Exits 0", "1", "2"):
-            with self.subTest(word=word):
-                self.assertIn(word, result.stdout)
+        text = " ".join(result.stdout.split())
+        for phrase in ("Exits 0 when ready", "1 on a stop", "2 on bad usage"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+        # Each result and field has a table line of its own, so a name that also appears in other help text still
+        # fails the test when its line is gone.
+        for name in ("ready", "notAClone", "repositoryUnresolved", "pullUnreadable", "closed", "merged", "headGone",
+                     "wrongClone", "noPushAccess", "pushAccessUnknown", "runExists", "runDirUnwritable", "pull",
+                     "clone", "head, base", "fork", "maintainerCanModify", "pushAccess", "runId", "runDir", "runLog",
+                     "startedAt"):
+            with self.subTest(name=name):
+                self.assertRegex(result.stdout, rf"(?m)^  {re.escape(name)}\s")
 
 
 if __name__ == "__main__":

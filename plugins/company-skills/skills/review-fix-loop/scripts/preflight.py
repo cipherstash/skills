@@ -4,7 +4,9 @@
 Usage, from inside the clone the run works in:
   preflight.py <PR> [--run RUN_ID]
 
-<PR> is a number or a URL. A number means the repository at the clone's `origin` remote; a URL overrides it.
+<PR> is a number or a URL. A number means the repository at the clone's `origin` remote; a URL names its own.
+`origin` must name a host and repository either way, since the clone has to be the pull request's repository or its
+head repository.
 --run takes the run id to use, of letters, digits, `.`, `_` and `-`. Without it the script makes a fresh one.
 Needs Git, Python 3.9 or later, an authenticated `gh`, and using-github's scripts beside this skill.
 
@@ -24,7 +26,7 @@ It sends GitHub only GET requests, and writes nothing in the clone before every 
 Output: one JSON object on stdout, whether it is ready or stopped. Its `result` is one of:
   ready                 every check passed and the run directory exists
   notAClone             the working directory is not in a Git working tree; `reason` names it
-  repositoryUnresolved  `origin` names no host and repository
+  repositoryUnresolved  `origin` names no host and repository, which the run needs even with a pull request URL
   pullUnreadable        the pull request could not be read; `reason` has gh's error
   closed                the pull request is closed and not merged
   merged                the pull request is merged
@@ -34,7 +36,8 @@ Output: one JSON object on stdout, whether it is ready or stopped. Its `result` 
   pushAccessUnknown     GitHub gave no permissions for a repository the push check needs
   runExists             the run directory for that run id already exists; it is left as it is
   runDirUnwritable      the run directory could not be made; `reason` has the error
-A stop has `reason`, one sentence for the run report, and every field below that it had found by then.
+A stop has `reason`, one sentence for the run report, `runId`, `startedAt`, and every other field below that it
+had found by then.
 
 Fields:
   pull                {host, owner, name, number, url, state, draft}, as GitHub names it now
@@ -45,11 +48,11 @@ Fields:
   pushAccess          `write` (write access to the head repository) or `maintainerCanModify`
   runId               the run id
   runDir              absolute path of the run directory
-  runLog              absolute path of run-log.md in it; add the run report's log path to it
+  runLog              absolute path of run-log.md in it, on a ready run; add the run report's log path to it
   startedAt           when the script started, UTC, as YYYY-MM-DDTHH:MM:SSZ
 
-Exits 0 when ready, 1 on a stop, with the JSON on stdout and nothing else, and 2 on bad usage, with the
-error on stderr and nothing on stdout.
+Exits 0 when ready, 1 on a stop, with the JSON on stdout and nothing else, and 2 on bad usage, such as a <PR>
+that is not a number or a pull request URL, with the error on stderr and nothing on stdout.
 """
 
 from __future__ import annotations
@@ -65,7 +68,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # The installed plugin's directory is not this script's to write in.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "using-github" / "scripts"))
-from _github import GhError, Repo, find_pull, get, origin, pull_from_url  # noqa: E402
+from _github import URL_RE, GhError, Repo, get, origin, read_pull  # noqa: E402
 
 RUN_ID = re.compile(r"[A-Za-z0-9._-]+")
 
@@ -108,15 +111,13 @@ def check(target: str, found: dict) -> None:
     try:
         clone = origin()[0]
     except GhError as exc:
-        raise Stop("repositoryUnresolved", str(exc)) from exc
+        raise Stop("repositoryUnresolved", "`origin` names no GitHub host and repository, and the run needs it even "
+                                           "with a pull request URL, to check that this clone is the pull request's "
+                                           "repository or its head repository; run this from such a clone") from exc
     found["clone"] = {"root": root.stdout.strip(), "host": clone.host, "repository": full_name(clone)}
 
     try:
-        asked = find_pull(target)
-        node = get(asked.repo.host, asked.path)
-        if not isinstance(node, dict) or "head" not in node:
-            raise GhError(f"GitHub returned no pull request for {asked.path}")
-        pull = pull_from_url(node.get("html_url"))
+        pull, node = read_pull(target)
     except GhError as exc:
         raise Stop("pullUnreadable", f"the pull request could not be read: {exc}") from exc
     host = pull.repo.host
@@ -186,10 +187,16 @@ def run_id_arg(value: str) -> str:
     return value
 
 
+def pr_arg(value: str) -> str:
+    if not (URL_RE.match(value) or (value.isascii() and value.isdigit())):
+        raise argparse.ArgumentTypeError("a pull request is a number or a pull request URL")
+    return value
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="preflight.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
-    parser.add_argument("pr", help=argparse.SUPPRESS)
+    parser.add_argument("pr", type=pr_arg, help=argparse.SUPPRESS)
     parser.add_argument("--run", type=run_id_arg, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -199,11 +206,12 @@ def main(argv: list[str]) -> int:
         check(args.pr, found)
         set_up_run(found, run_id, started)
     except Stop as stop:
-        print(json.dumps({"result": stop.result, "reason": stop.reason, **found}, indent=2))
+        print(json.dumps({"result": stop.result, "reason": stop.reason, **found, "runId": run_id,
+                          "startedAt": started}, indent=2))
         return 1
     except OSError as exc:
         print(json.dumps({"result": "runDirUnwritable", "reason": f"the run directory could not be made: {exc}",
-                          **found}, indent=2))
+                          **found, "runId": run_id, "startedAt": started}, indent=2))
         return 1
     print(json.dumps({"result": "ready", **found, "runId": run_id, "startedAt": started}, indent=2))
     return 0

@@ -88,7 +88,8 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         command = 'python3 "<skill dir>/scripts/preflight.py" <PR>'
         self.assertTrue(before.startswith(f"## Running the rounds in this session Set up each pull request with one "
                                           f"preflight command, run from the target clone: `{command}`"))
-        self.assertIn("With one pull request, run it first, before any other step.", before)
+        self.assertIn("With one pull request, run it first, straight after the settings above are validated.", before)
+        self.assertNotIn("before any other step", before)
         self.assertIn("Start the opening audit, step 1 of the first round, straight after a ready preflight", before)
         self.assertIn("with no other setup step between them", before)
         self.assertNotIn("First check that `git rev-parse --show-toplevel` succeeds", before)
@@ -97,6 +98,15 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(result=result):
                 self.assertIn(result, before)
         self.assertTrue((SKILL_DIR / "scripts" / "preflight.py").is_file())
+
+    def test_several_pull_requests_log_the_ordering_phase_in_one_coordinating_log(self):
+        # PR #538 review: with several pull requests, failures before any preflight went unlogged.
+        text = self.in_session()
+        ordering = text[:text.index("When each PR's turn comes")]
+        self.assertIn("open one coordinating log", ordering)
+        self.assertIn("before resolving the clone", ordering)
+        self.assertIn("A pull request skipped before its preflight", ordering)
+        self.assertIn("records the log's absolute path in `run-log.md` only for a ready run", text)
 
     def in_session(self):
         text = self.SKILL.read_text()

@@ -42,14 +42,16 @@ def reply_footer():
     return re.search(r"^   (<sub>Source: .* reply .*</sub>)$", POST, re.MULTILINE).group(1)
 
 
-def find(body, sha, comments=()):
+def find(body, sha, comments=(), left_out=None):
     """Run review-pr's script on a pull request with one review, of this body, and these review comments."""
     review = {"id": 1, "html_url": "https://example.test/pull/7#pullrequestreview-1", "user": {"login": "bot"},
               "state": "COMMENTED", "commit_id": sha, "body": body}
     with tempfile.TemporaryDirectory() as scratch:
         path = Path(scratch) / "comments.json"
         path.write_text(json.dumps(list(comments)), encoding="utf-8")
-        run = subprocess.run([sys.executable, str(FIND), "--reviewed", sha, "--login", "bot", "--comments", str(path)],
+        extra = [] if left_out is None else ["--left-out", left_out]
+        run = subprocess.run([sys.executable, str(FIND), "--reviewed", sha, "--login", "bot", "--comments", str(path),
+                              *extra],
                              input=json.dumps([review]), capture_output=True, text=True, check=True)
     return json.loads(run.stdout)
 
@@ -60,7 +62,7 @@ class InputsTest(unittest.TestCase):
         self.optional = inputs[inputs.index("- Optional, "):inputs.index("- The posting session's provenance")]
 
     def test_takes_the_skills_used_and_the_deviations_as_optional_inputs(self):
-        for name in ("review's own sources", "skills used", "deviations"):
+        for name in ("review's own sources", "skills used", "left out by request", "deviations"):
             with self.subTest(name=name):
                 self.assertIn(f"- the **{name}**:", self.optional)
 
@@ -85,21 +87,78 @@ class SummaryTest(unittest.TestCase):
 
     def test_a_retry_finds_the_attestation_the_template_gives(self):
         sha = "0123456789abcdef0123456789abcdef01234567"
-        self.assertTrue(find(self.attestation(sha), sha)["found"])
+        self.assertTrue(find(self.attestation(sha), sha, left_out="security")["found"])
+
+    def test_what_the_request_left_out_is_its_own_section_that_a_retry_reads(self):
+        # A review narrowed with `only` covers its own request only, and its Deviations are its only gaps (#446).
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        self.assertIn("**Left out by request (1):** not findings, and not deviations", template())
+        self.assertEqual(find(self.attestation(sha), sha, left_out="security")["review"]["left_out"], ["security"])
+        self.assertFalse(find(self.attestation(sha), sha)["found"], "a whole review's retry reuses a narrowed one")
 
     def test_a_retry_names_the_templates_reply_until_it_is_posted(self):
         sha = "0123456789abcdef0123456789abcdef01234567"
         body = self.attestation(sha)
-        [unposted] = find(body, sha)["review"]["unposted_replies"]
+        [unposted] = find(body, sha, left_out="security")["review"]["unposted_replies"]
         self.assertRegex(unposted, r"^reply 1 of 1: `src/db\.rs:10` .*#discussion_r\d+")
         footer = reply_footer().replace("<review URL>", "https://example.test/pull/7#pullrequestreview-1")
-        posted = {"user": {"login": "bot"}, "body": f"**major** Also on retry.\n\n{footer}"}
-        self.assertEqual(find(body, sha, [posted])["review"]["unposted_replies"], [])
+        thread = int(re.search(r"#discussion_r(\d+)", unposted).group(1))
+        posted = {"user": {"login": "bot"}, "in_reply_to_id": thread, "body": f"**major** Also on retry.\n\n{footer}"}
+        self.assertEqual(find(body, sha, [posted], left_out="security")["review"]["unposted_replies"], [])
+
+    def test_the_review_does_not_claim_its_replies_posted(self):
+        # The review posts first, so its text stays on the pull request when a reply fails (#446).
+        in_reply = re.search(r"^\*\*In reply \(1\):\*\* (.*)$", template(), re.MULTILINE).group(1)
+        self.assertNotIn("each posted", in_reply)
+        self.assertRegex(in_reply, r"\bon the comment it adds to\b")
+        self.assertRegex(in_reply, r"\bnot there did not post\b")
 
     def test_the_review_url_is_in_each_reply_before_anything_can_stop_the_replies(self):
         # A reply's body is kept when it fails, for a person to post. It must count for that review when they do.
         replies = flat(section(POSTING, "5. Post the replies"))
         self.assertLess(replies.index("`<review URL>`"), replies.index("list the reviews again"))
+
+
+class ReplyRecoveryTest(unittest.TestCase):
+    """A reply that did not post is kept for a person to post, and counts only from the posting account (#446)."""
+
+    def test_each_reply_is_written_before_the_review_posts(self):
+        payload = flat(section(POSTING, "2. Build the payload"))
+        self.assertRegex(payload, r"reply-<n>\.md")
+        self.assertRegex(payload, r"(?i)\bbefore posting the review\b")
+        self.assertNotIn("Only after the review has posted, write", flat(POSTING))
+
+    def test_every_stop_names_the_reply_files(self):
+        self.assertTrue(any(re.search(r"\bevery stop\b[^.]*\breply\b[^.]*\bfiles?\b", sentence, re.IGNORECASE)
+                            for sentence in re.split(r"(?<=\.) ", flat(POSTING))),
+                        "a stop before the replies post reports only review.json, which holds no reply")
+
+    def test_a_reply_file_without_the_review_url_never_counts_as_posted(self):
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        body = SummaryTest.attestation(None, sha)
+        [unposted] = find(body, sha, left_out="security")["review"]["unposted_replies"]
+        thread = int(re.search(r"#discussion_r(\d+)", unposted).group(1))
+        for url, counts in (("<review URL>", False), ("https://example.test/pull/7#pullrequestreview-1", True)):
+            with self.subTest(url=url):
+                reply = {"user": {"login": "bot"}, "in_reply_to_id": thread,
+                         "body": f"**major** Also on retry.\n\n{reply_footer().replace('<review URL>', url)}"}
+                left = find(body, sha, [reply], left_out="security")["review"]["unposted_replies"]
+                self.assertEqual(left == [], counts)
+
+    def test_a_stop_after_this_attempts_review_posted_fills_its_url_into_the_reply_files(self):
+        # The stop on another new review can come after this attempt's review posted, before step 5 fills the URL in.
+        rejection = flat(section(POSTING, "4. Handle a rejection"))
+        stop = rejection[rejection.index("Any other new review"):rejection.index("Otherwise read the 422")]
+        self.assertRegex(stop, r"`html_url`[^.]*`<review URL>`[^.]*reply files?|reply files?[^.]*`html_url`",
+                         "the stop hands over reply files whose source line still reads <review URL>")
+
+    def test_the_recovery_instructions_name_the_posting_account(self):
+        replies = flat(section(POSTING, "5. Post the replies"))
+        failed = replies[replies.index("A failed reply"):]
+        self.assertRegex(failed, r"\bposting account\b")
+        report = (SKILLS / "review-pr/references/report.md").read_text(encoding="utf-8")
+        item = flat(re.search(r"^1\. .*$", report, re.MULTILINE).group(0))
+        self.assertRegex(item, r"reply's body[^.]*\bposting (account|login)\b")
 
 
 if __name__ == "__main__":

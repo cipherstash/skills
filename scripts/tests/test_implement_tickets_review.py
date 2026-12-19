@@ -94,6 +94,9 @@ class RecordTest(unittest.TestCase):
         self.assertIn("check GitHub for this run's posted review of the current head first", resuming)
         found = resuming[resuming.index("Before repeating a review"):]
         self.assertLess(found.index("continue to CI"), found.index("run `review-pr` on the current head"))
+        # The reply check and its status rules come before CI, so a reuse never records `complete` unchecked.
+        self.assertLess(found.index("--comments <comments file>"), found.index("continue to CI"))
+        self.assertLess(found.index("`complete` otherwise"), found.index("continue to CI"))
         lookup = "<skill dir>/../using-github/scripts/find_attestation.py"
         for caller in (found, REVIEW_PR):
             self.assertIn(lookup, caller)
@@ -101,10 +104,42 @@ class RecordTest(unittest.TestCase):
         self.assertIn("stop this ticket", found)
         self.assertIn("found: false", found)
 
+    def test_a_resume_reuses_only_a_whole_review_and_counts_only_its_deviations(self):
+        # implement-tickets asks for a whole review, so a review narrowed with `only` covers part of it (#446).
+        found = flat(section("Resuming"))
+        found = found[found.index("Before repeating a review"):]
+        self.assertNotIn("--left-out", found)
+        self.assertTrue(states(found, r"\bLeft out by request\b", r"`review-pr`", r"\bcurrent head\b"))
+        self.assertTrue(states(found, r"\bonly\b[^.]*\bDeviations\b", r"`partial`"))
+
+    def test_a_resume_reads_the_comments_only_after_it_finds_a_review(self):
+        found = flat(section("Resuming"))
+        found = found[found.index("Before repeating a review"):]
+        self.assertLess(found.index("found: true"), found.index("/comments --hostname"))
+        self.assertTrue(states(found, r"\bcomments\b[^.]*\bfails\b", r"\bkeep\b", r"`partial`"))
+
     def test_a_resume_reads_the_replies_that_were_not_posted(self):
         self.assertTrue(
             states(section("Resuming"), r"`unposted_replies`", r"`partial`", r"`complete`"),
             "a resume reports `complete` for a review whose reply never reached the pull request",
+        )
+
+    def closing_status(self):
+        """Return the sentence that ends a reused review's status rule with `complete` otherwise."""
+        found = flat(section("Resuming"))
+        found = found[found.index("Before repeating a review"):]
+        return next(s for s in re.split(r"(?<=\.)\s+", found) if "`complete` otherwise" in s)
+
+    def test_a_failed_comments_read_keeps_the_reused_review_partial(self):
+        self.assertRegex(
+            self.closing_status(), r"\bcomments\b[^.]*\bfail",
+            "a review with no Deviations reads as `complete` after its comments could not be read",
+        )
+
+    def test_a_resume_keeps_the_status_the_progress_file_saved(self):
+        self.assertIn(
+            "progress file has no status", self.closing_status(),
+            "a resume recomputes a reused review's status that the progress file already saved",
         )
 
 

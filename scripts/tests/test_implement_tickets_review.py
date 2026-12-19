@@ -94,6 +94,9 @@ class RecordTest(unittest.TestCase):
         self.assertIn("check GitHub for this run's posted review of the current head first", resuming)
         found = resuming[resuming.index("Before repeating a review"):]
         self.assertLess(found.index("continue to CI"), found.index("run `review-pr` on the current head"))
+        # The reply check and its status rules come before CI, so a reuse never records `complete` unchecked.
+        self.assertLess(found.index("--comments <comments file>"), found.index("continue to CI"))
+        self.assertLess(found.index("`complete` otherwise"), found.index("continue to CI"))
         lookup = "<skill dir>/../using-github/scripts/find_attestation.py"
         for caller in (found, REVIEW_PR):
             self.assertIn(lookup, caller)

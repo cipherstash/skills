@@ -40,7 +40,7 @@ class SnapshotTests(unittest.TestCase):
                        feedback={"replies": []}, findings={"comment/claim": claim})
         old_shape = copy.deepcopy(current)
         old_shape["findings"]["comment/claim"].update(
-            verdict="unresolved", scope="in", citations=["a.py:3"], evidence="git")
+            verdict="unresolved", scope="change", citations=["a.py:3"], evidence="git")
         self.assertEqual(plan(old_shape, current, []), [])
         results = {"comment/claim": {"verdict": "unresolved", "evidence": "git"}}
         self.assertEqual(plan(dict(current, results=results), current, []), [])

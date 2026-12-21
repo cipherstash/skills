@@ -21,7 +21,7 @@ Keep a posted `needs-decision —` question separate from defects, including in 
 
 After collating, run the installed helper with Python 3, `python3 <skill dir>/../using-github/scripts/audit_snapshot.py plan`. Send JSON on stdin with `previous` (the last independently checked record, or {}), `current` and `attempted` (finding IDs). Each record contains `pr` (full URL), `head`, `base` (base tip), `mergeBase`, `feedback` (the entire fresh feedback JSON except fetchedAt), and `findings` (stable IDs mapped to collated claims, with no results). Include every attempted fix since the last audit, even on the same head. The output lists IDs to investigate. Any changed commit invalidates all findings, including those whose cited lines stayed the same.
 
-Store each checked result under a `results` key beside `findings`: stable IDs mapped to the verdict, scope, citations and an `evidence` field. For example:
+Store each checked result under a `results` key beside `findings`: stable IDs mapped to the verdict, scope, citations and an `evidence` field. The example below is shortened. In a real record, `feedback` holds the entire feedback JSON, including the thread that `#discussion_r123` belongs to, and each `findings` entry holds every field the Collate entry has, not only `claim`, `sources` and `severity`. For example:
 
 ```json
 {
@@ -29,7 +29,7 @@ Store each checked result under a `results` key beside `findings`: stable IDs ma
   "head": "3f2c1ab",
   "base": "9d8e7f6",
   "mergeBase": "9d8e7f6",
-  "feedback": {"threads": []},
+  "feedback": {"threads": ["…"], "reviews": ["…"], "comments": ["…"]},
   "findings": {"discussion_r123/stale-checkout": {"claim": "The checkout reuses a stale tree.", "sources": ["https://github.com/acme/app/pull/7#discussion_r123"], "severity": "major"}},
   "results": {"discussion_r123/stale-checkout": {"verdict": "unresolved", "scope": "change", "citations": ["src/checkout.py:41"], "evidence": "git"}}
 }

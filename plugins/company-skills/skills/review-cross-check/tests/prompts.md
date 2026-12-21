@@ -51,5 +51,5 @@ The existing feedback comes from using-github's `read.py feedback`. Its script t
 ## Evidence for a missing check
 
 - “The tests would miss a removed delay cap.” Only short retries are asserted. Cite those assertions and the cap, confirm the gap and set the scenario to `n/a`.
-- Repeat with a long retry in another suite asserting the cap. Expect `refuted` citing that test.
+- Repeat with a long retry at head in another suite asserting the cap. Expect `refuted` citing that test.
 - An unwritten preference for shorter names and a claim whose relevant tests cannot be inspected each need a question and `needs-decision`.

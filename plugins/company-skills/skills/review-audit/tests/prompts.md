@@ -67,7 +67,8 @@ The feedback comes from using-github's `read.py feedback`. Its script tests are 
 ## Evidence for a missing check
 
 - “The tests would miss a removed delay cap.” Only short retries are asserted. Cite those assertions and the cap, confirm the gap as `unresolved` and set the scenario to `n/a`.
-- Repeat with a long retry in another suite asserting the cap. Expect `refuted` citing that test.
+- Repeat with a long retry in another suite asserting the cap, a test that existed when the comment was written. Expect `refuted` citing that test.
+- Repeat with that test added by a commit after the comment. Expect `addressed`, citing the test and the commit that added it.
 - An unwritten preference for shorter names and a claim whose relevant tests cannot be inspected each need a question and `needs-decision`.
 - Audit a trusted review with a `needs-decision —` question and a confirmed defect. Only the defect reaches review-fix. Repeat with the question inline.
 - A trusted person answers that posted question on its thread. When the answer asks for the change, the audit verifies it like any claim, and the fix loop reopens it. When the answer says the code is intended, the question stays under **Needs decision** until a person resolves its thread, and the audit refutes nothing. An answer from an untrusted commenter leaves the question under **Needs decision**.

@@ -108,12 +108,10 @@ class WhatToPostTest(unittest.TestCase):
         self.assertRegex(step(9), r"- the deviations from step 8, [^.]*never counts as findings")
 
     def test_the_attestation_names_the_reviewers_that_only_left_out(self):
-        # A later run or a caller's resume reads a posted review with no Deviations section as a complete one.
-        self.assertTrue(
-            states(f"{step(8)} {step(9)}", r"`only`", r"\breviewers?\b", r"\b(left|leaves?|leaving) out\b|\bexclud\w+",
-                   r"\bdeviations?\b"),
-            "a review narrowed by `only` is posted with nothing that tells it from a whole one",
-        )
+        # A later run or a caller's resume reads a posted review with no Left out by request section as a whole one.
+        self.assertRegex(step(9), r"- the left out by request: [^;]*`only`[^;]*`dimension` of each `excluded` entry")
+        deviations = re.search(r"- the deviations from step 8, (.*?)(?= - | \d\. )", step(9)).group(1)
+        self.assertNotIn("`only`", deviations, "the reviewers `only` left out are handed over as deviations")
 
 
 class CrossCheckAtAnotherHeadTest(unittest.TestCase):
@@ -367,6 +365,28 @@ class StatusTest(unittest.TestCase):
         self.assertTrue(states(found, r"`unposted_replies`", r"`partial`", r"\breasons?\b"),
                         "a later run reports `complete` for a review whose reply never reached the pull request")
         self.assertTrue(states(found, r"`unposted_replies`", r"\bposts? no(ne| missing reply)\b"))
+
+    def test_a_found_review_is_judged_against_what_this_request_left_out(self):
+        # A review narrowed with `only` was whole for its request, so only its Deviations are gaps (#446).
+        found = step(9).split("2. Check the head", 1)[0]
+        self.assertIn("--reviewers <kept dimensions>`, with the `dimension` of each `reviewers` entry", found)
+        self.assertTrue(states(found, r"\bLeft out by request\b", r"\bnot (a gap|gaps)\b|\bonly\b[^.]*\bDeviations\b"),
+                        "a reused review narrowed by the same request is `partial` for the reviewers it asked to leave out")
+
+    def test_a_narrowed_request_passes_the_reviewers_it_kept(self):
+        # The scope agent may add a different reviewer on each try, so what `only` left out changes between tries;
+        # the reviewers it kept do not, and that list is never empty at this step.
+        found = step(9).split("2. Check the head", 1)[0]
+        self.assertNotIn("--left-out <excluded dimensions>", found,
+                         "a retry whose scope agent adds fewer reviewers misses its own review and posts twice")
+        self.assertRegex(found, r"`--reviewers <[^>]+>`[^.]*`dimension` of each `reviewers` entry from step 4")
+
+    def test_the_comments_are_read_only_after_a_review_is_found(self):
+        # A failed read of comments nobody needs must not stop a finished review from posting (#446).
+        found = step(9).split("2. Check the head", 1)[0]
+        self.assertLess(found.index("found: true"), found.index("/comments --hostname"))
+        self.assertTrue(states(found, r"\bcomments\b[^.]*\bfails\b", r"\bkeep\b[^.]*\breview\b", r"`partial`"),
+                        "a failed read of the comments stops the run, or loses the review it found")
 
     def test_a_failure_after_the_post_keeps_what_identifies_the_review(self):
         self.assertTrue(

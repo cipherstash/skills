@@ -4,6 +4,7 @@
 
 - Review security between the supplied base and head commits in this worktree.
 - Check whether this pinned change preserves tenant access controls.
+- Review the security of supplied head commit in this worktree.
 
 ## Should not activate
 

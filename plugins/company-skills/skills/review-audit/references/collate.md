@@ -19,6 +19,20 @@ Keep a posted `needs-decision —` question separate from defects, including in 
 
 ## Repeat audits
 
-After collating, run the installed helper with Python 3, `python3 <skill dir>/../using-github/scripts/audit_snapshot.py plan`. Send JSON on stdin with `previous` (the last independently checked record, or {}), `current` and `attempted` (finding IDs). Each record contains `pr` (full URL), `head`, `base` (base tip), `mergeBase`, `feedback` (the entire fresh feedback JSON except fetchedAt), and `findings` (stable IDs mapped to collated claims). Include every attempted fix since the last audit, even on the same head. The output lists IDs to investigate. Any changed commit invalidates all findings, including those whose cited lines stayed the same.
+After collating, run the installed helper with Python 3, `python3 <skill dir>/../using-github/scripts/audit_snapshot.py plan`. Send JSON on stdin with `previous` (the last independently checked record, or {}), `current` and `attempted` (finding IDs). Each record contains `pr` (full URL), `head`, `base` (base tip), `mergeBase`, `feedback` (the entire fresh feedback JSON except fetchedAt), and `findings` (stable IDs mapped to collated claims, with no results). Include every attempted fix since the last audit, even on the same head. The output lists IDs to investigate. Any changed commit invalidates all findings, including those whose cited lines stayed the same.
 
-Record an `evidence` field alongside each checked verdict, scope and citations. Use `git` when the verdict and scope depend solely on the recorded Git objects and matching feedback, `ci` when either depends on CI, and `other` for remaining or uncertain sources. Reuse an omitted ID only when its prior result includes the verdict, scope, citations and `evidence: git`. Independently investigate attempted fixes, uncertain matches, CI or other mutable evidence, missing provenance, and any entry whose dependencies are unclear. On malformed input or helper failure, investigate all entries. Pass only entries requiring investigation to step 4 of [review-audit](../SKILL.md) and combine their checked results with the reusable entries for the report.
+Store each checked result under a `results` key beside `findings`: stable IDs mapped to the verdict, scope, citations and an `evidence` field. For example:
+
+```json
+{
+  "pr": "https://github.com/acme/app/pull/7",
+  "head": "3f2c1ab",
+  "base": "9d8e7f6",
+  "mergeBase": "9d8e7f6",
+  "feedback": {"threads": []},
+  "findings": {"discussion_r123/stale-checkout": {"claim": "The checkout reuses a stale tree.", "sources": ["https://github.com/acme/app/pull/7#discussion_r123"], "severity": "major"}},
+  "results": {"discussion_r123/stale-checkout": {"verdict": "unresolved", "scope": "change", "citations": ["src/checkout.py:41"], "evidence": "git"}}
+}
+```
+
+For `evidence`, use `git` when the verdict and scope depend solely on the recorded Git objects and matching feedback, `ci` when either depends on CI, and `other` for remaining or uncertain sources. Reuse an omitted ID only when its prior result includes the verdict, scope, citations and `evidence: git`. An older record may hold its results inside each `findings` entry instead. Read them from there, and the helper still compares only the claims. Independently investigate attempted fixes, uncertain matches, CI or other mutable evidence, missing provenance, and any entry whose dependencies are unclear. On malformed input or helper failure, investigate all entries. Pass only entries requiring investigation to step 4 of [review-audit](../SKILL.md) and combine their checked results with the reusable entries for the report.

@@ -34,6 +34,20 @@ class SnapshotTests(unittest.TestCase):
             plan(prior, incomplete, [])
         self.assertEqual(plan(prior, record, ["comment/claim"]), ["comment/claim"])
 
+    def test_results_stored_inside_findings_still_match_unchanged_claims(self):
+        claim = {"claim": "wrong default", "sources": ["discussion_r1"]}
+        current = dict(pr="repo/pull/1", head="a", base="b", mergeBase="b",
+                       feedback={"replies": []}, findings={"comment/claim": claim})
+        old_shape = copy.deepcopy(current)
+        old_shape["findings"]["comment/claim"].update(
+            verdict="unresolved", scope="in", citations=["a.py:3"], evidence="git")
+        self.assertEqual(plan(old_shape, current, []), [])
+        results = {"comment/claim": {"verdict": "unresolved", "evidence": "git"}}
+        self.assertEqual(plan(dict(current, results=results), current, []), [])
+        changed = copy.deepcopy(old_shape)
+        changed["findings"]["comment/claim"]["claim"] = "other claim"
+        self.assertEqual(plan(changed, current, []), ["comment/claim"])
+
     def test_malformed_attempted_requires_full_investigation(self):
         record = dict(pr="p", head="h", base="b", mergeBase="m",
                       feedback=["source"], findings={"a": "claim"})

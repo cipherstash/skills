@@ -4,12 +4,25 @@ import json
 import sys
 
 
+RESULT_FIELDS = ("verdict", "scope", "citations", "evidence")
+
+
+def claims(findings):
+    """Return findings with any checked results that older records stored in an entry removed."""
+    if not isinstance(findings, dict):
+        return findings
+    return {key: {field: value for field, value in entry.items() if field not in RESULT_FIELDS}
+            if isinstance(entry, dict) else entry for key, entry in findings.items()}
+
+
 def plan(previous, current, attempted):
     findings = current["findings"]
-    keys = ("pr", "head", "base", "mergeBase", "feedback", "findings")
+    keys = ("pr", "head", "base", "mergeBase", "feedback")
     if not isinstance(attempted, list) or not all(isinstance(key, str) for key in attempted):
         return list(findings)
     if any(not current.get(key) or previous.get(key) != current[key] for key in keys):
+        return list(findings)
+    if not findings or claims(previous.get("findings")) != claims(findings):
         return list(findings)
     return [key for key in findings if key in attempted]
 
@@ -36,7 +49,9 @@ if __name__ == "__main__":
     operations = {"plan": plan, "assignments": assignments}
     parser.add_argument("operation", choices=operations, help=(
         "plan accepts previous and current snapshot objects plus attempted finding IDs. "
-        "Snapshots contain pr, head, base, mergeBase, feedback and findings. "
+        "Snapshots contain pr, head, base, mergeBase, feedback and findings, and may hold "
+        "results; plan ignores results and any verdict, scope, citations or evidence "
+        "inside a findings entry. "
         "assignments accepts findings (IDs to URL lists), sources (URLs to url/body "
         "objects) and trusted (verified URLs)."))
     operation = operations[parser.parse_args().operation]

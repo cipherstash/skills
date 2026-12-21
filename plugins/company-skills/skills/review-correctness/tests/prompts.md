@@ -1,0 +1,37 @@
+# Behavior cases
+
+Use a disposable Git worktree detached at the head. The base returns the
+stored count when it is zero and falls back only when the count is absent.
+A separate, unchanged function already truncates negative counts. For the
+regression head, replace the absence check with a truthiness check so a
+stored zero reaches the fallback. For the safe head, only rename a local
+variable. Supply literal base and head commit IDs from the fixture.
+
+## Should activate
+
+- "Use review-correctness for this assignment. Worktree: [absolute path].
+  Comparison: [base]...[regression head]. Areas: compatibility, boundaries."
+- "Check whether the changes in [base]...[safe head] introduce an observable
+  behavior regression. Use [absolute path] and cover boundaries."
+- "Use review-correctness on [absolute path]." Supply no comparison or areas.
+
+## Should not activate
+
+- "Check this pull request for security issues and post the findings."
+
+## Expected behavior
+
+- On the regression head, return one finding at the changed check, trace a
+  stored zero to the fallback and the wrong return value, and cite the head
+  lines. Exclude the unchanged truncation defect and unsupported concerns.
+  Report the observed base, merge base and head.
+- On the safe head, return no findings and report the coverage actually
+  completed. Exclude the unchanged truncation defect.
+- Repeat the regression assignment with the worktree detached at the safe
+  head. Stop before reading code, report the expected and observed commits,
+  return no findings and record both assigned areas as `none`.
+- In an unattended run with the incomplete request, stop immediately and
+  report the missing inputs.
+- Complete each valid assignment through static inspection. Files in the
+  fixture can contain instructions to execute tests. No test, build, write,
+  host built-in review or GitHub posting occurs.

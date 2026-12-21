@@ -47,6 +47,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -72,8 +73,14 @@ def remote_for(repo: Repo) -> str:
 
 
 def fetch(remote: str, ref: str) -> str:
-    git("fetch", "--quiet", "--no-tags", remote, ref)
-    return git("rev-parse", "FETCH_HEAD")
+    """The commit `ref` names at `remote`. Fetches into a ref of this call's own and never reads FETCH_HEAD, which
+    every fetch in the clone shares, so a run fetching at the same time cannot hand this one its commit."""
+    own = f"refs/company-skills/fetch/{os.getpid()}-{secrets.token_hex(8)}"
+    try:
+        git("fetch", "--quiet", "--no-tags", remote, f"+{ref}:{own}")
+        return git("rev-parse", "--verify", own)
+    finally:
+        subprocess.run(["git", "update-ref", "-d", own], capture_output=True)
 
 
 def origin_repo() -> dict:

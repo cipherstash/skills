@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,19 @@ path = next((a for a in sys.argv if a.startswith("repos/")), "")
 if path != "repos/o/r/pulls/7":
     sys.exit("gh: Not Found (HTTP 404)")
 print(open(os.path.join(root, "pull.json")).read())
+"""
+# Runs the real git. After each fetch it waits, up to 20 seconds, until the barrier directory holds a mark from
+# every run, so both runs fetch before either reads what it fetched.
+BARRIER_GIT = f"""#!{sys.executable}
+import os, subprocess, sys, time
+code = subprocess.run([os.environ["REAL_GIT"], *sys.argv[1:]]).returncode
+if sys.argv[1:2] == ["fetch"] and code == 0:
+    barrier = os.environ["FETCH_BARRIER"]
+    open(os.path.join(barrier, str(os.getpid())), "w").close()
+    deadline = time.monotonic() + 20
+    while len(os.listdir(barrier)) < int(os.environ["FETCH_RUNS"]) and time.monotonic() < deadline:
+        time.sleep(0.05)
+sys.exit(code)
 """
 
 
@@ -144,6 +158,27 @@ class CheckoutTest(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/trunk", self.base)
         self.assertEqual(self.data("merge-base", "--head", "HEAD")["mergeBase"], moved)
 
+    def test_two_runs_fetching_at_once_in_one_clone_each_get_their_own_base(self) -> None:
+        self.commit("other moved")
+        self.push("o/r", "HEAD:refs/heads/other")
+        other = self.git("rev-parse", "HEAD", cwd=self.author)
+        wrapper = self.root / "barrier-bin"
+        wrapper.mkdir()
+        (wrapper / "git").write_text(BARRIER_GIT)
+        (wrapper / "git").chmod(0o755)
+        (self.root / "barrier").mkdir()
+        env = {**self.env, "PATH": f"{wrapper}{os.pathsep}{self.env['PATH']}", "REAL_GIT": shutil.which("git"),
+               "FETCH_BARRIER": str(self.root / "barrier"), "FETCH_RUNS": "2"}
+        runs = {base: subprocess.Popen([sys.executable, "-I", str(SCRIPT), "merge-base", "--base", base],
+                                       cwd=self.clone, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                for base in ("trunk", "other")}
+        results = {base: run.communicate(timeout=60) for base, run in runs.items()}
+        for base, run in runs.items():
+            self.assertEqual(run.returncode, 0, results[base][1])
+        self.assertEqual({base: json.loads(out)["baseCommit"] for base, (out, _) in results.items()},
+                         {"trunk": self.base, "other": other})
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
+
     # Reading
 
     def test_a_pinned_review_reads_its_comparison_after_head_and_base_move(self) -> None:
@@ -200,6 +235,7 @@ class CheckoutTest(unittest.TestCase):
         before = self.worktrees()
         self.assert_stops(self.run_script("read", "7", "--path", str(self.path)), "moved")
         self.assertEqual(self.worktrees(), before)
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
 
     # Changing
 
@@ -211,6 +247,14 @@ class CheckoutTest(unittest.TestCase):
                                 "branchCreated": True, "pushRemote": "origin", "pushBranch": "feat", "fork": False, "maintainerCanModify": True})
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.path), "feat")
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD"), "trunk")
+
+    def test_change_stops_when_the_head_branch_moved_during_the_fetch(self) -> None:
+        self.commit("change")
+        self.pull(head="0" * 40)
+        before = self.worktrees()
+        self.assert_stops(self.run_script("change", "7", "--path", str(self.path)), "the head branch moved")
+        self.assertEqual(self.worktrees(), before)
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
 
     def test_change_on_a_fork_gives_what_pushes_to_the_fork(self) -> None:
         # The fork's branch has the name of origin's default branch, which must not move.

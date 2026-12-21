@@ -144,15 +144,10 @@ class CallerPinsTheCommitsTest(unittest.TestCase):
         )
 
     def test_correctness_can_review_a_pinned_head_that_is_no_longer_the_current_one(self):
-        # The pull request's URL gives `/code-review` the current head, so both tries would review the wrong commit.
-        names_the_commit = re.search(r"`/code-review medium [^`]*<head>", assignment("correctness, Claude Code"))
-        moved = r"\b(moved|no longer|current head|not the pull request's head)\b"
-        handles_the_move = states(assignment("correctness, Claude Code"), moved) or any(
-            states(step(n), moved, r"\bcorrectness\b|/code-review") for n in (2, 4, 5))
-        self.assertTrue(
-            names_the_commit or handles_the_move,
-            "the correctness reviewer is sent to the pull request's URL even when its head is not the pinned head",
-        )
+        for role in ("correctness", "security"):
+            self.assertIn("company-skills:review-" + role, assignment(role))
+            self.assertIn("`<base>` and `<head>`", assignment(role))
+            self.assertIn("failed assignment", assignment(role))
 
 
 class SharedBudgetTest(unittest.TestCase):
@@ -217,13 +212,6 @@ class SharedBudgetTest(unittest.TestCase):
             states(assignment("spec"), r"\b(no|never|not|without)\b[^.]*\b(sub-?)?agents?\b"),
             "the spec reviewer can start two agents beyond the cap",
         )
-
-    def test_agents_started_beyond_the_cap_are_reported_for_a_skill_as_for_a_command(self):
-        # Codex's built-in review is a skill, and Claude Code's is a command.
-        for name, text in (("SKILL.md", settings()), ("report.md", reference("report.md"))):
-            with self.subTest(file=name):
-                self.assertRegex(text, r"\bskill\b[^.]*\bstart(s|ed)? agents of its own\b")
-
 
 class CoverageTest(unittest.TestCase):
     """A run that judged areas from the diff alone once read as a whole review (issue 327)."""

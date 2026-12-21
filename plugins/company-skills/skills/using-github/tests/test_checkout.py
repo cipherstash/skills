@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -16,8 +17,7 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "checkout.py"
-FAKE_GH = f"""#!{sys.executable}
-import os, sys
+FAKE_GH = """import os, sys
 root = os.path.dirname(os.path.abspath(__file__))
 path = next((a for a in sys.argv if a.startswith("repos/")), "")
 if path != "repos/o/r/pulls/7":
@@ -26,8 +26,7 @@ print(open(os.path.join(root, "pull.json")).read())
 """
 # Runs the real git. After each fetch it waits, up to 20 seconds, until the barrier directory holds a mark from
 # every run, so both runs fetch before either reads what it fetched.
-BARRIER_GIT = f"""#!{sys.executable}
-import os, subprocess, sys, time
+BARRIER_GIT = """import os, subprocess, sys, time
 code = subprocess.run([os.environ["REAL_GIT"], *sys.argv[1:]]).returncode
 if sys.argv[1:2] == ["fetch"] and code == 0:
     barrier = os.environ["FETCH_BARRIER"]
@@ -39,6 +38,14 @@ sys.exit(code)
 """
 
 
+def write_stub(path: Path, body: str) -> None:
+    """An executable at path that runs body with this Python, whose path may hold spaces."""
+    script = path.with_name(f"{path.name}.py")
+    script.write_text(body)
+    path.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n')
+    path.chmod(0o755)
+
+
 class CheckoutTest(unittest.TestCase):
     """o/r is the repository at origin, and contributor/r is a fork of it. Both are bare repositories on disk that
     git reaches through https://github.com/ URLs."""
@@ -47,8 +54,7 @@ class CheckoutTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
-        (self.root / "gh").write_text(FAKE_GH)
-        (self.root / "gh").chmod(0o755)
+        write_stub(self.root / "gh", FAKE_GH)
         (self.root / "gitconfig").write_text(f'[url "{self.root}/hub/"]\n\tinsteadOf = https://github.com/\n')
         self.env = {**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1",
                     "GIT_CONFIG_GLOBAL": str(self.root / "gitconfig"), "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@e.x",
@@ -164,8 +170,7 @@ class CheckoutTest(unittest.TestCase):
         other = self.git("rev-parse", "HEAD", cwd=self.author)
         wrapper = self.root / "barrier-bin"
         wrapper.mkdir()
-        (wrapper / "git").write_text(BARRIER_GIT)
-        (wrapper / "git").chmod(0o755)
+        write_stub(wrapper / "git", BARRIER_GIT)
         (self.root / "barrier").mkdir()
         env = {**self.env, "PATH": f"{wrapper}{os.pathsep}{self.env['PATH']}", "REAL_GIT": shutil.which("git"),
                "FETCH_BARRIER": str(self.root / "barrier"), "FETCH_RUNS": "2"}
@@ -175,9 +180,26 @@ class CheckoutTest(unittest.TestCase):
         results = {base: run.communicate(timeout=60) for base, run in runs.items()}
         for base, run in runs.items():
             self.assertEqual(run.returncode, 0, results[base][1])
+        self.assertEqual(len(os.listdir(self.root / "barrier")), 2)
         self.assertEqual({base: json.loads(out)["baseCommit"] for base, (out, _) in results.items()},
                          {"trunk": self.base, "other": other})
         self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
+
+    def test_merge_base_warns_when_it_cannot_delete_its_fetch_ref(self) -> None:
+        wrapper = self.root / "failing-delete-bin"
+        wrapper.mkdir()
+        (wrapper / "git").write_text('#!/bin/sh\n'
+                                     'if [ "$1" = update-ref ] && [ "$2" = -d ]; then echo "fatal: cannot lock" >&2; exit 1; fi\n'
+                                     'exec "$REAL_GIT" "$@"\n')
+        (wrapper / "git").chmod(0o755)
+        env = {**self.env, "PATH": f"{wrapper}{os.pathsep}{self.env['PATH']}", "REAL_GIT": shutil.which("git")}
+        result = subprocess.run([sys.executable, "-I", str(SCRIPT), "merge-base", "--head", "HEAD"], cwd=self.clone,
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["baseCommit"], self.base)
+        leftover = self.git("for-each-ref", "--format=%(refname)", "refs/company-skills")
+        self.assertRegex(leftover, r"^refs/company-skills/fetch/\S+$")
+        self.assertIn(leftover, result.stderr)
 
     # Reading
 

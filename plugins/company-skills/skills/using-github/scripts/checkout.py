@@ -37,6 +37,10 @@ For a comparison already pinned by the caller, pass the full commit SHA as --hea
 a PR, and pass --base-commit to merge-base to pin the base too. The caller verifies the pinned head belongs to
 the pull request before calling. A commit that cannot be fetched stops the call.
 
+Each fetch goes into a temporary ref under refs/company-skills/fetch/, which the script deletes before it exits. When
+it cannot, it names the ref on stderr. A ref left there, such as by a killed run, is safe to delete with
+`git update-ref -d <ref>`.
+
 JSON goes to stdout on success. Exits 0 on success, 1 on a stop or a failed call, with the reason on stderr and
 nothing on stdout, and 2 on bad usage.
 """
@@ -80,7 +84,9 @@ def fetch(remote: str, ref: str) -> str:
         git("fetch", "--quiet", "--no-tags", remote, f"+{ref}:{own}")
         return git("rev-parse", "--verify", own)
     finally:
-        subprocess.run(["git", "update-ref", "-d", own], capture_output=True)
+        if subprocess.run(["git", "update-ref", "-d", own], capture_output=True).returncode:
+            print(f"checkout.py: could not delete {own}; it is safe to delete with `git update-ref -d {own}`",
+                  file=sys.stderr)
 
 
 def origin_repo() -> dict:

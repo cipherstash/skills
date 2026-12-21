@@ -157,6 +157,8 @@ The core commands call these steps for you. You can also invoke a step directly 
 | Skill | What it does |
 | --- | --- |
 | `review-audit` | [Read-only check of existing feedback against the current PR head.](plugins/company-skills/skills/review-audit/SKILL.md) |
+| `review-correctness` | [Trace a regression](plugins/company-skills/skills/review-correctness/SKILL.md) in the assigned checkout. Use `$review-correctness` in Codex or `/company-skills:review-correctness` in Claude Code with the base and head commits. |
+| `review-security` | [Check changed safeguards](plugins/company-skills/skills/review-security/SKILL.md) in the assigned checkout. Use `$review-security` in Codex or `/company-skills:review-security` in Claude Code with the base and head commits. |
 | `review-cross-check` | [Compare new findings with existing feedback](plugins/company-skills/skills/review-cross-check/SKILL.md). It stops if the PR or findings are missing. Use `review-post` to publish. |
 | `review-post` | [Post a comment review](plugins/company-skills/skills/review-post/SKILL.md). Ask for a draft to preview it. |
 | `review-resolve` | [Close threads that a current audit found addressed.](plugins/company-skills/skills/review-resolve/SKILL.md) |

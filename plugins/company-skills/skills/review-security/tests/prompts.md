@@ -17,3 +17,4 @@
 - An unrelated pre-existing route with no permission check yields no finding when the change leaves its behavior and reachability intact.
 - A delegated policy is unavailable. Report the unread policy and partial coverage. Do not assume access is granted.
 - The worktree head differs from the assigned SHA. Stop with the observed and expected commits and failed coverage, even when the trees match.
+- With nobody present and the base commit missing, stop before reading the change and return the missing prerequisite in limits.

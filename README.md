@@ -157,8 +157,6 @@ The core commands call these steps for you. You can also invoke a step directly 
 | Skill | What it does |
 | --- | --- |
 | `review-audit` | [Read-only check of existing feedback against the current PR head.](plugins/company-skills/skills/review-audit/SKILL.md) |
-| `review-correctness` | [Trace a regression](plugins/company-skills/skills/review-correctness/SKILL.md) in the assigned checkout. Use `$review-correctness` in Codex or `/company-skills:review-correctness` in Claude Code with the base and head commits. |
-| `review-security` | [Check changed safeguards](plugins/company-skills/skills/review-security/SKILL.md) in the assigned checkout. Use `$review-security` in Codex or `/company-skills:review-security` in Claude Code with the base and head commits. |
 | `review-cross-check` | [Compare new findings with existing feedback](plugins/company-skills/skills/review-cross-check/SKILL.md). It stops if the PR or findings are missing. Use `review-post` to publish. |
 | `review-post` | [Post a comment review](plugins/company-skills/skills/review-post/SKILL.md). Ask for a draft to preview it. |
 | `review-resolve` | [Close threads that a current audit found addressed.](plugins/company-skills/skills/review-resolve/SKILL.md) |
@@ -191,6 +189,22 @@ The rules rely on `--method POST` straight after `gh api`. The last rule also ma
 | `typescript-review` | Can fetch pinned tools with npm and the Go toolchain. |
 
 </details>
+
+For a direct review, replace the sample absolute worktree path and full base and head commit IDs with yours. Check out the head in that worktree. The optional `Areas` list narrows correctness coverage.
+
+Codex
+
+```text
+$company-skills:review-correctness /tmp/review/worktree 0123456789abcdef0123456789abcdef01234567...89abcdef0123456789abcdef0123456789abcdef Areas: boundaries, compatibility
+$company-skills:review-security /tmp/review/worktree 0123456789abcdef0123456789abcdef01234567...89abcdef0123456789abcdef0123456789abcdef
+```
+
+Claude Code
+
+```text
+/company-skills:review-correctness /tmp/review/worktree 0123456789abcdef0123456789abcdef01234567...89abcdef0123456789abcdef0123456789abcdef Areas: boundaries, compatibility
+/company-skills:review-security /tmp/review/worktree 0123456789abcdef0123456789abcdef01234567...89abcdef0123456789abcdef0123456789abcdef
+```
 
 ## Update the plugin
 

@@ -59,6 +59,17 @@ class SnapshotTests(unittest.TestCase):
         added["findings"]["comment/claim"]["sources"].append("discussion_r3")
         self.assertEqual(plan(added, current, []), ["comment/claim"])
 
+    def test_a_changed_claim_rechecks_only_that_finding(self):
+        findings = {f"comment/claim{n}": {"claim": f"claim {n}", "sources": [f"discussion_r{n}"]} for n in range(3)}
+        current = dict(pr="repo/pull/1", head="a", base="b", mergeBase="b", feedback={"replies": []},
+                       findings=findings)
+        previous = copy.deepcopy(current)
+        previous["findings"]["comment/claim1"]["claim"] = "older wording"
+        del previous["findings"]["comment/claim2"]
+        self.assertEqual(plan(previous, current, ["comment/claim0"]),
+                         ["comment/claim0", "comment/claim1", "comment/claim2"])
+        self.assertEqual(plan(previous, current, []), ["comment/claim1", "comment/claim2"])
+
     def test_malformed_attempted_requires_full_investigation(self):
         record = dict(pr="p", head="h", base="b", mergeBase="m",
                       feedback=["source"], findings={"a": "claim"})

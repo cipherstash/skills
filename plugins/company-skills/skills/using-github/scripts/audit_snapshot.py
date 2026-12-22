@@ -17,11 +17,11 @@ def claim(entry):
     return fields
 
 
-def claims(findings):
-    """Return findings reduced to their claims, as claim() says."""
-    if not isinstance(findings, dict):
-        return findings
-    return {key: claim(entry) if isinstance(entry, dict) else entry for key, entry in findings.items()}
+def same_claim(old, new):
+    """Whether two findings entries make the same claim, as claim() says."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        return claim(old) == claim(new)
+    return old == new
 
 
 def plan(previous, current, attempted):
@@ -31,9 +31,11 @@ def plan(previous, current, attempted):
         return list(findings)
     if any(not current.get(key) or previous.get(key) != current[key] for key in keys):
         return list(findings)
-    if not findings or claims(previous.get("findings")) != claims(findings):
+    before = previous.get("findings")
+    if not findings or not isinstance(before, dict):
         return list(findings)
-    return [key for key in findings if key in attempted]
+    # A changed claim invalidates only its own result.
+    return [key for key in findings if key in attempted or key not in before or not same_claim(before[key], findings[key])]
 
 
 def assignments(findings, sources, trusted):
@@ -60,7 +62,8 @@ if __name__ == "__main__":
         "plan accepts previous and current snapshot objects plus attempted finding IDs. "
         "Snapshots contain pr, head, base, mergeBase, feedback and findings, and may hold "
         "results; plan ignores results, any verdict, scope, citations or evidence "
-        "inside a findings entry, and the order of an entry's sources. "
+        "inside a findings entry, and the order of an entry's sources list; "
+        "it lists only the findings whose claim changed, new findings and attempted ones. "
         "assignments accepts findings (IDs to URL lists), sources (URLs to url/body "
         "objects) and trusted (verified URLs)."))
     operation = operations[parser.parse_args().operation]

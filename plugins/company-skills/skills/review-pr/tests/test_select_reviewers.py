@@ -176,8 +176,15 @@ class AddAndOnly(unittest.TestCase):
     def test_an_addition_never_drops_or_duplicates_a_mapped_reviewer(self):
         result = select("src/auth.go", args=["--add", "security=again", "--add", "python=generated stubs"])
         self.assertEqual(dimensions(result), ["correctness", "spec", "go", "python", "security"])
-        self.assertEqual(result["reviewers"][-1]["reason"], "the change touches mapped security paths")
+        self.assertEqual(result["reviewers"][-1]["reason"], "the change touches mapped security paths; scope: again")
         self.assertEqual(result["reviewers"][3]["skill"], "generic-review")
+
+    def test_scope_evidence_accompanies_mapped_python_paths(self):
+        result = select("app.py", "deploy.sh", args=["--add", "python=deploy.sh:12", "--only", "python"])
+        self.assertEqual(dimensions(result), ["python"])
+        reviewer = result["reviewers"][0]
+        self.assertEqual(reviewer["paths"], ["app.py"])
+        self.assertEqual(reviewer["reason"], "the change touches python files; scope: deploy.sh:12")
 
     def test_reviewer_names_are_case_insensitive(self):
         result = select("a.go", args=["--add", "Security=reason", "--only", "GO,security"])

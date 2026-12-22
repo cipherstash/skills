@@ -13,13 +13,13 @@ Usage: git diff -z --no-renames --name-only <base>...<head> | python3 select_rev
   --additions-file  the scope agent's return as JSON, {"additions": [{"reviewer", "reason"}]} or the bare list. Its
                     reasons quote the pull request, so they come from a file and never pass through a shell.
   --add    a reviewer the scope agent adds, with its reason. It never drops or replaces a mapped reviewer, so adding
-           one already picked changes nothing. Repeatable.
+           one already picked appends scope evidence to its reason. Repeatable.
   --only   keep only these dimensions, applied after the mapping and the additions.
 
 Dimensions: correctness, spec, go, typescript, python, rust, security, and generic-<language>.
 
 Output: JSON on stdout:
-  reviewers        [{dimension, reason, skill?, paths?}] in a fixed order: correctness, spec, languages, security.
+  reviewers        [{dimension, reason, skill?, language?, paths?}] in a fixed order: correctness, spec, languages, security.
                    `skill` names a language's review skill; `language` scopes a generic reviewer;
                    `paths` lists the changed paths that picked it.
   excluded         the reviewers `--only` left out, each with "excluded_by": "only".
@@ -208,7 +208,9 @@ def select(paths: list[str], additions: dict[str, str] | None = None, only: list
             entry["paths"].append(path)
     # The scope agent may add a reviewer, with a reason, but never drop or replace one the mapping picked.
     for dimension, reason in (additions or {}).items():
-        if dimension not in picked:
+        if dimension in picked:
+            picked[dimension]["reason"] += f"; scope: {reason}"
+        else:
             picked[dimension] = {"dimension": dimension, "reason": f"added: {reason}", **review_skill(dimension)}
     order = [*ORDER[:-1], *sorted(picked.keys() - set(ORDER)), "security"]
     reviewers = [picked[d] for d in order if d in picked]

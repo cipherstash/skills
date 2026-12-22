@@ -25,7 +25,7 @@ Append options after the numbers or URLs. For example, `$implement-tickets 56 ag
 | `agents <n>` | All three | Maximum concurrent delegates, including nested delegates. Defaults to 4, subject to host limits. |
 | `rounds <n>` | Build and fix | Maximum fix rounds per PR. Defaults to 1. |
 | `report-only` | Review | Return the report without writing to GitHub. |
-| `only <reviewer,...>` | Review | Narrow the selected reviewers to a list such as `only correctness,go`. Other names are `spec`, `typescript`, `python`, `rust` and `security`. |
+| `only <reviewer,...>` | Review | Narrow the selected reviewers to a list such as `only correctness,go`. Other names are `spec`, `typescript`, `python`, `rust`, `security` and `generic-<language>` (for example, `generic-sql`). |
 | `base <sha> head <sha>` | Review | Pin both commits with full 40-character SHAs. By default the review reads them from the PR. |
 
 ## From decision to merge

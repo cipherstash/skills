@@ -19,7 +19,7 @@ Compare `git rev-parse --verify HEAD` in the target worktree with the head commi
 
 Read the changed files in the comparison with `git diff [pinned base]...[pinned head]` in the worktree. Assign one reviewer per language with changed semantics. Use source, shebangs and project context to identify languages, including scripts, SQL and infrastructure configuration. Consider embedded code and identify the relevant dialect when the files establish it.
 
-Go, Rust, TypeScript and JavaScript always use `go`, `rust` and `typescript` respectively. Python always uses `python`. Add the fixed reviewer when relevant code escaped the path mapping. Keep these assignments even when a specialist is unavailable.
+Go, Rust, TypeScript and JavaScript always use `go`, `rust` and `typescript` respectively. Python always uses `python`. Add the fixed dimension with evidence when relevant code escaped the path mapping. If the dimension already has a reviewer, the selector adds the evidence to its reason. Keep these assignments even when a specialist is unavailable.
 
 For every other applicable language, add one `generic-<language>` reviewer. Use a canonical lower-case identifier starting with a letter and containing letters, digits and single hyphens, such as `generic-sql`. Group aliases for the same language under one identifier. Name the affected files and lines in each reason, including when a file contains several languages. Do not add language review for prose or data with no changed language behavior.
 

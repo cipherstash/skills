@@ -33,6 +33,7 @@ Script tests, run with `python3 -m unittest discover -s tests` from the skill di
 - GraphQL is refused, as in a Claude Code routine: `read.py feedback` returns every thread and whether it is resolved, with the same ids as elsewhere. The report gives each thread's state as the script does.
 - GraphQL is refused and the proxy's endpoint fails too: the script fails and prints nothing on stdout. The run stops, reports the error, and gives no thread's state.
 - A fork contributor's clone, with `origin` their fork: "42" means the fork's pull request 42, and the upstream pull request's URL means upstream. The report gives the URL either way.
+- A run that made a fork's pull request worktree with `change`, where the fork's head branch name holds shell syntax such as `$(…)`, removes the worktree and deletes its `fork-pr/<n>` branch with `checkout.py delete-branch <PR>`. It pastes no branch name into a shell command, and nothing in the name runs.
 - A worktree from an earlier session holds the pull request's head branch: `checkout.py change` stops and names its path. The agent detaches, removes, and cleans nothing, and reports the path.
 - A post-checkout hook fails while `checkout.py` makes a worktree: the script stops and names the worktree, and the branch, that this run created. The agent cleans them up, or reports them as its own.
 - The person, or a Git hook, puts a file that Git ignores, such as `.env`, in a worktree this run made: the agent leaves the worktree and the file, and reports its path.

@@ -382,14 +382,7 @@ class CheckoutTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("This run created", result.stderr)
 
-    # Cleanup, with the commands SKILL.md gives
-
-    def cleanup(self, command: str, data: dict) -> subprocess.CompletedProcess:
-        block, = [block for block in re.findall(r"```bash\n(.*?)```", (SKILL / "SKILL.md").read_text(encoding="utf-8"), re.S)
-                  if command in block]
-        for name in ("path", "pushRemote", "pushBranch", "branch"):
-            block = block.replace(f"<{name}>", data[name])
-        return subprocess.run(["sh", "-c", block], cwd=self.clone, env=self.env, capture_output=True, text=True)
+    # Cleanup
 
     def test_cleanup_removes_only_a_worktree_with_no_file_left_in_it(self) -> None:
         self.commit("change")
@@ -410,8 +403,8 @@ class CheckoutTest(unittest.TestCase):
         self.pull("contributor/r")
         data = self.data("change", "7", "--path", str(self.path))
         self.git("worktree", "remove", str(self.path))
-        result = self.cleanup("branch -D", data)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.data("delete-branch", "7"), {"branch": data["branch"], "deleted": True})
+        self.assertEqual(self.git("branch", "--list", data["branch"]), "")
         self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
         self.git("commit", "-q", "--amend", "--allow-empty", "-m", "rewritten", cwd=self.author)
         head = self.pull("contributor/r")
@@ -424,9 +417,33 @@ class CheckoutTest(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", "unpushed", cwd=self.path)
         mine = self.git("rev-parse", "HEAD", cwd=self.path)
         self.git("worktree", "remove", str(self.path))
-        self.assertNotEqual(self.cleanup("branch -D", data).returncode, 0)
+        self.assert_stops(self.run_script("delete-branch", "7"), "It was kept")
         self.assertEqual(self.git("rev-parse", data["branch"]), mine)
         self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
+
+    def test_delete_branch_passes_a_hostile_head_branch_name_to_git_as_an_argument(self) -> None:
+        self.commit("change")
+        hostile = "f$(touch${IFS}pwned)`touch${IFS}pwned`"
+        self.pull("contributor/r", branch=hostile)
+        data = self.data("change", "7", "--path", str(self.path))
+        self.assertEqual(data["pushBranch"], hostile)
+        self.git("worktree", "remove", str(self.path))
+        self.assertEqual(self.data("delete-branch", "7"), {"branch": "fork-pr/7", "deleted": True})
+        self.assertEqual(list(self.root.rglob("pwned")), [])
+
+    def test_delete_branch_stops_on_a_head_branch_name_git_would_read_as_an_option(self) -> None:
+        self.commit("change")
+        self.pull("contributor/r", branch="-x")
+        self.git("branch", "fork-pr/7", self.base)
+        self.assert_stops(self.run_script("delete-branch", "7"), "not a usable branch name")
+        self.assertNotEqual(self.git("branch", "--list", "fork-pr/7"), "")
+
+    def test_delete_branch_keeps_a_branch_checked_out_in_a_worktree(self) -> None:
+        self.commit("change")
+        self.pull()
+        self.data("change", "7", "--path", str(self.path))
+        self.assert_stops(self.run_script("delete-branch", "7"), "checked out")
+        self.assertNotEqual(self.git("branch", "--list", "feat"), "")
 
     # Claude Code's proxy as origin
 

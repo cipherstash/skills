@@ -412,6 +412,7 @@ class CheckoutTest(unittest.TestCase):
         self.git("worktree", "remove", str(self.path))
         result = self.cleanup("branch -D", data)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
         self.git("commit", "-q", "--amend", "--allow-empty", "-m", "rewritten", cwd=self.author)
         head = self.pull("contributor/r")
         self.assertEqual(self.data("change", "7", "--path", str(self.path))["head"], head)
@@ -425,6 +426,7 @@ class CheckoutTest(unittest.TestCase):
         self.git("worktree", "remove", str(self.path))
         self.assertNotEqual(self.cleanup("branch -D", data).returncode, 0)
         self.assertEqual(self.git("rev-parse", data["branch"]), mine)
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
 
     # Claude Code's proxy as origin
 

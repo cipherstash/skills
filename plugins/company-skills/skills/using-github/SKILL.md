@@ -52,15 +52,18 @@ Use `--help` for arguments, output fields and exit status. Report a non-zero exi
 
 - Use `checkout.py read` or `change` for PR work. Leave the person’s checkout and pre-existing worktrees alone unless explicitly assigned. If another worktree holds the branch, report its path.
 - Track `created` and `branchCreated`, including resources named in an error. Once finished with a worktree this run created, remove its own temporary files by name and run `checkout.py remove-clean <path>`. Report any remaining files, including ignored files.
-- After removing the worktree, delete a branch this run created only when its published branch contains every local commit:
+- After removing the worktree, delete a branch this run created only when its published branch contains every local commit. Fetch it into a temporary ref of the shell's own, never `FETCH_HEAD`, which every fetch in the clone shares, so a run fetching at the same time cannot hand this check its commit:
 
   ```bash
-  git fetch --quiet --no-tags "<pushRemote>" "refs/heads/<pushBranch>" &&
-    git merge-base --is-ancestor "refs/heads/<branch>" FETCH_HEAD &&
-    git branch -D "<branch>"
+  ref="refs/company-skills/fetch/$$-<branch>"
+  git fetch --quiet --no-tags "<pushRemote>" "+refs/heads/<pushBranch>:$ref" &&
+    git merge-base --is-ancestor "refs/heads/<branch>" "$ref"
+  contained=$?
+  git update-ref -d "$ref" 2>/dev/null
+  [ "$contained" -eq 0 ] && git branch -D "<branch>"
   ```
 
-  On failure, keep the branch and report its name.
+  The temporary ref is deleted either way. On failure, keep the branch and report its name.
 
 ## Signatures
 

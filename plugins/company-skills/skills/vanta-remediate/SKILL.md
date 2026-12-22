@@ -82,9 +82,9 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
 3. **Check for a PR already in flight.**
    - Run `<skill dir>/../using-github/scripts/read.py prs --repo <owner>/<repo> --base <default> --mentions <package>`. It lists the **candidates**: the open PRs into the default branch, from Dependabot or a person, whose title or head branch names the package.
    - A title alone proves nothing: Dependabot often bumps one `package.json` without touching the lockfile. Measure each candidate:
-     - Run `git -C <clone> fetch origin pull/<n>/merge`, the result of merging it, and use `--ref-kind merge`.
-     - When GitHub has no merge ref (a conflict), fetch `pull/<n>/head` instead and use `--ref-kind head`. The gate's note says the comment must mention this.
-     - Measure in a `--detach FETCH_HEAD` worktree, as in step 2.
+     - Run `git -C <clone> fetch origin +pull/<n>/merge:refs/vanta-remediate/<id lowercased>/pr-<n>`, the result of merging it, and use `--ref-kind merge`. Fetch into that ref, never `FETCH_HEAD`, which every fetch in the clone shares, so a run fetching at the same time cannot swap in another commit.
+     - When GitHub has no merge ref (a conflict), fetch `+pull/<n>/head` into the same ref instead and use `--ref-kind head`. The gate's note says the comment must mention this.
+     - Measure in a `--detach refs/vanta-remediate/<id lowercased>/pr-<n>` worktree, as in step 2. After its `--cleanup`, delete the ref with `git -C <clone> update-ref -d refs/vanta-remediate/<id lowercased>/pr-<n>`.
    - Run `gate.py --claim linked --ref-kind <merge|head> --pr-base <base> --default-branch <default>` with every check from that measurement. For this skill's own branch, also pass `--diff-files` (step 6's list).
    - On `linked`: `save_issue` with `links: [{url, title: "GitHub PR"}]` and `state: "In Review"`, plus a comment carrying the deps.py summaries, the ref and its sha, any `must_name_unfixed` advisories, and the `Advisory set:` value. Outcome **existing PR linked**.
    - On `not-linked`: note the PR and the gate's reasons in the report and in this skill's PR body. A PR whose head is this issue's branch is resumed in step 4 and updated in step 7, never duplicated.

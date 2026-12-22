@@ -32,7 +32,7 @@ For a fork, `<remote>` is the fork's URL, or `origin` only when its push URL ide
 
 The command stops unless the worktree is at the audited head, makes one signed commit of only the listed files with `git commit -S --only`, checks the signatures with using-github's `signatures.py`, runs the checks, reads the branch tip, pushes with `git push <remote> HEAD:refs/heads/<branch>`, and reads the tip back. It never force-pushes, rebases or rewrites a commit. It prints one JSON object, and its `--help` gives every field and exit status. Act on its `result`:
 
-- `pushed` (exit 0): `pushed` is the sha `git ls-remote` read back. The run takes the new head from that sha alone.
+- `pushed` (exit 0): `pushed` is the sha `git ls-remote` read back. The run takes that sha as its new head, including when another push advanced the branch to a verified descendant of the round’s commit.
 - `branch-moved` or `push-refused` (exit 3): nothing was pushed, and the round's commits are on the recovery branch. Start one integration agent, a subagent where the host has them, otherwise this session. It runs `company-skills:authoring-pull-requests` on the path in its "Adding commits to an existing pull request" section, and follows [When someone else pushed meanwhile](verification.md#when-someone-else-pushed-meanwhile) from the tip the command observed, with the recovery branch as the commits to check.
 - Any other result (exit 1 or 2), such as `wrong-head`, `signature-failed`, `unlisted-changes`, `check-failed`, `branch-missing` or `unverified`: the round pushed nothing the run can rely on. Report the result, its `error`, `observedTip` and the recovery branch, if one was made.
 

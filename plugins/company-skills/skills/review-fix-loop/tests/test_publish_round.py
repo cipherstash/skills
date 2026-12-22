@@ -216,6 +216,33 @@ class PublishRoundTest(unittest.TestCase):
         self.assertIn("refused by policy", output["error"])
         self.assert_kept_not_pushed(output, self.audited)
 
+    def test_descendant_tip_confirms_push(self):
+        hook = self.remote / "hooks" / "post-receive"
+        hook.write_text("#!/bin/sh\nref=refs/heads/feature\n"
+                        "child=$(git commit-tree $ref^{tree} -p $ref -m concurrent) || exit 1\n"
+                        "git update-ref $ref $child\n")
+        hook.chmod(0o755)
+        (self.worktree / "a.txt").write_text("fixed")
+        code, output = self.publish()
+        self.assertNotEqual(output["head"], self.remote_tip())
+        self.assertEqual((code, output["pushed"]), (0, self.remote_tip()))
+
+    def test_failed_recovery_names_worktree(self):
+        self.git(self.clone, "branch", "review-fix-loop/pr-1-r1-run/child")
+        self.other_push()
+        (self.worktree / "a.txt").write_text("fixed")
+        code, output = self.publish()
+        self.assertEqual((code, output["result"]), (1, "error"))
+        self.assertIn(str(self.worktree), output["error"])
+        self.assertIsNone(output["recoveryBranch"])
+
+    def test_bad_arguments_print_usage_json(self):
+        for args in (["publish"], ["unknown"]):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(json.loads(result.stdout)["result"], "usage")
+
     def test_unverified_tip_keeps_commits_and_reports_the_tip(self):
         # The push lands, then a hook moves the branch back, so the read-back differs.
         hook = self.remote / "hooks" / "post-receive"

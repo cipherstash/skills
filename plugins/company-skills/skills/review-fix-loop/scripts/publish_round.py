@@ -23,14 +23,14 @@ publish, in order, stopping at the first failure:
   5. Reads the branch tip with `git ls-remote`. When the branch is absent, or the tip is not the
      audited head, pushes nothing.
   6. Pushes with `git push <remote> HEAD:refs/heads/<branch>`, a plain fast-forward push.
-  7. Reads the tip back, once more if the read fails, and reports the push only when it matches
-     the local HEAD.
+  7. Reads the tip back, once more if the read fails, and reports the push when the observed tip equals
+     or descends from the local HEAD.
 
 A named --remote is read and pushed through its push URL (`git remote get-url --push`), so
 a remote that fetches from one repository and pushes to another is read where it is pushed.
 
 It never force-pushes, rebases or rewrites a commit. Whenever it made commits and did not
-verify a push, it keeps them on --recovery-branch, created at the local HEAD.
+verify a push, it creates --recovery-branch at the local HEAD or reports the worktree holding them.
 
 Output: one JSON object on stdout, with these fields:
 
@@ -51,7 +51,7 @@ Git's, the hooks' and the checks' own output goes to stderr.
 
 Exit status:
 
-  0  pushed: the remote tip matches the new commit.
+  0  pushed: the remote tip contains the new commit.
   1  stopped: any result but pushed, branch-moved or push-refused. Nothing was pushed, or the
      push could not be verified (unverified).
   2  usage: bad arguments, a missing worktree or unreadable message file, or the recovery
@@ -206,8 +206,20 @@ def push_round(args, out):
                 if pushed.returncode:
                     raise Stop("push-refused", pushed.stderr.strip())
                 raise Stop("unverified", f"could not read the branch back: {error.stderr.strip()}")
-    if out["observedTip"] == out["head"]:
-        out["pushed"] = out["head"]
+    tip = out["observedTip"]
+    if tip and tip not in (audited, out["head"]):
+        if rev(worktree, f"{tip}^{{commit}}") is None:
+            fetched = git(worktree, "fetch", "--no-tags", "--no-write-fetch-head", "--", remote, tip, check=False)
+            if fetched.returncode:
+                raise Stop("unverified", f"could not fetch observed tip {tip}: {fetched.stderr.strip()}")
+        contains = git(worktree, "merge-base", "--is-ancestor", out["head"], tip, check=False)
+        if contains.returncode > 1:
+            raise Stop("unverified", contains.stderr.strip())
+        if contains.returncode == 0:
+            out["pushed"] = tip
+            return "pushed"
+    if tip == out["head"]:
+        out["pushed"] = tip
         return "pushed"
     if pushed.returncode:
         raise Stop("push-refused", pushed.stderr.strip())
@@ -243,7 +255,8 @@ def publish(args):
         if kept.returncode == 0:
             out["recoveryBranch"] = args.recovery_branch
         else:
-            out["error"] = f"{out['error']}; could not create {args.recovery_branch}: {kept.stderr.strip()}"
+            out["result"] = "error"
+            out["error"] = f"{out['error']}; commits remain in {Path(worktree).resolve()}; could not create {args.recovery_branch}: {kept.stderr.strip()}"
     return out
 
 
@@ -261,8 +274,14 @@ def preflight(args):
     return problems
 
 
+class ArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        print(json.dumps({"result": "usage", "error": message}))
+        self.exit(2)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     tree = commands.add_parser("tree", help="print the tree id the round's commit would have")
     tree.add_argument("--worktree", default=".")

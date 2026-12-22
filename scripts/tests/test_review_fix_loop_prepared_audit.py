@@ -43,7 +43,7 @@ class PreparedAuditInputsTest(unittest.TestCase):
         self.assertIn("as soon as `read` returns", self.step)
 
     def test_a_failed_preparation_falls_back_to_the_audit_fetching_its_own(self):
-        self.assertIn("If any of these fails, log it and start the audit without prepared inputs, requesting checkout retention", self.step)
+        self.assertIn("If any preparation step fails, log it and start the audit without prepared inputs, requesting checkout retention", self.step)
 
     def test_a_moved_head_prepares_again(self):
         self.assertIn("If the audit stops because the head moved, prepare the inputs again at the new head", self.step)

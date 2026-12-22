@@ -146,12 +146,22 @@ class VerifyStepTest(unittest.TestCase):
 
     def test_waits_for_every_delegate_before_checking_verdicts(self):
         # Issue 551: a coordinator ended its turn while delegates still ran, and entries were left with no verdict.
-        wait = self.verify.find(
-            "Wait for every delegate to return before checking verdicts. Never end your turn while one is running."
-        )
+        # A failed delegate's entries are retried as it returns, not after the slowest delegate returns.
         started = self.verify.find("A delegate works its own assignment and starts no agents.")
+        as_it_returns = self.verify.find("Check each delegate's entries as soon as it returns.")
+        retry = self.verify.find("retry that entry once.")
+        wait = self.verify.find(
+            "Wait for every delegate to return, retries included, before checking verdicts. "
+            "Never end your turn while one is running."
+        )
         check = self.verify.find("Check every assigned entry.")
-        self.assertGreater(wait, started)
+        for name, index in (("started", started), ("as it returns", as_it_returns), ("retry", retry),
+                            ("wait", wait), ("check", check)):
+            with self.subTest(anchor=name):
+                self.assertNotEqual(index, -1, f"the verify step no longer says {name!r}")
+        self.assertGreater(as_it_returns, started)
+        self.assertGreater(retry, as_it_returns)
+        self.assertGreater(wait, retry)
         self.assertGreater(check, wait)
 
     def test_waits_for_a_retried_entry_s_delegate(self):

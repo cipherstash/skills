@@ -181,7 +181,8 @@ class SharedBudgetTest(unittest.TestCase):
     def test_waits_for_every_reviewer_and_verifier_before_going_on(self):
         # Issue 551: a coordinator ended its turn while its agents still ran, and findings were left with no verdict.
         self.assertTrue(
-            states(step(5), r"\bWait for every reviewer, gap reviewer and verifier to return\b",
+            states(step(5), r"\bWait for every reviewer, gap reviewer and verifier to return, retries included, "
+                            r"before going on to step 7\.",
                    r"\bNever end your turn while one is running\."),
             "step 5 never says to wait for the agents it started",
         )

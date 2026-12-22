@@ -438,6 +438,25 @@ class CheckoutTest(unittest.TestCase):
         self.assert_stops(self.run_script("delete-branch", "7"), "not a usable branch name")
         self.assertNotEqual(self.git("branch", "--list", "fork-pr/7"), "")
 
+    def test_delete_branch_keeps_a_branch_that_moves_during_the_fetch(self) -> None:
+        self.commit("change")
+        self.pull("contributor/r")
+        data = self.data("change", "7", "--path", str(self.path))
+        self.git("worktree", "remove", str(self.path))
+        wrapper = self.root / "moving-bin"
+        wrapper.mkdir()
+        (wrapper / "git").write_text('#!/bin/sh\n'
+                                     '"$REAL_GIT" "$@"; code=$?\n'
+                                     'if [ "$1" = fetch ]; then "$REAL_GIT" update-ref refs/heads/fork-pr/7 "$MOVE_TO"; fi\n'
+                                     'exit $code\n')
+        (wrapper / "git").chmod(0o755)
+        env = {**self.env, "PATH": f"{wrapper}{os.pathsep}{self.env['PATH']}", "REAL_GIT": shutil.which("git"),
+               "MOVE_TO": self.base}
+        result = subprocess.run([sys.executable, "-I", str(SCRIPT), "delete-branch", "7"], cwd=self.clone, env=env,
+                                capture_output=True, text=True)
+        self.assert_stops(result, "moved during the check")
+        self.assertEqual(self.git("rev-parse", data["branch"]), self.base)
+
     def test_delete_branch_keeps_a_branch_checked_out_in_a_worktree(self) -> None:
         self.commit("change")
         self.pull()

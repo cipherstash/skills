@@ -303,7 +303,11 @@ def delete_branch(args: argparse.Namespace) -> dict:
     if not is_ancestor(local, published):
         commits = git("log", "--oneline", f"{published}..{local}")
         raise ValueError(f"the head branch lacks commits of the local branch {branch}. It was kept:\n{commits}")
-    git("branch", "-D", branch)
+    # Delete only if the branch is still at the commit checked, so one moved during the fetch is kept.
+    try:
+        git("update-ref", "-d", f"refs/heads/{branch}", local)
+    except ValueError as exc:
+        raise ValueError(f"the local branch {branch} moved during the check. It was kept: {exc}") from exc
     return {"branch": branch, "deleted": True}
 
 

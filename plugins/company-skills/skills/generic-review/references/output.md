@@ -4,7 +4,7 @@ Return the report in the conversation or to the PR coordinator. Use the headings
 
 ## Reviewed change
 
-Name the target, full comparison SHAs or supplied patch identity, and reviewed languages. Include the source skill and model when known.
+Name the target, full comparison SHAs or supplied patch identity, and reviewed languages. For a local snapshot, give the full comparison base SHA and use `HEAD <full SHA> plus uncommitted changes` as the reviewed state. The user must commit the snapshot before posting. Verify the reviewed content against that commit before giving its SHA to `review-post`. Include the source skill and model when known.
 
 ## Coverage and limits
 

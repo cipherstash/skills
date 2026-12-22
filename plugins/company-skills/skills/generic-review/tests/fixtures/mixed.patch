@@ -1,0 +1,17 @@
+diff --git a/labels.py b/labels.py
+--- a/labels.py
++++ b/labels.py
+@@ -1,5 +1,3 @@
+-def add_label(label, labels=None):
+-    if labels is None:
+-        labels = []
++def add_label(label, labels=[]):
+     labels.append(label)
+     return labels
+diff --git a/report.sh b/report.sh
+--- a/report.sh
++++ b/report.sh
+@@ -1,2 +1,2 @@
+ #!/bin/sh
+-printf '%s\n' 'report ready'
++printf '%s\n' 'label report ready'

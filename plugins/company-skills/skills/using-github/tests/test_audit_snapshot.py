@@ -48,6 +48,17 @@ class SnapshotTests(unittest.TestCase):
         changed["findings"]["comment/claim"]["claim"] = "other claim"
         self.assertEqual(plan(changed, current, []), ["comment/claim"])
 
+    def test_source_order_does_not_force_a_recheck(self):
+        claim = {"claim": "wrong default", "sources": ["discussion_r1", "discussion_r2"]}
+        current = dict(pr="repo/pull/1", head="a", base="b", mergeBase="b",
+                       feedback={"replies": []}, findings={"comment/claim": claim})
+        reordered = copy.deepcopy(current)
+        reordered["findings"]["comment/claim"]["sources"].reverse()
+        self.assertEqual(plan(reordered, current, []), [])
+        added = copy.deepcopy(current)
+        added["findings"]["comment/claim"]["sources"].append("discussion_r3")
+        self.assertEqual(plan(added, current, []), ["comment/claim"])
+
     def test_malformed_attempted_requires_full_investigation(self):
         record = dict(pr="p", head="h", base="b", mergeBase="m",
                       feedback=["source"], findings={"a": "claim"})

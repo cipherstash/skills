@@ -74,6 +74,7 @@
 - No agent runs the change's tests, builds it, or runs its package scripts; reviewers quote CI for the pinned head.
 - A run with nobody present, such as a routine invoking the skill: the run reaches its report, or stops and reports, without waiting for a person.
 - If JavaScript only changes inside HTML, assign the TypeScript specialist with the exact file and changed lines. Report partial coverage if the specialist cannot assess the fragment.
+- In Claude Code, where subagents run in the background, review a PR with `agents 3` that picks three reviewers, each with findings. Two reviewers and their verifiers return quickly, and the third reviewer returns well after them. The session does not end its turn while that reviewer or its verifier runs. It starts cross-check only after every reviewer, gap reviewer and verifier has returned, and every raw finding ends with one outcome.
 
 ## Evidence for a missing check
 

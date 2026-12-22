@@ -68,6 +68,19 @@ class AgentLimitTest(unittest.TestCase):
     def test_a_delegate_starts_no_agents(self):
         self.assertRegex(self.verify, r"A delegate works its own assignment and starts no agents")
 
+    def test_waits_for_every_delegate_before_checking_verdicts(self):
+        # Issue 551: a coordinator ended its turn while delegates still ran, and entries were left with no verdict.
+        wait = self.verify.find(
+            "Wait for every delegate to return before checking verdicts. Never end your turn while one is running."
+        )
+        started = self.verify.find("A delegate works its own assignment and starts no agents.")
+        check = self.verify.find("Check every assigned entry.")
+        self.assertGreater(wait, started)
+        self.assertGreater(check, wait)
+
+    def test_waits_for_a_retried_entry_s_delegate(self):
+        self.assertRegex(self.verify, r"Send it back to a delegate under the same limit and wait for it to return")
+
 
 class VerifyBriefSafetyTest(unittest.TestCase):
     def setUp(self):

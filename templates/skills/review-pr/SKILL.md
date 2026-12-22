@@ -109,6 +109,8 @@ A retry gets a new path, so a worktree whose removal failed never blocks it. Run
 - Whenever a slot frees, start a waiting verifier first, then the next reviewer, then a gap reviewer. So a verifier starts as soon as its reviewer is done and a slot is free, while other reviewers are still running.
 - Remove each worktree when its agent returns.
 
+Wait for every reviewer, gap reviewer and verifier to return, retries included, before going on to step 7. Never end your turn while one is running. A finding whose verifier has not returned has no verdict.
+
 If a reviewer (including a gap reviewer) or verifier fails or omits required fields, retry that assignment once. A reviewer that failed only because the pull request's head moved is not started again, and its one failure counts as the second. After a second failure, record a deviation; when at least one reviewer completed, it makes the run `partial` (step 8). For a gap reviewer, leave the first reviewer's outcome, findings and coverage unchanged. For any other reviewer, record its outcome as failed. For a verifier, mark its findings `needs-decision`.
 
 A reviewer **completed** when it ran its review and returned its required fields, with findings or with none, whatever its verifier did. When no reviewer completed, because every picked one failed or is unavailable, stop here: run no cross-check and post nothing, not even a no-findings attestation. Report each reviewer's outcome and that no review was completed.

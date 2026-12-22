@@ -81,6 +81,8 @@ Use a clone of the pull request repository, or use `git init` to initialise a sc
 {% include "includes/verify-head.md" %}
 {% endwith %}
 
+Run `git merge-base --all <pinned base> <pinned head>` in that repository. Unless it succeeds with exactly one commit matching the returned `mergeBase`, stop before selecting reviewers and report the candidates or error once in limits.
+
 List the changed paths with `git diff -z --no-renames --name-only <pinned base>...<pinned head>`. The `-z` keeps Git from quoting a path with non-ASCII or special characters, which would hide its file type from the mapping. `--no-renames` lists a renamed file under both its old and new paths, so moving a file out of a security path still picks the security reviewer. Completion: both commits are local and the path list saved in `<scratch>`.
 
 ### 4. Pick the reviewers
@@ -93,7 +95,7 @@ List the changed paths with `git diff -z --no-renames --name-only <pinned base>.
    Start one **scope agent** from [references/scope-brief.md](references/scope-brief.md). Fill the requested reviewer names from `only`, or use all when unset. It reads the comparison and adds a reviewer for each remaining language it identifies, with supporting paths and lines. It may also add fixed reviewers that the mapping missed or give additional evidence to a reviewer the mapping picked. It never drops one. Its reasons quote the pull request, so never put them on a command line: write its `additions` as JSON to `<scratch>/additions.json` with a file-writing tool, and run the script again with `--additions-file <scratch>/additions.json` and, when the request set `only`, with `--only <reviewer,...>`. Remove the scope worktree when the agent returns. A scope agent that fails is a deviation that makes the run `partial` (step 8); the mapping's picks stand. If the selector returns `rejected_additions`, keep every valid assignment and report each rejected entry and its reason under Deviations. The run is then `partial`. When the script refuses the additions file because it cannot read the list, log its error, run it again without the file, and mark the review `partial`. Any other non-zero exit is a stop with the script's message. When the final `reviewers` list is empty, because `only` named no reviewer that was picked, stop: report the `only_not_picked` names and that no review was run.
 3. Check that each picked reviewer can run on this host, using the table in [references/reviewers.md](references/reviewers.md). If correctness or security cannot load its assigned skill, record a failed assignment with its reason in limits. For other reviewers, record a missing skill as unavailable.
 
-Completion: every reviewer is picked, added with a reason, left out by `only`, or unavailable, and each is recorded.
+Completion: every reviewer is picked, added with a reason, left out by `only`, failed, or unavailable, and each is recorded.
 
 ### 5. Review and verify
 
@@ -101,6 +103,8 @@ Make a new detached worktree for each agent as it starts, at a path no other age
 {% with observed='the worktree’s returned `head`', expected='the pinned head', mismatch='On mismatch, report the failed checkout before assigning work.', prefix='' %}
 {% include "includes/verify-head.md" %}
 {% endwith %}
+For an unlisted correctness or security skill, the failure in step 4 is final. Record a deviation and neither start nor retry that assignment.
+
 A retry gets a new path, so a worktree whose removal failed never blocks it. Run the assignments as one queue under the `agents` cap:
 
 - Start a **reviewer** per available reviewer, from [references/reviewer-brief.md](references/reviewer-brief.md), with its assignment from [references/reviewers.md](references/reviewers.md).
@@ -111,7 +115,7 @@ A retry gets a new path, so a worktree whose removal failed never blocks it. Run
 
 Wait for every reviewer, gap reviewer and verifier to return, retries included, before going on to step 7. Never end your turn while one is running. A finding whose verifier has not returned has no verdict.
 
-If a reviewer (including a gap reviewer) or verifier fails or omits required fields, retry that assignment once. A reviewer that failed only because the pull request's head moved is not started again, and its one failure counts as the second. After a second failure, record a deviation; when at least one reviewer completed, it makes the run `partial` (step 8). For a gap reviewer, leave the first reviewer's outcome, findings and coverage unchanged. For any other reviewer, record its outcome as failed. For a verifier, mark its findings `needs-decision`.
+If a reviewer (including a gap reviewer) or verifier fails or omits required fields, retry that assignment once. After a second failure, record a deviation; when at least one reviewer completed, it makes the run `partial` (step 8). For a gap reviewer, leave the first reviewer's outcome, findings and coverage unchanged. For any other reviewer, record its outcome as failed. For a verifier, mark its findings `needs-decision`.
 
 A reviewer **completed** when it ran its review and returned its required fields, with findings or with none, whatever its verifier did. When no reviewer completed, because every picked one failed or is unavailable, stop here: run no cross-check and post nothing, not even a no-findings attestation. Report each reviewer's outcome and that no review was completed.
 

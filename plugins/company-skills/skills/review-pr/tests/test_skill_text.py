@@ -148,6 +148,20 @@ class CallerPinsTheCommitsTest(unittest.TestCase):
             self.assertIn("company-skills:review-" + role, assignment(role))
             self.assertIn("`<base>` and `<head>`", assignment(role))
             self.assertIn("failed assignment", assignment(role))
+            self.assertNotIn("<PR URL>", assignment(role))
+        self.assertNotRegex(step(4) + step(5), r"(?i)head (?:has )?moved|moved head")
+
+    def test_ambiguous_merge_bases_stop_before_dispatch(self):
+        self.assertTrue(states(step(3), r"merge-base --all", r"stop", r"mergeBase"))
+
+    def test_unlisted_shared_skills_are_final_failures(self):
+        self.assertIn("failed", step(4).split("Completion:")[-1])
+        self.assertTrue(states(step(5), "unlisted", "retry", "start"))
+
+    def test_reviewer_verifies_head_once_and_can_cite_deletions(self):
+        brief = reference("reviewer-brief.md")
+        self.assertEqual(brief.count("git rev-parse --verify HEAD"), 1)
+        self.assertIn("deleted", brief)
 
 
 class SharedBudgetTest(unittest.TestCase):

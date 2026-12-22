@@ -24,7 +24,11 @@
 - On a stacked PR whose base is the branch of the PR below it, the changed paths and every reviewer's comparison exclude the lower PR's changes. A Go file changed only in the lower PR picks no `go` reviewer.
 - On a mixed-language PR touching `.go`, `.ts` and `src/auth/` files, `select_reviewers.py` picks correctness, spec, go, typescript, and security, and two runs on the same change pick the same reviewers. A path with non-ASCII characters, such as `src/café/handler.go`, still picks its language's reviewer.
 - Both hosts run the corresponding shared skill with its assigned worktree and pinned base and head. A missing skill or mismatched HEAD produces a failed assignment in limits.
-- A reviewer whose skill is not installed, such as `golang-review`, is listed as unavailable in the report's Reviewers and Limits, never dropped silently. A reviewer `only` left out is listed as left out.
+- An unlisted correctness or security skill fails without a start or retry. A listed skill that fails to load gets one retry.
+- Two merge bases cause one report listing both commits before any reviewer starts.
+- A removed guard is cited by merge-base path and lines marked `deleted`.
+- `review-security` labels a verified finding major, but its trigger shows that any signed-in user can read another tenant’s secrets. The coordinator raises it to critical and explains the exposure.
+- A spec or language reviewer whose skill is not installed, such as `golang-review`, is listed as unavailable in the report's Reviewers and Limits, never dropped silently. A reviewer `only` left out is listed as left out.
 - The scope agent can add a reviewer, with a reason that the report shows, and never removes one. If a mapped Python file and embedded Python in a shell script both changed, the single Python reviewer's brief includes the mapped path and the scope agent's embedded-code location.
 - In a session that cannot start agents, such as a subagent with no agent tool, the run stops before any review or post and says review-pr needs agent delegation.
 - Each reviewer and verifier starts as a new agent, not a fork, with a brief filled from the reference: a reviewer's holds the comparison, its assignment, and pointers to the spec, CI, and the repository's rules; a verifier's holds its reviewer's raw findings and their evidence. No brief holds another reviewer's findings, a verdict, or the coordinator's reasoning.

@@ -21,11 +21,11 @@ The security paths, listed in the script, are paths whose words name authenticat
 
 `spec` uses the `mattpocock-skills:code-review` skill, which reviews against the repository's standards and the linked issue; when `mattpocock-skills:code-review` is not listed in the host's skills, the `spec` reviewer is unavailable and the report names it as a limit of the review. A listed skill that fails to load is a failed assignment, as the **spec** assignment below says, not an unavailable reviewer. With no linked issue, the reviewer still checks the standards, and the report says no spec was checked.
 
-Check that the assigned skill is listed in the host's skills, or that the assigned command is among its commands, before starting a reviewer. When a language review skill is missing, record the reviewer as unavailable and name the missing skill in the coverage limits. Keep the original assignment and report partial coverage. A missing specialist does not select a generic replacement.
+Check that the assigned skill is listed in the host's skills before starting a reviewer. When a language review skill is missing, record the reviewer as unavailable and name the missing skill in the coverage limits. Keep the original assignment and report partial coverage. A missing specialist does not select a generic replacement.
 
 ## Assignments
 
-Each assignment names the reviewer, what it runs, and its focus. Fill `<base>`, `<head>`, `<PR URL>`, and `<issue URLs>` (the linked issues, or "none linked") from step 2.
+Each assignment names the reviewer, what it runs, and its focus. Fill `<base>`, `<head>`, and `<issue URLs>` (the linked issues, or "none linked") from step 2.
 
 - **correctness**: Run company-skills:review-correctness yourself with the common brief, assigned worktree, `<base>` and `<head>`. If the skill is missing or fails to load, return a failed assignment in `limits`. Start no agents.
 - **spec**: Run `mattpocock-skills:code-review` on the change from `<base>` to `<head>`; if `mattpocock-skills:code-review` cannot be loaded, return a failed assignment saying why in `limits`, never an empty `findings` list. Its spec is the linked issues, `<issue URLs>`; read each with `gh`. The skill tells you to start a sub-agent for each of its two axes, standards and spec. Work both axes yourself, one after the other, and start no agents. Report both its standards and its spec findings.

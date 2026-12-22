@@ -8,11 +8,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "preflight.py"
 # state.json maps a REST path to the object gh prints for it. A path that is missing answers 404, and one listed in
@@ -128,6 +130,16 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assert_only_reads()
 
+    def test_existing_ignore_rule_with_non_utf8_comment(self):
+        directory = self.clone / ".scratch/review-fix-loop"
+        directory.mkdir(parents=True)
+        ignore = directory / ".gitignore"
+        contents = b"# \xff\n*\n"
+        ignore.write_bytes(contents)
+        result = self.run_preflight("7")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(ignore.read_bytes(), contents)
+
     def test_each_run_gets_a_fresh_run_id_and_a_given_one_is_used(self):
         first = json.loads(self.run_preflight("7").stdout)
         second = json.loads(self.run_preflight("7").stdout)
@@ -163,6 +175,16 @@ class PreflightTest(unittest.TestCase):
         result = self.run_preflight(f"https://github.com/{BASE}/pull/7")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["pull"]["number"], 7)
+
+    def test_unavailable_working_directory_is_reported_as_not_a_clone(self):
+        helper = SCRIPT.parents[2] / "using-github" / "scripts" / "check_push.py"
+        with patch.object(sys, "path", [str(helper.parent), *sys.path]):
+            helpers = runpy.run_path(str(helper))
+        with patch("subprocess.run") as git, patch.object(Path, "cwd", side_effect=FileNotFoundError):
+            git.return_value.returncode = 1
+            with self.assertRaises(helpers["Stop"]) as raised:
+                helpers["check"]("7", {})
+        self.assertEqual(raised.exception.result, "notAClone")
 
     def test_outside_a_clone_is_a_stop_that_names_the_path(self):
         outside = self.tmp / "outside"

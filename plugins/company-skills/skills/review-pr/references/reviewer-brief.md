@@ -11,7 +11,7 @@ Build every reviewer's prompt from this file at step 5. Fill the bracketed field
 - **Pull request:** [URL]
 - **Comparison:** `[pinned base]...[pinned head]`. Review exactly this: the changes on the head since it left the base. Changes already in the base, such as a lower pull request's in a stack, are not part of it.
 - **Worktree:** [absolute path to a worktree detached at the pinned head]
-- **Review:** [the reviewer's assignment from references/reviewers.md, filled in]
+- **Review:** [the reviewer's assignment from references/reviewers.md, filled in with any scope evidence as directed there]
 - **Areas:** [the reviewer's checklist areas, from references/reviewers.md; for a gap reviewer, only the areas to close]
 - **Spec:** [the linked issue URLs, or "none linked"]
 - **CI for the head:** `gh api repos/[owner]/[repo]/commits/[pinned head]/check-runs`

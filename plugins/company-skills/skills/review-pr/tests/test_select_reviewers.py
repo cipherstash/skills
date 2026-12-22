@@ -219,7 +219,7 @@ class AddAndOnly(unittest.TestCase):
                                     ("generic-shell", "shell"), ("generic-hcl", "hcl")):
             self.assertEqual(reviewers[dimension]["skill"], "generic-review")
             self.assertEqual(reviewers[dimension]["language"], language)
-        self.assertEqual(reviewers["generic-sql"]["reason"], "added: schema.sql:1")
+        self.assertEqual(reviewers["generic-sql"]["reason"], "added: schema.sql:1; schema.sql:2")
 
     def test_only_filters_generic_languages_after_scope(self):
         result = select("app.py", args=["--add", "generic-sql=schema.sql:1",
@@ -239,9 +239,12 @@ class AddAndOnly(unittest.TestCase):
 
     def test_generic_dimensions_cannot_duplicate_existing_language_routes(self):
         for dimension in ("generic-go", "generic-rust", "generic-typescript",
-                          "generic-javascript", "generic-python", "generic-"):
+                          "generic-javascript", "generic-python", "generic-",
+                          "generic-golang", "generic-js", "generic-py",
+                          "generic-ts", "generic-security", "generic-spec", "generic-correctness"):
             with self.subTest(dimension=dimension):
                 self.assertEqual(run(["a.go"], "--add", f"{dimension}=reason").returncode, 2)
+                self.assertEqual(run(["a.go"], "--only", f"correctness,{dimension}").returncode, 2)
 
     def test_only_applies_after_additions(self):
         result = select("a.go", args=["--add", "security=reason", "--only", "go"])

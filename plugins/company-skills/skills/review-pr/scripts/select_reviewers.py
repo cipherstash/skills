@@ -164,14 +164,14 @@ SKILLS = {dimension: skill for dimension, skill, _suffixes, _names in LANGUAGES}
 
 GENERIC_PREFIX = "generic-"
 GENERIC_LANGUAGE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
-MAPPED_LANGUAGES = {*SKILLS, "javascript"}
+RESERVED_GENERIC_LANGUAGES = {*ORDER, "golang", "javascript", "js", "ts", "py"}
 
 
 def generic_language(dimension: str) -> str | None:
     if not dimension.startswith(GENERIC_PREFIX):
         return None
     language = dimension.removeprefix(GENERIC_PREFIX)
-    if language in MAPPED_LANGUAGES or not GENERIC_LANGUAGE.fullmatch(language):
+    if language in RESERVED_GENERIC_LANGUAGES or not GENERIC_LANGUAGE.fullmatch(language):
         return None
     return language
 
@@ -249,7 +249,10 @@ def parse_args(argv: list[str]) -> tuple[dict[str, str], list[str] | None]:
             parser.error(f"addition {item!r} needs a reason")
         if not known_dimension(dimension):
             parser.error(f"addition {dimension!r} is not a dimension; use one of {', '.join(ORDER)}, or generic-<language>")
-        additions.setdefault(dimension, reason)
+        if dimension in additions:
+            additions[dimension] += f"; {reason}"
+        else:
+            additions[dimension] = reason
     only = None
     if ns.only is not None:
         only = [d.strip().lower() for d in ns.only.split(",") if d.strip()]

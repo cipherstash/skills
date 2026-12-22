@@ -251,6 +251,17 @@ class MatchesTheReviewersTheRequestKept(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(find([review(11, body=body)], reviewers="go")["found"], counts)
 
+    def test_generic_review_requires_explicit_coverage(self):
+        for selected, expected in (
+            ("", False),
+            ("\nReviewers: generic-postgresql", False),
+            ("\nReviewers: correctness, generic-sql", True),
+        ):
+            with self.subTest(selected=selected):
+                body = narrowed("security") + selected
+                self.assertEqual(find([review(11, body=body)], reviewers="generic-sql")["found"],
+                                 expected)
+
     def test_the_kept_reviewers_are_read_whatever_their_case_or_spacing(self):
         self.assertTrue(find([review(11, body=narrowed("security"))], reviewers=" Go , Correctness ")["found"])
 

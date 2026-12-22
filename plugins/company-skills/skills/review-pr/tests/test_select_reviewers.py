@@ -47,7 +47,7 @@ class LanguageReviewers(unittest.TestCase):
         self.assertEqual(sorted(langs), ["go", "python", "typescript"])
         self.assertEqual(langs["go"]["skill"], "golang-review")
         self.assertEqual(langs["typescript"]["skill"], "typescript-review")
-        self.assertEqual(langs["python"]["skill"], "python-review")
+        self.assertEqual(langs["python"]["skill"], "generic-review")
         self.assertEqual(langs["go"]["paths"], ["cmd/main.go"])
 
     def test_manifests_and_javascript_map_to_their_language(self):
@@ -177,7 +177,7 @@ class AddAndOnly(unittest.TestCase):
         result = select("src/auth.go", args=["--add", "security=again", "--add", "python=generated stubs"])
         self.assertEqual(dimensions(result), ["correctness", "spec", "go", "python", "security"])
         self.assertEqual(result["reviewers"][-1]["reason"], "the change touches mapped security paths")
-        self.assertEqual(result["reviewers"][3]["skill"], "python-review")
+        self.assertEqual(result["reviewers"][3]["skill"], "generic-review")
 
     def test_reviewer_names_are_case_insensitive(self):
         result = select("a.go", args=["--add", "Security=reason", "--only", "GO,security"])
@@ -193,6 +193,48 @@ class AddAndOnly(unittest.TestCase):
         self.assertEqual(dimensions(result), ["correctness", "go"])
         self.assertEqual([e["dimension"] for e in result["excluded"]], ["spec", "typescript", "security"])
         self.assertTrue(all(e["excluded_by"] == "only" for e in result["excluded"]))
+
+    def test_scope_adds_independent_generic_languages_without_overriding_specialists(self):
+        result = select(
+            "app.js", "main.go", "lib.rs", "uv.lock", "deploy", "schema.sql", "main.tf",
+            args=[
+                "--add", "generic-shell=deploy:1", "--add", "generic-sql=schema.sql:1",
+                "--add", "generic-hcl=main.tf:1", "--add", "generic-sql=schema.sql:2",
+            ],
+        )
+        reviewers = {reviewer["dimension"]: reviewer for reviewer in result["reviewers"]}
+        self.assertEqual(
+            list(reviewers),
+            ["correctness", "spec", "go", "typescript", "python", "rust",
+             "generic-hcl", "generic-shell", "generic-sql", "security"],
+        )
+        for dimension, language in (("python", "python"), ("generic-sql", "sql"),
+                                    ("generic-shell", "shell"), ("generic-hcl", "hcl")):
+            self.assertEqual(reviewers[dimension]["skill"], "generic-review")
+            self.assertEqual(reviewers[dimension]["language"], language)
+        self.assertEqual(reviewers["generic-sql"]["reason"], "added: schema.sql:1")
+
+    def test_only_filters_generic_languages_after_scope(self):
+        result = select("app.py", args=["--add", "generic-sql=schema.sql:1",
+                                       "--only", "generic-sql,generic-kotlin"])
+        self.assertEqual(dimensions(result), ["generic-sql"])
+        self.assertEqual(result["only_not_picked"], ["generic-kotlin"])
+        self.assertEqual([entry["dimension"] for entry in result["excluded"]],
+                         ["correctness", "spec", "python"])
+
+    def test_only_python_keeps_generic_python_assignment(self):
+        result = select("setup.py", args=["--only", "python"])
+        self.assertEqual(dimensions(result), ["python"])
+        self.assertEqual(result["reviewers"][0]["skill"], "generic-review")
+        self.assertEqual(result["reviewers"][0]["language"], "python")
+        self.assertEqual([entry["dimension"] for entry in result["excluded"]],
+                         ["correctness", "spec", "security"])
+
+    def test_generic_dimensions_cannot_duplicate_existing_language_routes(self):
+        for dimension in ("generic-go", "generic-rust", "generic-typescript",
+                          "generic-javascript", "generic-python", "generic-"):
+            with self.subTest(dimension=dimension):
+                self.assertEqual(run(["a.go"], "--add", f"{dimension}=reason").returncode, 2)
 
     def test_only_applies_after_additions(self):
         result = select("a.go", args=["--add", "security=reason", "--only", "go"])

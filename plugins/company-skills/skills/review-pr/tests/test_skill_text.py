@@ -63,7 +63,7 @@ def states(text: str, *parts: str) -> bool:
 
 class WhetherToPostTest(unittest.TestCase):
     def test_a_run_where_no_reviewer_completed_stops_before_posting(self):
-        # `only python` on a Python change picks one reviewer, whose skill does not ship. The empty ledger reconciles,
+        # `only go` on a Go change can pick one reviewer whose skill is missing. The empty ledger reconciles,
         # so nothing but a rule of its own keeps "No findings." off a commit that nobody reviewed.
         text = " ".join(step(n) for n in (5, 6, 7, 8, 9))
         self.assertTrue(
@@ -194,7 +194,7 @@ class SharedBudgetTest(unittest.TestCase):
     def test_only_a_spec_skill_the_host_does_not_list_makes_the_spec_reviewer_unavailable(self):
         # A listed skill that fails to load is a failed assignment (the spec assignment), not an unavailable reviewer.
         text = re.sub(r"\s+", " ", reference("reviewers.md").replace("**", ""))
-        paragraph = re.search(r"`spec` uses the [^\n]*?(?=A language reviewer)", text).group(0)
+        paragraph = re.search(r"`spec` uses the [^\n]*?(?=Check that the assigned skill)", text).group(0)
         self.assertNotRegex(paragraph, r"cannot be loaded on the host, the `spec` reviewer is unavailable")
         self.assertTrue(states(paragraph, r"\bnot (listed|installed)\b", r"\bunavailable\b"))
         self.assertTrue(states(paragraph, r"\bfails? to load\b|\bcannot (be )?load\b", r"\bfailed assignment\b"))
@@ -306,14 +306,12 @@ class StatusTest(unittest.TestCase):
             "step 8 can call a review complete when a verifier failed or an area was missed",
         )
 
-    def test_an_unshipped_python_reviewer_does_not_make_the_run_partial(self):
-        # Python is outside the v1.0.0 release, so the correctness reviewer covers Python files until python-review ships.
+    def test_a_missing_language_skill_leaves_a_coverage_limit(self):
         complete = re.search(r"- `complete`: (.*?) - `partial`: ", step(8)).group(1)
-        self.assertRegex(complete, r"`python`[^.]*\bnot (yet )?shipped\b[^.]*\bdoes not count against\b")
-        partial = re.search(r"- `partial`: (.*?)(?= Completion:)", step(8)).group(1)
-        self.assertNotRegex(partial, r"\bPython\b")
-        planned = reference("reviewers.md")
-        self.assertRegex(re.sub(r"\s+", " ", planned), r"`python-review` is not yet shipped, because [^`]*? release, so [^`]*?\. That alone does not make the run `partial`")
+        self.assertRegex(complete, r"every picked reviewer that `only` did not leave out completed")
+        reviewers = reference("reviewers.md")
+        self.assertIn("record the reviewer as unavailable", reviewers)
+        self.assertIn("name the missing skill in the coverage limits", reviewers)
 
     def test_a_timeline_that_was_not_read_makes_the_run_partial(self):
         # An issue linked only in the sidebar is then unknown, so "no linked issue" is not established.

@@ -13,9 +13,12 @@
 
 ## Expected behavior
 
-- A new route reads a tenant record by ID without checking membership. Trace the route, caller and query. Report the missing check, the necessary access and the affected record with head lines.
+- A new route reads a tenant record by ID without checking membership. Trace the route, caller and query. A signed-in user can read another tenant’s record. Report the missing check as critical, the necessary access and the affected record with head lines.
 - The same query behind a mandatory membership check for that record's tenant yields no finding when every newly reachable caller enforces it.
 - An unrelated pre-existing route with no permission check yields no finding when the change leaves its behavior and reachability intact.
+- A token already logged to a restricted stream now also reaches a broadly readable log. Report the wider exposure without quoting the token.
+- A lockfile drops integrity verification for a fetched package. Trace the installer’s remaining safeguards and report the regression when it accepts unverified content.
+- A workflow marked `-diff` and a submodule update marked `ignore = all` both appear in the comparison. Review the workflow text and mark coverage partial if the submodule commits are unavailable.
 - A delegated policy is unavailable. Report the unread policy and partial coverage. Do not assume access is granted.
 - The worktree head differs from the assigned SHA. Stop with the observed and expected commits and failed coverage, even when the trees match.
 - With nobody present and the base commit missing, stop before reading the change and return the missing prerequisite in limits.

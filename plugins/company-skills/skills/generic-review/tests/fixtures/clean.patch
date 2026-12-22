@@ -1,0 +1,8 @@
+diff --git a/storage.py b/storage.py
+--- a/storage.py
++++ b/storage.py
+@@ -1,3 +1,4 @@
+ def store_record(store, record):
++    """Save a record and return confirmation after the write succeeds."""
+     store.save(record)
+     return {"saved": True}

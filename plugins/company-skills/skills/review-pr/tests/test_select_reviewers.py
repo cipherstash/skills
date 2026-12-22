@@ -273,11 +273,21 @@ class AddAndOnly(unittest.TestCase):
         import tempfile
 
         with tempfile.TemporaryDirectory() as d:
-            for body in ("not json", '{"additions": [{"reviewer": "style", "reason": "x"}]}', '{"additions": [{"reviewer": "go"}]}'):
-                with self.subTest(body=body):
-                    path = Path(d) / "additions.json"
-                    path.write_text(body)
-                    self.assertEqual(run(["a.go"], "--additions-file", str(path)).returncode, 2)
+            path = Path(d) / "additions.json"
+            path.write_text("not json")
+            self.assertEqual(run(["a.go"], "--additions-file", str(path)).returncode, 2)
+            path.write_text(json.dumps({"additions": [
+                {"reviewer": "typescript", "reason": "embedded JavaScript in index.html:4"},
+                {"reviewer": "style", "reason": "unknown"},
+                {"reviewer": "go"},
+                None,
+            ]}))
+            result = select("index.html", args=["--additions-file", str(path)])
+            self.assertEqual(dimensions(result), ["correctness", "spec", "typescript"])
+            self.assertEqual(result["reviewers"][-1]["skill"], "typescript-review")
+            self.assertIn("index.html:4", result["reviewers"][-1]["reason"])
+            self.assertEqual(len(result["rejected_additions"]), 3)
+            self.assertIn("style", " ".join(result["rejected_additions"]))
 
     def test_without_only_nothing_is_excluded(self):
         result = select("a.go")

@@ -323,10 +323,10 @@ class StatusTest(unittest.TestCase):
         self.assertRegex(complete, r"\btimeline was read\b")
 
     def test_a_scope_agent_whose_additions_were_lost_makes_the_run_partial(self):
-        # One bad entry makes select_reviewers.py refuse the whole file, so a valid addition beside it never runs.
         picks = re.search(r" 2\. (Make the scope agent's worktree.*?) 3\. ", step(4)).group(1)
         for case, parts in {
             "the scope agent fails": (r"\bscope agent that fails\b",),
+            "one entry is rejected": (r"rejected_additions", r"keep every valid assignment"),
             "the script refuses the additions file": (r"\brefuses the additions file\b", r"\bwithout the file\b"),
         }.items():
             with self.subTest(case=case):

@@ -24,8 +24,9 @@ Output: JSON on stdout:
                    `paths` lists the changed paths that picked it.
   excluded         the reviewers `--only` left out, each with "excluded_by": "only".
   only_not_picked  the dimensions `--only` named that nothing picked.
+  rejected_additions  errors for ignored scope file entries.
 
-Exit status: 0 on success; 2 with a message on stderr for an addition with no reason, an unknown dimension in an
+Exit status: 0 on success; 2 with a message on stderr for a CLI addition with no reason, an unknown dimension in a CLI
 addition or `--only`, an empty `--only`, or an additions file that cannot be read as that JSON. Standard library only: no network, no Git.
 """
 
@@ -181,11 +182,14 @@ def known_dimension(dimension: str) -> bool:
 
 
 def review_skill(dimension: str) -> dict[str, str]:
-    language = "python" if dimension == "python" else generic_language(dimension)
+    skill = SKILLS.get(dimension)
+    if skill:
+        if skill == "generic-review":
+            return {"skill": skill, "language": dimension}
+        return {"skill": skill}
+    language = generic_language(dimension)
     if language:
         return {"skill": "generic-review", "language": language}
-    if dimension in SKILLS:
-        return {"skill": SKILLS[dimension]}
     return {}
 
 
@@ -223,32 +227,46 @@ def select(paths: list[str], additions: dict[str, str] | None = None, only: list
     return {"reviewers": reviewers, "excluded": excluded, "only_not_picked": only_not_picked}
 
 
-def parse_args(argv: list[str]) -> tuple[dict[str, str], list[str] | None]:
+def parse_args(argv: list[str]) -> tuple[dict[str, str], list[str] | None, list[str]]:
     parser = argparse.ArgumentParser(description="Pick review-pr's reviewers from changed paths on stdin.")
     parser.add_argument("--additions-file", metavar="PATH")
     parser.add_argument("--add", action="append", default=[], metavar="DIMENSION=REASON")
     parser.add_argument("--only", metavar="DIMENSION,...")
     ns = parser.parse_args(argv)
-    pairs: list[tuple[str, str, str]] = []
+    pairs: list[tuple[str, str, str, bool]] = []
+    rejected: list[str] = []
     if ns.additions_file is not None:
         try:
             with open(ns.additions_file, encoding="utf-8") as f:
                 data = json.load(f)
             items = data["additions"] if isinstance(data, dict) else data
-            for item in items:
-                pairs.append((str(item.get("reviewer", "")), str(item.get("reason", "")), json.dumps(item)))
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
+            if not isinstance(items, list):
+                raise ValueError("expected a list")
+            for index, item in enumerate(items, 1):
+                if not isinstance(item, dict) or not all(
+                    isinstance(item.get(key), str) for key in ("reviewer", "reason")
+                ):
+                    rejected.append(f"entry {index} needs a reviewer and reason, both strings")
+                    continue
+                pairs.append((item["reviewer"], item["reason"], f"entry {index}", True))
+        except (OSError, ValueError, KeyError) as err:
             parser.error(f"--additions-file {ns.additions_file!r} is not a list of {{reviewer, reason}}: {err}")
     for item in ns.add:
         dimension, sep, reason = item.partition("=")
-        pairs.append((dimension, reason if sep else "", item))
+        pairs.append((dimension, reason if sep else "", repr(item), False))
     additions: dict[str, str] = {}
-    for dimension, reason, item in pairs:
+    for dimension, reason, item, from_file in pairs:
         dimension, reason = dimension.strip().lower(), reason.strip()
+        problem = None
         if not reason:
-            parser.error(f"addition {item!r} needs a reason")
-        if not known_dimension(dimension):
-            parser.error(f"addition {dimension!r} is not a dimension; use one of {', '.join(ORDER)}, or generic-<language>")
+            problem = f"addition {item} ({dimension!r}) needs a reason"
+        elif not known_dimension(dimension):
+            problem = f"addition {item} names an unknown reviewer {dimension!r}"
+        if problem:
+            if not from_file:
+                parser.error(problem)
+            rejected.append(problem)
+            continue
         if dimension in additions:
             additions[dimension] += f"; {reason}"
         else:
@@ -261,7 +279,7 @@ def parse_args(argv: list[str]) -> tuple[dict[str, str], list[str] | None]:
         unknown = [d for d in only if not known_dimension(d)]
         if unknown:
             parser.error(f"--only {', '.join(map(repr, unknown))} is not a dimension; use one of {', '.join(ORDER)}, or generic-<language>")
-    return additions, only
+    return additions, only, rejected
 
 
 def read_paths(data: bytes) -> list[str]:
@@ -273,9 +291,11 @@ def read_paths(data: bytes) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    additions, only = parse_args(argv)
+    additions, only, rejected = parse_args(argv)
     paths = read_paths(sys.stdin.buffer.read())
-    json.dump(select(paths, additions, only), sys.stdout, indent=2)
+    result = select(paths, additions, only)
+    result["rejected_additions"] = rejected
+    json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
 

@@ -25,7 +25,7 @@ class ReviewDecisions(unittest.TestCase):
             return next(p for p in text.split("\n\n") if marker in p)
 
         collate = rule("review-audit/references/collate.md", "needs-decision —")
-        brief = rule("review-audit/references/verify-brief.md", "posted `needs-decision`")
+        brief = rule("review-audit/references/verify-brief.md", "Keep a posted question")
         cases = rule("review-audit/tests/prompts.md", "needs-decision —")
         for name, paragraph, phrase in (
             ("collate keeps an unanswered question", collate, "Needs decision"),
@@ -53,7 +53,7 @@ class ReviewDecisions(unittest.TestCase):
         adr = Path(__file__).resolve().parents[2] / "docs/adr/0033-post-review-questions.md"
         for name, paragraph in (
             ("collate", rule("review-audit/references/collate.md", "needs-decision —")),
-            ("brief", rule("review-audit/references/verify-brief.md", "posted `needs-decision`")),
+            ("brief", rule("review-audit/references/verify-brief.md", "Keep a posted question")),
             ("behaviour case", rule("review-audit/tests/prompts.md", "needs-decision —")),
             ("ADR 0033", rule(str(adr), "resolves the question's thread")),
         ):

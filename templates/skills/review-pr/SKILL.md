@@ -165,18 +165,11 @@ With `report-only`, skip this step: the run makes no GitHub write.
 
 Otherwise post one comment review with an attestation, even with no findings, and even when step 8's counts do not reconcile: then it posts the postable set, and the attestation lists each deviation. Use the host, owner, repo, and number from step 2 for every call, with `--hostname <host>` after the endpoint in each `gh api` call.
 
-{% with lead='1. **Look for an earlier post.**',
-  login_step='Record the posting login',
-  head='pinned head',
-  coverage="Add `--reviewers <kept dimensions>`, with the `dimension` of each `reviewers` entry from step 4, comma-separated. The script looks for this skill's own attestation of the pinned head that covers this request; its docstring says what counts.",
-  lookup_failure='A non-zero exit from any of these calls stops the run with its message to avoid posting twice.',
-  indent='   ',
-  reuse='an attestation of the pinned head is already there, from an earlier try or a resume. Post nothing more. Record that review’s URL and login as the run’s, and the reuse as a decision.',
-  comments_failure='keep the review it found as the run’s, and make this run’s status `partial`, with the reason that the review’s replies could not be checked and the error.',
-  status="Judge the found review against what this request asked for. Its **Left out by request** section names only reviewers this request left out too, so it is not a gap. Count only its **Deviations** as gaps: when it has that section, this run's status is `partial`, with those reasons, because the people who read the pull request have only that review. When the postable set is not empty, this run's status is `partial`, with each finding in it as a reason, by id, location, and claim: the earlier review lacks it, or cross-check did not match it with that review. That review was posted before its replies, so it cannot say that one failed. When the script's `unposted_replies` is not empty, this run's status is `partial`, with each of its lines as a reason. Post no missing reply. Then go to step 10.",
-  missing='When it prints `found: false`, go on to step 9.2. A review narrowed by another request is then not this run’s, so the run posts its own.' %}
-{% include "includes/posted-review-lookup.md" %}
-{% endwith %}
+1. **Look for an earlier post.** Run `python3 <skill dir>/../using-github/scripts/find_attestation.py --pr <PR URL> --reviewed <pinned head>`. Add `--reviewers <kept dimensions>`, with the `dimension` of each `reviewers` entry from step 4, comma-separated. On a non-zero exit, stop the run with the error to avoid posting twice.
+   - On `found: false`, save the returned `login` as the posting account and continue to step 9.2.
+   - On `found: true`, an earlier attestation covers the pinned head and this request. Post nothing more. Record the review’s URL and login and the decision to reuse it. Read **Deviations** from `review.body`. **Left out by request** is not a gap because the review covers the requested dimensions.
+   - Mark the run `partial` for any deviations and list their reasons. If the postable set is not empty, mark the run `partial` and give each finding as a reason, with its id, location and claim. The earlier review lacks it or cross-check could not match it.
+   - If reading comments fails (`review.comments_error`), keep the review and mark the run `partial` with the error. For nonempty `unposted_replies`, mark the run `partial` with each line as a reason. Post no missing reply. Continue to step 10.
 2. **Check the head.**
 {% with observed='remote-pr', expected='the pinned head', mismatch='If it moved, use the summary-only route below. A failed read stops the run with gh’s error.', prefix='   ' %}
 {% include "includes/verify-head.md" %}

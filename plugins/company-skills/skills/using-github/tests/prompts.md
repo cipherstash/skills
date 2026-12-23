@@ -3,7 +3,7 @@
 Script tests, run with `python3 -m unittest discover -s tests` from the skill directory. Each runs a script through its command line, with a stand-in `gh`:
 
 - `test_read_feedback.py`, `test_read_lists.py` and `test_read_prs.py` cover `scripts/read.py`: every subcommand, review threads with and without GraphQL, a result on the second page of each list, a failure part way through each list, the one retry, and the host on every call.
-- `test_find_attestation.py` checks review ownership, the reviewed commit, the reviewers a review left out by request, missing replies on their own threads, and a lookup without the comments.
+- `test_find_attestation.py` checks review ownership, the reviewed commit, the reviewers a review left out by request, missing replies on their own threads, and a lookup without the comments. With `--pr`, it checks pagination, skips comments until a match, stops on unreadable reviews and preserves the match on a failed comments read.
 - `test_checkout.py` covers `scripts/checkout.py` against real temporary repositories, forks included.
 - `test_resolve_threads.py` covers `scripts/resolve_threads.py`.
 - `test_signatures.py` checks the outgoing commit range for unsigned commits.

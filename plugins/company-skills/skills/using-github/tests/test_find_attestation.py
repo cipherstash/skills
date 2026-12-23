@@ -6,6 +6,7 @@ Run: python3 -m unittest discover -s <skill>/tests
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -93,6 +94,71 @@ def find(reviews, reviewed: str = PINNED, login: str = "cipherstash-agent", comm
     if out.returncode != 0:
         raise AssertionError(out.stderr)
     return json.loads(out.stdout)
+
+
+class LiveLookup(unittest.TestCase):
+    def lookup(self, reviews, comments=None, *args):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gh = root / "gh"
+            gh.write_text(f"""#!{sys.executable}
+import json, sys
+args = sys.argv[1:]
+assert args[:5] == ["api", "--method", "GET", "--hostname", "example.org"]
+endpoint = args[5].split("?")[0]
+with open("calls", "a") as calls:
+    print(endpoint, file=calls)
+if endpoint != "user":
+    assert args[6:] == ["--paginate", "--slurp"]
+value = json.load(open("responses"))[endpoint]
+if value is None:
+    sys.exit("read failed")
+print(json.dumps(value))
+""")
+            gh.chmod(0o755)
+            responses = {"user": {"login": "cipherstash-agent"}, "repos/o/r/pulls/7/reviews": reviews,
+                         "repos/o/r/pulls/7/comments": comments}
+            (root / "responses").write_text(json.dumps(responses))
+            result = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "--pr", "https://example.org/o/r/pull/7",
+                 "--reviewed", PINNED, *args], cwd=root, capture_output=True, text=True,
+                env={**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"]})
+            self.calls = (root / "calls").read_text().splitlines()
+            return result
+
+    def test_no_match_skips_comments(self):
+        result = self.lookup([[review(1, login="other")]])
+        self.assertEqual(json.loads(result.stdout), {"found": False, "login": "cipherstash-agent"})
+        self.assertEqual(self.calls, ["user", "repos/o/r/pulls/7/reviews"])
+
+    def test_failed_or_missing_reviews_never_authorize_posting(self):
+        for pages in (None, [], [[None]]):
+            with self.subTest(pages=pages):
+                result = self.lookup(pages)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+
+    def test_only_the_matching_request_reuses_a_narrowed_review(self):
+        pages = [[review(3, body=narrowed("security"))]]
+        self.assertFalse(json.loads(self.lookup(pages).stdout)["found"])
+        result = self.lookup(pages, [[]], "--reviewers", "go")
+        self.assertTrue(json.loads(result.stdout)["found"])
+
+    def test_reply_check_follows_matching_review(self):
+        body = with_replies()
+        result = self.lookup([[], [review(2, body=body)]], [[], [reply(1, review_id=2)]])
+        found = json.loads(result.stdout)["review"]
+        self.assertEqual(found["body"], body)
+        self.assertEqual(len(found["unposted_replies"]), 1)
+        self.assertEqual(self.calls, ["user", "repos/o/r/pulls/7/reviews", "repos/o/r/pulls/7/comments"])
+
+    def test_failed_comments_keep_the_match(self):
+        result = self.lookup([[review(3)]])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        found = json.loads(result.stdout)["review"]
+        self.assertEqual(found["id"], 3)
+        self.assertIsNone(found["unposted_replies"])
+        self.assertIn("read failed", found["comments_error"])
 
 
 class FindsItsOwnReview(unittest.TestCase):

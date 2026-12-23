@@ -2,7 +2,14 @@
 """Find review-pr's own earlier review of the pinned commit on a pull request, so a retry never posts twice, and
 name each of that review's replies that never reached the pull request.
 
-Usage: gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> > <reviews file>
+Usage: python3 find_attestation.py --pr <PR URL> --reviewed <full sha> [--reviewers <dimension,...>]
+
+  With --pr, use authenticated gh 2.48+ to read the posting account and every page of reviews.
+  Return the posting login as login even on a miss. Read comments only after a match. Return the matching review's body for the caller to assess.
+  A failed account or reviews read exits 2. A failed comments read returns the match with
+  review.comments_error and null unposted_replies. Without --reviewers require a whole review.
+
+Offline usage: gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> > <reviews file>
        python3 find_attestation.py --reviewed <pinned head sha> --login <posting login> \\
          [--reviewers <reviewer,...> | --left-out <reviewer,...>] [--comments <comments file>] < <reviews file>
 
@@ -49,7 +56,7 @@ Exit status: 0 on success; 2 with a message on stderr for input that is not thos
 them, a --comments file it cannot read, a --reviewed that is not a full sha, an empty --login, a --reviewers that names
 no reviewer, or --reviewers given with --left-out. A pull request with no
 reviews is the array `[]`. Never prints "not found" for input it could not read.
-Standard library only: no network, no Git.
+Offline mode needs only the standard library.
 """
 
 from __future__ import annotations
@@ -59,6 +66,9 @@ import json
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _github import GhError, Pull, get, get_pages, pull_from_url  # noqa: E402
 
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 HEADING = re.compile(r"^## Review attestation\s*$", re.MULTILINE)
@@ -219,10 +229,22 @@ def unposted_replies(review: dict, comments: list[dict]) -> list[str]:
     return [f"reply {n} of {total}: {listed.get(n, unlisted)}" for n in range(1, total + 1) if n not in posted]
 
 
+def entries(pull: Pull, kind: str) -> list[dict]:
+    pages = get_pages(pull.repo.host, f"{pull.path}/{kind}")
+    if not pages or not all(isinstance(page, list) for page in pages):
+        raise GhError(f"Expected pages of {kind}")
+    items = [item for page in pages for item in page]
+    if not all(isinstance(item, dict) for item in items):
+        raise GhError(f"Invalid entry in {kind}")
+    return items
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=" ".join(__doc__.split("\n\n", 1)[0].split()))
     parser.add_argument("--reviewed", required=True, help="the pinned head, a full sha")
-    parser.add_argument("--login", required=True, help="the account the run posts as")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--pr", help="read the PR URL with gh, including replies after a match")
+    source.add_argument("--login", help="the account the run posts as")
     narrowed = parser.add_mutually_exclusive_group()
     narrowed.add_argument("--reviewers",
                           help="the reviewers this run's request kept, comma-separated")
@@ -231,16 +253,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--comments", help="a file holding the pull request's review comments")
     args = parser.parse_args(argv)
     reviewed = args.reviewed.strip().lower()
-    login = args.login.strip().lstrip("@")
+    if args.pr is not None and args.comments is not None:
+        parser.error("--comments is only for saved reviews with --login")
+    pull = None
     try:
         if not FULL_SHA.fullmatch(reviewed):
             raise InputError(f"--reviewed must be a full 40-character sha, not {args.reviewed!r}")
-        if not login:
-            raise InputError("--login must name the posting account")
         kept = None if args.reviewers is None else {n.strip().lower() for n in args.reviewers.split(",") if n.strip()}
         if kept is not None and not kept:
             raise InputError("--reviewers must name at least one reviewer")
-        reviews = read_pages(sys.stdin.read(), "reviews")
+        login = args.login
+        if args.pr is not None:
+            pull = pull_from_url(args.pr)
+            account = get(pull.repo.host, "user")
+            login = account.get("login") if isinstance(account, dict) else None
+        if not isinstance(login, str) or not login.strip().lstrip("@"):
+            raise InputError("Expected a posting login from GitHub or --login")
+        login = login.strip().lstrip("@")
+        reviews = entries(pull, "reviews") if pull else read_pages(sys.stdin.read(), "reviews")
         comments = None
         if args.comments is not None:
             try:
@@ -248,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, ValueError) as err:
                 raise InputError(f"--comments cannot be read: {err}") from None
             comments = read_pages(comments_text, "review comments")
-    except InputError as err:
+    except (InputError, GhError) as err:
         print(f"find_attestation.py: {err}", file=sys.stderr)
         return 2
     request_left_out = {name.strip().lower() for name in args.left_out.split(",") if name.strip()}
@@ -267,7 +297,17 @@ def main(argv: list[str] | None = None) -> int:
                     "unposted_replies": None if comments is None else unposted_replies(review, comments),
                 },
             }
+            if pull:
+                out["review"]["body"] = review["body"]
+                try:
+                    comments = entries(pull, "comments")
+                except GhError as err:
+                    out["review"]["comments_error"] = str(err)
+                else:
+                    out["review"]["unposted_replies"] = unposted_replies(review, comments)
             break
+    if pull:
+        out["login"] = login
     json.dump(out, sys.stdout)
     sys.stdout.write("\n")
     return 0

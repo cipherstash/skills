@@ -271,18 +271,10 @@ A run that stops partway, from an interruption, a context limit, or a session th
 {% with observed='remote-pr', expected='the head recorded for that step', mismatch='Repeat a missing or stale step on the current head.', prefix='  ' %}
 {% include "includes/verify-head.md" %}
 {% endwith %}
-{% with lead="- Before repeating a review, check GitHub for this run's posted review of the current head first.",
-  login_step='Have the review delegate get the posting login',
-  head='current head',
-  coverage='',
-  lookup_failure='If any of these calls fails, stop this ticket and report the error to avoid posting twice.',
-  indent='  ',
-  reuse='save the review’s URL, login and reviewed commit.',
-  comments_failure='keep the review found, and make its status `partial` with that error as the reason.',
-  status="When the progress file has no status for it, count only the review's **Deviations** as gaps: the status is `partial` when the review has a **Deviations** section, the script's `unposted_replies` is not empty, or reading the comments or that run fails, with the reasons from all of them, and `complete` otherwise. Then continue to CI. The run asks for a whole review. So the script skips a review whose **Left out by request** section names a reviewer, or whose coverage is unclear.",
-  missing='Only when the script returns `found: false`, run `review-pr` on the current head. No review there covers the whole request, so `review-pr` gives it a full review. A saved result with no posted review is no review.' %}
-{% include "includes/posted-review-lookup.md" %}
-{% endwith %}
+- Before repeating a review, check GitHub for this run's posted review of the current head first. Have the review delegate run `python3 <skill dir>/../using-github/scripts/find_attestation.py --pr <PR URL> --reviewed <current head>`. On a non-zero exit, stop this ticket and report the error.
+  - On `found: true`, save the review’s URL, login and reviewed commit. If reading comments fails (`review.comments_error`), keep the review and mark it `partial` with the error.
+    Count only **Deviations** in the review body as coverage gaps. If the progress file has no status for this review, mark it `partial` when there are deviations, `unposted_replies` is nonempty or reading comments fails, with all applicable reasons, and `complete` otherwise. Then continue to CI.
+  - The lookup skips reviews with unclear coverage or reviewers listed under **Left out by request**. Only when the script returns `found: false`, run `review-pr` on the current head. A saved result without a posted review does not count.
 - A recorded adopted worktree is used again, with its own commits, without repeating the initial selection checks in [Adopting a worktree](#adopting-a-worktree). If the request now assigns a different one, stop and name both. The worktree's owner may have added commits, so name its commits in the report. Until the ticket's build is recorded, continue from uncommitted changes there only when this session or its own build agent made them, or the request says to continue from them. A session that goes on after context compaction is the same session. Otherwise stop before writing, change nothing there and name the files. When a row above keeps the completed Fix, bring the worktree up to the published head, as that section says. If the worktree is gone or has another branch checked out, leave it alone, report it, and continue from GitHub as a run that adopted none.
 - Once Fix has started, keep Review, Post and the CI read complete. Keep their original SHAs so the report shows which commits they cover. Apply the first matching row below. Use a Stack checkpoint only when its pre-rebase head equals this Fix run's `fixed` head. If interrupted between the atomic push and its readback, compare the saved old and prepared tips with GitHub before recording the published heads. Clear that ticket's Stack checkpoint before restarting Fix on an external push.
 

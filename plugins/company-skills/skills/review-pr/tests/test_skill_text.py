@@ -374,7 +374,7 @@ class StatusTest(unittest.TestCase):
     def test_a_found_review_with_a_reply_that_was_not_posted_makes_the_run_partial(self):
         # The run that hit the failure may have ended before it told anyone, and its review cannot record it.
         found = step(9).split("2. Check the head", 1)[0]
-        self.assertIn("--comments", found)
+        self.assertIn("review.comments_error", found)
         self.assertTrue(states(found, r"`unposted_replies`", r"`partial`", r"\breasons?\b"),
                         "a later run reports `complete` for a review whose reply never reached the pull request")
         self.assertTrue(states(found, r"`unposted_replies`", r"\bposts? no(ne| missing reply)\b"))
@@ -394,10 +394,9 @@ class StatusTest(unittest.TestCase):
                          "a retry whose scope agent adds fewer reviewers misses its own review and posts twice")
         self.assertRegex(found, r"`--reviewers <[^>]+>`[^.]*`dimension` of each `reviewers` entry from step 4")
 
-    def test_the_comments_are_read_only_after_a_review_is_found(self):
-        # A failed read of comments nobody needs must not stop a finished review from posting (#446).
+    def test_a_comments_error_keeps_the_review(self):
         found = step(9).split("2. Check the head", 1)[0]
-        self.assertLess(found.index("found: true"), found.index("/comments --hostname"))
+        self.assertLess(found.index("found: true"), found.index("review.comments_error"))
         self.assertTrue(states(found, r"\bcomments\b[^.]*\bfails\b", r"\bkeep\b[^.]*\breview\b", r"`partial`"),
                         "a failed read of the comments stops the run, or loses the review it found")
 

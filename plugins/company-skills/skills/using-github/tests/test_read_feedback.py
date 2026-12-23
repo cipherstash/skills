@@ -65,7 +65,14 @@ FAKE_GH = textwrap.dedent(
                    "head": {"ref": "feat", "sha": "abc123"}, "base": {"ref": "main"}}
         elif route.endswith("/pulls/7/comments"):
             out = [rc(1000 + i, review=101) for i in range(100)]
-            more = [[rc(1), rc(2, reply_to=1, login=None), rc(3, line=None), rc(4, review=999), rc(5, reply_to=2)]]
+            reply = rc(2, reply_to=1, login=os.environ.get("FAKE_GH_REPLY_AUTHOR"))
+            root = rc(1)
+            if os.environ.get("FAKE_GH_REPLY_AUTHOR"):
+                reply["body"] = "The cache also omits the workspace ID."
+            if os.environ.get("FAKE_GH_QUESTION"):
+                root["body"] = "needs-decision — Should this use the shared cache?"
+                reply["body"] = "Yes, use the shared cache."
+            more = [[root, reply, rc(3, line=None), rc(4, review=999), rc(5, reply_to=2)]]
         elif route.endswith("/pulls/7/ccr/review_threads"):
             if os.environ.get("FAKE_GH_PROXY") == "broken":
                 sys.stderr.write("HTTP 404: Not Found\n")
@@ -280,6 +287,44 @@ class PrFeedbackTest(unittest.TestCase):
         self.assertEqual(data["unverified"], [])
         paths = [c[-1] for c in self.permission_calls()]
         self.assertEqual(paths, ["repos/o/r/collaborators/alice/permission"])
+
+    def audit_snapshot(self, operation, **request):
+        script = SCRIPT.with_name("audit_snapshot.py")
+        result = subprocess.run([sys.executable, str(script), operation],
+                                input=json.dumps(request), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_resolved_thread_finding_uses_only_the_reply_for_assignments(self):
+        for permission, expected_assignment in (("read", []), ("write", ["u2"])):
+            with self.subTest(permission=permission):
+                result = self.run_script("7", "--permissions", FAKE_GH_REPLY_AUTHOR="bob",
+                                         FAKE_GH_PERMS=json.dumps({"alice": "admin", "bob": permission}))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                feedback = json.loads(result.stdout)
+                sources = self.audit_snapshot("resolved-reply-sources", feedback=feedback, thread_id=1,
+                                              reply_urls=["u1", "u2"])
+                self.assertEqual(list(sources), ["u2"])
+                self.assertEqual(sources["u2"]["body"], "The cache also omits the workspace ID.")
+                self.assertEqual(sources["u2"]["author"], "bob")
+                self.assertEqual(sources["u2"]["thread"], 1)
+                self.assertEqual(sources["u2"]["permission"], permission)
+                assigned = self.audit_snapshot("assignments", findings={"reply-claim": list(sources)},
+                                               sources=sources,
+                                               trusted=[url for url in sources if sources[url]["trustedPerson"]])
+                self.assertEqual([source["url"] for source in assigned.get("reply-claim", [])],
+                                 expected_assignment)
+
+    def test_posted_question_requires_a_trusted_answer(self):
+        for permission, expected in (("read", {"status": "needs-decision", "answers": []}),
+                                     ("write", {"status": "has-trusted-answer", "answers": ["u2"]})):
+            with self.subTest(permission=permission):
+                result = self.run_script("7", "--permissions", FAKE_GH_REPLY_AUTHOR="bob", FAKE_GH_QUESTION="1",
+                                         FAKE_GH_PERMS=json.dumps({"alice": "admin", "bob": permission}))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                decision = self.audit_snapshot("question-answers", feedback=json.loads(result.stdout),
+                                               question_url="u1", answer_urls=["u2"])
+                self.assertEqual(decision, expected)
 
     def test_permissions_reports_a_404_as_no_access(self) -> None:
         result = self.run_script("7", "--permissions", FAKE_GH_PERMS='{"alice": "404"}')

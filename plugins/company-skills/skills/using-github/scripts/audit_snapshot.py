@@ -52,12 +52,58 @@ def assignments(findings, sources, trusted):
     return result
 
 
+def author_permission(feedback, item):
+    return feedback.get("authors", {}).get(item["author"], {}).get("permission")
+
+
+def trusted_person(feedback, item):
+    return not item["bot"] and author_permission(feedback, item) in ("admin", "write")
+
+
+def resolved_reply_sources(feedback, thread_id, reply_urls):
+    requested = set(reply_urls)
+    for thread in feedback["threads"]:
+        if thread["id"] == thread_id and thread["resolved"]:
+            return {
+                reply["url"]: {
+                    **reply, "thread": thread_id, "permission": author_permission(feedback, reply),
+                    "trustedPerson": trusted_person(feedback, reply),
+                }
+                for reply in thread["comments"][1:] if reply["url"] in requested
+            }
+    return {}
+
+
+def feedback_time(item):
+    return item.get("createdAt") or item.get("submittedAt")
+
+
+def question_answers(feedback, question_url, answer_urls):
+    requested = set(answer_urls)
+    groups = [thread["comments"] for thread in feedback["threads"]]
+    groups.append(feedback["reviews"] + feedback["comments"])
+    for items in groups:
+        question = next((item for item in items if item["url"] == question_url), None)
+        if question is None:
+            continue
+        posted = feedback_time(question)
+        answers = [
+            item["url"] for item in items
+            if item["url"] in requested and posted and feedback_time(item)
+            and feedback_time(item) > posted and trusted_person(feedback, item)
+        ]
+        return {"status": "has-trusted-answer" if answers else "needs-decision", "answers": answers}
+    raise ValueError("Question URL is missing from feedback")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog="Exit 0 on success or 2 for invalid arguments or input.",
     )
-    operations = {"plan": plan, "assignments": assignments}
+    operations = {
+        "plan": plan, "assignments": assignments, "resolved-reply-sources": resolved_reply_sources, "question-answers": question_answers,
+    }
     parser.add_argument("operation", choices=operations, help=(
         "plan accepts previous and current snapshot objects plus attempted finding IDs. "
         "Snapshots contain pr, head, base, mergeBase, feedback and findings, and may hold "
@@ -65,7 +111,9 @@ if __name__ == "__main__":
         "inside a findings entry, and the order of an entry's sources list; "
         "it lists only the findings whose claim changed, new findings and attempted ones. "
         "assignments accepts findings (IDs to URL lists), sources (URLs to url/body "
-        "objects) and trusted (verified URLs)."))
+        "objects) and trusted (verified URLs). "
+        "resolved-reply-sources accepts feedback, thread_id and reply_urls for a collated claim. "
+        "question-answers accepts feedback, question_url and answer_urls identified by the audit."))
     operation = operations[parser.parse_args().operation]
     try:
         result = operation(**json.load(sys.stdin))

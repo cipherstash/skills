@@ -48,6 +48,6 @@ Read the current PR description and head.
 {% endwith %}
 Correct only claims the fix made stale, including test results and acceptance criteria. Preserve the author's other text. Use `Refs #N` for a ticket with unmet or unexercised criteria. Update the body on the verified head using the existing-PR instructions in authoring-pull-requests. Read it back. If the head or body changed again, recompute against the latest version. Report a failed update and the stale claims in the summary.
 
-Use using-github’s `read.py prs --repo <host>/<owner>/<repo> --base <pushed branch>` to list open PRs based on the pushed branch in its repository. Read each PR’s current `mergeable` value over REST. Name conflicting PRs in the report and summary comment. If GitHub still reports unknown after one reread within the wait budget, report that uncertainty. Leave stack synchronization to authoring-pull-requests after the fix loops.
+After a push, skip dependent searches and upper PR reads. Check conflicts on each requested PR’s own turn. Leave stack synchronization to authoring-pull-requests after the fix loops.
 
 A round in which `review-fix` lists no files to commit pushes nothing, and runs no publish command. Its `refuted`, `needs-decision` and `blocked` outcomes still go into the run report.

@@ -35,7 +35,7 @@ A head with no check runs and no commit statuses is one of two cases.
 
 ## Waiting for CI
 
-After a push, do the other post-push work first: start the post-push audit, and check the description and the dependent pull requests. When no CI applies, as [When there is no CI](#when-there-is-no-ci) says, there is nothing to wait for: skip the wait, and CI is `not applicable, full suite unverified`. Otherwise wait for CI on the pushed commit with one foreground command, given the time left before the shared deadline:
+After a push, do the other post-push work first: start the post-push audit, and check the description. When no CI applies, as [When there is no CI](#when-there-is-no-ci) says, there is nothing to wait for: skip the wait, and CI is `not applicable, full suite unverified`. Otherwise wait for CI on the pushed commit with one foreground command, given the time left before the shared deadline:
 
 ```sh
 python3 "<skill dir>/scripts/wait_ci.py" <pull request URL> --head <pushed sha> --deadline <push time + 15 minutes, such as 2026-12-19T10:15:00Z> --check <name> ...

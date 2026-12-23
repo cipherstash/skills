@@ -11,9 +11,13 @@ In every section, give all source thread ids for each entry, or say it has no th
 - **Addressed, can resolve** — id, the evidence (head file:line, and the fixing commit where found), and which of its threads have every associated finding addressed; an entry sourced only from review bodies or conversation comments has no thread and says so. For a question settled by a decision supplied to the run, also give the decision as given and where it came from.
 - **Refuted** — id, scope, the evidence, each source thread id, and the id of each thread's first comment; an entry sourced only from review bodies or conversation comments has no thread and says so. Resolving it silently would hide a disagreement, so it stays open for the reviewer.
 
+When a trusted answer on GitHub overrode a decision supplied to the run, name both choices in that question's entry, whichever section it is in, with the decision as given and where it came from.
+
 Give each entry's source authors, with the permission the fetch read for each when it read one.
 
 When the fetch read permissions, end the sections with **Unverified authors**: each login in the JSON's `unverified`, gh's error for it, and the ids of the entries it wrote a source of. Say none when the list is empty. A caller decides trust from these, so never leave an unread author out or report it as having no access.
+
+When a decision supplied to the run matched no posted question, end the sections with **Unmatched decisions**: each such decision as given, where it came from, and why it matched none. Omit it when there are none.
 
 Start with the PR URL, the head commit audited as the full `pr.headRefOid`, not a short sha, and the fetch time as the JSON's `fetchedAt`, labelled "fetched at". Then the tallies from collating.
 

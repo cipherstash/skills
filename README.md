@@ -131,6 +131,11 @@ Alongside the [core commands](#core-commands), you can ask for a single task in 
 | Rust | [`rust-practices`](plugins/company-skills/skills/rust-practices/SKILL.md) | [`rust-review`](plugins/company-skills/skills/rust-review/SKILL.md) |
 | TypeScript and JavaScript | [`typescript-practices`](plugins/company-skills/skills/typescript-practices/SKILL.md) | [`typescript-review`](plugins/company-skills/skills/typescript-review/SKILL.md) |
 
+For changes in languages without a published specialist, use [`generic-review`](plugins/company-skills/skills/generic-review/SKILL.md). Pass a PR, branch, commit, range or patch. Add languages or review areas to narrow the scope.
+
+- Codex with Company Skills installed → `$company-skills:generic-review Review the current branch's Python error handling`
+- Claude Code with Company Skills installed → `/company-skills:generic-review Review the current branch's Python error handling`
+
 Language reviewers read the change and use CI for test results. See [ADR 0017](docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md).
 
 ### Issues, publishing, design and writing
@@ -184,6 +189,7 @@ The rules rely on `--method POST` straight after `gh api`. The last rule also ma
 
 | Reviewer | Optional tools |
 | --- | --- |
+| `generic-review` | Reads changes and available evidence without running language tools. |
 | `golang-review` | Uses Go tools for context and runs none of the change's code. |
 | `rust-review` | Can use rustfmt, cargo-deny, cargo-shear and semgrep. |
 | `typescript-review` | Can fetch pinned tools with npm and the Go toolchain. |

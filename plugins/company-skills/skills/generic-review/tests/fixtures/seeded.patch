@@ -1,0 +1,11 @@
+diff --git a/storage.py b/storage.py
+--- a/storage.py
++++ b/storage.py
+@@ -1,3 +1,6 @@
+ def store_record(store, record):
+-    store.save(record)
++    try:
++        store.save(record)
++    except OSError:
++        pass
+     return {"saved": True}

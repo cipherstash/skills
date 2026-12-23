@@ -51,3 +51,29 @@ class TimingTests(unittest.TestCase):
     def test_reversed_interval_after_unknown_boundary_fails(self):
         with self.assertRaises(subprocess.CalledProcessError):
             measure([[1, "check", None, 5], [1, "check", 6, 2]], 10)
+
+    def test_unknown_launch_round_without_events_survives(self):
+        rounds = measure([], 10, unknownLaunchRounds=[2])["rounds"]
+        self.assertEqual(rounds, {"2": {"launches": None}})
+
+    def test_invalid_round_fails_in_both_arrays(self):
+        for value in [True, -1, 1.0, "1", None]:
+            with self.subTest(value=value):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    measure([[value, "agent", 1, 2]], 10)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    measure([], 10, unknownLaunchRounds=[value])
+
+    def test_invalid_run_and_event_timestamps_fail(self):
+        for value in [True, "1", float("nan"), float("inf"), -float("inf")]:
+            with self.subTest(value=value):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    measure([], value)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    measure([[0, "check", value, None]], None)
+
+    def test_empty_objects_cannot_stand_in_for_arrays(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            measure({}, 10)
+        with self.assertRaises(subprocess.CalledProcessError):
+            measure([], 10, unknownLaunchRounds={})

@@ -456,7 +456,8 @@ class SharedGitHubWordingTests(unittest.TestCase):
         body = (REPO / "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md").read_text("utf-8")
         rule = next((p for p in body.split("\n\n") if p.startswith("In a stack built by `implement-tickets`")), "")
         for text in ("bottom pull request", "every verified ticket in the stack", "merges together from its top",
-                     "Merging the bottom pull request alone would close the other tickets early"):
+                     "Merging the bottom pull request alone would close the other tickets early",
+                     "on the default branch", "the separate feature pull request into the default branch has the closing lines"):
             with self.subTest(text=text):
                 self.assertIn(text, rule)
 

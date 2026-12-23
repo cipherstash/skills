@@ -245,9 +245,14 @@ class BriefsTest(Phrases):
 
     def test_a_pr_that_closes_another_prs_ticket_says_where_the_work_is(self):
         # Without the note, a reviewer reads the closing lines as a defect and asks to move them (#581).
-        self.assert_phrases(self.brief("Pull request"), "a ticket whose work is in another PR of the stack",
-                            "beside the closing lines", "names the PR that contains each ticket's work",
+        self.assert_phrases(self.brief("Pull request"), "a ticket whose work is in another open PR",
+                            "a short note beside the closing lines", "names the PR that contains each ticket's work",
                             "merging this PR alone would close those tickets early", "update an existing note")
+
+    def test_the_closing_note_covers_a_parent_spec_and_a_separate_feature_pr_and_is_removed_when_stale(self):
+        self.assert_phrases(self.brief("Pull request"), "a parent spec whose work is spread over several open PRs",
+                            "With `featureFirst`, the note says to merge the top ticket PR into the feature branch first",
+                            "remove it when no closing line needs it")
 
     def test_each_publisher_has_its_own_commands(self):
         brief = self.brief("Build")

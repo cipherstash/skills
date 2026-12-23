@@ -198,6 +198,22 @@ The rules rely on `--method POST` straight after `gh api`. The last rule also ma
 
 </details>
 
+For a direct review, replace the sample absolute worktree path and full base and head commit IDs with yours. Check out the head in that worktree. The optional `Areas` list narrows correctness coverage.
+
+Codex
+
+```text
+$company-skills:review-correctness /tmp/review/worktree 0123456789abcdef0123456789abcdef01234567...89abcdef0123456789abcdef0123456789abcdef Areas: boundaries, compatibility
+$company-skills:review-security /tmp/review/worktree 0123456789abcdef0123456789abcdef01234567...89abcdef0123456789abcdef0123456789abcdef
+```
+
+Claude Code
+
+```text
+/company-skills:review-correctness /tmp/review/worktree 0123456789abcdef0123456789abcdef01234567...89abcdef0123456789abcdef0123456789abcdef Areas: boundaries, compatibility
+/company-skills:review-security /tmp/review/worktree 0123456789abcdef0123456789abcdef01234567...89abcdef0123456789abcdef0123456789abcdef
+```
+
 ## Update the plugin
 
 Run the commands for your agent, then start a new session. Both agents cache each release. The [changelog](plugins/company-skills/CHANGELOG.md) lists what changed in each release, and any upgrade steps.

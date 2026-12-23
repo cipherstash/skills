@@ -1,6 +1,6 @@
 ---
 name: review-pr
-description: "Reviews one GitHub pull request with independent reviewers, each in its own agent: correctness (the host's built-in review at medium effort), standards and the linked spec, one per language the change touches, and security for mapped security paths. Pins the base and head, has a separate agent try to refute each reviewer's findings, cross-checks them against feedback already on the pull request, accounts for every finding, and ends with a run report. Posts one comment review by default; report-only posts nothing. Needs a host that can start subagents. Use when asked to review a pull request, give a PR a full or independent review, or review a PR without posting (report-only). Takes a PR number or URL. Not for one language's review alone (golang-review, typescript-review), posting findings already made (review-post), auditing existing feedback (review-audit), or fixing findings (review-fix, review-fix-loop)."
+description: "Reviews one GitHub pull request with independent reviewers, each in its own agent: correctness, standards and the linked spec, one per language the change touches, and security for mapped security paths. Pins the base and head, has a separate agent try to refute each reviewer's findings, cross-checks them against feedback already on the pull request, accounts for every finding, and ends with a run report. Posts one comment review by default; report-only posts nothing. Needs a host that can start subagents. Use when asked to review a pull request, give a PR a full or independent review, or review a PR without posting (report-only). Takes a PR number or URL. Not for one language's review alone (golang-review, typescript-review), posting findings already made (review-post), auditing existing feedback (review-audit), or fixing findings (review-fix, review-fix-loop)."
 argument-hint: "<PR number or URL> [report-only] [only <reviewer,...>] [agents <n>] [base <sha> head <sha>]"
 ---
 
@@ -25,7 +25,7 @@ Take each from the request. Arguments carry short values only.
 - **PR** (required): a number or URL. Without one, stop and name the missing PR number or URL.
 - **`report-only`**: run the full review and return the run report. Nothing is written to GitHub: no review, comment, reply, reaction, or resolved thread. Without it, the run posts one comment review (step 9).
 - **`only <reviewer,...>`**: keep only these reviewers, after the mapping and the scope agent have picked. Names are `correctness`, `spec`, `go`, `typescript`, `python`, `rust`, `security`, and `generic-<language>` for languages without a fixed route, such as `generic-sql`. Language identifiers start with a letter and use lower-case letters, digits and single hyphens between segments. Use the fixed names above for Go, Rust, TypeScript, JavaScript and Python. Reserved dimension names and the aliases `golang`, `js`, `ts`, and `py` cannot follow `generic-`. The report lists every reviewer it left out, and any name it gave that nothing picked. Check the names against those names and the generic identifier rules when reading the settings: `only` with no names after it, or with a name not in that list, is a stop before step 1 that names the setting and the bad name.
-- **`agents <n>`**: the most agents this run has running at once, counting the scope agent, reviewers, verifiers, and `review-cross-check`'s verify delegates together. The default is 4. A caller with other agents running passes the number of its own slots that it keeps for this run. A value that is not a whole number of 1 or more is a stop that names it. When fewer slots are free than assignments are waiting, the rest wait for a slot. A built-in review skill or command that starts agents of its own runs them inside its one slot, beyond this cap, because it takes no limit; the report says so.
+- **`agents <n>`**: the most agents this run has running at once, counting the scope agent, reviewers, verifiers, and `review-cross-check`'s verify delegates together. The default is 4. A caller with other agents running passes the number of its own slots that it keeps for this run. A value that is not a whole number of 1 or more is a stop that names it. When fewer slots are free than assignments are waiting, the rest wait for a slot.
 - **`base <sha>`** and **`head <sha>`**: the two commits to compare, from a caller that has already read them, such as `implement-tickets`. Each is a full 40-character SHA. `base` without `head`, `head` without `base`, or a value that is not a full SHA is a stop before step 1 that names it. Without them, the run reads both from the pull request (step 2).
 
 Once the settings are checked, and before step 1, load `company-skills:run-report` and follow its first step to open this run's log. Then make the run's two directories, and use their absolute paths:
@@ -81,6 +81,8 @@ Use a clone of the pull request repository, or use `git init` to initialise a sc
 {% include "includes/verify-head.md" %}
 {% endwith %}
 
+Run `git merge-base --all <pinned base> <pinned head>` in that repository. Unless it succeeds with exactly one commit matching the returned `mergeBase`, stop before selecting reviewers and report the candidates or error once in limits.
+
 List the changed paths with `git diff -z --no-renames --name-only <pinned base>...<pinned head>`. The `-z` keeps Git from quoting a path with non-ASCII or special characters, which would hide its file type from the mapping. `--no-renames` lists a renamed file under both its old and new paths, so moving a file out of a security path still picks the security reviewer. Completion: both commits are local and the path list saved in `<scratch>`.
 
 ### 4. Pick the reviewers
@@ -91,9 +93,9 @@ List the changed paths with `git diff -z --no-renames --name-only <pinned base>.
 {% include "includes/verify-head.md" %}
 {% endwith %}
    Start one **scope agent** from [references/scope-brief.md](references/scope-brief.md). Fill the requested reviewer names from `only`, or use all when unset. It reads the comparison and adds a reviewer for each remaining language it identifies, with supporting paths and lines. It may also add fixed reviewers that the mapping missed or give additional evidence to a reviewer the mapping picked. It never drops one. Its reasons quote the pull request, so never put them on a command line: write its `additions` as JSON to `<scratch>/additions.json` with a file-writing tool, and run the script again with `--additions-file <scratch>/additions.json` and, when the request set `only`, with `--only <reviewer,...>`. Remove the scope worktree when the agent returns. A scope agent that fails is a deviation that makes the run `partial` (step 8); the mapping's picks stand. If the selector returns `rejected_additions`, keep every valid assignment and report each rejected entry and its reason under Deviations. The run is then `partial`. When the script refuses the additions file because it cannot read the list, log its error, run it again without the file, and mark the review `partial`. Any other non-zero exit is a stop with the script's message. When the final `reviewers` list is empty, because `only` named no reviewer that was picked, stop: report the `only_not_picked` names and that no review was run.
-3. Check that each picked reviewer can run on this host, using the table in [references/reviewers.md](references/reviewers.md). A reviewer whose skill or command is not installed is **unavailable**: it is a limit of the review, listed in the report, never a silent gap. On Claude Code, `correctness` is also unavailable when the pinned head is no longer the pull request's current head, because its command reviews the current head.
+3. Use [the reviewer table](references/reviewers.md) to check only whether the host lists each assigned skill. Leave loading to the reviewer. For an unlisted correctness or security skill, record a failed assignment and the reason in limits. For other reviewers, record an unlisted skill as unavailable.
 
-Completion: every reviewer is picked, added with a reason, left out by `only`, or unavailable, and each is recorded.
+Completion: every reviewer is picked, added with a reason, left out by `only`, failed, or unavailable, and each is recorded.
 
 ### 5. Review and verify
 
@@ -101,6 +103,10 @@ Make a new detached worktree for each agent as it starts, at a path no other age
 {% with observed='the worktree’s returned `head`', expected='the pinned head', mismatch='On mismatch, report the failed checkout before assigning work.', prefix='' %}
 {% include "includes/verify-head.md" %}
 {% endwith %}
+For an unlisted correctness or security skill, the failure in step 4 is final. Record a deviation and neither start nor retry that assignment.
+
+Start the assigned reviewer for a listed correctness or security skill. If the reviewer cannot load it, retry the assignment once under the failure rule below.
+
 A retry gets a new path, so a worktree whose removal failed never blocks it. Run the assignments as one queue under the `agents` cap:
 
 - Start a **reviewer** per available reviewer, from [references/reviewer-brief.md](references/reviewer-brief.md), with its assignment from [references/reviewers.md](references/reviewers.md).
@@ -111,7 +117,7 @@ A retry gets a new path, so a worktree whose removal failed never blocks it. Run
 
 Wait for every reviewer, gap reviewer and verifier to return, retries included, before going on to step 7. Never end your turn while one is running. A finding whose verifier has not returned has no verdict.
 
-If a reviewer (including a gap reviewer) or verifier fails or omits required fields, retry that assignment once. A reviewer that failed only because the pull request's head moved is not started again, and its one failure counts as the second. After a second failure, record a deviation; when at least one reviewer completed, it makes the run `partial` (step 8). For a gap reviewer, leave the first reviewer's outcome, findings and coverage unchanged. For any other reviewer, record its outcome as failed. For a verifier, mark its findings `needs-decision`.
+If a reviewer (including a gap reviewer) or verifier fails or omits required fields, retry that assignment once. After a second failure, record a deviation; when at least one reviewer completed, it makes the run `partial` (step 8). For a gap reviewer, leave the first reviewer's outcome, findings and coverage unchanged. For any other reviewer, record its outcome as failed. For a verifier, mark its findings `needs-decision`.
 
 A reviewer **completed** when it ran its review and returned its required fields, with findings or with none, whatever its verifier did. When no reviewer completed, because every picked one failed or is unavailable, stop here: run no cross-check and post nothing, not even a no-findings attestation. Report each reviewer's outcome and that no review was completed.
 

@@ -194,7 +194,7 @@ Give each ticket one status, from the first row that fits:
 - A fix loop starts once every build and review has returned, so it gets the whole `agents` number. It runs alone until it returns.
 - The audits of the last check run one at a time, after Stack returns, with the session outside the count.
 - When an agent that a step must have cannot run, record a deviation that names the phase and the PR, or the ticket when it has no PR. Report the run as partial. Never do that agent's independent work in this session in its place.
-- If a built-in review skill or command starts agents of its own, count them too. When the host cannot bound that delegation and the review cannot fit within the budget, leave that review area uncovered and report it as partial.
+- If a skill starts agents of its own, count them too. When the host cannot bound that delegation and the review cannot fit within the budget, leave that review area uncovered and report it as partial.
 
 ## Final CI
 

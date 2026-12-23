@@ -92,7 +92,7 @@ REST = {
     f"{PR}/comments": [[inline(11)], [inline(12, reply_to=11), inline(13, review_id=3)]],
     TALK: [[talk(21)], [talk(22)]],
     CHECKS: [run(31), run(32)],
-    CCR: [{"review_threads": []}, {"review_threads": [{"is_resolved": True, "comments": [{"id": 11}]}]}],
+    CCR: [[], [{"resolved": True, "outdated": False, "path": "a.py", "line": 8, "comment_ids": [11, 12]}]],
 }
 THREADS = [[], [{"id": "T11", "isResolved": True, "resolvedBy": None, "comments": {"nodes": [{"databaseId": 11}]}}]]
 

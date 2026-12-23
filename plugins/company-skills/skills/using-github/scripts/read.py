@@ -32,7 +32,8 @@ checks    {pr, commit, checkRuns}. A check run is {id, name, status, conclusion,
 
 Everything comes from REST except whether a review thread is resolved, which REST does not give. For that, feedback
 tries GraphQL, and where the host refuses it, as Claude Code cloud sessions and routines do, the endpoint that Claude
-Code's GitHub proxy adds. The output is the same either way. When neither gives every thread's state, it fails.
+Code's GitHub proxy adds. resolvedBy is null when the proxy answers. Every other field is the same on both routes.
+When neither gives every thread's state, feedback fails.
 
 feedback writes:
   fetchedAt when the fetch started, in UTC on this machine's clock, to the
@@ -103,8 +104,11 @@ def first_key(obj: dict, *keys: str):
 
 
 def ccr_resolution(data) -> dict[int, tuple[bool, str | None]]:
-    """Map every comment id the proxy's review_threads response names to its thread's (resolved, resolvedBy). Nothing
-    documents that response, so this takes the likely field names. feedback fails on a thread it does not find."""
+    """Map proxy comment IDs to their thread's (resolved, resolvedBy).
+
+    The observed response is a list of threads with resolved, outdated, path, line and comment_ids.
+    The proxy omits the resolver. feedback fails if any thread's state is missing.
+    """
     if isinstance(data, dict):
         data = first_key(data, "review_threads", "reviewThreads", "threads", "nodes") or []
     if not isinstance(data, list):

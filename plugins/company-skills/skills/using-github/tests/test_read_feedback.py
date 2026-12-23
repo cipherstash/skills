@@ -81,12 +81,11 @@ FAKE_GH = textwrap.dedent(
             if os.environ.get("FAKE_GH_PROXY") == "broken":
                 sys.stderr.write("HTTP 404: Not Found\n")
                 sys.exit(1)
-            out = {"review_threads": [
-                {"id": "PRRT_1", "is_resolved": True, "resolved_by": {"login": "bob"},
-                 "comments": [{"id": 1}, {"id": 2}]},
-                *({"is_resolved": False, "comments": [{"id": 1000 + i}]} for i in range(100))]}
-            more = [{"review_threads": [] if os.environ.get("FAKE_GH_OMIT")
-                     else [{"id": "PRRT_3", "is_resolved": False, "comments": [{"id": 3}]}]}]
+            def thread(ids, resolved=False, line=5):
+                return {"resolved": resolved, "outdated": line is None, "path": "a.py",
+                        "line": line, "comment_ids": ids}
+            out = [thread([1, 2, 5], resolved=True), *(thread([1000 + i]) for i in range(100))]
+            more = [[] if os.environ.get("FAKE_GH_OMIT") else [thread([3], line=None)]]
         elif route.endswith("/pulls/7/reviews"):
             out = [{"id": 10, "user": {"login": "coderabbitai[bot]", "type": "Bot"}, "state": "COMMENTED", "body": "Nitpicks",
                     "html_url": "r10", "submitted_at": "2026-01-01T00:00:00Z", "commit_id": "abc123"},
@@ -152,13 +151,23 @@ class PrFeedbackTest(unittest.TestCase):
     def calls(self) -> list[list[str]]:
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
-    def test_the_feedback_is_the_same_with_graphql_and_where_it_is_refused(self) -> None:
+    def test_help_describes_resolver_metadata_on_the_proxy(self) -> None:
+        result = subprocess.run([sys.executable, "-I", str(SCRIPT), "--help"],
+                                capture_output=True, text=True, cwd=self.clone)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("resolvedBy is null when the proxy answers", result.stdout)
+
+    def test_the_feedback_differs_only_in_resolver_metadata_between_routes(self) -> None:
         found = {}
         for route, env in (("graphql", {}), ("refused", {"FAKE_GH_PROXY": "1"})):
             result = self.run_script("7", **env)
             self.assertEqual(result.returncode, 0, result.stderr)
             found[route] = json.loads(result.stdout)
             del found[route]["fetchedAt"]
+        graphql_resolvers = {t["id"]: t.pop("resolvedBy") for t in found["graphql"]["threads"]}
+        self.assertEqual(graphql_resolvers[1], "bob")
+        for thread in found["refused"]["threads"]:
+            self.assertIsNone(thread.pop("resolvedBy"), f"thread {thread['id']}")
         self.assertEqual(found["graphql"], found["refused"])
         data = found["refused"]
         self.assertEqual(set(data), {"pr", "threads", "reviews", "pendingReview", "comments"})
@@ -169,13 +178,13 @@ class PrFeedbackTest(unittest.TestCase):
         self.assertEqual(len(threads), 102, "comments and threads past the first page")
         one = threads[1]
         self.assertEqual([c["id"] for c in one["comments"]], [1, 2, 5], "replies, including nested, join the root thread")
-        self.assertEqual((one["resolved"], one["resolvedBy"]), (True, "bob"))
+        self.assertTrue(one["resolved"])
         self.assertEqual(one["comments"][1]["author"], "ghost")
         self.assertEqual((one["originalCommit"], one["side"], one["subject"], one["diffHunk"]),
                          ("orig1", "RIGHT", "LINE", "@@ -1 +1 @@"))
         self.assertFalse(one["truncated"])
         three = threads[3]
-        self.assertEqual((three["resolved"], three["resolvedBy"], three["outdated"]), (False, None, True))
+        self.assertEqual((three["resolved"], three["outdated"]), (False, True))
         self.assertEqual([(r["id"], r["commit"]) for r in data["reviews"]], [(10, "abc123")])
         self.assertTrue(data["pendingReview"])
         self.assertEqual(data["comments"][0]["author"], "ghost")

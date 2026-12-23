@@ -18,6 +18,8 @@ A PR number or URL, from the request or the conversation. Without one, stop: say
 
 The outcome is the report. This skill only reads: it never resolves a thread, replies, comments, or pushes, whatever the report finds. Resolving the threads it finds addressed is review-resolve's outcome, and fixing the unresolved ones is review-fix's. When the request names a handoff file path, also write the report to that file, for a next step that runs in another agent. If the caller supplies earlier audit records for the same pull request, reuse their finding ids as the Collate step describes.
 
+A caller that has already fetched the feedback and checked out the head, as review-fix-loop does, can hand them over as prepared inputs: the feedback snapshot file from using-github's `read.py feedback`, the path of a detached checkout of that snapshot's head, the merge base and the base commit that using-github's `checkout.py merge-base` printed. Without them, steps 1 and 2 fetch and check out as they describe.
+
 ## Rules for every step
 
 - **Runs none of the change's code** ([ADR 0017](https://github.com/cipherstash/skills/blob/main/docs/adr/0017-ci-is-the-record-and-reviews-run-none-of-the-changes-code.md)). No step and no delegate runs the change's tests, builds it, or runs its package scripts. Verdicts come from the code at the head commit. Cite a CI result for that commit only when it supports an entry whose failure the change causes.
@@ -27,7 +29,7 @@ The outcome is the report. This skill only reads: it never resolves a thread, re
 
 A full PR URL selects its host and repository. For a named repository and PR number, construct the full PR URL using the supplied host (default `github.com`). For a bare number alone, the shared PR scripts resolve `origin` from the person's clone, never from a skill's directory. Outside that clone, supply the full PR URL.
 
-1. **Fetch.** Run the using-github skill's script as `python3 <skill dir>/../using-github/scripts/read.py feedback <PR>` and save its JSON to a scratch file — `read.py --help` documents its fields; it needs `gh` authenticated for the PR's host. When the request asks for each author's permission, as review-fix-loop's does, add `--permissions`: the script then reads each author's permission over REST, retries a temporary failure once, and lists in `unverified` the authors it still could not read. A non-zero exit stops the run with gh's error shown to the user. Record the head commit, `pr.headRefOid`, and the fetch time, `fetchedAt`. Completion: the JSON is saved and the head commit and fetch time recorded.
+1. **Fetch.** With prepared inputs, check them as [references/prepared-inputs.md](references/prepared-inputs.md) says instead of steps 1 and 2: make no feedback fetch and no checkout of your own. Otherwise run the using-github skill's script as `python3 <skill dir>/../using-github/scripts/read.py feedback <PR>` and save its JSON to a scratch file — `read.py --help` documents its fields; it needs `gh` authenticated for the PR's host. When the request asks for each author's permission, as review-fix-loop's does, add `--permissions`: the script then reads each author's permission over REST, retries a temporary failure once, and lists in `unverified` the authors it still could not read. A non-zero exit stops the run with gh's error shown to the user. Record the head commit, `pr.headRefOid`, and the fetch time, `fetchedAt`. Completion: the JSON is saved and the head commit and fetch time recorded.
 
 2. **Tree at head.** Use `checkout.py read <PR> --path <scratch>/pr-<number>` from using-github. When the fix loop requests retention, record the checkout helper’s creation result, absolute path and head in the caller’s run log immediately. From the same clone run `checkout.py merge-base <PR>`.
    Compare the `head` returned by each checkout command with `pr.headRefOid` in the feedback snapshot. On a mismatch, stop and report both commits.
@@ -36,6 +38,8 @@ A full PR URL selects its host and repository. For a named repository and PR num
 3. **Collate.** Build one ledger of findings from the JSON, as the Collate section of [references/collate.md](references/collate.md#collate) says. Completion: every in-scope item is an entry source or tallied, and every finding appears in exactly one entry.
 
 4. **Verify.** Apply [Repeat audits](references/collate.md#repeat-audits) when prior records are available.
+
+   When three or fewer entries require investigation, start no delegate, whatever the agent limit: verify them yourself, following [references/verify-brief.md](references/verify-brief.md) exactly as a delegate would, with the same head file:line evidence. Then check them as the rest of this step says. Group and delegate only a larger set.
 
    Group only the entries requiring investigation. With none, start no delegate. If no entry cites a file, put all entries in one group. Otherwise group entries by the first file each cites, pool the smallest groups until at most three remain, then add each entry without a file to the smallest group.
 

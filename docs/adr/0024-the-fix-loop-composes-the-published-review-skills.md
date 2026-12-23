@@ -130,3 +130,9 @@ When an assignment forms a single group, the fix lead works it directly and retu
 The session refreshes feedback and trust each round. It may carry an independently checked verdict across identical feedback, findings, head, base tip and merge base when all supporting evidence is immutable. A changed commit can affect a finding through an indirect dependency. Every attempted fix receives independent verification. The fix handoff uses original trusted source bodies keyed by membership on the audited PR.
 
 In the session, a full read-only audit starts on the verified pushed SHA while CI runs (#507). Resolution and completion use refreshed feedback, head, review and CI state. The same deadline and agent budget cover the overlap.
+
+## Prepared audit inputs (ticket [#533](https://github.com/cipherstash/skills/issues/533))
+
+Before the session starts an audit agent, it fetches the feedback with author permissions, makes a detached checkout pinned to that snapshot's head, records the checkout as soon as it is made, and reads the merge base and the base tip. It passes all four to `review-audit`, so a repeat audit can still reuse carried verdicts. The audit reads the pull request's current head once and runs its own `prepared_inputs.py` check. On a mismatch it stops and names both commits, and the session prepares again at the new head. The audit never removes a checkout it was handed. If preparation fails, or the audit stops on any other check of the prepared inputs, the session falls back to the audit's own fetch and checkout.
+
+`review-audit` verifies three or fewer entries requiring investigation itself, under the same verify brief, and starts delegates only for more. A standalone audit without prepared inputs fetches and checks out as before.

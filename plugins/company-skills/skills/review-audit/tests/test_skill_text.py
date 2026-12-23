@@ -337,9 +337,31 @@ class SuppliedDecisionTest(unittest.TestCase):
             rules,
         )
 
+    def test_a_trusted_github_answer_agreeing_with_the_decision_is_still_the_claim(self):
+        rules = section((ROOT / "references" / "verify-brief.md").read_text(encoding="utf-8"), "Rules")
+        self.assertIn(
+            "When such an answer asks for the change that decision also chose, verify the answer as the claim: "
+            "return `unresolved` while head lacks the change.",
+            rules,
+        )
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.assertIn("unless a trusted answer on GitHub overrides the decision or asks for the same change, as below",
+                      collate)
+        self.assertIn(
+            "When that answer asks for the change the decision also chose, the answer is verified as the claim, and "
+            "the question is unresolved while the head lacks the change.",
+            collate,
+        )
+        check = flat((ROOT / "references" / "check-verdicts.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            "An entry whose trusted answer on GitHub asks for the change the decision also chose is checked as that "
+            "answer's claim, never as settled by the decision.",
+            check,
+        )
+
     def test_collate_and_the_check_defer_to_an_overriding_github_answer(self):
         collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
-        self.assertIn("unless a trusted answer on GitHub overrides the decision, as below", collate)
+        self.assertIn("unless a trusted answer on GitHub overrides the decision", collate)
         check = flat((ROOT / "references" / "check-verdicts.md").read_text(encoding="utf-8"))
         self.assertIn("A decision that a trusted answer on GitHub overrode settles nothing", check)
 

@@ -17,7 +17,7 @@ Build one ledger of findings from the JSON:
 
 Keep a posted question, a review comment or summary bullet led by `**question**`, the form review-post publishes, or by `needs-decision —`, separate from defects, including in review summaries. Carry its question to **Needs decision** for a person. Never classify it as unresolved or assign it to a fixer, even from a trusted source, until a trusted person answers it after it was posted: on its thread, or, for a question with no thread, such as a summary bullet in a review body, in a later review body or conversation comment that quotes or links it. Then verify an answer asking for a change as the claim, like any claim. A person settles any other answer, such as one saying the code is intended, outside the audit by resolving the question's thread. A question with no thread has no thread to resolve, so that trusted answer settles it: tally it as an answered question. Until then, keep the question under **Needs decision**. Judge other claims separately.
 
-A decision supplied to the run, as the skill's Inputs define it, can also settle a posted question. Match each decision supplied to the run to exactly one posted question, by the thread id, comment URL, finding id or quote it names. Add the decision, quoted as given, and where it came from to that question's entry. Step 4 then verifies the entry at the head, unless a trusted answer on GitHub overrides the decision, as below.
+A decision supplied to the run, as the skill's Inputs define it, can also settle a posted question. Match each decision supplied to the run to exactly one posted question, by the thread id, comment URL, finding id or quote it names. Add the decision, quoted as given, and where it came from to that question's entry. Step 4 then verifies the entry at the head, unless a trusted answer on GitHub overrides the decision or asks for the same change, as below.
 
 Keep the question under **Needs decision**, and say what is unclear, when:
 
@@ -25,9 +25,9 @@ Keep the question under **Needs decision**, and say what is unclear, when:
 - the decision does not say which behavior the person chose;
 - two decisions for the same question differ.
 
-When a trusted answer on GitHub after the question was posted chooses differently from the decision, the rules above for that answer apply, the decision settles nothing, and the report names both choices.
+When a trusted answer on GitHub after the question was posted chooses differently from the decision, the rules above for that answer apply, the decision settles nothing, and the report names both choices. When that answer asks for the change the decision also chose, the answer is verified as the claim, and the question is unresolved while the head lacks the change.
 
-A decision supplied to the run never makes a question unresolved or sends it to a fixer. It can only move the question to **Addressed, can resolve**, once step 4 shows that the head implements the chosen behavior. A code change alone is never a decision, even when it implements one of the question's options. The rules above for answers on GitHub still apply.
+A decision supplied to the run never makes a question unresolved or sends it to a fixer. It can only move the question to **Addressed, can resolve**, once step 4 shows that the head implements the chosen behavior. Only a trusted answer on GitHub asking for a change can make a question unresolved. A code change alone is never a decision, even when it implements one of the question's options. The rules above for answers on GitHub still apply.
 
 ### Check reply sources and answers
 

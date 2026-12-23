@@ -144,6 +144,29 @@ class VerifyStepTest(unittest.TestCase):
     def test_a_delegate_starts_no_agents(self):
         self.assertRegex(self.verify, r"A delegate works its own assignment and starts no agents")
 
+    def test_waits_for_every_delegate_before_checking_verdicts(self):
+        # Issue 551: a coordinator ended its turn while delegates still ran, and entries were left with no verdict.
+        # A failed delegate's entries are retried as it returns, not after the slowest delegate returns.
+        started = self.verify.find("A delegate works its own assignment and starts no agents.")
+        as_it_returns = self.verify.find("Check each delegate's entries as soon as it returns.")
+        retry = self.verify.find("retry that entry once.")
+        wait = self.verify.find(
+            "Wait for every delegate to return, retries included, before checking verdicts. "
+            "Never end your turn while one is running."
+        )
+        check = self.verify.find("Check every assigned entry.")
+        for name, index in (("started", started), ("as it returns", as_it_returns), ("retry", retry),
+                            ("wait", wait), ("check", check)):
+            with self.subTest(anchor=name):
+                self.assertNotEqual(index, -1, f"the verify step no longer says {name!r}")
+        self.assertGreater(as_it_returns, started)
+        self.assertGreater(retry, as_it_returns)
+        self.assertGreater(wait, retry)
+        self.assertGreater(check, wait)
+
+    def test_waits_for_a_retried_entry_s_delegate(self):
+        self.assertRegex(self.verify, r"Send it back to a delegate under the same limit and wait for it to return")
+
 
 class PreparedInputsTest(unittest.TestCase):
     """A caller such as review-fix-loop can hand over the feedback snapshot, the checkout and the merge base (#533)."""

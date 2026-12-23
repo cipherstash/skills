@@ -178,6 +178,15 @@ class SharedBudgetTest(unittest.TestCase):
         self.assertNotRegex(completion, r"^Completion:\s*Wait\b")
         self.assertTrue(states(completion, r"gap reviewer", r"verifier", r"finished", r"none is queued or running"))
 
+    def test_waits_for_every_reviewer_and_verifier_before_going_on(self):
+        # Issue 551: a coordinator ended its turn while its agents still ran, and findings were left with no verdict.
+        self.assertTrue(
+            states(step(5), r"\bWait for every reviewer, gap reviewer and verifier to return, retries included, "
+                            r"before going on to step 7\.",
+                   r"\bNever end your turn while one is running\."),
+            "step 5 never says to wait for the agents it started",
+        )
+
     def test_failed_gap_preserves_the_first_review(self):
         self.assertTrue(states(step(5), r"gap reviewer", r"retry", r"once"))
         self.assertTrue(states(step(5), r"gap reviewer", r"deviation", r"partial", r"outcome", r"coverage", r"unchanged"))

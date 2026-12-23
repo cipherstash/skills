@@ -63,9 +63,20 @@ FAKE_GH = textwrap.dedent(
             out = {"number": 7, "html_url": os.environ["FAKE_GH_URL"], "title": "T", "user": None,
                    "state": "open", "draft": True, "merged_at": None,
                    "head": {"ref": "feat", "sha": "abc123"}, "base": {"ref": "main"}}
+        elif route.endswith("/pulls/comments/2"):
+            out = rc(2, reply_to=1, login=os.environ["FAKE_GH_REPLY_AUTHOR"])
+            out.update(html_url=os.environ["FAKE_GH_URL"] + "#discussion_r2",
+                       body="The cache also omits the workspace ID.")
         elif route.endswith("/pulls/7/comments"):
             out = [rc(1000 + i, review=101) for i in range(100)]
-            more = [[rc(1), rc(2, reply_to=1, login=None), rc(3, line=None), rc(4, review=999), rc(5, reply_to=2)]]
+            reply = rc(2, reply_to=1, login=os.environ.get("FAKE_GH_REPLY_AUTHOR"))
+            root = rc(1)
+            if os.environ.get("FAKE_GH_REPLY_AUTHOR"):
+                reply["body"] = "The cache also omits the workspace ID."
+            if os.environ.get("FAKE_GH_QUESTION"):
+                root["body"] = "needs-decision — Should this use the shared cache?"
+                reply["body"] = "Yes, use the shared cache."
+            more = [[root, reply, rc(3, line=None), rc(4, review=999), rc(5, reply_to=2)]]
         elif route.endswith("/pulls/7/ccr/review_threads"):
             if os.environ.get("FAKE_GH_PROXY") == "broken":
                 sys.stderr.write("HTTP 404: Not Found\n")
@@ -83,9 +94,16 @@ FAKE_GH = textwrap.dedent(
                     "html_url": "r11", "submitted_at": "2026-01-01T00:00:00Z", "commit_id": "abc123"},
                    {"id": 999, "user": u("me"), "state": "PENDING", "body": "draft",
                     "html_url": "r999", "submitted_at": None, "commit_id": None}]
+            if os.environ.get("FAKE_GH_THREADLESS_QUESTION"):
+                out[1].update(user=u("alice"), state="COMMENTED",
+                              body="needs-decision — Should this use the shared cache?")
         elif route.endswith("/issues/7/comments"):
             out = [{"id": 20, "user": None, "body": "hi", "html_url": "u20",
                     "created_at": "2026-01-01T00:00:00Z"}]
+            if os.environ.get("FAKE_GH_THREADLESS_QUESTION"):
+                out.extend({"id": i, "user": u(login), "body": "Yes, see r11.",
+                            "html_url": f"u{i}", "created_at": "2026-01-02T00:00:00Z"}
+                           for i, login in ((21, "bob"), (22, "carol")))
         else:
             sys.stderr.write(f"HTTP 404: Not Found ({route})\n")
             sys.exit(1)
@@ -280,6 +298,126 @@ class PrFeedbackTest(unittest.TestCase):
         self.assertEqual(data["unverified"], [])
         paths = [c[-1] for c in self.permission_calls()]
         self.assertEqual(paths, ["repos/o/r/collaborators/alice/permission"])
+
+    def audit_snapshot(self, operation, **request):
+        script = SCRIPT.with_name("audit_snapshot.py")
+        result = subprocess.run([sys.executable, str(script), operation],
+                                input=json.dumps(request), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_resolved_thread_finding_uses_only_the_reply_for_assignments(self):
+        for permission in ("read", "write"):
+            with self.subTest(permission=permission):
+                result = self.run_script("7", "--permissions", FAKE_GH_REPLY_AUTHOR="bob",
+                                         FAKE_GH_PERMS=json.dumps({"alice": "admin", "bob": permission}))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                feedback = json.loads(result.stdout)
+                sources = self.audit_snapshot("resolved-reply-sources", feedback=feedback, thread_id=1,
+                                              reply_urls=["u1", "u2"])
+                self.assertEqual(list(sources), ["u2"])
+                self.assertEqual(sources["u2"]["body"], "The cache also omits the workspace ID.")
+                self.assertEqual(sources["u2"]["author"], "bob")
+                self.assertEqual(sources["u2"]["thread"], 1)
+                self.assertEqual(sources["u2"]["permission"], permission)
+                pr = feedback["pr"]["url"]
+                url = f"{pr}#discussion_r2"
+                direct_env = {**self.env, "FAKE_GH_REPLY_AUTHOR": "bob",
+                              "FAKE_GH_PERMS": json.dumps({"bob": permission})}
+                reply = subprocess.check_output(
+                    ["gh", "api", "repos/o/r/pulls/comments/2", "--hostname", "github.com"],
+                    env=direct_env, text=True,
+                )
+                permission_response = subprocess.check_output(
+                    ["gh", "api", "repos/o/r/collaborators/bob/permission", "--hostname", "github.com"],
+                    env=direct_env, text=True,
+                )
+                direct_reply = json.loads(reply)
+                assigned = self.audit_snapshot(
+                    "assignments", findings={"reply-claim": [url]}, sources={url: direct_reply},
+                    pr=pr, permissions={"bob": json.loads(permission_response)["permission"]},
+                    automated_reviewers=[],
+                )
+                expected = {"reply-claim": [{"url": url, "body": direct_reply["body"]}]} if permission == "write" else {}
+                self.assertEqual(assigned, expected)
+
+    def test_posted_question_requires_a_trusted_answer(self):
+        for permission, expected in (("read", {"status": "needs-decision", "answers": []}),
+                                     ("write", {"status": "has-trusted-answer", "answers": ["u2"]})):
+            with self.subTest(permission=permission):
+                result = self.run_script("7", "--permissions", FAKE_GH_REPLY_AUTHOR="bob", FAKE_GH_QUESTION="1",
+                                         FAKE_GH_PERMS=json.dumps({"alice": "admin", "bob": permission}))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                decision = self.audit_snapshot("question-answers", feedback=json.loads(result.stdout),
+                                               question_url="u1", answer_urls=["u2"])
+                self.assertEqual(decision, expected)
+
+    def test_threadless_review_question_filters_conversation_answers(self):
+        result = self.run_script("7", "--permissions", FAKE_GH_PROXY="1",
+                                 FAKE_GH_THREADLESS_QUESTION="1",
+                                 FAKE_GH_PERMS='{"alice": "admin", "bob": "read", "carol": "write"}')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        feedback = json.loads(result.stdout)
+        for candidates, expected in (
+            (["u21"], {"status": "needs-decision", "answers": []}),
+            (["u21", "u22"], {"status": "has-trusted-answer", "answers": ["u22"]}),
+        ):
+            with self.subTest(candidates=candidates):
+                decision = self.audit_snapshot("question-answers", feedback=feedback,
+                                               question_url="r11", answer_urls=candidates)
+                self.assertEqual(decision, expected)
+
+    def test_question_answer_boundaries(self):
+        question = {"url": "question", "createdAt": "2026-09-02T00:00:00Z"}
+        answer = {"url": "answer", "createdAt": "2026-09-03T00:00:00Z",
+                  "author": "reviewer", "bot": False}
+        feedback = {"threads": [{"comments": [question, answer]}], "reviews": [], "comments": [],
+                    "authors": {"reviewer": {"permission": "admin"}}}
+        for boundary in ("earlier", "equal", "other-thread", "conversation", "automated"):
+            with self.subTest(boundary=boundary):
+                candidate = dict(answer)
+                snapshot = {**feedback, "threads": [{"comments": [question, candidate]}]}
+                request = {"feedback": snapshot, "question_url": "question", "answer_urls": ["answer"]}
+                if boundary in ("earlier", "equal"):
+                    candidate["createdAt"] = ("2026-09-01T00:00:00Z" if boundary == "earlier"
+                                              else question["createdAt"])
+                elif boundary == "other-thread":
+                    snapshot["threads"] = [{"comments": [question]}, {"comments": [candidate]}]
+                elif boundary == "conversation":
+                    snapshot["threads"] = [{"comments": [question]}]
+                    snapshot["comments"] = [candidate]
+                else:
+                    request["automated_reviewers"] = ["reviewer"]
+                self.assertEqual(self.audit_snapshot("question-answers", **request),
+                                 {"status": "needs-decision", "answers": []})
+        self.assert_snapshot_error("question-answers", "Question URL", feedback=feedback,
+                                   question_url="unknown", answer_urls=["answer"])
+
+    def assert_snapshot_error(self, operation, message, **request):
+        result = subprocess.run([sys.executable, str(SCRIPT.with_name("audit_snapshot.py")), operation],
+                                input=json.dumps(request), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn(message, result.stderr)
+
+    def test_invalid_resolved_reply_sources(self):
+        for thread_id, resolved, urls, message in (
+            ("1", True, ["reply"], "integer"),
+            (True, True, ["reply"], "integer"),
+            (2, True, ["reply"], "missing"),
+            (1, False, ["reply"], "unresolved"),
+            (1, True, ["reply", "unknown"], "Unknown reply URL"),
+        ):
+            with self.subTest(thread_id=thread_id, resolved=resolved, urls=urls):
+                feedback = {"threads": [{"id": 1, "resolved": resolved, "comments": [
+                    {"url": "root"}, {"url": "reply", "author": "bob", "bot": False},
+                ]}]}
+                self.assert_snapshot_error("resolved-reply-sources", message, feedback=feedback,
+                                           thread_id=thread_id, reply_urls=urls)
+
+    def test_snapshot_cli_runs_in_isolated_mode(self):
+        result = subprocess.run([sys.executable, "-I", str(SCRIPT.with_name("audit_snapshot.py")), "--help"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_permissions_reports_a_404_as_no_access(self) -> None:
         result = self.run_script("7", "--permissions", FAKE_GH_PERMS='{"alice": "404"}')

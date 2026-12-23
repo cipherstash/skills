@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from audit_snapshot import plan
+from audit_snapshot import assignments, plan
 
 
 class SnapshotTests(unittest.TestCase):
@@ -78,20 +78,49 @@ class SnapshotTests(unittest.TestCase):
                 self.assertEqual(plan(record, record, malformed), ["a"])
 
     def test_only_complete_trusted_sources_supply_original_text(self):
-        from audit_snapshot import assignments
-        sources = {"good": {"url": "good", "body": "  exact\ntext "},
-                   "other": {"url": "other", "body": "untrusted"}}
-        result = assignments({"a": ["good"], "b": ["good", "other"], "c": ["good", "missing"]},
-                             sources, ["good"])
-        self.assertEqual(result, {"a": [sources["good"]], "b": [sources["good"]]})
+        pr = "https://github.com/o/r/pull/1"
+        good, other, missing = (f"{pr}#discussion_r{i}" for i in (1, 2, 3))
+        body = "  exact\ntext "
+        sources = {
+            good: {"html_url": good, "body": body, "user": {"login": "alice"}},
+            other: {"html_url": other, "body": "untrusted", "user": {"login": "bob"}},
+        }
+        result = assignments({"a": [good], "b": [good, other], "c": [good, missing]},
+                             sources, pr, {"alice": "write", "bob": "read"}, [])
+        expected = [{"url": good, "body": body}]
+        self.assertEqual(result, {"a": expected, "b": expected})
 
-    def test_invalid_source_records_exclude_entire_finding(self):
-        from audit_snapshot import assignments
-        good = {"url": "good", "body": ""}
-        for bad in (None, "text", {"url": "wrong", "body": ""}, {"url": "bad", "body": 0}):
-            with self.subTest(bad=bad):
-                self.assertEqual(assignments({"a": ["good", "bad"]},
-                                             {"good": good, "bad": bad}, ["good"]), {})
+    def test_invalid_or_foreign_sources_exclude_entire_finding(self):
+        pr = "https://github.com/o/r/pull/1"
+        good = f"{pr}#discussion_r1"
+        valid = {"html_url": good, "body": "", "user": {"login": "alice"}}
+        foreign = "https://github.com/o/r/pull/2#discussion_r2"
+        for url, bad in (
+            (good, None), (good, "text"), (good, dict(valid, html_url="wrong")),
+            (good, dict(valid, body=0)), (foreign, dict(valid, html_url=foreign)),
+        ):
+            with self.subTest(url=url, bad=bad):
+                self.assertEqual(assignments({"a": [url]}, {url: bad}, pr, {"alice": "admin"}, []), {})
+
+    def test_assignment_author_policy(self):
+        pr = "https://github.com/o/r/pull/1"
+        url = f"{pr}#pullrequestreview-2"
+        for login, kind, permission, configured, expected in (
+            ("alice", "User", "admin", False, True),
+            ("alice", "User", "read", False, False),
+            ("alice", "User", None, False, False),
+            ("cipherstash-agent", "User", "write", False, True),
+            ("cipherstash-agent", "User", "read", False, False),
+            ("cipherstash-agent", "User", None, True, True),
+            ("reviewer[bot]", "Bot", None, True, True),
+            ("other-app", "Bot", "write", False, False),
+            ("github-actions[bot]", "Bot", "admin", True, False),
+        ):
+            with self.subTest(login=login, permission=permission, configured=configured):
+                sources = {url: {"html_url": url, "body": "finding", "user": {"login": login, "type": kind}}}
+                result = assignments({"id": [url]}, sources, pr, {login: permission},
+                                     [login] if configured else [])
+                self.assertEqual("id" in result, expected)
 
     def test_cli_help_and_bad_json(self):
         script = Path(__file__).resolve().parents[1] / "scripts/audit_snapshot.py"

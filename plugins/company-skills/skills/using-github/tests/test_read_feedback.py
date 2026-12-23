@@ -166,6 +166,7 @@ class PrFeedbackTest(unittest.TestCase):
             del found[route]["fetchedAt"]
         graphql_resolvers = {t["id"]: t.pop("resolvedBy") for t in found["graphql"]["threads"]}
         self.assertEqual(graphql_resolvers[1], "bob")
+        self.assertIsNone(graphql_resolvers[3])
         for thread in found["refused"]["threads"]:
             self.assertIsNone(thread.pop("resolvedBy"), f"thread {thread['id']}")
         self.assertEqual(found["graphql"], found["refused"])

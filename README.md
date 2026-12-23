@@ -161,6 +161,7 @@ The core commands call these steps for you. You can also invoke a step directly 
 
 | Skill | What it does |
 | --- | --- |
+| `review-correctness` | [Trace observable regressions](plugins/company-skills/skills/review-correctness/SKILL.md) with `$company-skills:review-correctness /absolute/worktree <base>...<head>` (Codex) or `/company-skills:review-correctness /absolute/worktree <base>...<head>` (Claude Code). Supply full commit IDs. Optionally append `Areas: boundaries, compatibility`. |
 | `review-audit` | [Read-only check of existing feedback against the current PR head.](plugins/company-skills/skills/review-audit/SKILL.md) |
 | `review-cross-check` | [Compare new findings with existing feedback](plugins/company-skills/skills/review-cross-check/SKILL.md). It stops if the PR or findings are missing. Use `review-post` to publish. |
 | `review-post` | [Post a comment review](plugins/company-skills/skills/review-post/SKILL.md). Ask for a draft to preview it. |

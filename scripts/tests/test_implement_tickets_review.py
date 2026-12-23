@@ -95,11 +95,11 @@ class RecordTest(unittest.TestCase):
         found = resuming[resuming.index("Before repeating a review"):]
         self.assertLess(found.index("continue to CI"), found.index("run `review-pr` on the current head"))
         # The reply check and its status rules come before CI, so a reuse never records `complete` unchecked.
-        self.assertLess(found.index("--comments <comments file>"), found.index("continue to CI"))
+        self.assertLess(found.index("review.comments_error"), found.index("continue to CI"))
         self.assertLess(found.index("`complete` otherwise"), found.index("continue to CI"))
         lookup = "<skill dir>/../using-github/scripts/find_attestation.py"
         for caller in (found, REVIEW_PR):
-            self.assertIn(lookup, caller)
+            self.assertIn(lookup + " --pr <PR URL> --reviewed", caller)
         self.assertNotRegex(found, r"step [0-9.]+ of `review-pr`")
         self.assertIn("stop this ticket", found)
         self.assertIn("found: false", found)
@@ -112,10 +112,10 @@ class RecordTest(unittest.TestCase):
         self.assertTrue(states(found, r"\bLeft out by request\b", r"`review-pr`", r"\bcurrent head\b"))
         self.assertTrue(states(found, r"\bonly\b[^.]*\bDeviations\b", r"`partial`"))
 
-    def test_a_resume_reads_the_comments_only_after_it_finds_a_review(self):
+    def test_a_resume_keeps_the_review_on_a_comments_error(self):
         found = flat(section("Resuming"))
         found = found[found.index("Before repeating a review"):]
-        self.assertLess(found.index("found: true"), found.index("/comments --hostname"))
+        self.assertLess(found.index("found: true"), found.index("review.comments_error"))
         self.assertTrue(states(found, r"\bcomments\b[^.]*\bfails\b", r"\bkeep\b", r"`partial`"))
 
     def test_a_resume_reads_the_replies_that_were_not_posted(self):

@@ -85,6 +85,11 @@ class InSessionTest(Phrases):
                             "why C cannot start", "retry when a slot becomes free",
                             "release the reviewer", "fresh verifier")
 
+    def test_partial_push_during_review_cannot_open_a_pr(self):
+        rule = next(line for line in self.REF.read_text().splitlines() if line.startswith("- While A is under review"))
+        self.assertIn("Only if B returns `done` with a pushed `headSha`, delegate B’s Pull request brief", rule)
+        self.assertIn("For every other result, including `blocked` with a pushed `headSha`, save B as `not built`", rule)
+
     def test_starting_in_a_linked_worktree_does_not_assign_it(self):
         adoption = section(self.REF, "Adopting a worktree")
         self.assertIn("Create a worktree for every unassigned ticket", adoption)

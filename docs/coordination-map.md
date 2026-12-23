@@ -115,8 +115,8 @@ At most `agents` of them are active at once (4 by default), and the verify deleg
 
 ```mermaid
 flowchart TD
-  S["Session pins the base and head,<br/>and picks reviewers from the changed paths"] --> SC["Scope agent, own worktree<br/>(may add a reviewer, never drop one)"]
-  SC --> R["Reviewer agent × review area, own worktree<br/>(correctness, standards and spec, each language, security)"]
+  S["Session pins the base and head,<br/>and picks reviewers from the changed paths"] --> SC["Scope agent, own worktree<br/>(keeps fixed routes and adds each remaining language)"]
+  SC --> R["Reviewer agent × review area, own worktree<br/>(correctness, standards and spec, specialist or generic per language, security)"]
   R --> V["Verifier agent × reviewer with findings, own worktree<br/>(tries to refute that reviewer's findings)"]
   R -->|a checklist area covered in part or not at all, once| G["Gap reviewer agent, own worktree<br/>(those areas only)"]
   G --> V

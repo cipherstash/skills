@@ -12,16 +12,19 @@ Build the scope agent's prompt from this file at step 4. Fill the bracketed fiel
 - **Comparison:** `[pinned base]...[pinned head]`
 - **Worktree:** [absolute path to a worktree detached at the pinned head]
 - **Reviewers already picked, with why:** [each picked reviewer and its reason]
+- **Requested reviewers:** [names supplied with `only`, or all]
 
 ## Task
 
 Compare `git rev-parse --verify HEAD` in the target worktree with the head commit in the assignment. On mismatch or a failed read, stop before reviewing code and report the expected commit and the observed commit or error.
 
-Read the changed files in the comparison with `git diff [pinned base]...[pinned head]` in the worktree. Decide whether the change needs a reviewer that is not picked yet. The reviewers you can add are `correctness`, `spec`, `go`, `typescript`, `python`, `rust`, and `security`.
+Read the changed files in the comparison with `git diff [pinned base]...[pinned head]` in the worktree. Assign one reviewer per language with changed semantics. Use source, shebangs and project context to identify languages, including scripts, SQL and infrastructure configuration. Consider embedded code and identify the relevant dialect when the files establish it.
 
-Add one only when the change gives a concrete reason, such as Go code embedded in a file with another extension, or a change that handles credentials in a file whose name does not say so. Name the file and lines that show it.
+Go uses `go`, Rust uses `rust`, and TypeScript and JavaScript both use `typescript`. Python always uses `python`. Add the fixed dimension with evidence when relevant code escaped the path mapping. If the dimension already has a reviewer, the selector adds the evidence to its reason. Keep these assignments even when a specialist is unavailable.
 
-You cannot drop a reviewer. Never suggest one.
+For every other applicable language, add one `generic-<language>` reviewer. Use a canonical lower-case identifier starting with a letter and containing letters, digits and single hyphens, such as `generic-sql`. Group aliases and dialects under the language family identifier. Match requested names when they identify the applicable language family. Put the dialect in the reason, for example PL/pgSQL under `generic-sql`. Name the affected files and lines in each reason, including when a file contains several languages. Do not add language review for prose or data with no changed language behavior.
+
+You may also add `correctness`, `spec`, or `security` for a concrete reason. Give the supporting file and lines. Keep all existing reviewers.
 
 ## Constraints
 

@@ -26,8 +26,9 @@ A review is review-pr's own review of the pinned commit when all of these hold:
   - its `Skills:` line names `review-pr`, which review-pr's handoff to review-post always lists. The name counts
     bare or as `company-skills:review-pr`, in backticks or not. Another plugin's `review-pr` does not count;
   - it covers this run's request: its **Left out by request** section names none of --reviewers, or, without
-    --reviewers, names only reviewers in --left-out. A review with no such section left out none, so it covers
-    every request. A section that cannot be read, because its count differs from its
+    --reviewers, names only reviewers in --left-out. For --reviewers, a Reviewers: line must list each requested
+    reviewer when present, and requests for generic dimensions require that line. A section that cannot be read,
+    because its count differs from its
     `- `<name>`` bullets or a bullet names no reviewer, leaves the coverage unclear, so the review does not count.
     The section heading counts only at the start of a line, so a bullet that quotes it is not the section.
 
@@ -171,7 +172,18 @@ def covers(review: dict, request_left_out: set[str], kept: set[str] | None = Non
     names = left_out(review["body"])
     if names is None:
         return False
-    return not set(names) & kept if kept is not None else set(names) <= request_left_out
+    if kept is None:
+        return set(names) <= request_left_out
+    selected = re.findall(r"^Reviewers: (.+)$", review["body"], re.MULTILINE)
+    if len(selected) > 1:
+        return False
+    if selected:
+        covered = {name.strip() for name in selected[0].split(",")}
+        if not kept <= covered:
+            return False
+    elif any(name.startswith("generic-") for name in kept):
+        return False
+    return not set(names) & kept
 
 
 def thread(comment_id: int, by_id: dict[int, dict]) -> int:
@@ -213,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--login", required=True, help="the account the run posts as")
     narrowed = parser.add_mutually_exclusive_group()
     narrowed.add_argument("--reviewers",
-                          help="the reviewers this run's request kept, comma-separated; none for a whole review")
+                          help="the reviewers this run's request kept, comma-separated")
     narrowed.add_argument("--left-out", default="",
                           help="the reviewers this run's request left out, comma-separated; none for a whole review")
     parser.add_argument("--comments", help="a file holding the pull request's review comments")

@@ -87,7 +87,7 @@ List the changed paths with `git diff -z --no-renames --name-only <pinned base>.
 2. Make the scope agent's worktree, `checkout.py read <PR URL> --head <pinned head> --path <checkouts>/<number>-scope`.
    Compare the returned worktree `head` with the pinned head. Stop before starting the scope agent if they differ.
    Start one **scope agent** from [references/scope-brief.md](references/scope-brief.md). Fill the requested reviewer names from `only`, or use all when unset. It reads the comparison and adds a reviewer for each remaining language it identifies, with supporting paths and lines. It may also add fixed reviewers that the mapping missed or give additional evidence to a reviewer the mapping picked. It never drops one. Its reasons quote the pull request, so never put them on a command line: write its `additions` as JSON to `<scratch>/additions.json` with a file-writing tool, and run the script again with `--additions-file <scratch>/additions.json` and, when the request set `only`, with `--only <reviewer,...>`. Remove the scope worktree when the agent returns. A scope agent that fails is a deviation that makes the run `partial` (step 8); the mapping's picks stand. If the selector returns `rejected_additions`, keep every valid assignment and report each rejected entry and its reason under Deviations. The run is then `partial`. When the script refuses the additions file because it cannot read the list, log its error, run it again without the file, and mark the review `partial`. Any other non-zero exit is a stop with the script's message. When the final `reviewers` list is empty, because `only` named no reviewer that was picked, stop: report the `only_not_picked` names and that no review was run.
-3. Check that each picked reviewer can run on this host, using the table in [references/reviewers.md](references/reviewers.md). If correctness or security cannot load its assigned skill, record a failed assignment with its reason in limits. For other reviewers, record a missing skill as unavailable.
+3. Use [the reviewer table](references/reviewers.md) to check only whether the host lists each assigned skill. Leave loading to the reviewer. For an unlisted correctness or security skill, record a failed assignment and the reason in limits. For other reviewers, record an unlisted skill as unavailable.
 
 Completion: every reviewer is picked, added with a reason, left out by `only`, failed, or unavailable, and each is recorded.
 
@@ -96,6 +96,8 @@ Completion: every reviewer is picked, added with a reason, left out by `only`, f
 Make a new detached worktree for each agent as it starts, at a path no other agent in the run has used: `checkout.py read <PR URL> --head <pinned head> --path <checkouts>/<number>-<reviewer>-<review|verify>-<attempt>`, such as `42-go-verify-1`.
 Compare the worktree’s returned `head` with the pinned head. On mismatch, report the failed checkout before assigning work.
 For an unlisted correctness or security skill, the failure in step 4 is final. Record a deviation and neither start nor retry that assignment.
+
+Start the assigned reviewer for a listed correctness or security skill. If the reviewer cannot load it, retry the assignment once under the failure rule below.
 
 A retry gets a new path, so a worktree whose removal failed never blocks it. Run the assignments as one queue under the `agents` cap:
 

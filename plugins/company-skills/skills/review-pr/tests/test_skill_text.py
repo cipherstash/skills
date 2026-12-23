@@ -158,6 +158,10 @@ class CallerPinsTheCommitsTest(unittest.TestCase):
         self.assertIn("failed", step(4).split("Completion:")[-1])
         self.assertTrue(states(step(5), "unlisted", "retry", "start"))
 
+    def test_listed_shared_skills_load_in_the_reviewer(self):
+        self.assertIn("Leave loading to the reviewer", step(4))
+        self.assertTrue(states(step(5), "listed correctness or security", "cannot load", "retry", "once"))
+
     def test_reviewer_verifies_head_once_and_can_cite_deletions(self):
         brief = reference("reviewer-brief.md")
         self.assertEqual(brief.count("git rev-parse --verify HEAD"), 1)

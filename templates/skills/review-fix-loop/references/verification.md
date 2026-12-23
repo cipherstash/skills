@@ -27,19 +27,15 @@ Either way, the other findings go on: the round still fixes, publishes and verif
 
 ## When someone else pushed meanwhile
 
-The integration step publishes through `authoring-pull-requests`, on the path in its [Adding commits to an existing pull request](../../authoring-pull-requests/SKILL.md#adding-commits-to-an-existing-pull-request) section, which never rewrites the branch. Before handing it the round:
+The publish command in [Publishing the round](fix-round.md#publishing-the-round) reads the branch tip with `git ls-remote` before it pushes, and pushes nothing when the tip is not the audited head: it returns `branch-moved`. It returns `push-refused` when the tip matched but the push was then refused, for example because the branch moved after that read or the remote rejected it. Either way it keeps the round's commits on `review-fix-loop/pr-<number>-r<round>-<run>` and reports the tip it observed, and the session starts the integration agent. The agent publishes through `authoring-pull-requests`, on the path in its [Adding commits to an existing pull request](../../authoring-pull-requests/SKILL.md#adding-commits-to-an-existing-pull-request) section, which never rewrites the branch. A branch that is absent from the remote returns `branch-missing` instead: the commits stay on the recovery branch and no integration agent starts.
 
-{% with observed='the tip returned by `git ls-remote <remote> refs/heads/<branch>`', expected='the audited head', mismatch='On a match publish as [Publishing the round](fix-round.md#publishing-the-round) says. If it moved, reconcile the findings below before retrying.' %}
-{% include "includes/verify-head.md" %}
-{% endwith %}
-
-This one procedure covers every way the branch can move under the round. When `git ls-remote` shows the branch has moved, or the push is refused because it moved after that read, the integration agent checks each `fixed` finding's change against the new tip, in a new worktree detached at that tip, before anything is pushed again. `authoring-pull-requests` pushes nothing more after a refused push: it keeps the round's commits on the local branch and reports the new tip. Check each change:
+This one procedure covers every way the branch can move under the round. The integration agent reads the tip again and checks each `fixed` finding's change, from the recovery branch, against the new tip, in a new worktree detached at that tip, before anything is pushed again. Check each change:
 
 - **Redundant.** The fix is already on the branch, because the new tip holds one: the finding's regression test passes there without the round's change, or, with no test, the lines its evidence cites no longer show the defect. The round's change for it is left out, and the report says the finding was fixed by the new commits, naming them, not by this run.
 - **Materially changed.** The code the finding's evidence cites changed at the new tip in another way, or the round's change no longer applies cleanly there. That change is left out too, and the finding goes back to the audit: the next round's audit judges it again on the new head, and it is not counted as a fix that came back.
 - **Unaffected.** The change still applies and the code it fixes is as the audit saw it. It is kept.
 
-The integration agent applies the kept changes in that worktree and hands it to `authoring-pull-requests`, naming the new tip as the head commit, so the local tests for the changed code run again on the combined tree before the push. Once that push is read back, it deletes the local branch the refused push kept. It checks against a moved branch once per round: a second refusal keeps the round's commits on the local branch, as below.
+The integration agent applies the kept changes in that worktree and hands it to `authoring-pull-requests`, naming the new tip as the head commit, so the local tests for the changed code run again on the combined tree before the push. Once that push is read back, it deletes the recovery branch. It checks against a moved branch once per round: a second refusal keeps the round's commits on the recovery branch, and the combined commits on `review-fix-loop/pr-<number>-r<round>-<run>-retry`, as below.
 
 A round whose branch moved sends its findings back to the audit: the next round's audit starts on the new tip, to settle the findings that went back to the audit and verify the ones the new commits fixed. So when nothing is kept and the round pushes nothing, the run does not stop at step 5.
 

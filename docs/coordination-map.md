@@ -47,7 +47,7 @@ flowchart TD
 
 ## review-fix-loop
 
-The session coordinates the steps and gives the fix assignment to a separate agent, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). One budget covers every PR, including nested delegates, fixers, refutation checks and integration agents. The coordinating session holds no slot. Each PR has its own round count and summary comment.
+The session coordinates the steps and gives the fix assignment to a separate agent, as the skill's "Running the rounds in this session" section says. The skills it runs start their own delegates, as shown under [review-audit and review-fix](#review-audit-and-review-fix). One budget covers every PR, including nested delegates, fixers, refutation checks and integration agents. The session publishes each round with one command, and starts an integration agent only when the branch moved or the push was refused. The coordinating session holds no slot. Each PR has its own round count and summary comment.
 
 ```mermaid
 flowchart TD
@@ -60,7 +60,10 @@ flowchart TD
     RP --> H["Session reads each trusted comment from GitHub<br/>and writes the assignment"]
     H --> FX["Separate fix agent: review-fix once, with the round's assignment,<br/>in a worktree detached at the audited head<br/>(starts its own verify and fix delegates)"]
     FX --> PC["If the fixer returns provisional refutations,<br/>one fresh audit agent checks them"]
-    PC --> PU["Integration agent: authoring-pull-requests<br/>signed commits, push, read back"]
+    PC --> PU["Session runs publish_round.py<br/>signed commit, checks, push, read back"]
+    PU -->|branch-moved or push-refused| IA["Integration agent: authoring-pull-requests<br/>checks each fix against the new tip, then pushes"]
+    IA --> WT
+    IA --> PA
     PU --> WT["CI and any due review share a 15-minute deadline"]
     PU --> PA["Audit the pushed head while CI runs"]
     PA --> RC["Reconcile audit, feedback, workflow trust and checks"]

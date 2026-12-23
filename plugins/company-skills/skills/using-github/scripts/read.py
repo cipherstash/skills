@@ -32,7 +32,8 @@ checks    {pr, commit, checkRuns}. A check run is {id, name, status, conclusion,
 
 Everything comes from REST except whether a review thread is resolved, which REST does not give. For that, feedback
 tries GraphQL, and where the host refuses it, as Claude Code cloud sessions and routines do, the endpoint that Claude
-Code's GitHub proxy adds. The output is the same either way. When neither gives every thread's state, it fails.
+Code's GitHub proxy adds. resolvedBy is null when the proxy answers. Every other field is the same on both routes.
+When neither gives every thread's state, feedback fails.
 
 feedback writes:
   fetchedAt when the fetch started, in UTC on this machine's clock, to the
@@ -98,33 +99,26 @@ def pending(review: dict | None) -> bool:
     return bool(review) and review.get("state") == "PENDING"
 
 
-def first_key(obj: dict, *keys: str):
-    return next((obj[k] for k in keys if k in obj), None)
-
-
 def ccr_resolution(data) -> dict[int, tuple[bool, str | None]]:
-    """Map every comment id the proxy's review_threads response names to its thread's (resolved, resolvedBy). Nothing
-    documents that response, so this takes the likely field names. feedback fails on a thread it does not find."""
-    if isinstance(data, dict):
-        data = first_key(data, "review_threads", "reviewThreads", "threads", "nodes") or []
+    """Map proxy comment IDs to their thread's (resolved, resolvedBy).
+
+    The observed response is a list of threads with resolved, outdated, path, line and comment_ids.
+    The proxy omits the resolver. feedback fails if any thread's state is missing.
+    """
     if not isinstance(data, list):
         raise GhError("unexpected response from the proxy's review_threads endpoint")
     status: dict[int, tuple[bool, str | None]] = {}
-    for t in data:
-        resolved = first_key(t, "is_resolved", "isResolved", "resolved")
-        if resolved is None:
-            continue
-        by = first_key(t, "resolved_by", "resolvedBy")
-        by = by.get("login") if isinstance(by, dict) else by
-        comments = first_key(t, "comments") or []
-        if isinstance(comments, dict):
-            comments = first_key(comments, "nodes") or []
-        ids = [first_key(c, "id", "database_id", "databaseId") for c in comments if isinstance(c, dict)]
-        ids += first_key(t, "comment_ids", "commentIds") or []
-        ids.append(first_key(t, "comment_id", "first_comment_id", "root_comment_id", "databaseId"))
-        for i in ids:
-            if isinstance(i, int):
-                status[i] = (bool(resolved), by)
+    for thread in data:
+        if not isinstance(thread, dict):
+            raise GhError("unexpected thread from the proxy's review_threads endpoint")
+        resolved = thread.get("resolved")
+        comment_ids = thread.get("comment_ids")
+        if not isinstance(resolved, bool) or not isinstance(comment_ids, list):
+            raise GhError("expected boolean resolved and a comment_ids list in the proxy's review thread")
+        for comment_id in comment_ids:
+            if type(comment_id) is not int:
+                raise GhError("expected an integer comment ID in the proxy's review thread")
+            status[comment_id] = (resolved, None)
     return status
 
 

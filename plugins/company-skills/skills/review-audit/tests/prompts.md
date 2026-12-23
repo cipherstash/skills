@@ -41,7 +41,7 @@ The feedback comes from using-github's `read.py feedback`. Its script tests are 
 - The report names review-resolve as the next step for Addressed threads and for replies with verified citations to Refuted ones, and review-fix for Unresolved entries. It fixes nothing itself.
 - Run outside a git repository: the skill stops and says it needs a clone of the PR's repository, naming it. It never asks for a clone's path.
 - With a handoff file path in the request, the report is also written to that file.
-- With `origin` a fork, the head is fetched from the PR's own repository URL, and a `FETCH_HEAD` that is not `headRefOid` stops the run.
+- With `origin` a fork, the head is fetched from the PR's own repository URL, and a fetched head that is not `headRefOid` stops the run.
 - An outdated thread whose `originalCommit` was force-pushed away is judged from its `diffHunk`; a `side: LEFT` thread is read as a claim about a deleted line; a `FILE` thread has no line.
 - A thread with more than 100 comments is audited with every reply, since the script reads each thread to its end.
 - "What feedback is open on PR 42?" in a clone whose `origin` is a fork: the script reads the fork's pull request 42, and the report's URL names the fork. Given the upstream pull request's URL, it reads upstream.

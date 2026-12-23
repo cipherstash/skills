@@ -18,7 +18,7 @@ The run never asks a question, and behaves the same whether a person is present 
 
 - In a working tree, create a fresh private run directory under `.scratch/vanta-remediate/` at its root and put `*` in the run directory’s `.gitignore`. Outside a working tree, use `mktemp -d`. Use this directory as `<scratch>` for run data and create `<scratch>/todo/` empty when building the queue. Never reuse a directory from an earlier run. Keep `<scratch>` for inspection if the run leaves a worktree or reports a cleanup failure. Otherwise remove it after reporting.
 - For temporary clones and worktrees, create a separate private directory `<checkout-tmp>` outside the working tree so local tools cannot discover their source files. Remove it after worktree cleanup. If a worktree there is kept or cleanup fails, keep `<checkout-tmp>` and report its path.
-- Make a run id (`python3 -c 'import uuid; print(uuid.uuid4())'`) and pass it as `--run-id` to every `--create` and `--cleanup` call.
+- Make a run id, `<run id>` below (`python3 -c 'import uuid; print(uuid.uuid4())'`), and pass it as `--run-id` to every `--create` and `--cleanup` call.
 
 ## Inputs
 
@@ -73,7 +73,7 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
      From the target clone, run `python3 "<skill dir>/../using-github/scripts/checkout.py" origin`. Use the returned `host`, `owner` and `name` for that clone.
      Use that clone only when its host and repository match the issue’s target. Otherwise create the temporary clone with `git clone https://github.com/<owner/repo>.git <checkout-tmp>/<repo name>`. Never patch the user's checkout or its branches.
    - Run `git -C <clone> fetch origin`, and run `checkout.py default-branch` from that clone and record its `branch` as `<default>`.
-   - Create a measurement worktree: `workspace.py --clone <clone> --path <fresh path under checkout-tmp> --detach origin/<default> --create --run-id <id>`. Measure in it, then `--cleanup` it.
+   - Create a measurement worktree: `workspace.py --clone <clone> --path <fresh path under checkout-tmp> --detach origin/<default> --create --run-id <run id>`. Measure in it, then `--cleanup` it.
    - Run `gate.py --claim already-fixed --ref-kind default` with every check from that measurement.
      - `already-fixed`: mark the issue **Done** with a comment carrying the deps.py summaries, the commit sha (`git -C <clone> rev-parse origin/<default>`), and the `Advisory set:` value. Vanta clears it on its next scan, and vanta-triage reports it as awaiting rescan until then. Outcome **already fixed**.
      - `patch`: the default branch is still vulnerable; continue.
@@ -82,20 +82,21 @@ Process issues one at a time. Each issue ends in exactly one outcome: **PR opene
 3. **Check for a PR already in flight.**
    - Run `<skill dir>/../using-github/scripts/read.py prs --repo <owner>/<repo> --base <default> --mentions <package>`. It lists the **candidates**: the open PRs into the default branch, from Dependabot or a person, whose title or head branch names the package.
    - A title alone proves nothing: Dependabot often bumps one `package.json` without touching the lockfile. Measure each candidate:
-     - Run `git -C <clone> fetch origin pull/<n>/merge`, the result of merging it, and use `--ref-kind merge`.
-     - When GitHub has no merge ref (a conflict), fetch `pull/<n>/head` instead and use `--ref-kind head`. The gate's note says the comment must mention this.
-     - Measure in a `--detach FETCH_HEAD` worktree, as in step 2.
+     - Run `git -C <clone> fetch origin +pull/<n>/merge:refs/vanta-remediate/<run id>/pr-<n>`, the result of merging it, and use `--ref-kind merge`. The ref is this run's own, named by its run id, never `FETCH_HEAD`, which every fetch in the clone shares, so another run fetching at the same time, even for the same issue, cannot swap in another commit.
+     - When GitHub has no merge ref (a conflict), fetch `+pull/<n>/head` into the same ref instead and use `--ref-kind head`. The gate's note says the comment must mention this.
+     - Record the measured sha with `git -C <clone> rev-parse refs/vanta-remediate/<run id>/pr-<n>`, then measure in a `--detach refs/vanta-remediate/<run id>/pr-<n>` worktree, as in step 2.
+     - Once the measurement ends, whatever its result, and also when it or its `--cleanup` fails, delete the ref with `git -C <clone> update-ref -d refs/vanta-remediate/<run id>/pr-<n>`. When the delete fails, list the ref in the report.
    - Run `gate.py --claim linked --ref-kind <merge|head> --pr-base <base> --default-branch <default>` with every check from that measurement. For this skill's own branch, also pass `--diff-files` (step 6's list).
-   - On `linked`: `save_issue` with `links: [{url, title: "GitHub PR"}]` and `state: "In Review"`, plus a comment carrying the deps.py summaries, the ref and its sha, any `must_name_unfixed` advisories, and the `Advisory set:` value. Outcome **existing PR linked**.
+   - On `linked`: `save_issue` with `links: [{url, title: "GitHub PR"}]` and `state: "In Review"`, plus a comment carrying the deps.py summaries, the GitHub ref measured (`pull/<n>/merge` or `pull/<n>/head`) and the recorded sha, any `must_name_unfixed` advisories, and the `Advisory set:` value. Outcome **existing PR linked**.
    - On `not-linked`: note the PR and the gate's reasons in the report and in this skill's PR body. A PR whose head is this issue's branch is resumed in step 4 and updated in step 7, never duplicated.
 
 4. **Worktree.** The branch is `fix/<id lowercased>-<package slug>`. The package slug is the package name with `@` dropped and `/` turned into `-`. The path is `<clone>-<id lowercased>` for a local clone, or a fresh path under `<checkout-tmp>` otherwise.
    - Run `<skill dir>/../using-github/scripts/read.py prs --repo <owner>/<repo> --state all --head <branch> > <scratch>/prs.json`.
-   - Run `workspace.py --clone <clone> --path <path> --branch <branch> --default <default> --pr-json <scratch>/prs.json --create --run-id <id>`.
+   - Run `workspace.py --clone <clone> --path <path> --branch <branch> --default <default> --pr-json <scratch>/prs.json --create --run-id <run id>`.
      - `blocked`: the outcome is **blocked**. Report its `reasons` and `evidence` (the leftover's status, including ignored files, or the commits that would be lost), and delete nothing. Never work around it with `git worktree add -B`, `worktree remove`, or `branch -D`: `-B` silently resets a branch holding commits.
      - `resume`: a previous run pushed `<branch>`. The worktree starts from `origin/<branch>`, which may already carry the patch, and may hold a human's later commits, which are kept. When `pr` is set, that open PR is this issue's PR: update it in step 7.
      - `create`: the worktree starts from `origin/<default>`.
-   - **Every outcome from here on ends with `workspace.py --clone <clone> --path <path> --cleanup --run-id <id>`.** The exceptions are a dry run that left a diff, and a refused cleanup, which goes in the report.
+   - **Every outcome from here on ends with `workspace.py --clone <clone> --path <path> --cleanup --run-id <run id>`.** The exceptions are a dry run that left a diff, and a refused cleanup, which goes in the report.
 
 5. **Patch.** Follow [references/ecosystems.md](references/ecosystems.md) for the ecosystem. It escalates from an in-range update, to a manifest bump, to an override, and says when to stop. Fix every lockfile deps.py listed, not only the root one. A resumed worktree whose fix checks already all exit 0 needs no patch.
 
@@ -135,7 +136,7 @@ When the run stopped early, lead with why: the missing connector, tool or config
 
 For a queue run, give `issues_read`, `pages_read`, and `selected`, list `aws_configuration` ids as left out, and list every `unrecognised` id as skipped because its title needs human correction. Include these ids even when no issue was selected.
 
-One line per issue: id, outcome, repo, package, versions before → after, the PR link or the reason. Then anything unsupported, blocked, or needing a human decision (draft major bumps, container determinations to file in Vanta, leftover worktrees and branches, refused cleanups). In dry-run mode, list each kept worktree path and its diff stat, and say plainly that nothing was pushed or written. Also tell the human that each kept worktree must be removed by hand (`git worktree remove --force <path>`) and its branch deleted (`git branch -D <branch>`), after saving anything committed there; for a `$VANTA_REPOS_BASE` clone, the issue cannot be applied until then. If the clone is temporary, give the `<checkout-tmp>` path to remove once its worktrees are no longer needed.
+One line per issue: id, outcome, repo, package, versions before → after, the PR link or the reason. Then anything unsupported, blocked, or needing a human decision (draft major bumps, container determinations to file in Vanta, leftover worktrees, branches and `refs/vanta-remediate/` refs, refused cleanups). In dry-run mode, list each kept worktree path and its diff stat, and say plainly that nothing was pushed or written. Also tell the human that each kept worktree must be removed by hand (`git worktree remove --force <path>`) and its branch deleted (`git branch -D <branch>`), after saving anything committed there, and that a leftover ref is safe to delete with `git -C <clone> update-ref -d <ref>`; for a `$VANTA_REPOS_BASE` clone, the issue cannot be applied until then. If the clone is temporary, give the `<checkout-tmp>` path to remove once its worktrees are no longer needed.
 
 ## Boundaries
 

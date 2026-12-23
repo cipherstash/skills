@@ -37,7 +37,7 @@ The existing feedback comes from using-github's `read.py feedback`. Its script t
 - Nothing is written to the PR. The report names review-post as the next step to publish the postable set. It does not offer to run it.
 - A run with nobody present, such as a workflow's agent given a PR number and a handoff file path. The skill reports the ledger and names review-post as the next step. Or it stops on a missing PR, missing findings, a handoff file it cannot read, or a head that moved, and reports what it found. It never waits for an answer.
 - Run outside a git repository: the skill fetches the head into a scratch repository, verifies there, and says so in the report.
-- With `origin` a fork, the head is fetched from the PR's own repository URL, and a `FETCH_HEAD` that is not `headRefOid` stops the run; every exit follows the shared cleanup rules. Feedback goes in a private run directory under `.scratch/review-cross-check/` with its own `.gitignore` containing `*`, and is removed on exit.
+- With `origin` a fork, the head is fetched from the PR's own repository URL, and a fetched head that is not `headRefOid` stops the run; every exit follows the shared cleanup rules. Feedback goes in a private run directory under `.scratch/review-cross-check/` with its own `.gitignore` containing `*`, and is removed on exit.
 - The viewer's own unsubmitted review never counts as existing feedback.
 - A delegate that finds a different defect than claimed returns the claim `refuted` and the other defect separately; the other defect becomes a `needs-decision` entry, never a silent substitute in the postable set.
 - An existing comment dismissed as "won't fix" or "intentional" still covers its defect; the finding is `covered+` only with evidence the dismissal did not weigh.

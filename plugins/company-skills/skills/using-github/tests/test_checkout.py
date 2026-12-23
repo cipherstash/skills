@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,14 +17,33 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "checkout.py"
-FAKE_GH = f"""#!{sys.executable}
-import os, sys
+FAKE_GH = """import os, sys
 root = os.path.dirname(os.path.abspath(__file__))
 path = next((a for a in sys.argv if a.startswith("repos/")), "")
 if path != "repos/o/r/pulls/7":
     sys.exit("gh: Not Found (HTTP 404)")
 print(open(os.path.join(root, "pull.json")).read())
 """
+# Runs the real git. After each fetch it waits, up to 20 seconds, until the barrier directory holds a mark from
+# every run, so both runs fetch before either reads what it fetched.
+BARRIER_GIT = """import os, subprocess, sys, time
+code = subprocess.run([os.environ["REAL_GIT"], *sys.argv[1:]]).returncode
+if sys.argv[1:2] == ["fetch"] and code == 0:
+    barrier = os.environ["FETCH_BARRIER"]
+    open(os.path.join(barrier, str(os.getpid())), "w").close()
+    deadline = time.monotonic() + 20
+    while len(os.listdir(barrier)) < int(os.environ["FETCH_RUNS"]) and time.monotonic() < deadline:
+        time.sleep(0.05)
+sys.exit(code)
+"""
+
+
+def write_stub(path: Path, body: str) -> None:
+    """An executable at path that runs body with this Python, whose path may hold spaces."""
+    script = path.with_name(f"{path.name}.py")
+    script.write_text(body)
+    path.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n')
+    path.chmod(0o755)
 
 
 class CheckoutTest(unittest.TestCase):
@@ -33,8 +54,7 @@ class CheckoutTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
-        (self.root / "gh").write_text(FAKE_GH)
-        (self.root / "gh").chmod(0o755)
+        write_stub(self.root / "gh", FAKE_GH)
         (self.root / "gitconfig").write_text(f'[url "{self.root}/hub/"]\n\tinsteadOf = https://github.com/\n')
         self.env = {**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1",
                     "GIT_CONFIG_GLOBAL": str(self.root / "gitconfig"), "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@e.x",
@@ -144,6 +164,43 @@ class CheckoutTest(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/trunk", self.base)
         self.assertEqual(self.data("merge-base", "--head", "HEAD")["mergeBase"], moved)
 
+    def test_two_runs_fetching_at_once_in_one_clone_each_get_their_own_base(self) -> None:
+        self.commit("other moved")
+        self.push("o/r", "HEAD:refs/heads/other")
+        other = self.git("rev-parse", "HEAD", cwd=self.author)
+        wrapper = self.root / "barrier-bin"
+        wrapper.mkdir()
+        write_stub(wrapper / "git", BARRIER_GIT)
+        (self.root / "barrier").mkdir()
+        env = {**self.env, "PATH": f"{wrapper}{os.pathsep}{self.env['PATH']}", "REAL_GIT": shutil.which("git"),
+               "FETCH_BARRIER": str(self.root / "barrier"), "FETCH_RUNS": "2"}
+        runs = {base: subprocess.Popen([sys.executable, "-I", str(SCRIPT), "merge-base", "--base", base],
+                                       cwd=self.clone, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                for base in ("trunk", "other")}
+        results = {base: run.communicate(timeout=60) for base, run in runs.items()}
+        for base, run in runs.items():
+            self.assertEqual(run.returncode, 0, results[base][1])
+        self.assertEqual(len(os.listdir(self.root / "barrier")), 2)
+        self.assertEqual({base: json.loads(out)["baseCommit"] for base, (out, _) in results.items()},
+                         {"trunk": self.base, "other": other})
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
+
+    def test_merge_base_warns_when_it_cannot_delete_its_fetch_ref(self) -> None:
+        wrapper = self.root / "failing-delete-bin"
+        wrapper.mkdir()
+        (wrapper / "git").write_text('#!/bin/sh\n'
+                                     'if [ "$1" = update-ref ] && [ "$2" = -d ]; then echo "fatal: cannot lock" >&2; exit 1; fi\n'
+                                     'exec "$REAL_GIT" "$@"\n')
+        (wrapper / "git").chmod(0o755)
+        env = {**self.env, "PATH": f"{wrapper}{os.pathsep}{self.env['PATH']}", "REAL_GIT": shutil.which("git")}
+        result = subprocess.run([sys.executable, "-I", str(SCRIPT), "merge-base", "--head", "HEAD"], cwd=self.clone,
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["baseCommit"], self.base)
+        leftover = self.git("for-each-ref", "--format=%(refname)", "refs/company-skills")
+        self.assertRegex(leftover, r"^refs/company-skills/fetch/\S+$")
+        self.assertIn(leftover, result.stderr)
+
     # Reading
 
     def test_a_pinned_review_reads_its_comparison_after_head_and_base_move(self) -> None:
@@ -200,6 +257,7 @@ class CheckoutTest(unittest.TestCase):
         before = self.worktrees()
         self.assert_stops(self.run_script("read", "7", "--path", str(self.path)), "moved")
         self.assertEqual(self.worktrees(), before)
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
 
     # Changing
 
@@ -211,6 +269,14 @@ class CheckoutTest(unittest.TestCase):
                                 "branchCreated": True, "pushRemote": "origin", "pushBranch": "feat", "fork": False, "maintainerCanModify": True})
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.path), "feat")
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD"), "trunk")
+
+    def test_change_stops_when_the_head_branch_moved_during_the_fetch(self) -> None:
+        self.commit("change")
+        self.pull(head="0" * 40)
+        before = self.worktrees()
+        self.assert_stops(self.run_script("change", "7", "--path", str(self.path)), "the head branch moved")
+        self.assertEqual(self.worktrees(), before)
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
 
     def test_change_on_a_fork_gives_what_pushes_to_the_fork(self) -> None:
         # The fork's branch has the name of origin's default branch, which must not move.
@@ -316,14 +382,7 @@ class CheckoutTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("This run created", result.stderr)
 
-    # Cleanup, with the commands SKILL.md gives
-
-    def cleanup(self, command: str, data: dict) -> subprocess.CompletedProcess:
-        block, = [block for block in re.findall(r"```bash\n(.*?)```", (SKILL / "SKILL.md").read_text(encoding="utf-8"), re.S)
-                  if command in block]
-        for name in ("path", "pushRemote", "pushBranch", "branch"):
-            block = block.replace(f"<{name}>", data[name])
-        return subprocess.run(["sh", "-c", block], cwd=self.clone, env=self.env, capture_output=True, text=True)
+    # Cleanup
 
     def test_cleanup_removes_only_a_worktree_with_no_file_left_in_it(self) -> None:
         self.commit("change")
@@ -344,8 +403,9 @@ class CheckoutTest(unittest.TestCase):
         self.pull("contributor/r")
         data = self.data("change", "7", "--path", str(self.path))
         self.git("worktree", "remove", str(self.path))
-        result = self.cleanup("branch -D", data)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.data("delete-branch", "7"), {"branch": data["branch"], "deleted": True})
+        self.assertEqual(self.git("branch", "--list", data["branch"]), "")
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
         self.git("commit", "-q", "--amend", "--allow-empty", "-m", "rewritten", cwd=self.author)
         head = self.pull("contributor/r")
         self.assertEqual(self.data("change", "7", "--path", str(self.path))["head"], head)
@@ -357,8 +417,52 @@ class CheckoutTest(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", "unpushed", cwd=self.path)
         mine = self.git("rev-parse", "HEAD", cwd=self.path)
         self.git("worktree", "remove", str(self.path))
-        self.assertNotEqual(self.cleanup("branch -D", data).returncode, 0)
+        self.assert_stops(self.run_script("delete-branch", "7"), "It was kept")
         self.assertEqual(self.git("rev-parse", data["branch"]), mine)
+        self.assertEqual(self.git("for-each-ref", "refs/company-skills"), "")
+
+    def test_delete_branch_passes_a_hostile_head_branch_name_to_git_as_an_argument(self) -> None:
+        self.commit("change")
+        hostile = "f$(touch${IFS}pwned)`touch${IFS}pwned`"
+        self.pull("contributor/r", branch=hostile)
+        data = self.data("change", "7", "--path", str(self.path))
+        self.assertEqual(data["pushBranch"], hostile)
+        self.git("worktree", "remove", str(self.path))
+        self.assertEqual(self.data("delete-branch", "7"), {"branch": "fork-pr/7", "deleted": True})
+        self.assertEqual(list(self.root.rglob("pwned")), [])
+
+    def test_delete_branch_stops_on_a_head_branch_name_git_would_read_as_an_option(self) -> None:
+        self.commit("change")
+        self.pull("contributor/r", branch="-x")
+        self.git("branch", "fork-pr/7", self.base)
+        self.assert_stops(self.run_script("delete-branch", "7"), "not a usable branch name")
+        self.assertNotEqual(self.git("branch", "--list", "fork-pr/7"), "")
+
+    def test_delete_branch_keeps_a_branch_that_moves_during_the_fetch(self) -> None:
+        self.commit("change")
+        self.pull("contributor/r")
+        data = self.data("change", "7", "--path", str(self.path))
+        self.git("worktree", "remove", str(self.path))
+        wrapper = self.root / "moving-bin"
+        wrapper.mkdir()
+        (wrapper / "git").write_text('#!/bin/sh\n'
+                                     '"$REAL_GIT" "$@"; code=$?\n'
+                                     'if [ "$1" = fetch ]; then "$REAL_GIT" update-ref refs/heads/fork-pr/7 "$MOVE_TO"; fi\n'
+                                     'exit $code\n')
+        (wrapper / "git").chmod(0o755)
+        env = {**self.env, "PATH": f"{wrapper}{os.pathsep}{self.env['PATH']}", "REAL_GIT": shutil.which("git"),
+               "MOVE_TO": self.base}
+        result = subprocess.run([sys.executable, "-I", str(SCRIPT), "delete-branch", "7"], cwd=self.clone, env=env,
+                                capture_output=True, text=True)
+        self.assert_stops(result, "moved during the check")
+        self.assertEqual(self.git("rev-parse", data["branch"]), self.base)
+
+    def test_delete_branch_keeps_a_branch_checked_out_in_a_worktree(self) -> None:
+        self.commit("change")
+        self.pull()
+        self.data("change", "7", "--path", str(self.path))
+        self.assert_stops(self.run_script("delete-branch", "7"), "checked out")
+        self.assertNotEqual(self.git("branch", "--list", "feat"), "")
 
     # Claude Code's proxy as origin
 

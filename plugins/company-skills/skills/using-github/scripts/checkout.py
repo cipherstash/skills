@@ -9,6 +9,7 @@ Usage, from inside a clone:
                                                 where a pull request, or a local commit, left its base branch
   checkout.py read <PR> --path DIR              a detached worktree at the pull request's head, for reading its code
   checkout.py change <PR> --path DIR            a worktree on the pull request's own head branch, for changing it
+  checkout.py delete-branch <PR>                delete the local branch `change` made, once the head branch has it
 
 <PR> is a number or a URL. A number means the repository at the clone's `origin` remote; a URL overrides it. Needs
 Git, Python 3.9 or later, and, for a <PR>, an authenticated `gh`.
@@ -25,6 +26,12 @@ change          {path, head, created, branch, branchCreated, pushRemote, pushBra
                 branch's own name, or fork-pr/<number> for a fork, whose branch can share a name with one of the
                 person's own. A local branch that already exists is brought forward to the head, and branchCreated
                 is false. One with commits the head lacks is a stop.
+delete-branch   {branch, deleted}. Call only for a branch `change` created in this run (branchCreated), after
+                removing its worktree. Works out the local branch, the remote and the head branch as `change` does,
+                fetches the head branch, and deletes the local branch only when the head branch contains its commit.
+                Every name goes to git as an argument, never through a shell, and a name git would refuse as a branch,
+                or one starting with `-`, is a stop. A branch the head branch lacks, one checked out in a worktree, or
+                a failed fetch is a stop too, and the branch is kept.
 
 The caller chooses --path, and the script assumes nothing about who owns it. When DIR does not exist, the script
 creates the worktree and `created` is true. When DIR is already a worktree of this clone in the state asked for, with
@@ -37,6 +44,10 @@ For a comparison already pinned by the caller, pass the full commit SHA as --hea
 a PR, and pass --base-commit to merge-base to pin the base too. The caller verifies the pinned head belongs to
 the pull request before calling. A commit that cannot be fetched stops the call.
 
+Each fetch goes into a temporary ref under refs/company-skills/fetch/, which the script deletes before it exits. When
+it cannot, it names the ref on stderr. A ref left there, such as by a killed run, is safe to delete with
+`git update-ref -d <ref>`.
+
 JSON goes to stdout on success. Exits 0 on success, 1 on a stop or a failed call, with the reason on stderr and
 nothing on stdout, and 2 on bad usage.
 """
@@ -47,6 +58,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -72,8 +84,16 @@ def remote_for(repo: Repo) -> str:
 
 
 def fetch(remote: str, ref: str) -> str:
-    git("fetch", "--quiet", "--no-tags", remote, ref)
-    return git("rev-parse", "FETCH_HEAD")
+    """The commit `ref` names at `remote`. Fetches into a ref of this call's own and never reads FETCH_HEAD, which
+    every fetch in the clone shares, so a run fetching at the same time cannot hand this one its commit."""
+    own = f"refs/company-skills/fetch/{os.getpid()}-{secrets.token_hex(8)}"
+    try:
+        git("fetch", "--quiet", "--no-tags", remote, f"+{ref}:{own}")
+        return git("rev-parse", "--verify", own)
+    finally:
+        if subprocess.run(["git", "update-ref", "-d", own], capture_output=True).returncode:
+            print(f"checkout.py: could not delete {own}; it is safe to delete with `git update-ref -d {own}`",
+                  file=sys.stderr)
 
 
 def origin_repo() -> dict:
@@ -220,16 +240,28 @@ def read(args: argparse.Namespace) -> dict:
     return {"path": str(args.path), "head": head, "created": not exists}
 
 
-def change(args: argparse.Namespace) -> dict:
-    pull, node = read_pull(args.pr)
-    head, name = node["head"]["sha"], node["head"]["ref"]
+def head_branch(pull, node: dict, doing: str) -> tuple[str, str, str, bool]:
+    """The pull request's local branch, the remote and the name of its head branch there, and whether it is a fork."""
+    name = node["head"]["ref"]
     full_name = (node["head"].get("repo") or {}).get("full_name")
     if not full_name:
-        raise ValueError("the fork this pull request came from was deleted, so there is no head branch to change")
+        raise ValueError(f"the fork this pull request came from was deleted, so there is no head branch to {doing}")
     head_repo = Repo(pull.repo.host, *full_name.split("/"))
     fork = not head_repo.same(pull.repo)
-    branch = f"fork-pr/{pull.number}" if fork else name
-    remote = remote_for(head_repo)
+    return (f"fork-pr/{pull.number}" if fork else name), remote_for(head_repo), name, fork
+
+
+def check_branch_name(name: str) -> None:
+    """Stop on a name that git would read as an option or refuse as a branch."""
+    if name.startswith("-") or subprocess.run(["git", "check-ref-format", f"refs/heads/{name}"],
+                                              capture_output=True).returncode:
+        raise ValueError(f"{name!r} is not a usable branch name")
+
+
+def change(args: argparse.Namespace) -> dict:
+    pull, node = read_pull(args.pr)
+    head = node["head"]["sha"]
+    branch, remote, name, fork = head_branch(pull, node, "change")
     fetched = fetch(remote, f"refs/heads/{name}")
     if fetched != head:
         raise ValueError(f"the head branch moved while it was fetched: GitHub said {head}, the fetch got {fetched}. "
@@ -254,6 +286,31 @@ def change(args: argparse.Namespace) -> dict:
             "maintainerCanModify": bool(node.get("maintainer_can_modify"))}
 
 
+def delete_branch(args: argparse.Namespace) -> dict:
+    pull, node = read_pull(args.pr)
+    branch, remote, name, _ = head_branch(pull, node, "check")
+    for each in (branch, name):
+        check_branch_name(each)
+    if remote.startswith("-"):
+        raise ValueError(f"{remote!r} is not a usable remote")
+    local = local_commit(branch)
+    if not local:
+        raise ValueError(f"there is no local branch {branch}")
+    held = next((path for path, on in worktrees().items() if on == branch), None)
+    if held:
+        raise ValueError(f"the worktree {held} has the branch {branch} checked out. It was kept")
+    published = fetch(remote, f"refs/heads/{name}")
+    if not is_ancestor(local, published):
+        commits = git("log", "--oneline", f"{published}..{local}")
+        raise ValueError(f"the head branch lacks commits of the local branch {branch}. It was kept:\n{commits}")
+    # Delete only if the branch is still at the commit checked, so one moved during the fetch is kept.
+    try:
+        git("update-ref", "-d", f"refs/heads/{branch}", local)
+    except ValueError as exc:
+        raise ValueError(f"the local branch {branch} moved during the check. It was kept: {exc}") from exc
+    return {"branch": branch, "deleted": True}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="checkout.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -269,6 +326,9 @@ def main(argv: list[str] | None = None) -> int:
     base.add_argument("--head")
     base.add_argument("--base-commit")
     base.set_defaults(run=merge_base)
+    delete = sub.add_parser("delete-branch")
+    delete.add_argument("pr", metavar="PR")
+    delete.set_defaults(run=delete_branch)
     for name, run in (("read", read), ("change", change)):
         command = sub.add_parser(name)
         command.add_argument("pr", metavar="PR")

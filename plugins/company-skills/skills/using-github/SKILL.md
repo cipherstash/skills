@@ -43,7 +43,7 @@ Use `--help` for arguments, output fields and exit status. Report a non-zero exi
 | `read.py` | Reads a pull request (`pr`), a repository's pull requests (`prs`), review feedback (`feedback`), reviews (`reviews`), comments (`comments`), and check runs (`checks`), to the last page. Needs `gh` 2.48 or later | No |
 | `audit_snapshot.py` | Reads JSON from stdin and prints finding IDs to investigate (`plan`) or verified comment sources by ID (`assignments`) | No |
 | `find_attestation.py` | Matches a posted review by login, reviewed head and the reviewers the request left out, and lists missing replies, from saved GitHub responses | No |
-| `checkout.py` | Resolves the remote repository (`origin`), finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`). Removes a clean worktree (`remove-clean`) | No |
+| `checkout.py` | Resolves the remote repository (`origin`), finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`). Removes a clean worktree (`remove-clean`), and a local branch whose head branch has its commit (`delete-branch`). Each fetch uses a temporary ref under `refs/company-skills/fetch/`, deleted when the script exits; a leftover one is safe to delete with `git update-ref -d <ref>` | No |
 | `resolve_threads.py` | Resolves review threads, after checking the pull request's head and any new replies. Needs `gh` 2.48 or later | Yes |
 | `signatures.py` | Checks the outgoing commit range locally | No |
 | `guard_push.py` | Pushes one branch (`push-branch`) or an atomic stack (`push-stack`) with the recorded leases | Yes |
@@ -52,15 +52,7 @@ Use `--help` for arguments, output fields and exit status. Report a non-zero exi
 
 - Use `checkout.py read` or `change` for PR work. Leave the person’s checkout and pre-existing worktrees alone unless explicitly assigned. If another worktree holds the branch, report its path.
 - Track `created` and `branchCreated`, including resources named in an error. Once finished with a worktree this run created, remove its own temporary files by name and run `checkout.py remove-clean <path>`. Report any remaining files, including ignored files.
-- After removing the worktree, delete a branch this run created only when its published branch contains every local commit:
-
-  ```bash
-  git fetch --quiet --no-tags "<pushRemote>" "refs/heads/<pushBranch>" &&
-    git merge-base --is-ancestor "refs/heads/<branch>" FETCH_HEAD &&
-    git branch -D "<branch>"
-  ```
-
-  On failure, keep the branch and report its name.
+- After removing the worktree, run `checkout.py delete-branch <PR>` for a branch this run created. It deletes the local branch only when the pull request's head branch contains its commit. It takes the branch names from GitHub and passes them to git as arguments, so never paste a branch name into a shell command: a fork's author chooses its head branch's name. When it stops, the branch is kept: report its name and the reason.
 
 ## Signatures
 

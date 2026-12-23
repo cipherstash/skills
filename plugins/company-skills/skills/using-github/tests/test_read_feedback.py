@@ -86,6 +86,15 @@ FAKE_GH = textwrap.dedent(
                         "line": line, "comment_ids": ids}
             out = [thread([1, 2, 5], resolved=True), *(thread([1000 + i]) for i in range(100))]
             more = [[] if os.environ.get("FAKE_GH_OMIT") else [thread([3], line=None)]]
+            shape = os.environ.get("FAKE_GH_PROXY")
+            if shape == "wrapped":
+                out = {"review_threads": out}
+            elif shape == "legacy-keys":
+                out[0] = {"is_resolved": True, "comments": [{"id": 1}, {"id": 2}, {"id": 5}]}
+            elif shape == "string-state":
+                out[0]["resolved"] = "false"
+            elif shape == "boolean-id":
+                out[0]["comment_ids"].append(True)
         elif route.endswith("/pulls/7/reviews"):
             out = [{"id": 10, "user": {"login": "coderabbitai[bot]", "type": "Bot"}, "state": "COMMENTED", "body": "Nitpicks",
                     "html_url": "r10", "submitted_at": "2026-01-01T00:00:00Z", "commit_id": "abc123"},
@@ -204,6 +213,13 @@ class PrFeedbackTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertIn("cannot read whether the review threads are resolved", result.stderr)
         self.assertIn("HTTP 404", result.stderr)
+
+    def test_the_proxy_rejects_unsupported_response_shapes(self) -> None:
+        for shape in ("wrapped", "legacy-keys", "string-state", "boolean-id"):
+            with self.subTest(shape=shape):
+                result = self.run_script("7", FAKE_GH_PROXY=shape)
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+                self.assertIn("cannot read whether the review threads are resolved", result.stderr)
 
     def test_a_thread_whose_state_is_missing_fails_the_read(self) -> None:
         for env in ({}, {"FAKE_GH_PROXY": "1"}):

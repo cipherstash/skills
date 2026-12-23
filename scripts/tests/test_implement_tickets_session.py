@@ -79,6 +79,12 @@ class SkillTest(Phrases):
 class InSessionTest(Phrases):
     REF = SKILL_DIR / "references" / "in-session.md"
 
+    def test_build_return_during_review(self):
+        budget = flat(self.REF.read_text().split("### The agent budget", 1)[1].split("\n## ", 1)[0])
+        self.assert_phrases(budget, "collect B immediately", "after its PR opens",
+                            "why C cannot start", "retry when a slot becomes free",
+                            "release the reviewer", "fresh verifier")
+
     def test_starting_in_a_linked_worktree_does_not_assign_it(self):
         adoption = section(self.REF, "Adopting a worktree")
         self.assertIn("Create a worktree for every unassigned ticket", adoption)

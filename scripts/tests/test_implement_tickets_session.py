@@ -243,6 +243,12 @@ class BriefsTest(Phrases):
         self.assert_phrases(self.brief("Pull request"), "pulls?state=open&head=<owner>:<branch>", "branch is in a fork",
                             "never re-signed by rebase", "`Closes #<n>`", "Make no other linking call", "Keep it a draft")
 
+    def test_a_pr_that_closes_another_prs_ticket_says_where_the_work_is(self):
+        # Without the note, a reviewer reads the closing lines as a defect and asks to move them (#581).
+        self.assert_phrases(self.brief("Pull request"), "a ticket whose work is in another PR of the stack",
+                            "beside the closing lines", "names the PR that contains each ticket's work",
+                            "merging this PR alone would close those tickets early", "update an existing note")
+
     def test_each_publisher_has_its_own_commands(self):
         brief = self.brief("Build")
         signature = brief.index('signatures.py" <merge base> HEAD')

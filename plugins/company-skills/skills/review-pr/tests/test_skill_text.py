@@ -406,6 +406,15 @@ class StatusTest(unittest.TestCase):
             "a failed run report can lose the posted review's URL",
         )
 
+    def test_the_spec_reviewer_accepts_a_stacks_closing_lines_on_its_bottom_pr(self):
+        # The reviewer sees only its brief, so the rule has to be in the assignment that is pasted into it (#581).
+        spec = next(line for line in reference("reviewers.md").splitlines() if line.startswith("- **spec**:"))
+        self.assertTrue(states(spec, r"\bbottom pull request\b", r"\bdefault branch\b", r"\bnot a defect\b"),
+                        "the spec reviewer reports the stack's closing lines as closing issues the change does not fix")
+        self.assertTrue(states(spec, r"\bno pull request in the stack\b", r"\breport\b"),
+                        "a closing line for work that is nowhere in the stack goes unreported")
+        self.assertTrue(states(spec, r"\bmissing note\b", r"\b[Yy]ou may report\b"))
+
 
 if __name__ == "__main__":
     unittest.main()

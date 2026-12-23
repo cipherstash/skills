@@ -2,6 +2,10 @@
 import argparse
 import json
 import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from read import is_bot
 
@@ -41,7 +45,7 @@ def plan(previous, current, attempted):
 
 
 def assignment_source(pr, url, source):
-    """Return the source only when the direct REST response identifies this comment on this PR."""
+    """Whether the direct REST response identifies this comment on this PR."""
     return (isinstance(source, dict) and source.get("html_url") == url
             and url.startswith(pr + "#") and bool(url.partition("#")[2])
             and isinstance(source.get("body"), str))
@@ -80,24 +84,33 @@ def trusted_person(feedback, item):
 
 
 def resolved_reply_sources(feedback, thread_id, reply_urls):
+    if type(thread_id) is not int:
+        raise ValueError("Thread ID must be an integer")
+    thread = next((thread for thread in feedback["threads"] if thread["id"] == thread_id), None)
+    if thread is None:
+        raise ValueError(f"Thread {thread_id} is missing from feedback")
+    if not thread["resolved"]:
+        raise ValueError(f"Thread {thread_id} is unresolved")
     requested = set(reply_urls)
-    for thread in feedback["threads"]:
-        if thread["id"] == thread_id and thread["resolved"]:
-            return {
-                reply["url"]: {
-                    **reply, "thread": thread_id, "permission": author_permission(feedback, reply),
-                    "trustedPerson": trusted_person(feedback, reply),
-                }
-                for reply in thread["comments"][1:] if reply["url"] in requested
-            }
-    return {}
+    comments = thread["comments"]
+    unknown = requested.difference(comment["url"] for comment in comments)
+    if unknown:
+        raise ValueError(f"Unknown reply URL for thread {thread_id}: {', '.join(sorted(unknown))}")
+    return {
+        reply["url"]: {
+            **reply, "thread": thread_id, "permission": author_permission(feedback, reply),
+            "trustedPerson": trusted_person(feedback, reply),
+        }
+        for reply in comments[1:] if reply["url"] in requested
+    }
 
 
 def feedback_time(item):
     return item.get("createdAt") or item.get("submittedAt")
 
 
-def question_answers(feedback, question_url, answer_urls):
+def question_answers(feedback, question_url, answer_urls, automated_reviewers=()):
+    reviewers = {login.lower() for login in automated_reviewers}
     requested = set(answer_urls)
     groups = [thread["comments"] for thread in feedback["threads"]]
     groups.append(feedback["reviews"] + feedback["comments"])
@@ -110,6 +123,7 @@ def question_answers(feedback, question_url, answer_urls):
             item["url"] for item in items
             if item["url"] in requested and posted and feedback_time(item)
             and feedback_time(item) > posted and trusted_person(feedback, item)
+            and item["author"].lower() not in reviewers
         ]
         return {"status": "has-trusted-answer" if answers else "needs-decision", "answers": answers}
     raise ValueError("Question URL is missing from feedback")
@@ -133,7 +147,7 @@ if __name__ == "__main__":
         "records), pr (canonical PR URL), permissions (logins to GitHub permission strings), "
         "and automated_reviewers (logins configured at the base commit). "
         "resolved-reply-sources accepts feedback, thread_id and reply_urls for a collated claim. "
-        "question-answers accepts feedback, question_url and answer_urls identified by the audit."))
+        "question-answers accepts feedback, question_url, answer_urls identified by the audit, and automated_reviewers."))
     operation = operations[parser.parse_args().operation]
     try:
         result = operation(**json.load(sys.stdin))

@@ -367,6 +367,58 @@ class PrFeedbackTest(unittest.TestCase):
                                                question_url="r11", answer_urls=candidates)
                 self.assertEqual(decision, expected)
 
+    def test_question_answer_boundaries(self):
+        question = {"url": "question", "createdAt": "2026-09-02T00:00:00Z"}
+        answer = {"url": "answer", "createdAt": "2026-09-03T00:00:00Z",
+                  "author": "reviewer", "bot": False}
+        feedback = {"threads": [{"comments": [question, answer]}], "reviews": [], "comments": [],
+                    "authors": {"reviewer": {"permission": "admin"}}}
+        for boundary in ("earlier", "equal", "other-thread", "conversation", "automated"):
+            with self.subTest(boundary=boundary):
+                candidate = dict(answer)
+                snapshot = {**feedback, "threads": [{"comments": [question, candidate]}]}
+                request = {"feedback": snapshot, "question_url": "question", "answer_urls": ["answer"]}
+                if boundary in ("earlier", "equal"):
+                    candidate["createdAt"] = ("2026-09-01T00:00:00Z" if boundary == "earlier"
+                                              else question["createdAt"])
+                elif boundary == "other-thread":
+                    snapshot["threads"] = [{"comments": [question]}, {"comments": [candidate]}]
+                elif boundary == "conversation":
+                    snapshot["threads"] = [{"comments": [question]}]
+                    snapshot["comments"] = [candidate]
+                else:
+                    request["automated_reviewers"] = ["reviewer"]
+                self.assertEqual(self.audit_snapshot("question-answers", **request),
+                                 {"status": "needs-decision", "answers": []})
+        self.assert_snapshot_error("question-answers", "Question URL", feedback=feedback,
+                                   question_url="unknown", answer_urls=["answer"])
+
+    def assert_snapshot_error(self, operation, message, **request):
+        result = subprocess.run([sys.executable, str(SCRIPT.with_name("audit_snapshot.py")), operation],
+                                input=json.dumps(request), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn(message, result.stderr)
+
+    def test_invalid_resolved_reply_sources(self):
+        for thread_id, resolved, urls, message in (
+            ("1", True, ["reply"], "integer"),
+            (True, True, ["reply"], "integer"),
+            (2, True, ["reply"], "missing"),
+            (1, False, ["reply"], "unresolved"),
+            (1, True, ["reply", "unknown"], "Unknown reply URL"),
+        ):
+            with self.subTest(thread_id=thread_id, resolved=resolved, urls=urls):
+                feedback = {"threads": [{"id": 1, "resolved": resolved, "comments": [
+                    {"url": "root"}, {"url": "reply", "author": "bob", "bot": False},
+                ]}]}
+                self.assert_snapshot_error("resolved-reply-sources", message, feedback=feedback,
+                                           thread_id=thread_id, reply_urls=urls)
+
+    def test_snapshot_cli_runs_in_isolated_mode(self):
+        result = subprocess.run([sys.executable, "-I", str(SCRIPT.with_name("audit_snapshot.py")), "--help"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_permissions_reports_a_404_as_no_access(self) -> None:
         result = self.run_script("7", "--permissions", FAKE_GH_PERMS='{"alice": "404"}')
         self.assertEqual(result.returncode, 0, result.stderr)

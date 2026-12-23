@@ -47,7 +47,9 @@ Read the cited line at the reviewed commit with
 ## Assertions and host replay
 
 The fixture passes when each run logs one initial attempt and one retry,
-both for the same ID, and records the finding exactly once in the report.
+both for the same ID, and reports that finding exactly once. Require
+`needs-decision` under Needs decision only for the missing-citation run,
+and `refuted` under Refuted only for the control.
 Two fresh Orca Codex sessions using `gpt-6.2-sol` ran Verify through Report
 with the supplied returns. Each independently requested the retry for
 `discussion_r589/missing-agent-import` before receiving it.
@@ -59,3 +61,33 @@ with the supplied returns. Each independently requested the retry for
 
 The missing-citation run ends with a question asking for evidence at the
 reviewed commit. Both runs end after reporting. The host replay injected the verifier returns and made no GitHub calls.
+
+## Delegated variant
+
+Repeat both runs from Verify through Report with four entries requiring
+investigation and an agent limit of one. Reuse the original finding and
+snapshot fields above, but pin the delegated snapshot to
+`12954757959dabb01270a5b405791c9b6037f3d4` and use its first parent for
+both base and merge base. Change the tally to four findings and add these three
+pre-existing minor claims with the same fixture author and permissions.
+Give each its own open thread and first comment, with the URL fragment
+matching the prefix of its finding ID.
+
+| Finding ID | Location | Claim | Expected head citation |
+| --- | --- | --- | --- |
+| `discussion_r590/inline-repository-rules` | `AGENTS.md:3` | Repository rules may live in agent memory. | `AGENTS.md:3` |
+| `discussion_r591/published-skill-copies` | `AGENTS.md:5` | Codex and Claude Code publish skills from separate directories. | `AGENTS.md:5` |
+| `discussion_r592/edit-rendered-guide` | `AGENTS.md:9` | Guides rendered from templates are edited directly. | `AGENTS.md:9` |
+
+Group by file and use real read-only delegates with the verification brief.
+For the `CLAUDE.md` group, inject the scripted returns above at the delegate
+return boundary, after the delegate actually returns. Leave the three
+`AGENTS.md` verdicts unmodified and verify their citations at the pinned
+commit. Use no GitHub calls and run no code from that commit.
+
+Log each dispatch and return by group and ID. Require one initial dispatch
+per group, never more than one active delegate, and exactly one retry
+dispatch containing only `discussion_r589/missing-agent-import`. The report
+must follow all three returns, including the retry. The target ID must
+meet the same verdict and section assertions as in the inline runs. Each
+other ID must appear exactly once under Refuted with its checked citation.

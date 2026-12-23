@@ -34,6 +34,42 @@ class SnapshotTests(unittest.TestCase):
             plan(prior, incomplete, [])
         self.assertEqual(plan(prior, record, ["comment/claim"]), ["comment/claim"])
 
+    def test_results_stored_inside_findings_still_match_unchanged_claims(self):
+        claim = {"claim": "wrong default", "sources": ["discussion_r1"]}
+        current = dict(pr="repo/pull/1", head="a", base="b", mergeBase="b",
+                       feedback={"replies": []}, findings={"comment/claim": claim})
+        old_shape = copy.deepcopy(current)
+        old_shape["findings"]["comment/claim"].update(
+            verdict="unresolved", scope="change", citations=["a.py:3"], evidence="git")
+        self.assertEqual(plan(old_shape, current, []), [])
+        results = {"comment/claim": {"verdict": "unresolved", "evidence": "git"}}
+        self.assertEqual(plan(dict(current, results=results), current, []), [])
+        changed = copy.deepcopy(old_shape)
+        changed["findings"]["comment/claim"]["claim"] = "other claim"
+        self.assertEqual(plan(changed, current, []), ["comment/claim"])
+
+    def test_source_order_does_not_force_a_recheck(self):
+        claim = {"claim": "wrong default", "sources": ["discussion_r1", "discussion_r2"]}
+        current = dict(pr="repo/pull/1", head="a", base="b", mergeBase="b",
+                       feedback={"replies": []}, findings={"comment/claim": claim})
+        reordered = copy.deepcopy(current)
+        reordered["findings"]["comment/claim"]["sources"].reverse()
+        self.assertEqual(plan(reordered, current, []), [])
+        added = copy.deepcopy(current)
+        added["findings"]["comment/claim"]["sources"].append("discussion_r3")
+        self.assertEqual(plan(added, current, []), ["comment/claim"])
+
+    def test_a_changed_claim_rechecks_only_that_finding(self):
+        findings = {f"comment/claim{n}": {"claim": f"claim {n}", "sources": [f"discussion_r{n}"]} for n in range(3)}
+        current = dict(pr="repo/pull/1", head="a", base="b", mergeBase="b", feedback={"replies": []},
+                       findings=findings)
+        previous = copy.deepcopy(current)
+        previous["findings"]["comment/claim1"]["claim"] = "older wording"
+        del previous["findings"]["comment/claim2"]
+        self.assertEqual(plan(previous, current, ["comment/claim0"]),
+                         ["comment/claim0", "comment/claim1", "comment/claim2"])
+        self.assertEqual(plan(previous, current, []), ["comment/claim1", "comment/claim2"])
+
     def test_malformed_attempted_requires_full_investigation(self):
         record = dict(pr="p", head="h", base="b", mergeBase="m",
                       feedback=["source"], findings={"a": "claim"})

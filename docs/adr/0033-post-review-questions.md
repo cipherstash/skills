@@ -1,6 +1,6 @@
 # Post review questions for a person
 
-Status: accepted, 2026-12-18. Supersedes the decision about unposted questions in [ADR 0019](0019-review-pr-is-the-shared-pull-request-review-skill.md) for #372.
+Status: accepted, 2026-12-18. Supersedes the decision about unposted questions in [ADR 0019](0019-review-pr-is-the-shared-pull-request-review-skill.md) for #372. Amended 2026-12-19 by [#530](https://github.com/cipherstash/skills/pull/530): a question posted in a review body, with no thread, is answered in a later trusted review body or conversation comment.
 
 A missing test can leave a regression undetected even when production code works. Requiring a current failure hides that risk. A reviewer can also lack enough evidence to decide whether a rule applies.
 

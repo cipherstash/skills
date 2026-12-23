@@ -4,14 +4,38 @@ import json
 import sys
 
 
+RESULT_FIELDS = ("verdict", "scope", "citations", "evidence")
+
+
+def claim(entry):
+    """Return an entry's claim fields: no checked results, and its sources in sorted order, since order is not a
+    change to the claim."""
+    fields = {field: value for field, value in entry.items() if field not in RESULT_FIELDS}
+    sources = fields.get("sources")
+    if isinstance(sources, list) and all(isinstance(source, str) for source in sources):
+        fields["sources"] = sorted(sources)
+    return fields
+
+
+def same_claim(old, new):
+    """Whether two findings entries make the same claim, as claim() says."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        return claim(old) == claim(new)
+    return old == new
+
+
 def plan(previous, current, attempted):
     findings = current["findings"]
-    keys = ("pr", "head", "base", "mergeBase", "feedback", "findings")
+    keys = ("pr", "head", "base", "mergeBase", "feedback")
     if not isinstance(attempted, list) or not all(isinstance(key, str) for key in attempted):
         return list(findings)
     if any(not current.get(key) or previous.get(key) != current[key] for key in keys):
         return list(findings)
-    return [key for key in findings if key in attempted]
+    before = previous.get("findings")
+    if not findings or not isinstance(before, dict):
+        return list(findings)
+    # A changed claim invalidates only its own result.
+    return [key for key in findings if key in attempted or key not in before or not same_claim(before[key], findings[key])]
 
 
 def assignments(findings, sources, trusted):
@@ -36,7 +60,10 @@ if __name__ == "__main__":
     operations = {"plan": plan, "assignments": assignments}
     parser.add_argument("operation", choices=operations, help=(
         "plan accepts previous and current snapshot objects plus attempted finding IDs. "
-        "Snapshots contain pr, head, base, mergeBase, feedback and findings. "
+        "Snapshots contain pr, head, base, mergeBase, feedback and findings, and may hold "
+        "results; plan ignores results, any verdict, scope, citations or evidence "
+        "inside a findings entry, and the order of an entry's sources list; "
+        "it lists only the findings whose claim changed, new findings and attempted ones. "
         "assignments accepts findings (IDs to URL lists), sources (URLs to url/body "
         "objects) and trusted (verified URLs)."))
     operation = operations[parser.parse_args().operation]

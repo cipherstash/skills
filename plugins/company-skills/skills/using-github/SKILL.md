@@ -41,7 +41,7 @@ Use `--help` for arguments, output fields and exit status. Report a non-zero exi
 | Script | What it does | Writes to GitHub |
 | --- | --- | --- |
 | `read.py` | Reads a pull request (`pr`), a repository's pull requests (`prs`), review feedback (`feedback`), reviews (`reviews`), comments (`comments`), and check runs (`checks`), to the last page. Needs `gh` 2.48 or later | No |
-| `audit_snapshot.py` | Reads JSON from stdin and prints finding IDs to investigate (`plan`) or verified comment sources by ID (`assignments`) | No |
+| `audit_snapshot.py` | Reads JSON from stdin and prints finding IDs to investigate (`plan`), verified comment sources by ID (`assignments`), reply provenance for resolved threads (`resolved-reply-sources`), or trusted answers from the saved feedback (`question-answers`) | No |
 | `find_attestation.py` | Finds a matching posted review and missing replies using `--pr <PR URL>` with gh 2.48+ or saved responses with `--login` | No |
 | `checkout.py` | Resolves the remote repository (`origin`), finds the default branch (`default-branch`) and the merge base (`merge-base`), and makes a worktree for reading a pull request's code (`read`) or changing it (`change`). Removes a clean worktree (`remove-clean`), and a local branch whose head branch has its commit (`delete-branch`). Each fetch uses a temporary ref under `refs/company-skills/fetch/`, deleted when the script exits; a leftover one is safe to delete with `git update-ref -d <ref>` | No |
 | `resolve_threads.py` | Resolves review threads, after checking the pull request's head and any new replies. Needs `gh` 2.48 or later | Yes |

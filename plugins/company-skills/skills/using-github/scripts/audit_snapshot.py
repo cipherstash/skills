@@ -3,6 +3,8 @@ import argparse
 import json
 import sys
 
+from read import is_bot
+
 
 RESULT_FIELDS = ("verdict", "scope", "citations", "evidence")
 
@@ -38,15 +40,32 @@ def plan(previous, current, attempted):
     return [key for key in findings if key in attempted or key not in before or not same_claim(before[key], findings[key])]
 
 
-def assignments(findings, sources, trusted):
-    allowed = set(trusted)
+def assignment_source(pr, url, source):
+    """Return the source only when the direct REST response identifies this comment on this PR."""
+    return (isinstance(source, dict) and source.get("html_url") == url
+            and url.startswith(pr + "#") and bool(url.partition("#")[2])
+            and isinstance(source.get("body"), str))
+
+
+def trusted_assignment_author(actor, permissions, automated_reviewers):
+    """Apply the fix loop's author policy to the author returned by REST."""
+    login = (actor or {}).get("login")
+    if not login or login.lower() == "github-actions[bot]":
+        return False
+    return (login in automated_reviewers
+            or (not is_bot(actor) and permissions.get(login) in ("admin", "write")))
+
+
+def assignments(findings, sources, pr, permissions, automated_reviewers):
+    reviewers = set(automated_reviewers)
     result = {}
     for finding, urls in findings.items():
-        if not all(isinstance(sources.get(url), dict)
-                   and sources[url].get("url") == url
-                   and isinstance(sources[url].get("body"), str) for url in urls):
+        if not all(assignment_source(pr, url, sources.get(url)) for url in urls):
             continue
-        verified = [sources[url] for url in urls if url in allowed]
+        verified = [
+            {"url": url, "body": sources[url]["body"]} for url in urls
+            if trusted_assignment_author(sources[url].get("user"), permissions, reviewers)
+        ]
         if verified:
             result[finding] = verified
     return result
@@ -110,8 +129,9 @@ if __name__ == "__main__":
         "results; plan ignores results, any verdict, scope, citations or evidence "
         "inside a findings entry, and the order of an entry's sources list; "
         "it lists only the findings whose claim changed, new findings and attempted ones. "
-        "assignments accepts findings (IDs to URL lists), sources (URLs to url/body "
-        "objects) and trusted (verified URLs). "
+        "assignments accepts findings (IDs to URL lists), sources (URLs to direct REST "
+        "records), pr (canonical PR URL), permissions (logins to GitHub permission strings), "
+        "and automated_reviewers (logins configured at the base commit). "
         "resolved-reply-sources accepts feedback, thread_id and reply_urls for a collated claim. "
         "question-answers accepts feedback, question_url and answer_urls identified by the audit."))
     operation = operations[parser.parse_args().operation]

@@ -2,6 +2,30 @@
 
 release-please writes an entry here for each release. The entries for releases before it ran hold only the upgrade notes that used to be in the README.
 
+## [0.35.0](https://github.com/cipherstash/skills/compare/v0.34.0...v0.35.0) (2026-12-23)
+
+
+### Features
+
+* **generic-review:** review changes across languages ([#577](https://github.com/cipherstash/skills/issues/577)) ([5b7dea0](https://github.com/cipherstash/skills/commit/5b7dea0c871ff6dadf97b7bbdb5ac5eea6a89e0f))
+* **implement-tickets:** launch Orca workers on the assigned branch ([#518](https://github.com/cipherstash/skills/issues/518)) ([ad7330d](https://github.com/cipherstash/skills/commit/ad7330d7505bd3f4fab7df19df9e8757fc8ab4ae))
+* **review-audit:** accept prepared inputs and verify small ledgers inline ([#536](https://github.com/cipherstash/skills/issues/536)) ([ed3e00a](https://github.com/cipherstash/skills/commit/ed3e00aae7f2d80fb54eff3f0482b037162bc906))
+* **review-fix-loop:** publish a round with one command ([#540](https://github.com/cipherstash/skills/issues/540)) ([2a87552](https://github.com/cipherstash/skills/commit/2a87552c4f589fbf715833b1253231080815d121))
+* **review-fix-loop:** run setup as one preflight command ([#538](https://github.com/cipherstash/skills/issues/538)) ([afd7643](https://github.com/cipherstash/skills/commit/afd76436848d904770c11b444d41149ecdacdd80))
+* **review-fix-loop:** wait for CI with one bounded foreground command ([#537](https://github.com/cipherstash/skills/issues/537)) ([a70bcca](https://github.com/cipherstash/skills/commit/a70bcca64590b4ef41186af7cf4bf41584619f63))
+* **review-pr:** route languages without a specialist ([#578](https://github.com/cipherstash/skills/issues/578)) ([3f4e743](https://github.com/cipherstash/skills/commit/3f4e7437f5912db361cfe26f795ba9676ddf5229))
+
+
+### Bug Fixes
+
+* **review-audit:** inspect replies on resolved threads ([#526](https://github.com/cipherstash/skills/issues/526)) ([23a87d1](https://github.com/cipherstash/skills/commit/23a87d10c1a95eb38161de9d57defb524844654e))
+* **review-audit:** leave a non-change answer to a posted question to a person ([#530](https://github.com/cipherstash/skills/issues/530)) ([5739153](https://github.com/cipherstash/skills/commit/573915315ad718fbc50d244083d5596961180ffc))
+* **review-pr:** judge a reused review by its request and check its replies ([#446](https://github.com/cipherstash/skills/issues/446)) ([#539](https://github.com/cipherstash/skills/issues/539)) ([d2d7bc9](https://github.com/cipherstash/skills/commit/d2d7bc98b2a1ddc219376f78aa2cd03fcbd44c9d))
+* **review-pr:** wait for gap reviews and preserve completed outcomes ([#527](https://github.com/cipherstash/skills/issues/527)) ([d9f707e](https://github.com/cipherstash/skills/commit/d9f707ed0ac33f4e933662bac66ba39d899f9a6b))
+* **review:** account for fileless findings and retry unsupported verdicts ([#525](https://github.com/cipherstash/skills/issues/525)) ([2f98a20](https://github.com/cipherstash/skills/commit/2f98a204d433fed5a776ce0dcedd122779022d72))
+* **review:** verify test gaps and conventions against evidence ([#528](https://github.com/cipherstash/skills/issues/528)) ([e99d858](https://github.com/cipherstash/skills/commit/e99d8588f88b199e1d257525fbf4dc0299483f1a))
+* **run-report:** count delivery failures only when all methods fail ([#497](https://github.com/cipherstash/skills/issues/497)) ([67f6b0c](https://github.com/cipherstash/skills/commit/67f6b0ce1080b4413dc35c48f0356723e507daca))
+
 ## [0.34.0](https://github.com/cipherstash/skills/compare/v0.33.0...v0.34.0) (2026-12-18)
 
 

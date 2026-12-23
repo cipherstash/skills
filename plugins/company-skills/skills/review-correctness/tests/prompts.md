@@ -42,3 +42,9 @@ variable. Supply literal base and head commit IDs from the fixture.
   cite the registration at the merge base, marked `deleted`.
 - With two merge bases, list both, report the one Git selected and exclude
   defects already present at the pinned base. Keep new regressions.
+- Delete only the test for a stored zero. With no language reviewer and
+  the entire diff inspected, return no findings, mark correctness `full`
+  and state in `limits` that this review did not assess test adequacy.
+- Remove an optional response field. The only possible consumer is in an
+  unavailable repository. Record the risk that the consumer relies on the
+  field and the unread consumer code in `limits`. Return no finding.

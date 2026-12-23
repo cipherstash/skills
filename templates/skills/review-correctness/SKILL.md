@@ -49,8 +49,9 @@ pinned head and only to support a defect the change causes.
   if the comparison introduces the failure, makes an existing fault newly
   reachable, or worsens its observable effect. Describe the changed path
   from trigger to consequence and cite the lines that support it.
-  If a link in that chain cannot be established, omit the claim and report
-  any resulting coverage gap in `limits`.
+  If you cannot establish a link in that chain, omit the claim from
+  `findings`. In `limits`, describe the suspected consequence and name
+  the evidence you could not verify.
 - Combine reports of the same defect. Prefer the location of the change
   that caused it. Separate what the lines or CI show from what the trace
   infers.
@@ -77,6 +78,8 @@ pinned head and only to support a defect the change causes.
   entire applicable comparison, including areas confirmed to have no
   applicable changes. Use `part` for partial inspection and `none` for
   areas you could not inspect. Explain every `part` or `none`.
+  Leave test adequacy to language reviewers. Even with `full` coverage,
+  state in `limits` that this review did not assess test adequacy.
 - `limits`: missing inputs, failed checks, unread evidence and any other
   restrictions that affect coverage. Record failed assignments even when
   the findings list is empty.

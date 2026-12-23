@@ -7,8 +7,8 @@ Read this for steps 5 and 6 of review-audit, which write the audit and end it wi
 In every section, give all source thread ids for each entry, or say it has no thread. When a thread has several findings, repeat its id on each. Map every entry to exactly one section, most-severe first within each:
 
 - **Unresolved** — id, severity (original wording), scope, path:line at head, the claim in one line, the evidence it still holds, source URLs.
-- **Needs decision** — id, scope, the question, and source URLs.
-- **Addressed, can resolve** — id, the evidence (head file:line, and the fixing commit where found), and which of its threads have every associated finding addressed; an entry sourced only from review bodies or conversation comments has no thread and says so.
+- **Needs decision** — id, scope, the question, and source URLs. For a question with a decision that could not settle it, say what remains unclear.
+- **Addressed, can resolve** — id, the evidence (head file:line, and the fixing commit where found), and which of its threads have every associated finding addressed; an entry sourced only from review bodies or conversation comments has no thread and says so. For a question settled by a decision supplied to the run, also give the decision as given and where it came from.
 - **Refuted** — id, scope, the evidence, each source thread id, and the id of each thread's first comment; an entry sourced only from review bodies or conversation comments has no thread and says so. Resolving it silently would hide a disagreement, so it stays open for the reviewer.
 
 Give each entry's source authors, with the permission the fetch read for each when it read one.

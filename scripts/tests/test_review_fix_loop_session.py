@@ -90,7 +90,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
                                           f"preflight command, run from the target clone: `{command}`"))
         self.assertIn("With one pull request, run it first, straight after the settings above are validated.", before)
         self.assertNotIn("before any other step", before)
-        self.assertIn("Start the opening audit, step 1 of the first round, straight after a ready preflight", before)
+        self.assertIn("With no requested lower PR, start the opening audit straight after a ready preflight", before)
         self.assertIn("with no other setup step between them", before)
         self.assertNotIn("First check that `git rev-parse --show-toplevel` succeeds", before)
         for result in ("notAClone", "repositoryUnresolved", "pullUnreadable", "`closed`", "`merged`", "headGone",
@@ -98,6 +98,12 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(result=result):
                 self.assertIn(result, before)
         self.assertTrue((SKILL_DIR / "scripts" / "preflight.py").is_file())
+
+    def test_ready_upper_waits_for_all_requested_lower_results(self):
+        before = self.in_session().split("Each round:")[0]
+        self.assertIn("For a requested upper PR, start no audit until stack eligibility passes", before)
+        self.assertIn('python3 "<skill dir>/scripts/stack_eligibility.py"', before)
+        self.assertIn("Start no audit, fix or push for them", before)
 
     def test_several_pull_requests_log_the_ordering_phase_in_one_coordinating_log(self):
         # PR #538 review: with several pull requests, failures before any preflight went unlogged.

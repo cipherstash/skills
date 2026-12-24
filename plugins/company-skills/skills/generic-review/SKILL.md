@@ -53,6 +53,8 @@ Work through these questions for every applicable hunk. Record inapplicable and 
 | Breaking changes | Can an existing caller, deployment or persisted input fail under the new contract? |
 | Language-specific safety and idioms | Do the language's actual semantics for types, resources, evaluation or runtime behavior undermine an assumption in the change? |
 
+For testing and coverage, report each behavior the change adds or alters, such as a function, branch or boundary, whose plausible regression no test would catch. A test that runs the code without asserting that behavior does not cover it. Locate the finding at the unprotected code. Name the regression, such as "a backoff that stopped capping the delay would pass every test", and give the test files you searched as evidence. Report a test the change deletes or weakens when the behavior it covered still exists. When the target does not show whether a test exists, such as a patch without its repository, record a coverage limit instead. Code with no logic to get wrong and a coverage percentage by itself are not findings. If the untested code is itself defective, report the defect and name the gap in its cause.
+
 ## Report
 
 Use the [report shape](references/output.md). Start with the reviewed state and languages. List covered areas, supporting files or results, and limits. Group findings by root cause, most severe first. Drop subjective preferences and claims without sufficient evidence. Stop with the missing input when there is no reviewable target. For a review performed, end with the verdict below. Send delegated results back to the coordinator for verification and publication.
@@ -63,12 +65,12 @@ Every finding has:
 
 - **Location**: the repository-relative path and the line or range at the head. A deleted line is located at the base and marked as deleted. A design-level finding names the files and says it has no single line.
 - **Cause**: what in the change causes it. A defect that the change does not introduce or make reachable is out of scope.
-- **Trigger and consequence**, or **rule**: the input, state, or timing that makes it fail and what goes wrong then; or an explicit project rule it breaks, quoted or named with its reference. Without either, it is not a finding.
+- **Trigger and consequence**, or **rule**: the input, state, or timing that makes it fail and what goes wrong then; or an explicit project rule it breaks, quoted or named with its reference; or, for a **test gap**, the plausible regression and the missing assertion that would catch it. Without one of these, it is not a finding.
 - **Evidence**: the lines read, and CI's result or a context tool's output that shows it, such as the project's pinned runtime documentation or a failing check on the reviewed head. Say which parts are observed and which are inferred.
 - **Severity**: one of `critical`, `major`, or `minor`, the vocabulary `review-cross-check`, `review-post`, and `review-fix` take unchanged.
   - `critical`: the review traces a realistic trigger to severe harm outside the function's result: a crash in a common path, a security exposure, or wrong data that is stored or sent outside the program.
   - `major`: wrong behaviour under a concrete trigger. A swallowed failure, invalid state transition, or broken compatibility guarantee is major, even when it yields a wrong result, unless the review shows it reaching critical harm.
-  - `minor`: a bounded defect, or a broken rule with no demonstrated runtime consequence.
+  - `minor`: a bounded defect, a test gap, or a broken rule with no demonstrated runtime consequence.
 
 - **Fix**: a short, concrete correction. Use features supported by the project's established language version and runtime.
 - **Source**: `generic-review` and the model that ran it, or `unknown`.

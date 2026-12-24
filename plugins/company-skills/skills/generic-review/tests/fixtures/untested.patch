@@ -1,0 +1,20 @@
+diff --git a/retry.py b/retry.py
+--- a/retry.py
++++ b/retry.py
+@@ -1,2 +1,5 @@
++MAX_DELAY = 30
++
++
+ def backoff_delay(attempt, base=1):
+-    return base * 2 ** attempt
++    return min(MAX_DELAY, base * 2 ** attempt)
+diff --git a/tests/test_retry.py b/tests/test_retry.py
+--- a/tests/test_retry.py
++++ b/tests/test_retry.py
+@@ -1,5 +1,6 @@
+ from retry import backoff_delay
+ 
+ 
+ def test_delay_doubles():
+     assert backoff_delay(1) == 2
++    assert backoff_delay(2) == 4

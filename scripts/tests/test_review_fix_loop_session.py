@@ -105,6 +105,14 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn('python3 "<skill dir>/scripts/stack_eligibility.py"', before)
         self.assertIn("Start no audit, fix or push for them", before)
 
+    def test_upper_opening_audit_uses_the_comparison_that_passes_eligibility(self):
+        rounds = self.in_session().split("Each round:", 1)[1]
+        opening_rule = rounds.split("1. Run", 1)[0]
+        self.assertIn("compare the prepared head and base commit with the pair that passed stack eligibility",
+                      opening_rule)
+        self.assertIn("repeat stack eligibility using the newly prepared pair", opening_rule)
+        self.assertIn("never start an unprepared opening audit", opening_rule)
+
     def test_several_pull_requests_log_the_ordering_phase_in_one_coordinating_log(self):
         # PR #538 review: with several pull requests, failures before any preflight went unlogged.
         text = self.in_session()

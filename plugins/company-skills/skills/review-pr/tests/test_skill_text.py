@@ -457,10 +457,15 @@ class StatusTest(unittest.TestCase):
 class ReferencedIssueTest(unittest.TestCase):
     """implement-tickets opens every ticket's pull request with `Refs #N`, so its review once checked no ticket (#599)."""
 
-    def test_refs_lines_give_the_spec_only_when_nothing_is_linked(self):
-        self.assertTrue(states(step(2), r"\bno linked issue\b", r"`Refs #n`", r"\breferenced issues\b"),
-                        "a pull request with only `Refs` lines is reviewed against no spec")
-        self.assertRegex(step(2), r"With a linked issue, ignore the `Refs` lines")
+    def test_linked_and_referenced_issues_are_checked_together(self):
+        self.assertIn("Combine the linked and referenced issues", step(2))
+        self.assertIn("mark it linked if it appears in both", step(2))
+
+    def test_cross_repository_issue_requires_public_visibility(self):
+        rule = step(2)
+        self.assertLess(rule.index("Only an exact `true`"), rule.index("Read each eligible issue"))
+        self.assertIn("A cross-repository spec issue could not be checked.", rule)
+        self.assertIn("Use the same public deviation", rule)
 
     def test_a_referenced_pull_request_is_not_a_spec(self):
         self.assertTrue(states(step(2), r"`pull_request`", r"\bdrop\b"))

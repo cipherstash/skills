@@ -11,4 +11,4 @@ Read this at step 10. Write the report as Markdown to `<scratch>/review-pr-<numb
 7. **Duplicates**: id and the finding it duplicates.
 8. **Refuted**: id, by whom (the verifier, or cross-check at the pinned head), and the evidence.
 9. **Deviations**: each finding with no outcome or with two, each reviewer or verifier that failed, a cross-check head that was not the pinned head, a head that moved before the post, each finding whose reply was not posted, and every other deviation logged during the run.
-10. **Limits**: each unavailable reviewer, each area not covered in full, each limit a reviewer reported, each unmet criterion of a referenced issue that the pull request does not claim to deliver, and "no spec was checked" when there was no linked or referenced issue, or only issues on another host.
+10. **Limits**: each unavailable reviewer, each area not covered in full, each limit a reviewer reported, each unmet criterion of a referenced issue that the pull request does not claim to deliver, and "no spec was checked" with the step 9 reason, including an unreadable timeline, no linked or referenced issue, or only issues on another host.

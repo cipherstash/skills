@@ -87,8 +87,18 @@ class SummaryTest(unittest.TestCase):
         self.assertRegex(self.steps, r"`Spec:` line [^.]*\bwhenever the input gives the spec checked\b[^.]*"
                                      r"\bno findings\b[^.]*\bsummary-only attestation\b")
 
-    def test_an_issue_in_a_private_repository_is_not_named(self):
-        self.assertRegex(self.steps, r"another repository only when that repository is public")
+    def test_nothing_the_review_posts_names_a_private_repository(self):
+        rule = re.search(r"[^.]*\banother repository only when that repository is public", self.steps)
+        self.assertIsNotNone(rule)
+        for text in ("inline comment", "reply", "summary", "`Spec:` line", "questions", "deviations"):
+            with self.subTest(text=text):
+                self.assertIn(text, rule.group(0))
+
+    def test_the_visibility_check_calls_no_other_host(self):
+        # A name in a finding can come from the pull request's body, and gh sends GH_ENTERPRISE_TOKEN to other hosts.
+        draft = re.search(r"4\. \*\*Draft\.\*\*(.*?)Write each inline comment", self.steps).group(1)
+        self.assertEqual(re.findall(r"--hostname (<[^>]*>)", draft), ["<host>"])
+        self.assertRegex(draft, r"(?<=\. )A repository on another host counts as not public: never call that host\.")
 
     def attestation(self, sha):
         body = template().replace("<reviewed short sha>", sha[:7])

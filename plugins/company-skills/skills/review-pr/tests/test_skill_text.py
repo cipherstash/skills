@@ -465,6 +465,26 @@ class ReferencedIssueTest(unittest.TestCase):
     def test_a_referenced_pull_request_is_not_a_spec(self):
         self.assertTrue(states(step(2), r"`pull_request`", r"\bdrop\b"))
 
+    def test_a_reference_is_read_from_the_repository_it_names(self):
+        # `<owner>/<repo>` is the pull request's own repository, where the same number can be a pull request.
+        rule = next(line for line in SKILL.splitlines() if line.startswith("- the **spec issues**"))
+        self.assertNotIn("repos/<owner>/<repo>/issues/<n>", rule)
+        self.assertRegex(rule, r"the repository that the reference names")
+
+    def test_an_issue_on_another_host_is_never_read(self):
+        # Anyone can write the body, and gh sends GH_ENTERPRISE_TOKEN to a host it does not know.
+        rule = next(line for line in SKILL.splitlines() if line.startswith("- the **spec issues**"))
+        self.assertEqual(set(re.findall(r"--hostname (<[^>]*>)", rule)), {"<host>"})
+        self.assertRegex(rule, r"on a closing line or a `Refs` line[^.]*\banother host\b[^.]*\bnever a spec issue\b")
+        self.assertTrue(states(rule, r"\bnever read it\b", r"\bnor pass it to a reviewer\b", r"\bdeviation\b", r"`partial`"))
+        self.assertRegex(step(8), r"- `complete`: [^.]*\bno issue was left out because it is on another host\b")
+
+    def test_an_issue_on_another_host_is_not_reported_as_no_issue(self):
+        item = re.search(r"- the spec checked: (.*?)(?= - the )", step(9))
+        for text in (item.group(1), reference("report.md"), reference("reviewers.md"), step(5)):
+            with self.subTest(text=text[:40]):
+                self.assertRegex(text, r"\bonly issues on another host\b")
+
     def test_the_reviewer_is_told_which_issues_are_only_referenced(self):
         fill = next(line for line in reference("reviewers.md").splitlines() if line.startswith("Each assignment names"))
         for text in (fill, reference("reviewer-brief.md")):
@@ -495,14 +515,19 @@ class ReferencedIssueTest(unittest.TestCase):
         # The run report said that no spec was checked, but the posted review did not (#599).
         item = re.search(r"- the spec checked: (.*?)(?= - the )", step(9))
         self.assertIsNotNone(item, "the posted review can hide that nobody checked the ticket")
-        for text in ("each issue the `spec` reviewer named in `reviewed`", "`none`", "failed", "left out by `only`",
-                     "no linked or referenced issue"):
+        for text in ("each issue the `spec` reviewer or its gap reviewer named in `reviewed`", "`none`", "failed",
+                     "left out by `only`", "no linked or referenced issue", "no spec issue could be read",
+                     "named no spec issue"):
             with self.subTest(text=text):
                 self.assertIn(text, item.group(1))
 
+    def test_the_report_counts_the_issues_the_gap_reviewer_checked(self):
+        self.assertIn("the issues the `spec` reviewer or its gap reviewer checked", reference("report.md"))
+
     def test_the_spec_reviewer_names_the_issues_it_checked(self):
         self.assertRegex(assignment("spec"), r"(?<=\. )In `reviewed`, name each issue you read and checked the change against")
-        self.assertTrue(states(step(5), r"\bspec issue\b", r"\bnot name\b|\bdoes not name\b", r"`part`"))
+        self.assertTrue(states(step(5), r"\bspec issue\b", r"\bneither the `spec` reviewer nor its gap reviewer names\b",
+                               r"`part`"))
 
 
 class StackRuleTest(unittest.TestCase):
@@ -524,6 +549,12 @@ class StackRuleTest(unittest.TestCase):
     def test_a_missing_note_carries_a_trigger_a_verifier_can_check(self):
         # The verifier sees the finding and not this rule.
         self.assertRegex(assignment("spec"), r"(?<=\. )Give the early closing as that finding's trigger: merging the bottom pull request alone closes ")
+
+    def test_a_missing_note_trigger_says_only_what_the_description_leaves_out(self):
+        # A description that gives the merge order but not the pull request does warn of part of it.
+        self.assertNotIn("nothing in the description warns of it", assignment("spec"))
+        self.assertRegex(assignment("spec"), r"(?<=\. )End the trigger with what the description leaves out: "
+                                             r"[^.]*\bpull request that contains\b[^.]*\bmerge order\b[^.]*\bboth\b")
 
 
 if __name__ == "__main__":

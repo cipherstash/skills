@@ -81,9 +81,9 @@ class InSessionTest(Phrases):
 
     def test_build_return_during_review(self):
         budget = flat(self.REF.read_text().split("### The agent budget", 1)[1].split("\n## ", 1)[0])
-        self.assert_phrases(budget, "collect B immediately", "after its PR opens",
-                            "then run `frontier` and start its ready dependant C in a free slot",
-                            "why C cannot start", "retry when a slot becomes free",
+        self.assert_phrases(budget, "collect B immediately", "then follow the build-return rule in step 3 of [Steps](#steps)",
+                            "B’s Pull request brief and then its ready dependant C each run in a free slot",
+                            "retry when a slot becomes free",
                             "release the reviewer", "fresh verifier")
 
     def test_one_slot_review_verifies_only_returned_findings(self):
@@ -102,9 +102,16 @@ class InSessionTest(Phrases):
                             "Name each ticket whose eligible work waited for capacity, and what it waited for")
 
     def test_partial_push_during_review_cannot_open_a_pr(self):
-        rule = next(line for line in self.REF.read_text().splitlines() if line.startswith("- While A is under review"))
-        self.assertIn("Only if B returns `done` with a pushed `headSha`, delegate B’s Pull request brief", rule)
-        self.assertIn("For every other result, including `blocked` with a pushed `headSha`, save B as `not built`", rule)
+        lines = self.REF.read_text().splitlines()
+        build = next(line for line in lines if line.startswith("3. **Build the frontier.**"))
+        self.assert_phrases(build, "When a build returns `done` with a pushed `headSha`, run the [Pull request brief]",
+                            "and run `frontier` again",
+                            "A build that is blocked, failed, or pushed nothing gets no PR. Save it as `not built`",
+                            "`frontier` then rules out the tickets that need it")
+        # Step 3 holds the only copy, so the review rule cannot drift from it.
+        review = next(line for line in lines if line.startswith("- While A is under review"))
+        self.assertNotIn("headSha", review)
+        self.assertNotIn("not built", review)
 
     def test_starting_in_a_linked_worktree_does_not_assign_it(self):
         adoption = section(self.REF, "Adopting a worktree")

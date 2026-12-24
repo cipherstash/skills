@@ -106,8 +106,8 @@ class InSessionTest(Phrases):
         build = next(line for line in lines if line.startswith("3. **Build the frontier.**"))
         self.assert_phrases(build, "When a build returns `done` with a pushed `headSha`, run the [Pull request brief]",
                             "and run `frontier` again",
-                            "A build that is blocked, failed, or pushed nothing gets no PR. Save it as `not built`",
-                            "`frontier` then rules out the tickets that need it")
+                            "A build that is blocked, failed, or pushed nothing gets no PR",
+                            "Save it as `not built` and run `frontier` again to record why each ticket that needs it cannot start")
         # Step 3 holds the only copy, so the review rule cannot drift from it.
         review = next(line for line in lines if line.startswith("- While A is under review"))
         self.assertNotIn("headSha", review)

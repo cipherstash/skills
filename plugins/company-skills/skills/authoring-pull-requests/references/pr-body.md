@@ -38,6 +38,8 @@ Read the current base of an open pull request. When drafting a new pull request,
 
 For a pull request into the default branch, use `Closes #N` in its description for an issue it should close. For a stack that will retarget to the default branch, keep the closing line and report that the link takes effect once the base changes. For a pull request into a long-lived non-default branch such as `next`, use `Refs #N` and report that the issue remains unlinked.
 
+In a stack built by `implement-tickets` on the default branch, the bottom pull request closes every verified ticket in the stack ([ADR 0032](https://github.com/cipherstash/skills/blob/main/docs/adr/0032-close-tickets-after-verification.md)). The other pull requests keep `Refs #N`, because a closing line works only on a pull request into the default branch. The stack merges together from its top pull request. Merging the bottom pull request alone would close the other tickets early, so its description names the pull request that contains each ticket's work. An older stack can have a feature branch as its trunk. There, the separate feature pull request into the default branch has the closing lines.
+
 When describing another pull request's closing line, write “PR #12 has a closing line for issue 140”. Repeating the closing keyword with the issue reference would give this pull request its own closing link.
 
 For a cross-repository issue, check the issue repository's visibility first. Write `Closes owner/repo#N` only when that repository is public. If it is private or its visibility is unknown, omit the issue reference and report outside GitHub which issue remains unlinked and why. Use `Refs owner/repo#N` for a reference to a public issue in another repository.

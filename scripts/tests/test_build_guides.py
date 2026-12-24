@@ -452,6 +452,15 @@ class SharedGitHubWordingTests(unittest.TestCase):
         self.assertIn("then read it back to verify the change", body)
         self.assertNotIn("linking-github-issues", body)
 
+    def test_closing_guidance_says_the_bottom_pull_request_carries_the_stacks_closing_lines(self):
+        body = (REPO / "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md").read_text("utf-8")
+        rule = next((p for p in body.split("\n\n") if p.startswith("In a stack built by `implement-tickets`")), "")
+        for text in ("bottom pull request", "every verified ticket in the stack", "merges together from its top",
+                     "Merging the bottom pull request alone would close the other tickets early",
+                     "on the default branch", "the separate feature pull request into the default branch has the closing lines"):
+            with self.subTest(text=text):
+                self.assertIn(text, rule)
+
     def test_a_filing_back_link_names_a_repository_only_when_it_is_public(self):
         guide = (REPO / "plugins/company-skills/skills/filing-github-issues/SKILL.md").read_text("utf-8")
         cases = (REPO / "plugins/company-skills/skills/filing-github-issues/tests/prompts.md").read_text("utf-8")

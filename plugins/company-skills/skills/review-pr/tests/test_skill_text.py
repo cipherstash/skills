@@ -406,6 +406,34 @@ class StatusTest(unittest.TestCase):
             "a failed run report can lose the posted review's URL",
         )
 
+    def test_the_spec_reviewer_accepts_a_stacks_closing_lines_on_its_bottom_pr(self):
+        # The reviewer sees only its brief, so the rule has to be in the assignment that is pasted into it (#581).
+        spec = assignment("spec")
+        self.assertTrue(states(spec, r"\bbottom pull request\b", r"\bdefault branch\b", r"\bnot a defect\b"),
+                        "the spec reviewer reports the stack's closing lines as closing issues the change does not fix")
+        self.assertRegex(spec, r"(?<=\. )Do not report that issue's work as missing\b[^.]*\bdo not ask to move its closing line\b")
+        self.assertRegex(spec, r"(?<=\. )Report a closing line for work that no pull request in the stack contains\.",
+                         "a closing line for work that is nowhere in the stack goes unreported")
+
+    def test_the_spec_reviewer_accepts_a_parent_spec_the_stack_delivers_together(self):
+        self.assertRegex(assignment("spec"), r"\bparent spec\b[^.]*\bdeliver together\b")
+
+    def test_the_spec_reviewer_reports_a_missing_note(self):
+        # A stack built by hand can merge from the bottom, where the same closing lines do close issues early.
+        self.assertRegex(assignment("spec"), r"(?<=\. )Report a missing note\b[^.]*\bmerges from its top\b")
+
+    def test_the_spec_reviewer_checks_the_work_the_note_names(self):
+        # The author writes the note, so it shows where to look and proves nothing.
+        self.assertRegex(assignment("spec"), r"\bnote\b[^.]*\bonly to find the work\b[^.]*\bconfirm\b[^.]*"
+                                             r"\bin the stack\b[^.]*\bchanges contain\b")
+
+    def test_every_value_the_spec_assignment_needs_is_filled_in(self):
+        fill = next(line for line in reference("reviewers.md").splitlines() if line.startswith("Each assignment names"))
+        for value in sorted(set(re.findall(r"<[a-z][a-zA-Z ]*>", assignment("spec")))):
+            with self.subTest(value=value):
+                self.assertIn(f"`{value}`", fill)
+        self.assertRegex(fill, r"Leave `<stack number>`")
+
 
 if __name__ == "__main__":
     unittest.main()

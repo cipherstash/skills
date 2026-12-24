@@ -84,7 +84,7 @@ class InSessionTest(Phrases):
         self.assert_phrases(budget, "collect B immediately", "then follow the build-return rule in step 3 of [Steps](#steps)",
                             "B’s Pull request brief and then its ready dependant C each run in a free slot",
                             "retry when a slot becomes free",
-                            "release the reviewer", "fresh verifier")
+                            "releases the reviewer", "fresh verifier")
 
     def test_one_slot_review_verifies_only_returned_findings(self):
         steps = section(self.REF, "Steps")
@@ -97,8 +97,12 @@ class InSessionTest(Phrases):
                             "save the uncovered area in the progress file", "give it in the run report")
 
     def test_capacity_wait_reaches_the_report(self):
+        guide = self.REF.read_text()
+        self.assertIn("top-level `capacityWaits`, keyed by ticket number", guide)
+        ticket_record = next(line for line in guide.splitlines() if line.startswith("- for each ticket, under `tickets`"))
+        self.assertNotIn("waited for", ticket_record)
         steps = section(self.REF, "Steps")
-        self.assert_phrases(steps, "save the ticket and what it waits for in the progress file",
+        self.assert_phrases(steps, "save what the ticket waits for under `capacityWaits` outside `tickets`",
                             "Name each ticket whose eligible work waited for capacity, and what it waited for")
 
     def test_partial_push_during_review_cannot_open_a_pr(self):

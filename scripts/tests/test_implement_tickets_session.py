@@ -83,15 +83,21 @@ class InSessionTest(Phrases):
         budget = flat(self.REF.read_text().split("### The agent budget", 1)[1].split("\n## ", 1)[0])
         self.assert_phrases(budget, "collect B immediately", "then follow the build-return rule in step 3 of [Steps](#steps)",
                             "B’s Pull request brief and then its ready dependant C each run in a free slot",
-                            "retry when a slot becomes free",
-                            "releases the reviewer", "fresh verifier")
+                            "retry when a slot becomes free")
 
-    def test_one_slot_review_verifies_only_returned_findings(self):
+    def test_review_order_is_left_to_review_pr(self):
+        # review-pr owns the order. A second copy here could drift from it.
         steps = section(self.REF, "Steps")
-        self.assertIn("If it returned findings, start a fresh verifier next in the same slot", steps)
+        self.assertIn("Step 5 of `review-pr` sets the order of its reviewers and verifiers, even in one slot", steps)
+        self.assertNotIn("fresh verifier", steps)
+        order = flat((SKILLS / "review-pr" / "SKILL.md").read_text().split("### 5. Review and verify", 1)[1]
+                     .split("\n### ", 1)[0])
+        self.assert_phrases(order, "When a reviewer returns, record its raw findings", "queue its **verifier**",
+                            "A reviewer with no findings needs no verifier",
+                            "Whenever a slot frees, start a waiting verifier first")
 
     def test_review_with_no_eligible_reviewer_is_recorded_on_the_ticket(self):
-        rule = next(line for line in self.REF.read_text().splitlines() if line.startswith("- With one review slot"))
+        rule = next(line for line in self.REF.read_text().splitlines() if line.startswith("- Step 5 of `review-pr`"))
         self.assertNotIn("parent spec", rule)
         self.assert_phrases(rule, "record a deviation on this ticket that names the missing capability",
                             "save the uncovered area in the progress file", "give it in the run report")

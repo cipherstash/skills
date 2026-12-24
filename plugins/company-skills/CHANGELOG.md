@@ -2,6 +2,30 @@
 
 release-please writes an entry here for each release. The entries for releases before it ran hold only the upgrade notes that used to be in the README.
 
+## [0.36.0](https://github.com/cipherstash/skills/compare/v0.35.0...v0.36.0) (2026-12-24)
+
+
+### Features
+
+* add a shared security reviewer ([#571](https://github.com/cipherstash/skills/issues/571)) ([6395b65](https://github.com/cipherstash/skills/commit/6395b65b4cec4f00aa271a96c9c0767e602824bf))
+* **review-audit:** settle a posted question with a decision supplied to the run ([#585](https://github.com/cipherstash/skills/issues/585)) ([230c9f0](https://github.com/cipherstash/skills/commit/230c9f0ada84c663ce356f622f2d07887696b1b7))
+* **review-correctness:** trace regressions in pinned comparisons ([#572](https://github.com/cipherstash/skills/issues/572)) ([0e9c619](https://github.com/cipherstash/skills/commit/0e9c619469b100848a345d3f0e6acdc47e966cf5))
+* **review-fix-loop:** measure rounds and share report data ([#511](https://github.com/cipherstash/skills/issues/511)) ([3b9d938](https://github.com/cipherstash/skills/commit/3b9d938e94e57eb65fba141c7ef5e5ea2ddcb34e))
+* **review-pr:** assign shared reviewers to pinned worktrees ([#573](https://github.com/cipherstash/skills/issues/573)) ([d405123](https://github.com/cipherstash/skills/commit/d405123f77a1b538f660e6a9156bcd361bee94ca))
+
+
+### Bug Fixes
+
+* **review-audit:** settle fileless grouping, audit record shape and two behavior cases ([#560](https://github.com/cipherstash/skills/issues/560)) ([47ab402](https://github.com/cipherstash/skills/commit/47ab402fae2c2d96228781db6275d3583b9ba220))
+* **review-audit:** verify reply sources and trusted answers ([#590](https://github.com/cipherstash/skills/issues/590)) ([978c955](https://github.com/cipherstash/skills/commit/978c95574c38c0328d7f0dbb71d944b5e26c66c7))
+* **review-pr:** accept a stack's closing lines on its bottom PR ([#595](https://github.com/cipherstash/skills/issues/595)) ([a51ce1e](https://github.com/cipherstash/skills/commit/a51ce1e1b7361f9dd19b66ecd0b18d852910b763))
+* **review-pr:** check pull requests that only reference their issue ([#600](https://github.com/cipherstash/skills/issues/600)) ([19b47c8](https://github.com/cipherstash/skills/commit/19b47c8ef162b7a21d66de9ed90022e8a4b1c2e1))
+* **review-pr:** give a run that stops before any review the status `not reviewed` ([#544](https://github.com/cipherstash/skills/issues/544)) ([88dfd00](https://github.com/cipherstash/skills/commit/88dfd00f691dc3deb74aedb3a509f214b2f15078))
+* **review:** accept verdicts after every delegate and report untested code ([#601](https://github.com/cipherstash/skills/issues/601)) ([7804882](https://github.com/cipherstash/skills/commit/7804882439a663ffe7376effeec523d22b731ce7))
+* **using-github:** document cloud review resolver attribution ([#594](https://github.com/cipherstash/skills/issues/594)) ([6cbbfc7](https://github.com/cipherstash/skills/commit/6cbbfc7280c09b3c39b78c7f48cbf4240d953a78))
+* **using-github:** fetch into a ref of the call's own, not FETCH_HEAD ([#559](https://github.com/cipherstash/skills/issues/559)) ([6f34bad](https://github.com/cipherstash/skills/commit/6f34badef03bfda3e3ccac91de5fdb6ecd4c776a))
+* wait for every verification agent before checking verdicts ([#582](https://github.com/cipherstash/skills/issues/582)) ([8b67e08](https://github.com/cipherstash/skills/commit/8b67e0873eaef3e02719b42cb5f61f9947ce8e5f))
+
 ## [0.35.0](https://github.com/cipherstash/skills/compare/v0.34.0...v0.35.0) (2026-12-23)
 
 

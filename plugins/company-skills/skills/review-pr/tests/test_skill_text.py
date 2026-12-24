@@ -434,6 +434,25 @@ class StatusTest(unittest.TestCase):
                 self.assertIn(f"`{value}`", fill)
         self.assertRegex(fill, r"Leave `<stack number>`")
 
+    def test_step_8_defines_all_three_statuses(self):
+        # A run that stopped before any reviewer completed is neither `complete` nor `partial`, which needs one.
+        self.assertIn("`complete`:", step(8))
+        self.assertIn("`partial`:", step(8))
+        self.assertTrue(states(step(8), r"`not reviewed`:", r"\bstopped before any reviewer completed\b", r"\breason\b"),
+                        "a run that stopped before any review has no status, so a caller can take it for `partial`")
+
+    def test_every_stop_before_a_reviewer_completed_is_not_reviewed(self):
+        intro = re.sub(r"\s+", " ", SKILL.split("## Invocation", 1)[0].replace("**", ""))
+        self.assertTrue(states(intro, r"\bstop\b", r"\bbefore any reviewer completed\b", r"`not reviewed`"),
+                        "a stop in step 2 or 3 reports no status")
+        self.assertTrue(states(step(1), r"\bno review was run\b", r"`not reviewed`"))
+        self.assertTrue(states(step(4), r"`only_not_picked`", r"`not reviewed`"))
+        self.assertTrue(states(step(5), r"\bno reviewer completed\b", r"`not reviewed`"))
+
+    def test_the_report_gives_all_three_statuses(self):
+        for text in (step(10), reference("report.md")):
+            self.assertRegex(text, r"`complete`, `partial`, or `not reviewed`")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,12 @@ class TestGapFindingTest(unittest.TestCase):
             section("Review the scope"),
         )
 
+    def test_another_input_for_an_asserted_behavior_is_not_a_gap(self):
+        self.assertIn(
+            "another input or argument combination for a behavior some test already asserts",
+            section("Review the scope"),
+        )
+
     def test_the_finding_contract_accepts_a_test_gap(self):
         contract = section("Finding contract")
         self.assertIn("or, for a **test gap**, the plausible regression", contract)

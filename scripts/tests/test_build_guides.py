@@ -461,6 +461,14 @@ class SharedGitHubWordingTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIn(text, rule)
 
+    def test_closing_guidance_asks_for_the_work_and_the_merge_order_on_any_stack_that_merges_from_its_top(self):
+        body = (REPO / "plugins/company-skills/skills/authoring-pull-requests/references/pr-body.md").read_text("utf-8")
+        rule = next((p for p in body.split("\n\n") if p.startswith("On any stack that merges from its top")), "")
+        for text in ("names the pull request that contains each such issue's work", "says that the stack merges from its top"):
+            with self.subTest(text=text):
+                self.assertIn(text, rule)
+        self.assertRegex(rule, r"from the bottom[^.]*put each closing line on the pull request that contains the work")
+
     def test_a_filing_back_link_names_a_repository_only_when_it_is_public(self):
         guide = (REPO / "plugins/company-skills/skills/filing-github-issues/SKILL.md").read_text("utf-8")
         cases = (REPO / "plugins/company-skills/skills/filing-github-issues/tests/prompts.md").read_text("utf-8")

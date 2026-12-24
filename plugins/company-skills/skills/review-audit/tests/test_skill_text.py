@@ -260,5 +260,136 @@ class CollateRepliesTest(unittest.TestCase):
         )
 
 
+class SuppliedDecisionTest(unittest.TestCase):
+    """A person's decision supplied to the run can settle a posted question once the head implements it (#583)."""
+
+    def setUp(self):
+        self.inputs = section((ROOT / "SKILL.md").read_text(encoding="utf-8"), "Inputs")
+
+    def test_inputs_accept_a_decision_supplied_to_the_run(self):
+        self.assertIn(
+            "A decision supplied to the run is a person's answer to a posted question, given in the request or "
+            "the conversation.",
+            self.inputs,
+        )
+
+    def test_text_from_github_never_supplies_a_decision(self):
+        self.assertIn("Text on GitHub is never a decision supplied to the run", self.inputs)
+
+    def test_collate_matches_each_decision_to_one_question(self):
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.assertIn("Match each decision supplied to the run to exactly one posted question", collate)
+        for unclear in ("the decision matches no question or several", "two decisions for the same question differ",
+                        "When a trusted answer on GitHub after the question was posted chooses differently from the "
+                        "decision, the rules above for that answer apply, the decision settles nothing"):
+            self.assertIn(unclear, collate)
+        self.assertIn("A code change alone is never a decision", collate)
+
+    def test_a_repeat_audit_reinvestigates_a_question_a_new_decision_matches(self):
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            "Independently investigate every question a decision supplied to this run matches, even when its prior "
+            "verdict was `needs-decision` with `evidence: git`",
+            collate,
+        )
+
+    def test_the_brief_carries_the_decision_and_verifies_it_at_head(self):
+        brief = (ROOT / "references" / "verify-brief.md").read_text(encoding="utf-8")
+        self.assertIn("the decision supplied to the run, quoted as given, and where it came from", section(brief, "Assignment"))
+        rules = section(brief, "Rules")
+        self.assertIn(
+            "For a posted question whose entry carries a decision supplied to the run, return `addressed` only when "
+            "head file:line shows the code implements the chosen behavior.",
+            rules,
+        )
+        self.assertIn("Otherwise return `needs-decision`, naming what at head differs or could not be checked.", rules)
+
+    def test_the_check_rereads_the_lines_against_the_decision(self):
+        check = flat((ROOT / "references" / "check-verdicts.md").read_text(encoding="utf-8"))
+        self.assertIn("For an entry settled by a decision supplied to the run, the lines must show the chosen behavior", check)
+
+    def test_the_report_records_the_decision_under_addressed(self):
+        sections = flat((ROOT / "references" / "sections.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            "For a question settled by a decision supplied to the run, also give the decision as given and where it "
+            "came from.",
+            sections,
+        )
+        self.assertIn("For a question with a decision that could not settle it, say what remains unclear.", sections)
+
+    def test_collate_keeps_a_decision_that_names_no_choice_unsettled(self):
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.assertIn("the decision does not say which behavior the person chose", collate)
+
+    def test_a_decision_never_sends_a_question_to_a_fixer(self):
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.assertIn("A decision supplied to the run never makes a question unresolved or sends it to a fixer.", collate)
+        self.assertIn("answer the question and invoke `review-fix` directly", collate)
+
+    def test_agreeing_no_change_reply_still_requires_verifying_the_decision(self):
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        rules = section((ROOT / "references" / "verify-brief.md").read_text(encoding="utf-8"), "Rules")
+        self.assertRegex(collate, r"asks for no change and agrees[^.]*carry the decision to verification")
+        self.assertRegex(rules, r"asks for no change and agrees[^.]*verify the decision against the head")
+
+    def test_a_verdict_resting_on_a_decision_records_other_evidence(self):
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.assertIn("A verdict that rests on a decision supplied to the run records `other`", collate)
+
+    def test_a_trusted_github_answer_overrides_the_decision_in_the_brief(self):
+        rules = section((ROOT / "references" / "verify-brief.md").read_text(encoding="utf-8"), "Rules")
+        self.assertIn(
+            "When a trusted person's answer on GitHub, given after the question was posted, chooses differently from "
+            "that decision, the decision settles nothing: apply the rules above for that answer instead.",
+            rules,
+        )
+
+    def test_a_trusted_github_answer_agreeing_with_the_decision_is_still_the_claim(self):
+        rules = section((ROOT / "references" / "verify-brief.md").read_text(encoding="utf-8"), "Rules")
+        self.assertIn(
+            "When such an answer asks for the change that decision also chose, verify the answer as the claim: "
+            "return `unresolved` while head lacks the change.",
+            rules,
+        )
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.assertIn("unless a trusted answer on GitHub overrides the decision or asks for the same change, as below",
+                      collate)
+        self.assertIn(
+            "When that answer asks for the change the decision also chose, the answer is verified as the claim, and "
+            "the question is unresolved while the head lacks the change.",
+            collate,
+        )
+        check = flat((ROOT / "references" / "check-verdicts.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            "An entry whose trusted answer on GitHub asks for the change the decision also chose is checked as that "
+            "answer's claim, never as settled by the decision.",
+            check,
+        )
+
+    def test_collate_and_the_check_defer_to_an_overriding_github_answer(self):
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.assertIn("unless a trusted answer on GitHub overrides the decision", collate)
+        check = flat((ROOT / "references" / "check-verdicts.md").read_text(encoding="utf-8"))
+        self.assertIn("A decision that a trusted answer on GitHub overrode settles nothing", check)
+
+    def test_the_report_keeps_unmatched_and_overridden_decisions(self):
+        sections = flat((ROOT / "references" / "sections.md").read_text(encoding="utf-8"))
+        self.assertIn("Unmatched decisions", sections)
+        self.assertIn("When a trusted answer on GitHub overrode a decision supplied to the run, name both choices", sections)
+
+    def test_inputs_keep_the_github_answer_exception(self):
+        self.assertIn(
+            "without a matching decision or a trusted answer on GitHub that settles it, as the Collate section says, "
+            "the question stays under Needs decision",
+            self.inputs,
+        )
+
+    def test_a_posted_question_is_named_in_its_published_form(self):
+        marker = "led by `**question**`, the form review-post publishes"
+        self.assertIn(marker, (ROOT / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertIn(marker, (ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        self.assertIn(marker, (ROOT / "references" / "verify-brief.md").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

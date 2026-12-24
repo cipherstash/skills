@@ -10,7 +10,7 @@ Build every delegate prompt from this file. Fill the bracketed fields in **Assig
 - **Head commit:** [sha]
 - **Merge base:** [the sha of `git merge-base <base branch> <head commit>`]
 - **Tree:** [absolute path to a checkout of the head commit]
-- **Entries, verbatim and in ledger order:** [id, source URLs, author, where the reviewer looked — path:line, originalLine at originalCommit, side, review commit, or none — the thread's diffHunk where originalCommit could not be fetched, claim, replies that bear on it, severity — for each entry]
+- **Entries, verbatim and in ledger order:** [id, source URLs, author, where the reviewer looked — path:line, originalLine at originalCommit, side, review commit, or none — the thread's diffHunk where originalCommit could not be fetched, claim, replies that bear on it, severity, and for a posted question, the decision supplied to the run, quoted as given, and where it came from — for each entry]
 
 ## Constraints
 

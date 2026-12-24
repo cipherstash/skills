@@ -59,9 +59,9 @@ Run independent PRs in parallel under one budget, as [The agent budget](referenc
 
 When each PR's turn comes, run the preflight on it, which reads `repos/<owner>/<name>/pulls/<number>` with `gh api` on its host. If dependencies changed, recompute the remaining order before starting. For a requested upper PR, read its current base and head. Before its opening audit, check stack eligibility with Python 3.9+ and its standard library.
 
-Run `python3 "<skill dir>/scripts/stack_eligibility.py" owner/repo#1 owner/repo#2 --direct owner/repo#2 < stack.json` with every requested lower ID and the ID whose head supplies the upper base. Across an unrequested PR, replace `--direct owner/repo#2` with `--branch <fresh base branch SHA>` from a separate read. Leave the intervening PR out of the loop.
+Run `python3 "<skill dir>/scripts/stack_eligibility.py" owner/repo#1 owner/repo#2 --direct owner/repo#2 < stack.json` with every requested lower ID and the ID whose head supplies the upper base. Across an unrequested PR, replace `--direct owner/repo#2` with `--branch <fresh base branch SHA>` from a separate read of the branch itself. Leave the intervening PR out of the loop.
 
-Keep `stack.json` in the upper run directory. Set `base` to the upper base SHA and `lower` to an object keyed by requested lower ID. Give each entry these fields:
+Keep `stack.json` in the upper run directory. Set `base` to the current tip of the upper PR's base branch, never the `base.sha` in its pull request record or preflight result, which can lag behind the branch. After the lower loops finish, take it from `baseCommit` in the output of `python3 "<skill dir>/../using-github/scripts/checkout.py" merge-base <PR> --head <sha>`, where `<PR>` is the upper PR and `<sha>` its current head. Set `lower` to an object keyed by requested lower ID. Give each entry these fields:
 
 - `audited` is the fully audited final commit and `head` is its fresh GitHub head SHA. Use full SHAs.
 - Set `result` to `complete` with an empty `reasons` array, or `partial` with every reason listed. Use `pre-existing` for pre-existing findings. For CI use `ci-unrelated`, `ci-untrusted`, `ci-missing`, `ci-incomplete`, `ci-inapplicable` or `ci-running` as applicable. For review use `review-pending`, `review-timeout` or `review-eligibility-unknown`.

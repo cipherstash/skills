@@ -30,20 +30,21 @@ def blocker(row):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("requested", nargs="+", help="every requested lower PR ID")
+    parser.add_argument("requested", nargs="+", type=str.lower, help="every requested lower PR ID")
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--direct", help="requested PR ID supplying the upper base")
+    source.add_argument("--direct", type=str.lower, help="requested PR ID supplying the upper base")
     source.add_argument("--branch", help="fresh base branch SHA across an unrequested PR")
     args = parser.parse_args()
     try:
         facts = json.load(sys.stdin)
-        lower = facts["lower"]
-        if not isinstance(lower, dict) or set(lower) != set(args.requested):
+        rows = facts["lower"]
+        lower = {key.lower(): row for key, row in rows.items()}
+        if len(lower) != len(rows) or set(lower) != set(args.requested):
             parser.error("supply exactly the requested lower PRs")
         if args.direct is not None and args.direct not in lower:
             parser.error("unknown direct PR")
         base = facts["base"]
-    except (KeyError, TypeError, ValueError) as error:
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
         parser.error(f"invalid stack facts: {error}")
 
     blocked, running = {}, []

@@ -35,6 +35,7 @@ class EligibilityTest(unittest.TestCase):
                 result = self.check(1, {"p": row, "q": LOWER}, A, "p", "q", "--direct", "q")
                 self.assertIn("p", result["blocked"])
         self.check(2, {"q": LOWER}, A, "p", "q", "--direct", "q")
+        self.check(2, {"p": LOWER}, B, "p", "--direct", "typo")
 
     def test_base_matches_direct_head_or_fresh_intervening_branch(self):
         for base, args, code in [(A, ["--direct", "p"], 0), (B, ["--direct", "p"], 1),
@@ -42,3 +43,22 @@ class EligibilityTest(unittest.TestCase):
                                  (None, ["--branch", B], 1), ("bad", ["--branch", "bad"], 1)]:
             with self.subTest(base=base, args=args):
                 self.check(code, {"p": LOWER}, base, "p", *args)
+
+    def test_pr_ids_match_in_any_case(self):
+        mixed, lower_id = "Org/Repo#1", "org/repo#1"
+        stale = dict(LOWER, head=B)
+        for name, key, row, requested, direct, code in [
+                ("requested differs", lower_id, LOWER, mixed, lower_id, 0),
+                ("key differs", mixed, LOWER, lower_id, lower_id, 0),
+                ("direct differs", lower_id, LOWER, lower_id, mixed, 0),
+                ("request as typed, facts as printed", lower_id, LOWER, mixed, mixed, 0),
+                ("direct head still compared", lower_id, dict(LOWER, audited=B, head=B), lower_id, mixed, 1),
+                ("lower state still checked", mixed, stale, lower_id, lower_id, 1)]:
+            with self.subTest(name):
+                result = self.check(code, {key: row}, A, requested, "--direct", direct)
+                if code:
+                    self.assertEqual([k.lower() for k in result["blocked"]], [lower_id])
+
+    def test_keys_differing_only_in_case_are_rejected(self):
+        self.check(2, {"Org/Repo#1": dict(LOWER, head=B), "org/repo#1": LOWER}, A,
+                   "org/repo#1", "--direct", "org/repo#1")

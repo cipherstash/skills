@@ -82,8 +82,24 @@ class InSessionTest(Phrases):
     def test_build_return_during_review(self):
         budget = flat(self.REF.read_text().split("### The agent budget", 1)[1].split("\n## ", 1)[0])
         self.assert_phrases(budget, "collect B immediately", "after its PR opens",
+                            "then run `frontier` and start its ready dependant C in a free slot",
                             "why C cannot start", "retry when a slot becomes free",
                             "release the reviewer", "fresh verifier")
+
+    def test_one_slot_review_verifies_only_returned_findings(self):
+        steps = section(self.REF, "Steps")
+        self.assertIn("If it returned findings, start a fresh verifier next in the same slot", steps)
+
+    def test_review_with_no_eligible_reviewer_is_recorded_on_the_ticket(self):
+        rule = next(line for line in self.REF.read_text().splitlines() if line.startswith("- With one review slot"))
+        self.assertNotIn("parent spec", rule)
+        self.assert_phrases(rule, "record a deviation on this ticket that names the missing capability",
+                            "save the uncovered area in the progress file", "give it in the run report")
+
+    def test_capacity_wait_reaches_the_report(self):
+        steps = section(self.REF, "Steps")
+        self.assert_phrases(steps, "save the ticket and what it waits for in the progress file",
+                            "Name each ticket whose eligible work waited for capacity, and what it waited for")
 
     def test_partial_push_during_review_cannot_open_a_pr(self):
         rule = next(line for line in self.REF.read_text().splitlines() if line.startswith("- While A is under review"))

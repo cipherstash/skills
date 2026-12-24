@@ -69,4 +69,5 @@
 - A request names an existing PR while the worktree is on an unrelated branch. Resolve the PR head before editing and stop on the mismatch. Preserve the working tree and remote branch.
 
 - A pull request into a long-lived non-default branch uses `Refs #N` and reports the issue as unlinked. A pull request into the default branch uses the appropriate closing line. An edit preserves the rest of the body and verifies the updated body by reading it back.
+- The bottom PR of a hand-built stack that merges from its top closes issues whose work is in the PRs above it. Its description names the PR that contains each issue's work and says that the stack merges from its top. On a stack that merges one PR at a time from the bottom, the description says so and each closing line is on the PR that contains the work.
 - When only PR #12 should close issue 140, a stack note in another pull request says “PR #12 has a closing line for issue 140” and gives that pull request no closing link for 140.

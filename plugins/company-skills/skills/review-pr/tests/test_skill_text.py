@@ -454,5 +454,77 @@ class StatusTest(unittest.TestCase):
             self.assertRegex(text, r"`complete`, `partial`, or `not reviewed`")
 
 
+class ReferencedIssueTest(unittest.TestCase):
+    """implement-tickets opens every ticket's pull request with `Refs #N`, so its review once checked no ticket (#599)."""
+
+    def test_refs_lines_give_the_spec_only_when_nothing_is_linked(self):
+        self.assertTrue(states(step(2), r"\bno linked issue\b", r"`Refs #n`", r"\breferenced issues\b"),
+                        "a pull request with only `Refs` lines is reviewed against no spec")
+        self.assertRegex(step(2), r"With a linked issue, ignore the `Refs` lines")
+
+    def test_a_referenced_pull_request_is_not_a_spec(self):
+        self.assertTrue(states(step(2), r"`pull_request`", r"\bdrop\b"))
+
+    def test_the_reviewer_is_told_which_issues_are_only_referenced(self):
+        fill = next(line for line in reference("reviewers.md").splitlines() if line.startswith("Each assignment names"))
+        for text in (fill, reference("reviewer-brief.md")):
+            with self.subTest(text=text[:40]):
+                self.assertIn("(referenced, not closed)", text)
+                self.assertIn('"none"', text)
+
+    def test_an_unmet_criterion_of_a_referenced_issue_is_a_finding_only_when_claimed(self):
+        spec = assignment("spec")
+        self.assertRegex(spec, r"(?<=\. )Report an unmet criterion of a referenced issue as a finding only when "
+                               r"the pull request claims to deliver it\b")
+        self.assertRegex(spec, r"(?<=\. )List each other unmet criterion in `limits` as not covered\b")
+        self.assertRegex(spec, r"A `Refs` line alone claims nothing\.")
+
+    def test_wrong_behaviour_is_a_finding_whatever_the_pull_request_claims(self):
+        self.assertTrue(states(assignment("spec"), r"\bAlways report\b", r"\bwrong\b", r"\bcontradicts\b"))
+
+    def test_an_unclaimed_criterion_does_not_make_the_run_partial(self):
+        # It is the pull request's scope, not a gap in the review.
+        self.assertTrue(states(assignment("spec"), r"\bnot covered\b", r"\bspec` area\b[^.]*`full`"))
+
+    def test_only_a_pull_request_with_no_issue_at_all_has_no_spec(self):
+        for text in (step(5), step(8), reference("report.md"), reference("reviewers.md")):
+            with self.subTest(text=text[:40]):
+                self.assertIn("no linked or referenced issue", text)
+
+    def test_the_handoff_says_which_issues_the_spec_reviewer_checked(self):
+        # The run report said that no spec was checked, but the posted review did not (#599).
+        item = re.search(r"- the spec checked: (.*?)(?= - the )", step(9))
+        self.assertIsNotNone(item, "the posted review can hide that nobody checked the ticket")
+        for text in ("each issue the `spec` reviewer named in `reviewed`", "`none`", "failed", "left out by `only`",
+                     "no linked or referenced issue"):
+            with self.subTest(text=text):
+                self.assertIn(text, item.group(1))
+
+    def test_the_spec_reviewer_names_the_issues_it_checked(self):
+        self.assertRegex(assignment("spec"), r"(?<=\. )In `reviewed`, name each issue you read and checked the change against")
+        self.assertTrue(states(step(5), r"\bspec issue\b", r"\bnot name\b|\bdoes not name\b", r"`part`"))
+
+
+class StackRuleTest(unittest.TestCase):
+    """The stack rule covers every pull request, not only a stack that merges from its top (#599)."""
+
+    def test_a_pull_request_in_no_stack_skips_the_rule_without_a_limit(self):
+        self.assertTrue(states(assignment("spec"), r"`stack` is null", r"\bskip\b", r"\bno limit\b"))
+
+    def test_the_merge_order_comes_from_the_description(self):
+        self.assertRegex(assignment("spec"), r"(?<=\. )Take the merge order only from the pull request's description")
+
+    def test_a_stack_that_merges_from_the_bottom_can_move_a_closing_line(self):
+        self.assertTrue(states(assignment("spec"), r"\bfrom the bottom\b", r"\bbase\b", r"\bdefault branch\b"))
+        self.assertTrue(states(assignment("spec"), r"\bearly\b", r"\bsuggest moving it to the pull request that contains the work\b"))
+
+    def test_the_bottom_pull_request_is_the_only_closer_until_it_merges(self):
+        self.assertRegex(assignment("spec"), r"(?<=\. )Until the bottom pull request merges, it is the only one in the stack that can close issues")
+
+    def test_a_missing_note_carries_a_trigger_a_verifier_can_check(self):
+        # The verifier sees the finding and not this rule.
+        self.assertRegex(assignment("spec"), r"(?<=\. )Give the early closing as that finding's trigger: merging the bottom pull request alone closes ")
+
+
 if __name__ == "__main__":
     unittest.main()

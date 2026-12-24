@@ -11,7 +11,7 @@ Build every reviewer's prompt from this file at step 5. Fill the bracketed field
 - **Worktree:** [absolute path to a worktree detached at the pinned head]
 - **Review:** [the reviewer's assignment from references/reviewers.md, filled in with any scope evidence as directed there]
 - **Areas:** [the reviewer's checklist areas, from references/reviewers.md; for a gap reviewer, only the areas to close]
-- **Spec:** [the linked issue URLs, or "none linked"]
+- **Spec:** [the spec issues' URLs from step 2, each referenced one followed by "(referenced, not closed)", or "none"]
 - **CI for the head:** `gh api repos/[owner]/[repo]/commits/[pinned head]/check-runs`
 - **Repository rules:** `AGENTS.md`, `CLAUDE.md`, and `CONTRIBUTING.md` at the head, where they exist.
 

@@ -62,7 +62,7 @@ class InputsTest(unittest.TestCase):
         self.optional = inputs[inputs.index("- Optional, "):inputs.index("- The posting session's provenance")]
 
     def test_takes_the_skills_used_and_the_deviations_as_optional_inputs(self):
-        for name in ("review's own sources", "skills used", "left out by request", "deviations"):
+        for name in ("review's own sources", "skills used", "spec checked", "left out by request", "deviations"):
             with self.subTest(name=name):
                 self.assertIn(f"- the **{name}**:", self.optional)
 
@@ -80,6 +80,15 @@ class SummaryTest(unittest.TestCase):
     def test_deviations_are_outside_the_findings_count(self):
         self.assertRegex(self.steps, r"A deviation is never a ledger entry")
         self.assertIn("**Deviations (1):** not findings", template())
+
+    def test_the_attestation_says_which_issues_were_checked_or_that_none_was(self):
+        self.assertRegex(template(), r"(?m)^Reviewers: .*\nSpec: #12 \(linked\)$")
+        self.assertIn("`Spec: no spec was checked (<reason>)`", self.steps)
+        self.assertRegex(self.steps, r"`Spec:` line [^.]*\bwhenever the input gives the spec checked\b[^.]*"
+                                     r"\bno findings\b[^.]*\bsummary-only attestation\b")
+
+    def test_an_issue_in_a_private_repository_is_not_named(self):
+        self.assertRegex(self.steps, r"another repository only when that repository is public")
 
     def attestation(self, sha):
         body = template().replace("<reviewed short sha>", sha[:7])

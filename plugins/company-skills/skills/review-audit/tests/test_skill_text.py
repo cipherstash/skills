@@ -324,6 +324,13 @@ class SuppliedDecisionTest(unittest.TestCase):
     def test_a_decision_never_sends_a_question_to_a_fixer(self):
         collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
         self.assertIn("A decision supplied to the run never makes a question unresolved or sends it to a fixer.", collate)
+        self.assertIn("answer the question and invoke `review-fix` directly", collate)
+
+    def test_agreeing_no_change_reply_still_requires_verifying_the_decision(self):
+        collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))
+        rules = section((ROOT / "references" / "verify-brief.md").read_text(encoding="utf-8"), "Rules")
+        self.assertRegex(collate, r"asks for no change and agrees[^.]*carry the decision to verification")
+        self.assertRegex(rules, r"asks for no change and agrees[^.]*verify the decision against the head")
 
     def test_a_verdict_resting_on_a_decision_records_other_evidence(self):
         collate = flat((ROOT / "references" / "collate.md").read_text(encoding="utf-8"))

@@ -12,6 +12,14 @@ REFERENCE = SKILL / "references/in-session.md"
 CHECKS = SKILL.parent / "review-fix/references/checks.md"
 
 
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def reference_section(heading):
+    body = REFERENCE.read_text().split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+    return " ".join(body.split())
+
+
 def decision_rows():
     resuming = REFERENCE.read_text().split("\n## Resuming\n", 1)[1]
     return dict(tuple(cell.strip() for cell in line.strip("|").split("|"))
@@ -29,6 +37,47 @@ class InSessionResumeTests(unittest.TestCase):
         fresh = next(line for line in text.splitlines() if line.startswith("- For a fresh run"))
         self.assertIn("scratch owner and run directory", fresh)
         self.assertIn("Reuse the saved directory through later adoptions and resumes", text)
+
+    def test_restricted_run_that_will_adopt_none_has_an_owner_or_stops(self):
+        scratch = reference_section("Run scratch")
+        self.assertRegex(scratch, r"no assigned or host-prepared worktree[^.]*adopts? none")
+        self.assertRegex(scratch, r"starting checkout[^.]*linked worktree[^.]*progress file")
+        self.assertRegex(scratch, r"Otherwise stop after Plan, before any build")
+
+    def test_only_a_fresh_run_clears_the_scratch_values(self):
+        fresh = next(line for line in REFERENCE.read_text().splitlines() if line.startswith("- For a fresh run"))
+        self.assertRegex(fresh, r"For a fresh run only[^.]*clear the scratch owner and run directory")
+        self.assertRegex(fresh, r"resumes unfinished steps keeps (them|both)")
+
+    def test_contents_list_every_top_level_section(self):
+        text = REFERENCE.read_text()
+        contents = reference_section("Contents")
+        for heading in re.findall(r"^## (.+)$", text, re.MULTILINE):
+            if heading != "Contents":
+                with self.subTest(heading=heading):
+                    self.assertIn(f"[{heading}](#", contents)
+
+    def test_report_cleans_run_scratch_before_it_names_what_is_left(self):
+        report = reference_section("Steps").split("**Report.**", 1)[1]
+        self.assertIn("remove the run's remaining temporary files", report)
+        self.assertLess(report.index("remove the run's remaining temporary files"),
+                        report.index("Name each directory under `.scratch/implement-tickets/`"))
+        self.assertNotIn("Once the run has closed", reference_section("Run scratch"))
+
+    def test_unavailable_scratch_directory_has_an_outcome(self):
+        scratch = reference_section("Run scratch")
+        after = scratch.split("saved directory is unavailable", 1)[1]
+        self.assertRegex(after, r"choose a new owner[^.]*save")
+
+    def test_fallback_progress_path_is_chosen_once(self):
+        contributing = (ROOT / "CONTRIBUTING.md").read_text()
+        for text in (reference_section("The progress file"),
+                     next(line for line in contributing.splitlines() if "For `implement-tickets`" in line)):
+            self.assertRegex(text, r"(?i)chosen once|chooses? (this|that) path once")
+
+    def test_worktree_choice_allows_run_scratch_writes_before_it(self):
+        adoption = reference_section("Adopting a worktree")
+        self.assertRegex(adoption, r"Only the run log[^.]*run scratch[^.]*come earlier")
 
     def test_issue_lines_use_final_head_evidence_on_resume(self):
         briefs = (SKILL / "references/agent-briefs.md").read_text()

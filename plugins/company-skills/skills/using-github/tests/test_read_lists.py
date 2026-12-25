@@ -132,6 +132,19 @@ class ReadListsTest(unittest.TestCase):
             "isDraft": False, "headRefName": "feat", "headRefOid": "abc123", "baseRefName": "main",
             "headRepo": "fork/r", "baseRefOid": "base123", "body": "why"}})
 
+    def test_fresh_base_keeps_the_pr_head_and_reads_the_base_branch_tip(self) -> None:
+        pr = {**REST[PR], "state": "open", "merged_at": None,
+              "base": {"ref": "fix/lower", "sha": "a" * 40}}
+        base_ref = "repos/o/r/git/ref/heads/fix/lower"
+        live_base = {"object": {"sha": "b" * 40, "type": "commit"}}
+        rest = {PR: pr, base_ref: live_base}
+        data = self.data("pr", "7", "--fresh-base", rest=rest)["pr"]
+        self.assertEqual((data["headRefOid"], data["baseRefOid"], data["baseBranchOid"]),
+                         ("abc123", "a" * 40, "b" * 40))
+        self.assertEqual(len(self.calls()), 2)
+        missing = self.read("pr", "7", "--fresh-base", rest={PR: pr})
+        self.assertEqual((missing.returncode, missing.stdout), (1, ""))
+
     def test_reviews_reach_the_second_page_and_leave_out_the_pending_one(self) -> None:
         data = self.data("reviews", "7")
         self.assertEqual([(r["id"], r["state"]) for r in data["reviews"]], [(1, "COMMENTED"), (2, "APPROVED")])

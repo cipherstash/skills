@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Find review-pr's own earlier review of the pinned commit on a pull request, so a retry never posts twice, and
+"""Find review-pr's own earlier review of the pinned comparison on a pull request, so a retry never posts twice, and
 name each of that review's replies that never reached the pull request.
 
-Usage: python3 find_attestation.py --pr <PR URL> --reviewed <full sha> [--reviewers <dimension,...>]
+Usage: python3 find_attestation.py --pr <PR URL> --reviewed <full head sha> --base <full base sha> [--reviewers <dimension,...>]
 
   With --pr, use authenticated gh 2.48+ to read the posting account and every page of reviews.
   Return the posting login as login even on a miss. Read comments only after a match. Return the matching review's body for the caller to assess.
@@ -10,11 +10,12 @@ Usage: python3 find_attestation.py --pr <PR URL> --reviewed <full sha> [--review
   review.comments_error and null unposted_replies. Without --reviewers require a whole review.
 
 Offline usage: gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> > <reviews file>
-       python3 find_attestation.py --reviewed <pinned head sha> --login <posting login> \\
+       python3 find_attestation.py --reviewed <pinned head sha> --base <pinned base sha> --login <posting login> \\
          [--reviewers <reviewer,...> | --left-out <reviewer,...>] [--comments <comments file>] < <reviews file>
 
   Reads the pull request's reviews as JSON on stdin: the arrays `gh api --paginate` prints, one page after another.
   --reviewed  the pinned head, as a full 40-character sha.
+  --base      the pinned base branch tip, as a full 40-character sha.
   --login     the account the run posts as (`gh api user --hostname <host> --jq .login`).
   --reviewers the reviewers this run's request kept, such as the `dimension` of each `reviewers` entry of
               review-pr's select_reviewers.py, comma-separated, for a request narrowed with `only`. Leave it and
@@ -25,11 +26,12 @@ Offline usage: gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --h
               without it first, and read the comments only when it finds a review, after the reviews, so that no
               reply to a review in the first list is missed. Then run it again with them.
 
-A review is review-pr's own review of the pinned commit when all of these hold:
+A review covers review-pr's pinned comparison when all of these hold:
   - its author is --login, and it is submitted, not PENDING;
   - its body has review-post's `## Review attestation` heading;
   - its `Reviewed `<sha>`` line names the pinned commit, by at least 7 characters of it. A summary-only
     attestation, posted when the head moved, names the pinned commit the same way;
+  - its `Reviewed base:` line gives the full pinned base SHA;
   - its `Skills:` line names `review-pr`, which review-pr's handoff to review-post always lists. The name counts
     bare or as `company-skills:review-pr`, in backticks or not. Another plugin's `review-pr` does not count;
   - it covers this run's request: its **Left out by request** section names none of --reviewers, or, without
@@ -40,9 +42,11 @@ A review is review-pr's own review of the pinned commit when all of these hold:
     The section heading counts only at the start of a line, so a bullet that quotes it is not the section.
 
 Output: JSON on stdout: {"found": false}, or {"found": true, "review": {id, html_url, login, commit_id, reviewed,
-left_out, unposted_replies}} for the earliest match. `reviewed` is the pinned commit; `commit_id` is the commit GitHub
+base, left_out, unposted_replies}} for the earliest match. `reviewed` is the pinned commit; `commit_id` is the commit GitHub
 anchored the review to, which is the head at posting time and differs from it for a summary-only attestation.
-`left_out` lists the reviewers the review's request left out.
+A miss includes `unknown_coverage` with the first candidate review’s id, URL and login when its base
+cannot be verified. This miss must not authorize another post. A definite match takes precedence.
+`base` is the verified pinned base. `left_out` lists the reviewers the review's request left out.
 `unposted_replies` is null without --comments. Otherwise it has one line for each finding the review placed in reply
 that is not on the pull request, and is empty when every reply posted. review-post posts the replies after the
 review, so the review cannot record one that failed. It numbers them under the review's **In reply** heading, with
@@ -53,7 +57,7 @@ on the pull request. A number that the **Findings** line counts and the list lea
 finding is not known.
 
 Exit status: 0 on success; 2 with a message on stderr for input that is not those JSON arrays or holds none of
-them, a --comments file it cannot read, a --reviewed that is not a full sha, an empty --login, a --reviewers that names
+them, a --comments file it cannot read, a --reviewed or --base that is not a full sha, an empty --login, a --reviewers that names
 no reviewer, or --reviewers given with --left-out. A pull request with no
 reviews is the array `[]`. Never prints "not found" for input it could not read.
 Offline mode needs only the standard library.
@@ -72,6 +76,7 @@ from _github import GhError, Pull, get, get_pages, pull_from_url  # noqa: E402
 
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 HEADING = re.compile(r"^## Review attestation\s*$", re.MULTILINE)
+BASE_LINE = re.compile(r"^Reviewed base: (.*)$", re.MULTILINE)
 REVIEWED = re.compile(r"^Reviewed `([0-9a-f]{7,40})`", re.MULTILINE)
 SKILLS = re.compile(r"^Skills: (.*)$", re.MULTILINE)
 # review-pr as a whole name in the Skills line: bare or as `company-skills:review-pr`, in backticks or not, so
@@ -242,6 +247,7 @@ def entries(pull: Pull, kind: str) -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=" ".join(__doc__.split("\n\n", 1)[0].split()))
     parser.add_argument("--reviewed", required=True, help="the pinned head, a full sha")
+    parser.add_argument("--base", required=True, help="the pinned base, a full sha")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--pr", help="read the PR URL with gh, including replies after a match")
     source.add_argument("--login", help="the account the run posts as")
@@ -253,12 +259,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--comments", help="a file holding the pull request's review comments")
     args = parser.parse_args(argv)
     reviewed = args.reviewed.strip().lower()
+    base = args.base.strip().lower()
     if args.pr is not None and args.comments is not None:
         parser.error("--comments is only for saved reviews with --login")
     pull = None
     try:
         if not FULL_SHA.fullmatch(reviewed):
             raise InputError(f"--reviewed must be a full 40-character sha, not {args.reviewed!r}")
+        if not FULL_SHA.fullmatch(base):
+            raise InputError(f"--base must be a full 40-character sha, not {args.base!r}")
         kept = None if args.reviewers is None else {n.strip().lower() for n in args.reviewers.split(",") if n.strip()}
         if kept is not None and not kept:
             raise InputError("--reviewers must name at least one reviewer")
@@ -284,28 +293,39 @@ def main(argv: list[str] | None = None) -> int:
     request_left_out = {name.strip().lower() for name in args.left_out.split(",") if name.strip()}
     out: dict = {"found": False}
     for review in reviews:
-        if is_own_attestation(review, reviewed, login) and covers(review, request_left_out, kept):
-            out = {
-                "found": True,
-                "review": {
-                    "id": review.get("id"),
-                    "html_url": review.get("html_url"),
-                    "login": author(review),
-                    "commit_id": review.get("commit_id"),
-                    "reviewed": reviewed,
-                    "left_out": left_out(review["body"]),
-                    "unposted_replies": None if comments is None else unposted_replies(review, comments),
-                },
-            }
-            if pull:
-                out["review"]["body"] = review["body"]
-                try:
-                    comments = entries(pull, "comments")
-                except GhError as err:
-                    out["review"]["comments_error"] = str(err)
-                else:
-                    out["review"]["unposted_replies"] = unposted_replies(review, comments)
-            break
+        if not is_own_attestation(review, reviewed, login) or not covers(review, request_left_out, kept):
+            continue
+        base_lines = BASE_LINE.findall(review["body"])
+        named_base = re.fullmatch(r"`([0-9a-f]{40})`[ \t]*\r?", base_lines[0]) if len(base_lines) == 1 else None
+        if not named_base:
+            out.setdefault("unknown_coverage", {
+                "id": review.get("id"), "html_url": review.get("html_url"), "login": author(review),
+            })
+            continue
+        if named_base.group(1) != base:
+            continue
+        out = {
+            "found": True,
+            "review": {
+                "id": review.get("id"),
+                "html_url": review.get("html_url"),
+                "login": author(review),
+                "commit_id": review.get("commit_id"),
+                "reviewed": reviewed,
+                "base": base,
+                "left_out": left_out(review["body"]),
+                "unposted_replies": None if comments is None else unposted_replies(review, comments),
+            },
+        }
+        if pull:
+            out["review"]["body"] = review["body"]
+            try:
+                comments = entries(pull, "comments")
+            except GhError as err:
+                out["review"]["comments_error"] = str(err)
+            else:
+                out["review"]["unposted_replies"] = unposted_replies(review, comments)
+        break
     if pull:
         out["login"] = login
     json.dump(out, sys.stdout)

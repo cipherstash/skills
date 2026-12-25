@@ -26,7 +26,7 @@ Append options after the numbers or URLs. For example, `$implement-tickets 56 ag
 | `rounds <n>` | Build and fix | Maximum fix rounds per PR. Defaults to 1. |
 | `report-only` | Review | Return the report without writing to GitHub. |
 | `only <reviewer,...>` | Review | Narrow the selected reviewers to a list such as `only correctness,go`. Other names are `spec`, `typescript`, `python`, `rust`, `security` and `generic-<language>` (for example, `generic-sql`). |
-| `base <sha> head <sha>` | Review | Pin both commits with full 40-character SHAs. By default the review reads them from the PR. |
+| `base <sha> head <sha>` | Review | Pin both commits with full 40-character SHAs. By default the review reads the head from the PR and the base from its target branch. |
 
 ## From decision to merge
 

@@ -19,11 +19,12 @@ PINNED = "3780aa5c0ffee1234567890abcdef0123456789a"
 OTHER = "20ba20e00000000000000000000000000000beef"
 
 
-def attestation(reviewed: str = PINNED[:7], skills: str = "`review-pr`, `golang-review`", extra: str = "") -> str:
+def attestation(reviewed: str = PINNED[:7], skills: str = "`review-pr`, `golang-review`", extra: str = "", base: str | None = OTHER) -> str:
     return (
         "## Review attestation\n\n"
         f"Reviewed `{reviewed}` · posted from Claude Code · `claude-opus-5-5` · effort medium\n"
-        "Sources: code-review · claude-opus-5-5\n"
+        + (f"Reviewed base: `{base}`\n" if base else "")
+        + "Sources: code-review · claude-opus-5-5\n"
         f"Skills: {skills}\n\n"
         f"{extra}"
         "No findings.\n"
@@ -79,11 +80,11 @@ def narrowed(*names: str, count: int | None = None, bullets: str | None = None) 
             f"them out. Not findings, and not deviations.\n\n{listed}")
 
 
-def run(stdin: str, *args: str, comments: str = "[]") -> subprocess.CompletedProcess:
+def run(stdin: str, *args: str, base: str = OTHER, comments: str = "[]") -> subprocess.CompletedProcess:
     with tempfile.TemporaryDirectory() as scratch:
         path = Path(scratch) / "comments.json"
         path.write_text(comments, encoding="utf-8")
-        return subprocess.run([sys.executable, "-I", str(SCRIPT), "--comments", str(path), *args], input=stdin,
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), "--base", base, "--comments", str(path), *args], input=stdin,
                               capture_output=True, text=True)
 
 
@@ -94,6 +95,35 @@ def find(reviews, reviewed: str = PINNED, login: str = "cipherstash-agent", comm
     if out.returncode != 0:
         raise AssertionError(out.stderr)
     return json.loads(out.stdout)
+
+
+class ComparisonLookup(unittest.TestCase):
+    def lookup(self, body, base):
+        result = run(json.dumps([review(11, body=body)]), "--reviewed", PINNED,
+                     "--login", "cipherstash-agent", "--reviewers", "correctness", base=base)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_clean_review_is_reused_only_for_the_same_comparison(self):
+        body = attestation(extra="Reviewers: correctness\n")
+        self.assertTrue(self.lookup(body, OTHER)["found"])
+        self.assertEqual(self.lookup(body, "a" * 40), {"found": False})
+
+    def test_legacy_review_blocks_a_retry_with_unknown_coverage(self):
+        result = self.lookup(attestation(base=None), OTHER)
+        self.assertFalse(result["found"])
+        self.assertEqual(result["unknown_coverage"]["id"], 11)
+
+    def test_verified_comparison_takes_precedence_over_unknown_coverage(self):
+        result = find([review(11, body=attestation(base=None)), review(12)])
+        self.assertEqual(result["review"]["id"], 12)
+        self.assertNotIn("unknown_coverage", result)
+
+    def test_conflicting_base_lines_leave_coverage_unknown(self):
+        body = attestation(extra=f"Reviewed base: `{'a' * 40}`\n")
+        result = self.lookup(body, OTHER)
+        self.assertFalse(result["found"])
+        self.assertEqual(result["unknown_coverage"]["id"], 11)
 
 
 class LiveLookup(unittest.TestCase):
@@ -121,7 +151,7 @@ print(json.dumps(value))
             (root / "responses").write_text(json.dumps(responses))
             result = subprocess.run(
                 [sys.executable, "-I", str(SCRIPT), "--pr", "https://example.org/o/r/pull/7",
-                 "--reviewed", PINNED, *args], cwd=root, capture_output=True, text=True,
+                 "--base", OTHER, "--reviewed", PINNED, *args], cwd=root, capture_output=True, text=True,
                 env={**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"]})
             self.calls = (root / "calls").read_text().splitlines()
             return result
@@ -252,7 +282,7 @@ class ReadsTheCommentsOnlyWhenGiven(unittest.TestCase):
     """The comments are read only after a review is found, so a failed read of them cannot stop a first post."""
 
     def lookup(self, reviews: list[dict]) -> dict:
-        out = subprocess.run([sys.executable, "-I", str(SCRIPT), "--reviewed", PINNED, "--login", "cipherstash-agent"],
+        out = subprocess.run([sys.executable, "-I", str(SCRIPT), "--base", OTHER, "--reviewed", PINNED, "--login", "cipherstash-agent"],
                              input=json.dumps(reviews), capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)

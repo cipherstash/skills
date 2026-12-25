@@ -42,6 +42,9 @@ def reply_footer():
     return re.search(r"^   (<sub>Source: .* reply .*</sub>)$", POST, re.MULTILINE).group(1)
 
 
+BASE = "abcdef0123456789abcdef0123456789abcdef01"
+
+
 def find(body, sha, comments=(), left_out=None):
     """Run review-pr's script on a pull request with one review, of this body, and these review comments."""
     review = {"id": 1, "html_url": "https://example.test/pull/7#pullrequestreview-1", "user": {"login": "bot"},
@@ -50,7 +53,7 @@ def find(body, sha, comments=(), left_out=None):
         path = Path(scratch) / "comments.json"
         path.write_text(json.dumps(list(comments)), encoding="utf-8")
         extra = [] if left_out is None else ["--left-out", left_out]
-        run = subprocess.run([sys.executable, str(FIND), "--reviewed", sha, "--login", "bot", "--comments", str(path),
+        run = subprocess.run([sys.executable, str(FIND), "--reviewed", sha, "--base", BASE, "--login", "bot", "--comments", str(path),
                               *extra],
                              input=json.dumps([review]), capture_output=True, text=True, check=True)
     return json.loads(run.stdout)
@@ -101,7 +104,7 @@ class SummaryTest(unittest.TestCase):
         self.assertRegex(draft, r"(?<=\. )A repository on another host counts as not public: never call that host\.")
 
     def attestation(self, sha):
-        body = template().replace("<reviewed short sha>", sha[:7])
+        body = template().replace("<reviewed full sha>", sha).replace("<reviewed base full sha>", BASE)
         return re.sub(r"^Skills: .*$", "Skills: `review-pr`, `code-review`", body, flags=re.MULTILINE)
 
     def test_a_retry_finds_the_attestation_the_template_gives(self):

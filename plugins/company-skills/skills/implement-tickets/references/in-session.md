@@ -306,7 +306,8 @@ A run that stops partway, from an interruption, a context limit, or a session th
 - A ticket whose branch or PR exists on GitHub is continued, never rebuilt or opened again. The Plan step finds its open PR, and the Build and Pull request steps reuse it. A ticket saved as `building` with no agent running for it goes back on the frontier, and so does one saved as `not built`: remove its status entry but retain its worktree record. If a stopped worker still holds the pushed ticket branch, reuse that build worktree without isolation only after matching the registered path, branch, clean status and published tip against the saved path and branch and freshly fetched origin head. Use the original starting branch and commit for Release. Stop and report any mismatch or unknown ownership before dispatch. Never switch the occupied branch in a fresh worktree.
 - Before Fix starts, reuse a saved review and post only when the current pinned base and head both match the recorded reviewed base and commit, and a posted review is recorded. Read that pair with using-github’s `read.py pr <PR URL> --fresh-base`. Require state `OPEN` and full commit SHAs in both `baseBranchOid` and `headRefOid`, as in Review and post. A read error, any other state, or a missing or invalid SHA stops this ticket with the reason. Reuse CI only on its recorded head.
   Compare the current PR head from `gh api repos/<owner>/<repo>/pulls/<number> --hostname <host> --jq .head.sha` with the head recorded for that step. Repeat a missing or stale CI read on the current head.
-- Before repeating a review, recover its original attempt under [Child run records](#child-run-records), even when GitHub already has its posted review. Check GitHub for this run's posted review of the current comparison first. Use the pair from that same read to run `python3 <skill dir>/../using-github/scripts/find_attestation.py --pr <PR URL> --reviewed <current head> --base <current base>`. On a non-zero exit, stop this ticket and report the error.
+- Recover any interrupted review’s original attempt under [Child run records](#child-run-records), even when GitHub already has its posted review.
+- Before repeating a review, check GitHub for this run's posted review of the current comparison first. Use the pair from that same read to run `python3 <skill dir>/../using-github/scripts/find_attestation.py --pr <PR URL> --reviewed <current head> --base <current base>`. On a non-zero exit, stop this ticket and report the error.
   - On `found: true`, save the review’s URL, login, reviewed base and reviewed commit. If reading comments fails (`review.comments_error`), keep the review and mark it `partial` with the error.
     Count only **Deviations** in the review body as coverage gaps. If the progress file has no status for this review’s URL and comparison, mark it `partial` when there are deviations, `unposted_replies` is nonempty or reading comments fails, with all applicable reasons, and `complete` otherwise. Then continue to CI.
   - On `ambiguous`, record a `partial` outcome with every matching review URL and login. Post nothing and continue to CI.
@@ -317,7 +318,7 @@ A run that stops partway, from an interruption, a context limit, or a session th
 
 | State on resume | Action |
 | --- | --- |
-| Fix has no stop reason | Resume Fix using the original attempt under [Child run records](#child-run-records) |
+| Fix has no stop reason | Resume Fix |
 | Current head equals `fixed` | Keep the completed Fix |
 | Current head equals the verified head published by this run's Stack | Keep the completed Fix and report the rebase |
 | Any other head | Run Fix on the current head |

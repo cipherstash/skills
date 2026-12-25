@@ -308,7 +308,8 @@ A run that stops partway, from an interruption, a context limit, or a session th
 {% with observed='remote-pr', expected='the head recorded for that step', mismatch='Repeat a missing or stale CI read on the current head.', prefix='  ' %}
 {% include "includes/verify-head.md" %}
 {% endwith %}
-- Before repeating a review, recover its original attempt under [Child run records](#child-run-records), even when GitHub already has its posted review. Check GitHub for this run's posted review of the current comparison first. Use the pair from that same read to run `python3 <skill dir>/../using-github/scripts/find_attestation.py --pr <PR URL> --reviewed <current head> --base <current base>`. On a non-zero exit, stop this ticket and report the error.
+- Recover any interrupted review’s original attempt under [Child run records](#child-run-records), even when GitHub already has its posted review.
+- Before repeating a review, check GitHub for this run's posted review of the current comparison first. Use the pair from that same read to run `python3 <skill dir>/../using-github/scripts/find_attestation.py --pr <PR URL> --reviewed <current head> --base <current base>`. On a non-zero exit, stop this ticket and report the error.
   - On `found: true`, save the review’s URL, login, reviewed base and reviewed commit. If reading comments fails (`review.comments_error`), keep the review and mark it `partial` with the error.
     Count only **Deviations** in the review body as coverage gaps. If the progress file has no status for this review’s URL and comparison, mark it `partial` when there are deviations, `unposted_replies` is nonempty or reading comments fails, with all applicable reasons, and `complete` otherwise. Then continue to CI.
   - On `ambiguous`, record a `partial` outcome with every matching review URL and login. Post nothing and continue to CI.
@@ -319,7 +320,7 @@ A run that stops partway, from an interruption, a context limit, or a session th
 
 | State on resume | Action |
 | --- | --- |
-| Fix has no stop reason | Resume Fix using the original attempt under [Child run records](#child-run-records) |
+| Fix has no stop reason | Resume Fix |
 | Current head equals `fixed` | Keep the completed Fix |
 | Current head equals the verified head published by this run's Stack | Keep the completed Fix and report the rebase |
 | Any other head | Run Fix on the current head |

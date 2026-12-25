@@ -256,6 +256,9 @@ def read_pr(args: argparse.Namespace) -> dict:
         sha = target["sha"]
         if target.get("type") != "commit" or not re.fullmatch(r"[0-9a-f]{40}", sha):
             raise GhError("Expected a full commit SHA from the current base branch")
+        current = pr_record(get(pull.repo.host, pull.path))
+        if any(current[field] != record[field] for field in ("state", "baseRefName", "headRefOid")):
+            raise GhError("Pull request changed while reading the current base branch")
         record["baseBranchOid"] = sha
     return {"pr": record}
 

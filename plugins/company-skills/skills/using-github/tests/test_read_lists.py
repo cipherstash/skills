@@ -48,6 +48,11 @@ if path not in state["rest"]:
 value = state["rest"][path]
 if "--paginate" not in args:
     fail_at(f"{{path}}:1")
+    sequence = state.get("sequence", {{}}).get(path)
+    if sequence:
+        calls = [json.loads(line) for line in open(os.path.join(root, "log"))]
+        index = sum(path in call for call in calls) - 1
+        value = sequence[index]
     print(json.dumps(value))
     sys.exit()
 for number, page in enumerate(value, 1):
@@ -141,9 +146,43 @@ class ReadListsTest(unittest.TestCase):
         data = self.data("pr", "7", "--fresh-base", rest=rest)["pr"]
         self.assertEqual((data["headRefOid"], data["baseRefOid"], data["baseBranchOid"]),
                          ("abc123", "a" * 40, "b" * 40))
-        self.assertEqual(len(self.calls()), 2)
+        endpoints = [next(arg for arg in call if arg.startswith("repos/")) for call in self.calls()]
+        self.assertEqual(endpoints, [PR, base_ref, PR])
         missing = self.read("pr", "7", "--fresh-base", rest={PR: pr})
         self.assertEqual((missing.returncode, missing.stdout), (1, ""))
+
+    def test_fresh_base_omits_the_branch_tip_for_inactive_prs(self) -> None:
+        for state, merged_at in (("CLOSED", None), ("MERGED", WHEN)):
+            with self.subTest(state=state):
+                pr = {**REST[PR], "merged_at": merged_at}
+                data = self.data("pr", "7", "--fresh-base", rest={PR: pr})["pr"]
+                self.assertEqual(data["state"], state)
+                self.assertNotIn("baseBranchOid", data)
+                self.assertEqual(len(self.calls()), 1)
+
+    def test_fresh_base_rejects_pr_drift(self) -> None:
+        pr = {**REST[PR], "state": "open", "merged_at": None}
+        base_ref = "repos/o/r/git/ref/heads/main"
+        rest = {PR: pr, base_ref: {"object": {"sha": "b" * 40, "type": "commit"}}}
+        changes = {
+            "base branch": {"base": {**pr["base"], "ref": "other"}},
+            "head commit": {"head": {**pr["head"], "sha": "c" * 40}},
+            "PR state": {"state": "closed"},
+        }
+        for field, change in changes.items():
+            with self.subTest(field=field):
+                result = self.read("pr", "7", "--fresh-base", rest=rest, sequence={PR: [pr, {**pr, **change}]})
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+                self.assertIn("Pull request changed while reading the current base branch", result.stderr)
+
+    def test_fresh_base_rejects_an_invalid_ref_target(self) -> None:
+        pr = {**REST[PR], "state": "open", "merged_at": None}
+        base_ref = "repos/o/r/git/ref/heads/main"
+        for target in ({"sha": "a" * 40, "type": "tag"}, {"sha": "abc123", "type": "commit"}):
+            with self.subTest(target=target):
+                result = self.read("pr", "7", "--fresh-base", rest={PR: pr, base_ref: {"object": target}})
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+                self.assertIn("Expected a full commit SHA from the current base branch", result.stderr)
 
     def test_reviews_reach_the_second_page_and_leave_out_the_pending_one(self) -> None:
         data = self.data("reviews", "7")

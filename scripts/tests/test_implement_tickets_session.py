@@ -79,6 +79,50 @@ class SkillTest(Phrases):
 class InSessionTest(Phrases):
     REF = SKILL_DIR / "references" / "in-session.md"
 
+    def test_build_return_during_review(self):
+        budget = flat(self.REF.read_text().split("### The agent budget", 1)[1].split("\n## ", 1)[0])
+        self.assert_phrases(budget, "collect B immediately", "then follow the build-return rule in step 3 of [Steps](#steps)",
+                            "B’s Pull request brief and then its ready dependant C each run in a free slot",
+                            "retry when a slot becomes free")
+
+    def test_review_order_is_left_to_review_pr(self):
+        # review-pr owns the order. A second copy here could drift from it.
+        steps = section(self.REF, "Steps")
+        self.assertIn("Step 5 of `review-pr` sets the order of its reviewers and verifiers, even in one slot", steps)
+        self.assertNotIn("fresh verifier", steps)
+        order = flat((SKILLS / "review-pr" / "SKILL.md").read_text().split("### 5. Review and verify", 1)[1]
+                     .split("\n### ", 1)[0])
+        self.assert_phrases(order, "When a reviewer returns, record its raw findings", "queue its **verifier**",
+                            "A reviewer with no findings needs no verifier",
+                            "Whenever a slot frees, start a waiting verifier first")
+
+    def test_review_with_no_eligible_reviewer_is_recorded_on_the_ticket(self):
+        rule = next(line for line in self.REF.read_text().splitlines() if line.startswith("- Step 5 of `review-pr`"))
+        self.assertNotIn("parent spec", rule)
+        self.assert_phrases(rule, "record a deviation on this ticket that names the missing capability",
+                            "save the uncovered area in the progress file", "give it in the run report")
+
+    def test_capacity_wait_reaches_the_report(self):
+        guide = self.REF.read_text()
+        self.assertIn("top-level `capacityWaits`, keyed by ticket number", guide)
+        ticket_record = next(line for line in guide.splitlines() if line.startswith("- for each ticket, under `tickets`"))
+        self.assertNotIn("waited for", ticket_record)
+        steps = section(self.REF, "Steps")
+        self.assert_phrases(steps, "save what the ticket waits for under `capacityWaits` outside `tickets`",
+                            "Name each ticket whose eligible work waited for capacity, and what it waited for")
+
+    def test_partial_push_during_review_cannot_open_a_pr(self):
+        lines = self.REF.read_text().splitlines()
+        build = next(line for line in lines if line.startswith("3. **Build the frontier.**"))
+        self.assert_phrases(build, "When a build returns `done` with a pushed `headSha`, run the [Pull request brief]",
+                            "and run `frontier` again",
+                            "A build that is blocked, failed, or pushed nothing gets no PR",
+                            "Save it as `not built` and run `frontier` again to record why each ticket that needs it cannot start")
+        # Step 3 holds the only copy, so the review rule cannot drift from it.
+        review = next(line for line in lines if line.startswith("- While A is under review"))
+        self.assertNotIn("headSha", review)
+        self.assertNotIn("not built", review)
+
     def test_starting_in_a_linked_worktree_does_not_assign_it(self):
         adoption = section(self.REF, "Adopting a worktree")
         self.assertIn("Create a worktree for every unassigned ticket", adoption)

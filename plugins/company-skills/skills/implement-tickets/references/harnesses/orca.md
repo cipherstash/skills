@@ -8,7 +8,7 @@ For a fresh Build, run `orca worktree create --name <workspace> --branch <ticket
 
 Save the create response’s workspace ID, path, branch and head in the [hosted Build record](../hosted-build.md) before verifying the actual checkout. Orca can suffix a taken branch name. Report a mismatch before launching a worker and leave the workspace intact.
 
-Write the brief and verified assignment as literal text to `.scratch/implement-tickets/<run>/build-<ticket>.md` in the coordinator’s owning worktree. Keep the file for resume while dispatch or collection is incomplete. Remove it after recording the terminal Build result. With its path in `brief_file`, the verified ID in `workspace_id` and the selected agent in `agent`, launch the worker:
+Use the coordinator’s [run scratch directory](../in-session.md#run-scratch). Before writing the brief, check that the skill-level ignore file contains `*`. Write the brief and verified assignment as literal text to `build-<ticket>.md` in that directory. Keep the file for resume while dispatch or collection is incomplete. Remove it after recording the terminal Build result. With its path in `brief_file`, the verified ID in `workspace_id` and the selected agent in `agent`, launch the worker:
 
 ```sh
 build_prompt=$(cat "$brief_file")

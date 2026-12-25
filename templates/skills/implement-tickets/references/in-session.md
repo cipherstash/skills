@@ -56,9 +56,9 @@ On a repeat request naming that external progress file, include it in normal led
 
 ## The progress file
 
-The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Sort the unique issue numbers numerically before Plan. For one number use `<git common dir>/implement-tickets/spec-<number>.json`. For several, join them with hyphens in the same directory. For example, `13 12` uses `tickets-12-13.json` and `12 14` uses `tickets-12-14.json`. That directory is inside the main checkout. When the request or a host rule keeps the run's own files out of the main checkout, while Git can still write there, a run with an adopted worktree keeps the file at `<adopted worktree>/.scratch/implement-tickets/<the same file name>`. Put `*` in `.scratch/implement-tickets/.gitignore` there, so the worktree stays clean. This is not a deviation.
+The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Sort the unique issue numbers numerically before Plan. For one number use `<git common dir>/implement-tickets/spec-<number>.json`. For several, join them with hyphens in the same directory. For example, `13 12` uses `tickets-12-13.json` and `12 14` uses `tickets-12-14.json`. That directory is inside the main checkout. When the request or a host rule keeps the run's own files out of the main checkout, while Git can still write there, a run with an adopted worktree keeps the file at `<lowest-numbered adopted ticket’s worktree>/.scratch/implement-tickets/<the same file name>`. Before writing it, prepare the skill-level ignore file there as [Run scratch](#run-scratch) describes. This is not a deviation.
 
-To look for an earlier run, read `.scratch/implement-tickets/<the same file name>` under every path that `git worktree list` prints, and the file in the shared git directory where it can be read. For a single implementation issue, also look for `tickets-<number>.json` in each location. For this older format, compare the explicit ticket list as the requested numbers, along with the repository and effective `rounds` and `agents`. Keep using the selected file on resume. Ignore all other file names. If more than one place holds it, read the one written last. A run resumed from another directory then uses the adopted worktree that the file records. When the adopted worktree holds one, keep writing there.
+To look for an earlier run, read `.scratch/implement-tickets/<the same file name>` under every path that `git worktree list` prints, and the file in the shared git directory where it can be read. For a single implementation issue, also look for `tickets-<number>.json` in each location. For this older format, compare the explicit ticket list as the requested numbers, along with the repository and effective `rounds` and `agents`. Keep using the selected file on resume. Ignore all other file names. If more than one place holds it, read the one written last. Resume from any worktree by updating the selected file at its existing absolute path.
 
 Write the file after every step that changes GitHub or a branch. It holds:
 
@@ -111,11 +111,22 @@ Run `git fetch origin` first, using the host’s approval mechanism if the initi
 
 In an adopted worktree:
 
-- Run the review, CI and Fix steps from its root. The `.scratch/` files of `review-pr` and `review-fix-loop`, and any exploration notes, then go there, not in the directory the session started in.
+- Run the review, CI and Fix steps from its root. The `.scratch/` files of `review-pr` and `review-fix-loop` go there. Use [Run scratch](#run-scratch) for coordinator files such as exploration notes.
 - Give a build agent the worktree's path, and start it without worktree isolation. Keep the adopted branch checked out. The branch keeps its name and stays checked out when the work ends. Push it with `git push origin HEAD:refs/heads/<branch>`, because it may track the base branch.
 - Never remove, reset, clean or stash the worktree. Never detach it or switch its branch. Keep it out of `worktreesLeft`, and never advise anyone to remove it.
 - When the fix loop returns, for whatever reason, or a resume keeps its completed Fix, bring the worktree up to the published head. Run `git fetch origin`. When `git status --porcelain` prints nothing and the recorded branch is checked out, run `git merge --ff-only --no-overwrite-ignore origin/<branch>`. Then check that its HEAD is the PR's head on GitHub. When the worktree is not clean, is on another branch, or the merge is refused, change nothing there. Report its path, its HEAD and the published head, and say that it is behind.
 - When the line has other PRs, use the [Stack brief](agent-briefs.md#stack) to check ownership, synchronize the adopted branches and restore their verified tips.
+
+## Run scratch
+
+The coordinator owns one scratch directory per run. Before the first temporary write, save the absolute owning worktree path and run directory in the progress file. If worktrees have passed adoption preflight, choose the path for the lowest-numbered adopted ticket. Otherwise use the coordinator's starting checkout, including when exploration runs before adoption. Reuse the saved directory through later adoptions and resumes, even if the session starts somewhere else. Give each writer and reader its absolute path. If an unfinished run's saved directory is unavailable, report the path before dispatch or publication.
+
+Use `.scratch/implement-tickets/<run>/` at the owning worktree's root, with a unique run directory for each run. Before the first scratch write in a worktree, create `.scratch/implement-tickets/` and ensure its `.gitignore` contains `*` on its own line. This also applies when the worktree only holds a fallback progress file. Keep the progress file outside the run directory.
+
+- Keep exploration notes through the last Build that needs them, including interrupted builds. Remove them after recording the last result that uses them.
+- Keep an Orca brief while dispatch or result collection is incomplete. Remove it after saving the terminal Build result.
+- Keep Stack's original lease and prepared-tip files through interrupted publication. After reconciling the published heads and saving the terminal Stack outcome, remove both. If the run can resume Stack, retain them for recovery.
+- Once the run has closed and none of its steps need to resume, remove any remaining temporary files it owns and remove its run directory if empty. On an interruption or a resumable early stop, keep the run directory and any files still needed. Leave the skill-level ignore file, sibling runs and progress files in place.
 
 ## Steps
 
@@ -218,7 +229,7 @@ Start with the head and acceptance evidence from Steps 4 and 6. On the pinned fi
 
 ## Agents
 
-Start each agent with the brief for its step, as [agent-briefs.md](agent-briefs.md) says. When the host lets you choose the model, use the strongest for builds, reviews and Stack, a mid-size one for Plan, Feature PR and Pull request, and the smallest for status reads. When the tickets need exploring first, one exploration agent may write notes to a new run directory under `.scratch/implement-tickets/` at the root of this working tree, with `*` in that run directory’s `.gitignore`, and the build agents read them by path.
+Start each agent with the brief for its step, as [agent-briefs.md](agent-briefs.md) says. When the host lets you choose the model, use the strongest for builds, reviews and Stack, a mid-size one for Plan, Feature PR and Pull request, and the smallest for status reads. When the tickets need exploring first, one exploration agent may write notes in [Run scratch](#run-scratch). Give the build agents the absolute notes path.
 
 - **With subagents that run in the background**, start each build in the background in its own git worktree, so builds run at once.
 - **With subagents that run one at a time**, run the frontier in line order, and give each review `agents 1`.

@@ -65,11 +65,16 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn("Trusted team", path.read_text())
 
-    def test_accepts_multiple_targets_and_rejects_unknown_words_before_any_change(self):
+    def test_accepts_multiple_targets_with_optional_resume_and_rejects_unknown_words(self):
         text = self.SKILL.read_text()
-        self.assertIn('argument-hint: "<pull request> [<pull request>...] [rounds <n>] [agents <n>]"', text)
+        self.assertIn(
+            'argument-hint: "<pull request> [resume <run-id>] [<pull request> [resume <run-id>]]...'
+            ' [rounds <n>] [agents <n>]"',
+            text,
+        )
         settings = text.split("## Settings")[1].split("\n## ")[0]
         self.assertEqual(re.findall(r"^\| `(\w+) ", settings, re.MULTILINE), ["rounds", "agents"])
+        self.assertIn("`resume <run-id>` immediately after each target", settings)
         self.assertIn("name the unknown word", settings)
         self.assertIn("before any change", settings)
 
@@ -379,7 +384,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         text = self.SKILL.read_text()
         hint = re.search(r"^argument-hint: (.*)$", text, re.MULTILINE).group(1)
         settings = text.split("## Settings", 1)[1].split("\n## ", 1)[0]
-        for setting in re.findall(r"\[(\w+) ", hint):
+        for setting in re.findall(r"\[(\w+) <n>\]", hint):
             with self.subTest(setting=setting):
                 self.assertRegex(settings, rf"(?m)^\| `{setting} <")
 

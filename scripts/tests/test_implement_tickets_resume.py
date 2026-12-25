@@ -19,6 +19,17 @@ def decision_rows():
 
 
 class InSessionResumeTests(unittest.TestCase):
+    def test_restricted_pre_adoption_exploration_defers_scratch_writes(self):
+        scratch = REFERENCE.read_text().split("## Run scratch\n", 1)[1].split("## Steps", 1)[0]
+        self.assertIn("keep exploration notes in the session until adoption", scratch)
+        self.assertIn("until both the owner and progress file are writable", scratch)
+
+    def test_fresh_checkpoint_clears_scratch_and_resume_keeps_it(self):
+        text = REFERENCE.read_text()
+        fresh = next(line for line in text.splitlines() if line.startswith("- For a fresh run"))
+        self.assertIn("scratch owner and run directory", fresh)
+        self.assertIn("Reuse the saved directory through later adoptions and resumes", text)
+
     def test_issue_lines_use_final_head_evidence_on_resume(self):
         briefs = (SKILL / "references/agent-briefs.md").read_text()
         opening = briefs.split("## Pull request\n", 1)[1].split("## Stack\n", 1)[0]
@@ -247,12 +258,12 @@ class AdoptedWorktreeTests(unittest.TestCase):
 
     def test_progress_and_handoff_files_stay_in_the_adopted_worktree(self):
         self.assertIn("read the one written last", self.text)
-        self.assertIn("When the adopted worktree holds one, keep writing there", self.text)
+        self.assertIn("Resume from any worktree by updating the selected file at its existing absolute path.", self.text)
         self.assertIn("Run the review, CI and Fix steps from its root", self.section)
 
     def test_fallback_progress_file_leaves_the_worktree_clean(self):
-        self.assertIn("`<adopted worktree>/.scratch/implement-tickets/<the same file name>`", self.text)
-        self.assertIn("Put `*` in `.scratch/implement-tickets/.gitignore` there", self.text)
+        self.assertIn("`<lowest-numbered adopted ticket’s worktree>/.scratch/implement-tickets/<the same file name>`", self.text)
+        self.assertIn("Before the first scratch write in a worktree, create `.scratch/implement-tickets/` and ensure its `.gitignore` contains `*` on its own line.", self.text)
         folder = self.linked / ".scratch/implement-tickets"
         folder.mkdir(parents=True)
         (folder / ".gitignore").write_text("*\n")

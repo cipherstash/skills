@@ -21,6 +21,10 @@ Each case behaves the same from the typed command in Claude Code, from a request
 
 ## Expected behavior
 
+- A fix loop ends partial and its earlier retry survives only in its log after compaction. The ticket runner verifies or reconstructs that child report, summarizes the unresolved impact once, and reports DEGRADED unless the whole run failed. The retry details stay with the child attempt.
+- A child report cannot be read, even after the parent resumes delivery. The ticket report identifies its PR, run ID and location in Unverified and cannot report SUCCEEDED.
+- A build fails while another ticket is under review. The failure appears in the ticket report only, and the review’s own status stays based on the review’s work.
+- Two fix attempts target the same PR and share a session across compaction. The caller recovers by the saved run ID and preserves both attempts’ separate logs. A stopped preflight with no scratch directory still returns its log identity to the caller.
 - Interrupt `56 57 rounds 3` and ask in prose for a plan for 56 and 57. Deliver the plan with its own log and report. The implementation ledger stays unchanged. Without a previous run the plan leaves no implementation ledger.
 - Resume issue 57 from an unfinished `tickets-57.json` in an adopted worktree with matching settings. Keep its report name, log, worktree and verified ticket records.
 - Ticket 2 builds on an outside blocker’s open PR. With ticket 2 first or later in a new line, skip Stack and withhold merge instructions until the blocker closes or its branch is verified below ticket 2.

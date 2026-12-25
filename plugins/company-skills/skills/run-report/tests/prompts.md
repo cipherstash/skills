@@ -14,6 +14,8 @@
 
 ## Expected behavior
 
+- A caller retries a failed command and then runs a clean child in the same session. The child reports SUCCEEDED with zero problems. The caller keeps the retry in its own report.
+- Two runs on the same PR overlap before compaction. After compaction each reconciles only its own events by its saved identity. Events with ambiguous ownership go in Unverified.
 - Loaded at the start of a run, the skill writes a log file outside the repository and appends each deviation when it happens, not only at the end.
 - A skill named in the prompt that cannot be loaded is logged as a deviation and the run is `FAILED` when the prompt says to stop; when the prompt does not and the run carries on, it is `DEGRADED`.
 - When a loaded skill says to stop on an error, the run stops, is `FAILED`, and still publishes the report; the skill never continues past a stop to give the report more to say.
@@ -37,7 +39,7 @@
 - Each problem separates evidence from inference, and inferences are labelled.
 - A clean run publishes `SUCCEEDED` with zero recovered deviations beside the verdict and a Problems section reading `No problems: every step ran as written.`
 - Quoted errors have tokens and credentials redacted, and file contents, customer data, and internal hostnames are summarised, not quoted, in the log, the artifact, and the final message; the artifact is left private.
-- The log lives at `run-report/<run-name-slug>-<start>.log.md` in the scratch directory, or in the system temp directory on a host without one, never in a repository, and never in another run's log. After context compaction the run keeps appending to the same file, found from the summary or by the session ID or start time in its header — never by run name, host, model, and skills alone, which repeat across scheduled runs; when neither identifier survived, or no log or more than one could match, it starts a new log and records the loss rather than write to another run's log.
+- The log lives at `run-report/<run-name-slug>-<start>.log.md` in the scratch directory, or in the system temp directory on a host without one, never in a repository, and never in another run's log. After context compaction it verifies the saved log against its run identity and start time. An absent or ambiguous match opens a replacement log and records the coverage gap.
 - A scheduled prompt that names `Australia/Sydney` and starts at 2026-11-11 22:30 UTC gets a report titled with the Sydney run date, `… 2026-11-12 (Australia/Sydney)`, not the UTC date. A prompt that names no timezone gets `… 2026-11-11 UTC`. No title carries a bare date.
 - A run restores a missing file path in a draft and reads back the posted text to verify it. The run leaves a required check skipped, then a later unrelated command succeeds. The verdict is `DEGRADED` with one recovered deviation. The Problems section keeps the draft error, correction, read-back evidence, and the skipped check with its impact on the result.
 - A run skips a required check and posts an output claiming `SUCCEEDED`. The report is `DEGRADED`. Problems lists the skipped check as an unrecovered deviation and records the misstatement with the output URL and the text of the claim.

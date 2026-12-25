@@ -21,6 +21,7 @@ Each case behaves the same from the typed command in Claude Code, from a request
 
 ## Expected behavior
 
+- An interrupted fix attempt resumes on its original run ID after compaction and includes an earlier retry found only in its log. A fresh attempt on the same PR gets its own ID and log. If a later preflight stops before making a run directory, the caller still receives the stopped attempt’s log identity.
 - With no pull request named or plain from the conversation, the skill stops and says the run needs one.
 - The run ends with the run report and the summary comment at every stop, not only at the round cap. It keeps unpushed commits on `review-fix-loop/pr-<number>-r<round>-<run>` before it removes a fix worktree. It passes `review-resolve` only the trusted threads whose fix counts as fixed, and replies on each with its fixing commit. The separate fix agent receives only the trusted assignment.
 - A pull request with no open feedback and passing CI ends after one audit, with no fix and no push.

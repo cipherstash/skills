@@ -20,6 +20,7 @@
 
 ## Expected behavior
 
+- While a nested review runs, a build for another ticket fails. The review returns its own run ID, log path and report. Its report excludes the other ticket’s build failure, which appears in the ticket run’s report.
 - The run pins the base branch's current tip, or the supplied base, and the pull request's `head.sha`, or the supplied head, over REST, and every reviewer, verifier, and the scope agent gets the same `<base>...<head>` comparison. Nothing is reviewed at any other commit.
 - On a stacked PR whose base is the branch of the PR below it, the changed paths and every reviewer's comparison exclude the lower PR's changes. A Go file changed only in the lower PR picks no `go` reviewer.
 - On a mixed-language PR touching `.go`, `.ts` and `src/auth/` files, `select_reviewers.py` picks correctness, spec, go, typescript, and security, and two runs on the same change pick the same reviewers. A path with non-ASCII characters, such as `src/café/handler.go`, still picks its language's reviewer.

@@ -112,7 +112,11 @@ class ComparisonLookup(unittest.TestCase):
     def test_legacy_review_blocks_a_retry_with_unknown_coverage(self):
         result = self.lookup(attestation(base=None), OTHER)
         self.assertFalse(result["found"])
-        self.assertEqual(result["unknown_coverage"]["id"], 11)
+        self.assertEqual(result["unknown_coverage"], {
+            "id": 11,
+            "html_url": "https://github.com/o/r/pull/7#pullrequestreview-11",
+            "login": "cipherstash-agent",
+        })
 
     def test_verified_comparison_takes_precedence_over_unknown_coverage(self):
         result = find([review(11, body=attestation(base=None)), review(12)])
@@ -417,6 +421,9 @@ class RefusesWhatItCannotRead(unittest.TestCase):
 
     def test_the_reviewed_commit_must_be_a_full_sha(self):
         self.assertRefused("[]", "--reviewed", PINNED[:7], "--login", "a")
+
+    def test_the_base_commit_must_be_a_full_sha(self):
+        self.assertRefused("[]", "--reviewed", PINNED, "--login", "a", "--base", OTHER[:7])
 
     def test_the_login_must_not_be_empty(self):
         self.assertRefused("[]", "--reviewed", PINNED, "--login", "")

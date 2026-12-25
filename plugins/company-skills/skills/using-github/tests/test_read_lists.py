@@ -151,6 +151,14 @@ class ReadListsTest(unittest.TestCase):
         missing = self.read("pr", "7", "--fresh-base", rest={PR: pr})
         self.assertEqual((missing.returncode, missing.stdout), (1, ""))
 
+    def test_fresh_base_escapes_the_base_branch_name(self) -> None:
+        pr = {**REST[PR], "state": "open", "merged_at": None, "base": {"ref": "fix#2", "sha": "a" * 40}}
+        base_ref = "repos/o/r/git/ref/heads/fix%232"
+        rest = {PR: pr, base_ref: {"object": {"sha": "b" * 40, "type": "commit"}}}
+        self.assertEqual(self.data("pr", "7", "--fresh-base", rest=rest)["pr"]["baseBranchOid"], "b" * 40)
+        endpoints = [next(arg for arg in call if arg.startswith("repos/")) for call in self.calls()]
+        self.assertEqual(endpoints, [PR, base_ref, PR])
+
     def test_fresh_base_omits_the_branch_tip_for_inactive_prs(self) -> None:
         for state, merged_at in (("CLOSED", None), ("MERGED", WHEN)):
             with self.subTest(state=state):

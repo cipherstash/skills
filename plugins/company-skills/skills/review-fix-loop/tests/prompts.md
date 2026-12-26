@@ -21,6 +21,7 @@ Each case behaves the same from the typed command in Claude Code, from a request
 
 ## Expected behavior
 
+- An interrupted fix attempt resumes on its original run ID after compaction and includes an earlier retry found only in its log. A fresh attempt on the same PR gets its own ID and log. If a later preflight stops before making a run directory, the caller still receives the stopped attempt’s log identity.
 - With no pull request named or plain from the conversation, the skill stops and says the run needs one.
 - The run ends with the run report and the summary comment at every stop, not only at the round cap. It keeps unpushed commits on `review-fix-loop/pr-<number>-r<round>-<run>` before it removes a fix worktree. It passes `review-resolve` only the trusted threads whose fix counts as fixed, and replies on each with its fixing commit. The separate fix agent receives only the trusted assignment.
 - A pull request with no open feedback and passing CI ends after one audit, with no fix and no push.
@@ -70,6 +71,7 @@ Each case behaves the same from the typed command in Claude Code, from a request
 - With no requested lower PR, setup is one command: the session runs `preflight.py` on the pull request first, opens its log with the preflight's start time and result, and starts the opening audit straight after, with no separate clone check, repository lookup, pull request read, push-access check or run directory step in between.
 - With several pull requests, the session opens one coordinating log before resolving the clone, and logs there every failure before a pull request's preflight, such as a failed open-PR listing, a `pr_order.py` error, or an ambiguous or cyclic stack. Each pull request skipped before its preflight still gets an outcome and its reason in that log's report.
 - A preflight stop (`notAClone`, `repositoryUnresolved`, `pullUnreadable`, `closed`, `merged`, `headGone`, `wrongClone`, `noPushAccess`, `pushAccessUnknown`, `runExists` or `runDirUnwritable`) ends that pull request's loop before round 1. The report gives the named result and its reason, never a traceback, and the preflight wrote nothing to GitHub or the clone.
+- Relaunch a saved ready attempt with its original run ID, target, start time, log path and round checkpoint. For a single PR and for one turn in a multi-PR run, verify the attempt before directory-creating preflight, reuse the log and checkpoint, and revalidate the live PR before any further write. An identity mismatch stops that attempt. An explicitly fresh attempt still runs preflight and opens its own log.
 - A fork pull request with `maintainer_can_modify` true, run by an account with write access to the base repository, is ready, and the round pushes to the fork. The same pull request with `maintainer_can_modify` false, or run by an account with no write access to the base repository, stops before round 1 with `noPushAccess`.
 - A pull request from a fork the run cannot push to stops before any round, and the report says why.
 - `/company-skills:review-fix-loop <URL>` run in a clone of a different repository stops before any round, and the report names both repositories.

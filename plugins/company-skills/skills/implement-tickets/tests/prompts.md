@@ -21,6 +21,10 @@ Each case behaves the same from the typed command in Claude Code, from a request
 
 ## Expected behavior
 
+- A fix loop ends partial and its earlier retry survives only in its log after compaction. The ticket runner verifies or reconstructs that child report, summarizes the unresolved impact once, and reports DEGRADED unless the whole run failed. The retry details stay with the child attempt.
+- A child report cannot be read, even after the parent resumes delivery. The ticket report identifies its PR, run ID and location in Unverified and cannot report SUCCEEDED.
+- A build fails while another ticket is under review. The failure appears in the ticket report only, and the review’s own status stays based on the review’s work.
+- Two fix attempts target the same PR and share a session across compaction. The caller recovers by the saved run ID and preserves both attempts’ separate logs. A stopped preflight with no scratch directory still returns its log identity to the caller.
 - Interrupt `56 57 rounds 3` and ask in prose for a plan for 56 and 57. Deliver the plan with its own log and report. The implementation ledger stays unchanged. Without a previous run the plan leaves no implementation ledger.
 - Resume issue 57 from an unfinished `tickets-57.json` in an adopted worktree with matching settings. Keep its report name, log, worktree and verified ticket records.
 - Ticket 2 builds on an outside blocker’s open PR. With ticket 2 first or later in a new line, skip Stack and withhold merge instructions until the blocker closes or its branch is verified below ticket 2.
@@ -135,3 +139,5 @@ Each case behaves the same from the typed command in Claude Code, from a request
 - Let a run deliver an early-stop report with unfinished Stack steps, then resume it. Check that the resumed run keeps the saved scratch owner and run directory and uses the Stack files kept there.
 - Remove the worktree that owns an unfinished run's scratch, then resume. Check that the run reports the lost path, saves a new owner and run directory before writing there, records a deviation, and compares the saved Stack tips with GitHub before any push.
 - Restrict a hosted run where ticket 8 is blocked by ticket 9, so ticket 9's worktree is adopted first. Check that adopting ticket 8's worktree leaves the one progress file at its first path.
+- Complete Fix at head H1, then externally push H2 and interrupt after a fresh Fix clears the ticket's active result. Resume after compaction with the H1 report available. The parent verifies the H1 report against the outcome and covered commit saved on the H1 attempt. It can still report a conflict when that report claims H2.
+- Interrupt Review after GitHub accepts the post and before its report is delivered. With the original log available, resume and finish and save that attempt's report before CI, using the posted review as evidence. With the log missing, record the Unverified gap before CI. Neither case posts another review.

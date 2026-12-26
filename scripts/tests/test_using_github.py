@@ -59,10 +59,10 @@ class OneSharedCopyTest(unittest.TestCase):
                     with self.subTest(path=path.relative_to(SKILLS), script=name):
                         self.assertTrue((SHARED / name).is_file())
 
-    def test_only_two_scripts_hold_a_write(self):
+    def test_only_documented_scripts_hold_a_write(self):
         writes = re.compile(r"\"POST\"|\"PATCH\"|\"PUT\"|\"DELETE\"|mutation\(|\"git\", \"push\"|git\(\"push\"|\"stack\"")
         holders = sorted(path.name for path in SHARED.glob("*.py") if writes.search(path.read_text(encoding="utf-8")))
-        self.assertEqual(holders, ["guard_push.py", "resolve_threads.py"])
+        self.assertEqual(holders, ["guard_push.py", "publish_attestation.py", "resolve_threads.py"])
 
 
 class SupportingSkillTest(unittest.TestCase):

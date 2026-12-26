@@ -69,6 +69,7 @@ The shared GitHub scripts live in the `using-github` skill, and each kind of acc
 | `python3 *using-github/scripts/checkout.py*` | Reads GitHub, creates and deletes local branches, creates or removes local worktrees, and creates and deletes temporary refs under `refs/company-skills/fetch/` |
 | `python3 *using-github/scripts/signatures.py*` | Reads local commit signatures |
 | `python3 *using-github/scripts/resolve_threads.py*` | Resolves review threads |
+| `python3 *using-github/scripts/publish_attestation.py*` | Stages and submits a review-pr attestation, and can delete the pending review it staged if an earlier attestation blocks submission. The separate `find_attestation.py` script only reads |
 | `python3 *using-github/scripts/guard_push.py* push-branch *` | Force-pushes one branch |
 | `python3 *using-github/scripts/guard_push.py* push-stack *` | Atomically pushes stack branches over their recorded tips |
 

@@ -42,7 +42,7 @@ A review covers review-pr's pinned comparison when all of these hold:
     The section heading counts only at the start of a line, so a bullet that quotes it is not the section.
 
 Output: JSON on stdout: {"found": false}, or {"found": true, "review": {id, html_url, login, commit_id, reviewed,
-base, left_out, unposted_replies}} for the earliest match. `reviewed` is the pinned commit; `commit_id` is the commit GitHub
+base, left_out, unposted_replies}} for a unique match. Multiple matches return `found: false` and an `ambiguous` list and must stop posting. `reviewed` is the pinned commit; `commit_id` is the commit GitHub
 anchored the review to, which is the head at posting time and differs from it for a summary-only attestation.
 A miss includes `unknown_coverage` with the first candidate review’s id, URL and login when its base
 cannot be verified. This miss must not authorize another post. A definite match takes precedence.
@@ -244,19 +244,77 @@ def entries(pull: Pull, kind: str) -> list[dict]:
     return items
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=" ".join(__doc__.split("\n\n", 1)[0].split()))
+def lookup(reviews, reviewed, base, login, request_left_out, kept, pull=None, comments=None):
+    out: dict = {"found": False}
+    matches = {}
+    for review in reviews:
+        if not is_own_attestation(review, reviewed, login) or not covers(review, request_left_out, kept):
+            continue
+        base_lines = BASE_LINE.findall(review["body"])
+        named_base = re.fullmatch(r"`([0-9a-f]{40})`[ \t]*\r?", base_lines[0]) if len(base_lines) == 1 else None
+        if not named_base:
+            out.setdefault("unknown_coverage", {
+                "id": review.get("id"), "html_url": review.get("html_url"), "login": author(review),
+            })
+            continue
+        if named_base.group(1) != base:
+            continue
+
+        matches[review.get("id")] = review
+    if len(matches) > 1:
+        return {"found": False, "ambiguous": [
+            {"id": review["id"], "html_url": review.get("html_url"), "login": author(review)}
+            for review in matches.values()
+        ]}
+    if not matches:
+        return out
+    review = next(iter(matches.values()))
+    out = {
+        "found": True,
+        "review": {
+            "id": review.get("id"),
+            "html_url": review.get("html_url"),
+            "login": author(review),
+            "commit_id": review.get("commit_id"),
+            "reviewed": reviewed,
+            "base": base,
+            "left_out": left_out(review["body"]),
+            "unposted_replies": None if comments is None else unposted_replies(review, comments),
+        },
+    }
+    if pull:
+        out["review"]["body"] = review["body"]
+        try:
+            comments = entries(pull, "comments")
+        except GhError as err:
+            out["review"]["comments_error"] = str(err)
+        else:
+            out["review"]["unposted_replies"] = unposted_replies(review, comments)
+    return out
+
+
+def blocked(result):
+    return result["found"] or "unknown_coverage" in result or "ambiguous" in result
+
+
+def main(argv: list[str] | None = None, *, publisher=None, description=None) -> int:
+    parser = argparse.ArgumentParser(description=description or " ".join(__doc__.split("\n\n", 1)[0].split()))
     parser.add_argument("--reviewed", required=True, help="the pinned head, a full sha")
     parser.add_argument("--base", required=True, help="the pinned base, a full sha")
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--pr", help="read the PR URL with gh, including replies after a match")
-    source.add_argument("--login", help="the account the run posts as")
+    if publisher:
+        parser.add_argument("--pr", required=True, help="the GitHub pull request URL")
+        parser.add_argument("--payload", required=True, help="path to the prepared COMMENT review JSON")
+    else:
+        source = parser.add_mutually_exclusive_group(required=True)
+        source.add_argument("--pr", help="read the PR URL with gh, including replies after a match")
+        source.add_argument("--login", help="the account the run posts as")
+        parser.add_argument("--comments", help="a file holding the pull request's review comments")
+    parser.set_defaults(login=None, comments=None)
     narrowed = parser.add_mutually_exclusive_group()
     narrowed.add_argument("--reviewers",
                           help="the reviewers this run's request kept, comma-separated")
     narrowed.add_argument("--left-out", default="",
                           help="the reviewers this run's request left out, comma-separated; none for a whole review")
-    parser.add_argument("--comments", help="a file holding the pull request's review comments")
     args = parser.parse_args(argv)
     reviewed = args.reviewed.strip().lower()
     base = args.base.strip().lower()
@@ -288,44 +346,15 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError(f"--comments cannot be read: {err}") from None
             comments = read_pages(comments_text, "review comments")
     except (InputError, GhError) as err:
-        print(f"find_attestation.py: {err}", file=sys.stderr)
+        print(f"{parser.prog}: {err}", file=sys.stderr)
         return 2
     request_left_out = {name.strip().lower() for name in args.left_out.split(",") if name.strip()}
-    out: dict = {"found": False}
-    for review in reviews:
-        if not is_own_attestation(review, reviewed, login) or not covers(review, request_left_out, kept):
-            continue
-        base_lines = BASE_LINE.findall(review["body"])
-        named_base = re.fullmatch(r"`([0-9a-f]{40})`[ \t]*\r?", base_lines[0]) if len(base_lines) == 1 else None
-        if not named_base:
-            out.setdefault("unknown_coverage", {
-                "id": review.get("id"), "html_url": review.get("html_url"), "login": author(review),
-            })
-            continue
-        if named_base.group(1) != base:
-            continue
-        out = {
-            "found": True,
-            "review": {
-                "id": review.get("id"),
-                "html_url": review.get("html_url"),
-                "login": author(review),
-                "commit_id": review.get("commit_id"),
-                "reviewed": reviewed,
-                "base": base,
-                "left_out": left_out(review["body"]),
-                "unposted_replies": None if comments is None else unposted_replies(review, comments),
-            },
-        }
-        if pull:
-            out["review"]["body"] = review["body"]
-            try:
-                comments = entries(pull, "comments")
-            except GhError as err:
-                out["review"]["comments_error"] = str(err)
-            else:
-                out["review"]["unposted_replies"] = unposted_replies(review, comments)
-        break
+    try:
+        out = (publisher(pull, args.payload, reviews, reviewed, base, login, request_left_out, kept)
+               if publisher else lookup(reviews, reviewed, base, login, request_left_out, kept, pull, comments))
+    except (GhError, InputError, OSError, ValueError) as err:
+        print(f"{parser.prog}: {err}", file=sys.stderr)
+        return 2
     if pull:
         out["login"] = login
     json.dump(out, sys.stdout)

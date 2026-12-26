@@ -123,6 +123,11 @@ class ComparisonLookup(unittest.TestCase):
         self.assertEqual(result["review"]["id"], 12)
         self.assertNotIn("unknown_coverage", result)
 
+    def test_multiple_matches_report_all_candidates(self):
+        result = find([review(11), review(12)])
+        self.assertFalse(result["found"])
+        self.assertEqual([candidate["id"] for candidate in result["ambiguous"]], [11, 12])
+
     def test_conflicting_base_lines_leave_coverage_unknown(self):
         body = attestation(extra=f"Reviewed base: `{'a' * 40}`\n")
         result = self.lookup(body, OTHER)
@@ -212,9 +217,6 @@ class FindsItsOwnReview(unittest.TestCase):
 
     def test_a_full_sha_on_the_reviewed_line_matches(self):
         self.assertTrue(find([review(11, body=attestation(reviewed=PINNED))])["found"])
-
-    def test_returns_the_earliest_of_several_matches(self):
-        self.assertEqual(find([review(11), review(12)])["review"]["id"], 11)
 
     def test_a_plugin_prefixed_review_pr_in_the_skills_line_counts(self):
         for skills in ("`company-skills:review-pr`, `golang-review`", "golang-review, company-skills:review-pr",

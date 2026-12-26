@@ -105,3 +105,7 @@ An earlier attestation of the pinned head may cover another base, and so another
 - `review-pr` posts nothing more when its own earlier attestation covers the pinned head, the pinned base and this run's request.
 - An attestation that names another base does not count.
 - When an attestation otherwise matches but has no single readable `Reviewed base:` line, and no other one is a full match, the run is `partial`. It reports that review's URL and login, and posts nothing.
+
+## Amendment of 2026-12-26
+
+Two runs can both see no matching review before either posts. For a review from `review-pr`, use GitHub's single pending review per account and pull request to prevent concurrent submission. Repeat the coverage check after acquiring that slot. Only the run that created the pending review may submit it, and only if coverage is still missing. Leave an existing draft alone. If several submitted reviews match, report the ambiguity and post nothing.

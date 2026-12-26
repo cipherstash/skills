@@ -2,6 +2,20 @@
 
 release-please writes an entry here for each release. The entries for releases before it ran hold only the upgrade notes that used to be in the README.
 
+## [0.36.1](https://github.com/cipherstash/skills/compare/v0.36.0...v0.36.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **implement-tickets:** carry partial child outcomes into ticket reports ([#605](https://github.com/cipherstash/skills/issues/605)) ([74d9f20](https://github.com/cipherstash/skills/commit/74d9f209a83951bce7f509714faf8b52318d6d2b))
+* **implement-tickets:** collect builds during review ([#596](https://github.com/cipherstash/skills/issues/596)) ([94ddbe2](https://github.com/cipherstash/skills/commit/94ddbe2d62d1c9ee982287895dfca2a360af63ac))
+* **implement-tickets:** define run scratch ownership ([#603](https://github.com/cipherstash/skills/issues/603)) ([4696971](https://github.com/cipherstash/skills/commit/46969716dc4d9497d934274de4f74061546d7fcc))
+* **review-fix-loop:** preserve round limits when resuming interrupted work ([#606](https://github.com/cipherstash/skills/issues/606)) ([9012211](https://github.com/cipherstash/skills/commit/90122116eb085c254c09466ee4f63a7ecac280e8))
+* **review-fix-loop:** stop recording benchmark data on every run ([#610](https://github.com/cipherstash/skills/issues/610)) ([c59c237](https://github.com/cipherstash/skills/commit/c59c237485f83dfb783da913b27087d3db8863b6))
+* **review-fix-loop:** time a review from the event that triggered it ([#613](https://github.com/cipherstash/skills/issues/613)) ([02f0266](https://github.com/cipherstash/skills/commit/02f026630de8a051127a15b910cf907fd3b8d774))
+* **review-fix-loop:** verify requested stack dependencies ([#597](https://github.com/cipherstash/skills/issues/597)) ([a2d8c97](https://github.com/cipherstash/skills/commit/a2d8c97d8eaf65cbeebb126e4dc381309742c54a))
+* **review-pr:** pin review reuse to the base and head ([#604](https://github.com/cipherstash/skills/issues/604)) ([56c5b9e](https://github.com/cipherstash/skills/commit/56c5b9e9d86f63ca77c8c93605afee2363205bb9))
+
 ## [0.36.0](https://github.com/cipherstash/skills/compare/v0.35.0...v0.36.0) (2026-12-24)
 
 

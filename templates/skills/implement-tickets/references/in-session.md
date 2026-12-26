@@ -12,6 +12,7 @@ The tickets are a task graph. A frontier of ready tickets builds at once, and ag
 - [The progress file](#the-progress-file)
 - [Harness and IDE notes](#harness-and-ide-notes)
 - [Adopting a worktree](#adopting-a-worktree)
+- [Run scratch](#run-scratch)
 - [Steps](#steps)
   - [The agent budget](#the-agent-budget)
 - [Final CI](#final-ci)
@@ -39,11 +40,11 @@ Then load `company-skills:run-report` now. If asked only for a plan in prose, us
 Before Plan, read the progress file. On a resume, follow [Report delivery](#report-delivery) before choosing a log, even when all tickets are finished:
 
 - For unfinished work with matching settings, including an interrupted report, follow [Report delivery](#report-delivery) first. It says whether the earlier run's report was already published. To continue that run, use the saved absolute path and start time to identify the existing log and append to it, including after context compaction. If the log is missing or cannot be identified, open a new one with run-report step 1 under the saved report name and record the loss as its first deviation.
-- For a fresh run or one whose previous report was published or delivered as a fallback Markdown file, save a report name in the progress file with the delivery status `pending`, and retain the earlier run’s link or fallback path as a separate predecessor field in that same progress-file write. In that write, clear the previous run’s log path, start time, active delivery link or path, earlier snapshot link, status, counts, completion and closure flags. Then open a new log with step 1 under that name. Completed delivery needs no loss entry.
+- For a fresh run or one whose previous report was published or delivered as a fallback Markdown file, save a report name in the progress file with the delivery status `pending`, and retain the earlier run’s link or fallback path as a separate predecessor field in that same progress-file write. In that write, clear the previous run’s log path, start time, active delivery link or path, earlier snapshot link, status, counts, completion and closure flags. For a fresh run only, also clear the scratch owner and run directory; a run that resumes unfinished steps keeps both. Then open a new log with step 1 under that name. Completed delivery needs no loss entry.
 
 The report name is the run name given to run-report: `Implement tickets <sorted issue numbers> <id>`, where `<id>` is the output of `openssl rand -hex 4`. It identifies this run's report, because run-report puts the run name in the report's title. Choose it once for each run. Keep it for a retry or a resume of that run, even when the log is lost.
 
-If interrupted before the new log opens, the pending ledger has no start time or log path. Open its first log under the saved report name without recording a loss. Immediately save the current log’s absolute path and start time in the progress file, before Plan starts. When the request or a host rule keeps the run's own files out of the main checkout and no worktree is adopted yet, state the report name, log path and start time in the session, and save them with the status `pending` as soon as the run adopts one.
+If interrupted before the new log opens, the pending ledger has no start time or log path. Open its first log under the saved report name without recording a loss. Immediately save the current log’s absolute path and start time in the progress file, before Plan starts. When the request or a host rule keeps the run's own files out of the main checkout and no adopted worktree or other owner can hold the progress file yet, state the report name, log path and start time in the session, and save them with the status `pending` as soon as the run adopts one or has another owner.
 
 **Metadata permission failure.** Keep the log and progress file outside the checkout. After the usual lookup, copy the selected ledger or start a fresh one under a new private directory beside the log, using the usual filename. Do this before any ledger write. Save the original location. Run read-only Plan and layout, saving both there. Record each proposed assignment from the request or verified launch context separately from adopted worktrees, with its ticket, canonical path, branch and starting commit. Use GitHub for remote state. Do not change Git, the worktree or GitHub. A plan-only request ends with its report as usual.
 
@@ -56,11 +57,11 @@ On a repeat request naming that external progress file, include it in normal led
 
 ## The progress file
 
-The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Sort the unique issue numbers numerically before Plan. For one number use `<git common dir>/implement-tickets/spec-<number>.json`. For several, join them with hyphens in the same directory. For example, `13 12` uses `tickets-12-13.json` and `12 14` uses `tickets-12-14.json`. That directory is inside the main checkout. When the request or a host rule keeps the run's own files out of the main checkout, while Git can still write there, a run with an adopted worktree keeps the file at `<adopted worktree>/.scratch/implement-tickets/<the same file name>`. Put `*` in `.scratch/implement-tickets/.gitignore` there, so the worktree stays clean. This is not a deviation.
+The progress file is saved state for resuming from any worktree. Use `git rev-parse --path-format=absolute --git-common-dir` for the shared git directory. Pass the resulting absolute progress file path to every agent. Sort the unique issue numbers numerically before Plan. For one number use `<git common dir>/implement-tickets/spec-<number>.json`. For several, join them with hyphens in the same directory. For example, `13 12` uses `tickets-12-13.json` and `12 14` uses `tickets-12-14.json`. That directory is inside the main checkout. When the request or a host rule keeps the run's own files out of the main checkout, while Git can still write there, a run with an adopted worktree keeps the file at `<lowest-numbered adopted ticket’s worktree>/.scratch/implement-tickets/<the same file name>`. Choose this path once, at the first write, and keep it through later adoptions and resumes. [Run scratch](#run-scratch) says what a run that will adopt none does. Before writing it, prepare the skill-level ignore file there as that section describes. This is not a deviation.
 
-To look for an earlier run, read `.scratch/implement-tickets/<the same file name>` under every path that `git worktree list` prints, and the file in the shared git directory where it can be read. For a single implementation issue, also look for `tickets-<number>.json` in each location. For this older format, compare the explicit ticket list as the requested numbers, along with the repository and effective `rounds` and `agents`. Keep using the selected file on resume. Ignore all other file names. If more than one place holds it, read the one written last. A run resumed from another directory then uses the adopted worktree that the file records. When the adopted worktree holds one, keep writing there.
+To look for an earlier run, read `.scratch/implement-tickets/<the same file name>` under every path that `git worktree list` prints, and the file in the shared git directory where it can be read. For a single implementation issue, also look for `tickets-<number>.json` in each location. For this older format, compare the explicit ticket list as the requested numbers, along with the repository and effective `rounds` and `agents`. Keep using the selected file on resume. Ignore all other file names. If more than one place holds it, read the one written last. Resume from any worktree by updating the selected file at its existing absolute path.
 
-Write the file after every step that changes GitHub or a branch. It holds:
+Write the file after every step that changes GitHub or a branch. Keep these records alongside the checkpoints described in the workflow:
 
 - the report name, the absolute log path, the start time, and the report’s [delivery status](#report-delivery) with its link or fallback path, any earlier snapshot link, and the predecessor link or path;
 - the run status and problem counts, whether the run finished its steps or stopped early, and whether its closing reply was given (`closed`);
@@ -69,6 +70,9 @@ Write the file after every step that changes GitHub or a branch. It holds:
 - for each ticket, under `tickets`: its `branch`, `pr`, `base` and `status` (`building`, `open` or `not built`); the head each step saw (`built`, `reviewed`, `posted`, `ciRead`, `fixed`, and `verified` after a Stack push); the reviewed base commit; the review's URL, posting login, status, areas not covered in full and run report link; the build's acceptance criteria that are still open; whether Fix started, and the fix loop's result;
 - top-level `capacityWaits`, keyed by ticket number, with what each ticket’s eligible work waited for when there was no free slot. Keep these records outside `tickets` so recording a wait leaves an unstarted ticket eligible;
 - `finalCi`, keyed by PR number, with the description edit checkpoint, the last CI observation and the verified head and base it covers, and `finalCiDeadline`, the shared deadline for acceptance checks and final CI;
+- the absolute scratch owner and run directory for [Run scratch](#run-scratch);
+- `adoptedWorktrees`: the assignments saved after worktree preflight;
+- `hostedBuilds`: the [hosted Build records](hosted-build.md) keyed by ticket;
 - `worktreesLeft`: each agent worktree that may remain, with its path;
 - the ledger: every decision and deviation, with its ticket and step.
 
@@ -95,7 +99,7 @@ Apply the same checks below, record the assignment for resume and create no seco
 
 Create a worktree for every unassigned ticket, even when the session starts in a clean linked worktree. The owner keeps each adopted worktree ([ADR 0031](https://github.com/cipherstash/skills/blob/main/docs/adr/0031-adopt-assigned-ticket-worktrees.md)).
 
-Choose the worktree after Plan and before any other step writes. Only the run log and its entry in the progress file come earlier. For a single assigned ticket use the checks below. For multiple tickets follow the preflight in Plan for every assignment and the Stack brief.
+Choose the worktree after Plan and before any other step writes. Only the run log, its entry in the progress file, and [run scratch](#run-scratch) files with their ignore file come earlier. For a single assigned ticket use the checks below. For multiple tickets follow the preflight in Plan for every assignment and the Stack brief.
 
 Run `git fetch origin` first, using the host’s approval mechanism if the initial fetch required it. Stop on refusal. `<base>` below is the base the Build step chooses for the ticket.
 
@@ -111,11 +115,26 @@ Run `git fetch origin` first, using the host’s approval mechanism if the initi
 
 In an adopted worktree:
 
-- Run the review, CI and Fix steps from its root. The `.scratch/` files of `review-pr` and `review-fix-loop`, and any exploration notes, then go there, not in the directory the session started in.
+- Run the review, CI and Fix steps from its root. The `.scratch/` files of `review-pr` and `review-fix-loop` go there. Use [Run scratch](#run-scratch) for coordinator files such as exploration notes.
 - Give a build agent the worktree's path, and start it without worktree isolation. Keep the adopted branch checked out. The branch keeps its name and stays checked out when the work ends. Push it with `git push origin HEAD:refs/heads/<branch>`, because it may track the base branch.
 - Never remove, reset, clean or stash the worktree. Never detach it or switch its branch. Keep it out of `worktreesLeft`, and never advise anyone to remove it.
 - When the fix loop returns, for whatever reason, or a resume keeps its completed Fix, bring the worktree up to the published head. Run `git fetch origin`. When `git status --porcelain` prints nothing and the recorded branch is checked out, run `git merge --ff-only --no-overwrite-ignore origin/<branch>`. Then check that its HEAD is the PR's head on GitHub. When the worktree is not clean, is on another branch, or the merge is refused, change nothing there. Report its path, its HEAD and the published head, and say that it is behind.
 - When the line has other PRs, use the [Stack brief](agent-briefs.md#stack) to check ownership, synchronize the adopted branches and restore their verified tips.
+
+## Run scratch
+
+The coordinator owns one scratch directory per run. Before the first temporary write, save the absolute owning worktree path and run directory in the progress file. If worktrees have passed adoption preflight, choose the path for the lowest-numbered adopted ticket. Otherwise use the coordinator's starting checkout if the run can write its files there and can save the progress file. When the request or a host rule keeps the run's own files out of the main checkout and there is no adopted worktree, keep exploration notes in the session until adoption. Defer scratch writes until both the owner and progress file are writable. Record the owner and directory in the progress file before writing any notes or handoff files there. Reuse the saved directory through later adoptions and resumes, even if the session starts somewhere else. Give each writer and reader its absolute path.
+
+A run that keeps its own files out of the main checkout and has no assigned or host-prepared worktree adopts none. If its starting checkout is a linked worktree where it can write its files, that checkout owns the run directory and holds the progress file. Otherwise stop after Plan, before any build: keep the progress file in a new private directory beside the log, finish Report as stopped early, and say to repeat the request from a linked worktree or with a worktree assigned to a ticket.
+
+If an unfinished run's saved directory is unavailable, report the path before dispatch or publication. Then choose a new owner by the rules above, save it and a new run directory before writing there, and record the lost path as a deviation. Write any notes or brief that a later step needs again. Stack recovers from the tips saved in the progress file, as [Resuming](#resuming) says.
+
+Use `.scratch/implement-tickets/<run>/` at the owning worktree's root, with a unique run directory for each run. Before the first scratch write in a worktree, create `.scratch/implement-tickets/` and ensure its `.gitignore` contains `*` on its own line. This also applies when the worktree only holds a fallback progress file. Keep the progress file outside the run directory.
+
+- Keep exploration notes through the last Build that needs them, including interrupted builds. Remove them after recording the last result that uses them.
+- Keep an Orca brief while dispatch or result collection is incomplete. Remove it after saving the terminal Build result.
+- Keep Stack's original lease and prepared-tip files through interrupted publication. After reconciling the published heads and saving the terminal Stack outcome, remove both. If the run can resume Stack, retain them for recovery.
+- In Report, once none of the run's steps need to resume, remove any remaining temporary files it owns and remove its run directory if empty. On an interruption or a resumable early stop, keep the run directory and any files still needed. Leave the skill-level ignore file, sibling runs and progress files in place.
 
 ## Steps
 
@@ -158,7 +177,7 @@ Run the script as `python3 <skill dir>/scripts/ticket_line.py <command> <progres
    Make no fix here: a fix would move the head again. A changed patch has no independent review, so say that and never call the PR clean.
 7. **Report.** Before deciding issue lines, settle required acceptance checks within the [shared CI deadline](#final-ci). Re-read the final line from GitHub and compare its heads and bases to the published line and the acceptance evidence. Clear `stack.bottomClosuresVerified` and follow the issue line update in the [Pull request brief](agent-briefs.md#pull-request), including when Stack was skipped. Preserve unrelated entries. Read the final issue lines back from GitHub before saving `stack.bottomClosuresVerified: true`. Leave it false after any failed or unverified update. Record unmet or unexercised criteria and failed updates. For one ticket into a separate feature branch, clear `stack.singleTicket` and refresh it from GitHub as Stack step 7 directs. Read [post-edit CI](#final-ci), then run `ticket_line.py merge` and give the merge instruction it allows. When final CI has failed or is `pending`, `unknown` or `unverified`, hold the merge and give the reason. Finish run-report steps 2 through 6 from the current log, in this order:
    1. Apply the reconciliation rule in [Report delivery](#report-delivery).
-   2. Write the results into the report's Outputs section, before choosing a delivery method:
+   2. When no step needs to resume, first remove the run's remaining temporary files and its empty run directory, as [Run scratch](#run-scratch) says. Write the results into the report's Outputs section, before choosing a delivery method:
       - Apply [The result](../SKILL.md#the-result) to every PR in the run, including the feature PR and existing stack members. Use the recorded head and review evidence for each PR. Identify any missing evidence or phase that did not run.
       - Give each ticket's outcome: its PR, CI state, open findings and why its fix loop stopped, or why it has no PR.
       - Name each ticket whose eligible work waited for capacity, and what it waited for.
@@ -218,7 +237,7 @@ Start with the head and acceptance evidence from Steps 4 and 6. On the pinned fi
 
 ## Agents
 
-Start each agent with the brief for its step, as [agent-briefs.md](agent-briefs.md) says. When the host lets you choose the model, use the strongest for builds, reviews and Stack, a mid-size one for Plan, Feature PR and Pull request, and the smallest for status reads. When the tickets need exploring first, one exploration agent may write notes to a new run directory under `.scratch/implement-tickets/` at the root of this working tree, with `*` in that run directory’s `.gitignore`, and the build agents read them by path.
+Start each agent with the brief for its step, as [agent-briefs.md](agent-briefs.md) says. When the host lets you choose the model, use the strongest for builds, reviews and Stack, a mid-size one for Plan, Feature PR and Pull request, and the smallest for status reads. When the tickets need exploring first, one exploration agent may prepare notes. Follow [Run scratch](#run-scratch) for when to write them. Give the build agents the absolute path once the notes are saved.
 
 - **With subagents that run in the background**, start each build in the background in its own git worktree, so builds run at once.
 - **With subagents that run one at a time**, run the frontier in line order, and give each review `agents 1`.

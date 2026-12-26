@@ -61,7 +61,7 @@ The progress file is saved state for resuming from any worktree. Use `git rev-pa
 
 To look for an earlier run, read `.scratch/implement-tickets/<the same file name>` under every path that `git worktree list` prints, and the file in the shared git directory where it can be read. For a single implementation issue, also look for `tickets-<number>.json` in each location. For this older format, compare the explicit ticket list as the requested numbers, along with the repository and effective `rounds` and `agents`. Keep using the selected file on resume. Ignore all other file names. If more than one place holds it, read the one written last. Resume from any worktree by updating the selected file at its existing absolute path.
 
-Write the file after every step that changes GitHub or a branch. It holds:
+Write the file after every step that changes GitHub or a branch. Keep these records alongside the checkpoints described in the workflow:
 
 - the report name, the absolute log path, the start time, and the report’s [delivery status](#report-delivery) with its link or fallback path, any earlier snapshot link, and the predecessor link or path;
 - the run status and problem counts, whether the run finished its steps or stopped early, and whether its closing reply was given (`closed`);
@@ -70,6 +70,9 @@ Write the file after every step that changes GitHub or a branch. It holds:
 - for each ticket, under `tickets`: its `branch`, `pr`, `base` and `status` (`building`, `open` or `not built`); the head each step saw (`built`, `reviewed`, `posted`, `ciRead`, `fixed`, and `verified` after a Stack push); the reviewed base commit; the review's URL, posting login, status, areas not covered in full and run report link; the build's acceptance criteria that are still open; whether Fix started, and the fix loop's result;
 - top-level `capacityWaits`, keyed by ticket number, with what each ticket’s eligible work waited for when there was no free slot. Keep these records outside `tickets` so recording a wait leaves an unstarted ticket eligible;
 - `finalCi`, keyed by PR number, with the description edit checkpoint, the last CI observation and the verified head and base it covers, and `finalCiDeadline`, the shared deadline for acceptance checks and final CI;
+- the absolute scratch owner and run directory for [Run scratch](#run-scratch);
+- `adoptedWorktrees`: the assignments saved after worktree preflight;
+- `hostedBuilds`: the [hosted Build records](hosted-build.md) keyed by ticket;
 - `worktreesLeft`: each agent worktree that may remain, with its path;
 - the ledger: every decision and deviation, with its ticket and step.
 

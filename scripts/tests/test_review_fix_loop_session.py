@@ -399,7 +399,8 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         for phrase in ("CI and a review due from that push (`synchronize`) share one deadline 15 minutes after the push",
                        "A review due from any other event keeps up to 30 minutes from that event, even when the run has pushed",
                        "Neither deadline extends the other",
-                       "each within its own deadline"):
+                       "each within its own deadline",
+                       "When a review is due on the last head, do not wait for an earlier head's review"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, reference)
         self.assertNotIn("within the same post-push deadline if the run pushed", reference)

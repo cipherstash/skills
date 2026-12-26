@@ -380,6 +380,17 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("keep that push's saved time and deadline", restart)
         self.assertIn("Never start the 15 minutes again", restart)
 
+    def test_a_restart_gives_a_review_from_a_later_event_its_own_deadline(self):
+        reference = self.recovery()
+        restart = reference[reference.index("## Restarting a run"):]
+        for phrase in ("for CI and a review due from that push (`synchronize`)",
+                       "When a due wait has expired",
+                       "A review due from a later `ready_for_review`, `opened` or `reopened` event keeps its 30 minutes from that event",
+                       "even when the push's deadline has passed or its saved time is missing"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, restart)
+        self.assertNotIn("for CI and the due review", restart)
+
     def test_description_and_stop_case_say_a_fix_that_came_back_does_not_stop_the_run(self):
         # Ticket #389: since #387 the session retries a returning fix once, then asks a person, and goes on.
         front = " ".join(self.SKILL.read_text().split("---")[1].split())

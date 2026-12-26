@@ -96,7 +96,7 @@ Each run posted a new closing comment, so a pull request worked several times ha
 
 20. **The run returns its result.** The final head, every finding's outcome under its id, the CI and review outcomes, the result of each write to GitHub, any unpublished work it kept, and whether the run is `complete` or `partial`. A required write that failed, a push, a resolution, an owed reply or the summary, makes the run `partial`.
 21. **One summary comment, updated in place.** The run marks its closing comment with `<!-- review-fix-loop:summary -->`, finds its own newest marked comment on a later run, and updates it with `PATCH` instead of posting another. The comment says when it was updated and links that run's report, and its **History** keeps each finding's attempt count, fix commits, decision status and audited head for the next run. The linked report holds each decision's question and evidence.
-22. **A restarted run starts from the current head.** It audits the head the branch has now, never repeats an earlier run's push, recovers the history the summary comment, its marked replies and any local handoff files and branches hold, and says which history it could not recover.
+22. **A restarted run starts from the current head.** It audits the head the branch has now, never repeats an earlier run's push, recovers the history the summary comment, its marked replies and any local handoff files and branches hold, and says which history it could not recover. A fresh invocation starts a new round allowance. An explicit resume continues the original allowance and requires verified private checkpoints for further fixes. Public history cannot establish whether an interrupted dispatch spent a round before publication, so a gap permits audits and reporting but blocks dispatch.
 23. **Decisions carry forward.** A finding waiting for a person stays waiting, and goes to no fixer, until a trusted person answers on its thread, a trusted comment brings new evidence, or the code it cites changes.
 24. **Read back before writing again.** A write with no clear answer is read back first: the branch with `git ls-remote`, a reply by its marker, the summary by its id, a resolution by running `review-resolve` again. It is sent again at most once, and only when the read-back shows it did not land. Each reply carries a marker, so a rerun sends only what is still owed.
 
@@ -105,7 +105,7 @@ The workflow still posts a new closing comment on each run, so #308 stays open f
 ### Considered options
 
 - **Post a new comment and delete the old one.** Rejected: a deleted comment loses its link and any replies people left under it, and a failed delete leaves two.
-- **Keep the run's history in a file in the working tree.** Rejected: a run in a fresh clone, or after its worktree was removed, would find nothing. The pull request is the one record every run can read.
+- **Keep the run's only history in a file in the working tree.** Rejected: a run in a fresh clone, or after its worktree was removed, would find nothing. The pull request remains the shared record. Local checkpoints supplement it for explicit resumes within the same checkout.
 - **Retry a failed write until it lands.** Rejected: a write that did land but lost its answer would be repeated, giving a thread two replies.
 - **Find the summary by its text, as the workflow does.** Rejected: each run links a new report and words its findings differently, so the text never matches (#308).
 

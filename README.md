@@ -55,7 +55,7 @@ If Git can’t write its metadata, the run saves a read-only plan and retries th
 
 ### Feedback and automated review
 
-`review-fix-loop` audits the current head and resolves eligible threads. A fresh agent fixes confirmed problems introduced by the PR and failing CI. A separate agent publishes the fixes. The loop acts on comments from people with write access and automated reviewers identified by the repository’s review workflows at the base commit. It reports other feedback for a person to assess.
+`review-fix-loop` audits the current head and resolves eligible threads. A fresh agent fixes confirmed problems introduced by the PR and failing CI. A separate agent publishes the fixes. The loop acts on comments from people with write access and automated reviewers identified by the repository’s review workflows at the base commit. It reports other feedback for a person to assess. To resume an interrupted allowance for PR 456, use `$review-fix-loop 456 resume <run-id>` in Codex or `/company-skills:review-fix-loop 456 resume <run-id>` in Claude Code, with the original run id.
 
 **GitHub automation is separate from the review during a build.** This repository’s [Claude review workflow](.github/workflows/claude-review.yml) reviews PRs from the developers team when opened or reopened as ready, or when marked ready. Push reviews are off here. A team member can request a review even on a draft by selecting `cipherstash-agent` in **Reviewers** or starting a comment with `@cipherstash-agent review`. The fix loop never requests a review.
 

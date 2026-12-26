@@ -25,9 +25,15 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
     def test_skill_passes_short_arguments_and_stops_without_a_pull_request(self):
         text = " ".join(self.SKILL.read_text().split())
         self.assertIn("Stop, name the problem and start nothing when", text)
-        for stop in ("no pull request is named", "a count is not a whole number of at least 1", "a setting has no value"):
+        for stop in ("no pull request is named", "a count is not a whole number of at least 1", "a setting has no value",
+                     "a resume argument has no run id, has an invalid run id, or is unattached to a target"):
             with self.subTest(stop=stop):
                 self.assertIn(stop, text)
+
+    def test_prerequisites_apply_per_finding(self):
+        text = self.SKILL.read_text()
+        self.assertIn("Installable packages count as available", text)
+        self.assertIn("Exclude only findings whose required checks or fixes need a missing prerequisite", text)
 
     def test_the_run_stops_before_round_1_on_a_pull_request_it_cannot_work_on(self):
         text = self.in_session()
@@ -65,11 +71,16 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn("Trusted team", path.read_text())
 
-    def test_accepts_multiple_targets_and_rejects_unknown_words_before_any_change(self):
+    def test_accepts_multiple_targets_with_optional_resume_and_rejects_unknown_words(self):
         text = self.SKILL.read_text()
-        self.assertIn('argument-hint: "<pull request> [<pull request>...] [rounds <n>] [agents <n>]"', text)
+        self.assertIn(
+            'argument-hint: "<pull request> [resume <run-id>] [<pull request> [resume <run-id>]]...'
+            ' [rounds <n>] [agents <n>]"',
+            text,
+        )
         settings = text.split("## Settings")[1].split("\n## ")[0]
         self.assertEqual(re.findall(r"^\| `(\w+) ", settings, re.MULTILINE), ["rounds", "agents"])
+        self.assertIn("`resume <run-id>` immediately after each target", settings)
         self.assertIn("name the unknown word", settings)
         self.assertIn("before any change", settings)
 
@@ -81,7 +92,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
 
-    def test_setup_is_one_preflight_command_and_the_opening_audit_follows_it(self):
+    def test_preflight_and_prerequisite_checks_precede_the_opening_audit(self):
         # Ticket #531: five setup steps took 28 to 45 seconds before the opening audit.
         text = self.in_session()
         before = text[:text.index("Each round:")]
@@ -90,8 +101,9 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
                                           f"preflight command, run from the target clone: `{command}`"))
         self.assertIn("With one pull request, run it first, straight after the settings above are validated.", before)
         self.assertNotIn("before any other step", before)
-        self.assertIn("With no requested lower PR, start the opening audit straight after a ready preflight", before)
-        self.assertIn("with no other setup step between them", before)
+        self.assertIn("start the opening audit after the ready preflight, log setup and prerequisite checks", before)
+        self.assertIn("Before the opening audit for each ready PR", before)
+        self.assertIn("Record every missing prerequisite together", before)
         self.assertNotIn("First check that `git rev-parse --show-toplevel` succeeds", before)
         for result in ("notAClone", "repositoryUnresolved", "pullUnreadable", "`closed`", "`merged`", "headGone",
                        "wrongClone", "noPushAccess", "pushAccessUnknown", "runExists", "runDirUnwritable"):
@@ -242,6 +254,8 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         # Ticket #387: on a concurrent push, redundant patches are omitted and materially changed claims re-audited.
         reference = self.verification()
         self.assertIn("Adding commits to an existing pull request", reference)
+        self.assertIn("whether it descends from the audited commit", reference)
+        self.assertIn("audit the replacement head with its current base before integrating anything", reference)
         self.assertIn("already on the branch", reference)
         self.assertIn("left out", reference)
         self.assertIn("back to the audit", reference)
@@ -324,6 +338,8 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("references/recovery-and-summary.md#restarting-a-run", text)
         reference = self.recovery()
         for phrase in ("`review-fix-loop/pr-<number>-r*`", "`review-fix-loop/pr-<number>-r<round>-<run>`",
+                       "Restore the original cap, consumed rounds", "allow no additional fix dispatch",
+                       "scripts/reserve.py", "before launching the fixer", "only its absolute path",
                        "Audit the pull request's current head", "never pushes a round again",
                        "missing history", "the decision stands", "a trusted person answers",
                        "new evidence", "the code it cites changes", "only the replies and updates still owed"):
@@ -379,6 +395,8 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         hint = re.search(r"^argument-hint: (.*)$", text, re.MULTILINE).group(1)
         settings = text.split("## Settings", 1)[1].split("\n## ", 1)[0]
         for setting in re.findall(r"\[(\w+) ", hint):
+            if setting == "resume":
+                continue
             with self.subTest(setting=setting):
                 self.assertRegex(settings, rf"(?m)^\| `{setting} <")
 

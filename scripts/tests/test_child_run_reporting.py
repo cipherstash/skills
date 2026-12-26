@@ -19,11 +19,37 @@ class ChildRunReportingTests(unittest.TestCase):
         tickets = self.skill("implement-tickets", "references/in-session.md")
         self.assertIn("Save the child attempt before dispatch", tickets)
         self.assertIn("before a child scratch directory exists", tickets)
-        self.assertIn("pass the original run ID", tickets)
+        self.assertIn("child attempts keyed by ticket, step and unique run ID", tickets)
+        self.assertIn("Never select a candidate only because it is the newest log for the PR", tickets)
+
+    def test_caller_supplies_run_identity_in_plain_language(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("pass it in plain language with the PR URL", tickets)
+        self.assertIn("pass the original run ID and saved log identity in plain language", tickets)
+
+    def test_fix_loop_distinguishes_continuation_from_fresh_preflight(self):
+        loop = self.skill("review-fix-loop")
+        self.assertIn("verify the run ID, canonical PR target, start time and absolute log path", loop)
+        self.assertIn("For a verified ready continuation, skip directory-creating preflight", loop)
+        self.assertIn("pass `--run <id>` to preflight", loop)
+        self.assertIn("hand them to the caller immediately, even on a preflight stop", loop)
+        self.assertIn("reconcile and finish the previous report from its own log", loop)
+
+    def test_review_returns_the_callers_identity_and_report(self):
+        review = self.skill("review-pr")
+        self.assertIn("Accept a caller's run ID from its request", review)
+        self.assertIn("to the caller as soon as the log opens", review)
+        self.assertIn("verify its identity under run-report step 1 before continuing", review)
+        self.assertIn("with the report location or its delivery errors", review)
 
     def test_parent_verifies_child_reports_and_counts_partial_work(self):
         tickets = self.skill("implement-tickets", "references/in-session.md")
         self.assertIn("Read the contents of every linked child report", tickets)
         self.assertIn("unreadable or unattributable report in **Unverified**", tickets)
-        self.assertIn("partial or blocked PR", tickets)
-        self.assertIn("unless the parent run as a whole is `FAILED`", tickets)
+        self.assertIn("partial or blocked PR, record the gap and its impact as a parent deviation", tickets)
+        self.assertIn("These gaps make the parent `DEGRADED` unless the parent run as a whole is `FAILED`", tickets)
+
+    def test_child_evidence_gaps_depend_on_impact(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("only if it leaves the child's outcome or a claim the parent relies on unverified", tickets)
+        self.assertIn("List other evidence gaps without changing the parent status", tickets)

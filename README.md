@@ -62,7 +62,7 @@ If Git can’t write its metadata, the run saves a read-only plan and retries th
 <details>
 <summary>How to read a fix loop result</summary>
 
-The loop checks the last pushed commit even at the round limit. A fix counts as verified when its CI passes. CI and any review due for that event share a 15-minute deadline. Without a cancellable timer the session checks once and reports pending work.
+The loop checks the last pushed commit even at the round limit. A fix counts as verified when its CI passes. CI and a review triggered by the loop's push share a deadline 15 minutes after the push. A review triggered by another event, such as marking the pull request ready, gets up to 30 minutes from that event. Without a cancellable timer the session checks once and reports pending work.
 
 Each PR gets one summary comment marked `complete` or `partial`. Check **Refuted, with evidence** for disputed findings left open. If a fixed finding returns, the loop retries it once if a round remains. A `merge conflict` or `CI missing` stops work on that PR. Rerunning audits the current head and updates the same comment.
 

@@ -63,7 +63,7 @@ class RecordTest(unittest.TestCase):
     def test_the_result_is_saved_before_a_later_step_can_fail(self):
         step = review_step()
         saved = step[step.index("Save the result in the progress file before anything else"):]
-        for field in ("reviewed commit", "URL", "posting login", "status", "area not covered in full"):
+        for field in ("reviewed base", "reviewed commit", "URL", "posting login", "status", "area not covered in full"):
             self.assertIn(field, saved.split(". ", 1)[0])
         self.assertIn("A later step that fails never removes it", step)
 
@@ -91,7 +91,7 @@ class RecordTest(unittest.TestCase):
 
     def test_a_retry_after_the_post_reuses_the_review_on_github(self):
         resuming = flat(section("Resuming"))
-        self.assertIn("check GitHub for this run's posted review of the current head first", resuming)
+        self.assertIn("check GitHub for this run's posted review of the current comparison first", resuming)
         found = resuming[resuming.index("Before repeating a review"):]
         self.assertLess(found.index("continue to CI"), found.index("run `review-pr` on the current head"))
         # The reply check and its status rules come before CI, so a reuse never records `complete` unchecked.
@@ -99,7 +99,8 @@ class RecordTest(unittest.TestCase):
         self.assertLess(found.index("`complete` otherwise"), found.index("continue to CI"))
         lookup = "<skill dir>/../using-github/scripts/find_attestation.py"
         for caller in (found, REVIEW_PR):
-            self.assertIn(lookup + " --pr <PR URL> --reviewed", caller)
+            self.assertRegex(caller, re.escape(lookup) + r" --pr <PR URL> --reviewed <[^>]+> --base <[^>]+>")
+            self.assertIn("unknown_coverage", caller)
         self.assertNotRegex(found, r"step [0-9.]+ of `review-pr`")
         self.assertIn("stop this ticket", found)
         self.assertIn("found: false", found)

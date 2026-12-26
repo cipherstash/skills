@@ -31,7 +31,17 @@ Before posting the review, write each reply's body to `<scratch>/reply-<n>.md`, 
 
 ## 3. Post one review
 
-Record the posting account first: `gh api user --hostname <host> --jq .login`. Then snapshot the ids of every review already on the pull request, from any person or bot. The snapshot lets a retry tell this attempt's review from an earlier one with the same commit and counts, and shows a review that someone else posts at the same time:
+For a review-pr handoff, require its comparison and reviewer arguments. If they are missing, stop with the payload and reply paths. Otherwise publish with the exact arguments from its lookup:
+
+```sh
+python3 <skill dir>/../using-github/scripts/publish_attestation.py --pr <PR URL> --reviewed <pinned head> --base <pinned base> --reviewers <kept dimensions> --payload <scratch>/review.json
+```
+
+GitHub permits one pending review per posting account and pull request. The helper stages the payload as a pending review, checks for an earlier attestation again while holding that slot, and submits only the staged review as `COMMENT`. On `posted`, use its `html_url` and write the `reviews_before` IDs to `<scratch>/reviews-before.txt`, one per line, then go to step 5. On `found: true`, `unknown_coverage`, or `ambiguous`, post nothing further and return the result to review-pr. On a non-zero exit, preserve the payload and reply files and report the error. Inspect GitHub before another attempt if the disposition of a draft or submission is uncertain. A stale pending review blocks another attempt until the account owner confirms the originating run stopped and resolves the draft in GitHub. Do not submit or discard a pending review left by another invocation.
+
+On `draft_rejected`, apply step 4's guidance for a 422. For a definite line or path validation error, move the affected comments into the summary as described there and run the guarded command once more with the revised payload. Stop for any other rejection. The guarded path never retries an uncertain write and never falls back to a direct review POST.
+
+For a standalone post, record the posting account first: `gh api user --hostname <host> --jq .login`. Then snapshot the ids of every review already on the pull request, from any person or bot. The snapshot lets a retry tell this attempt's review from an earlier one with the same commit and counts, and shows a review that someone else posts at the same time:
 
 ```sh
 gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> --jq '.[].id' > <scratch>/reviews-before.txt
@@ -47,7 +57,7 @@ The response's `html_url` is the review URL.
 
 ## 4. Handle a rejection
 
-Before any retry — after a rejection, a timeout, or a 5xx — list every review and check whether this attempt already posted, since a timed-out request may have succeeded:
+For a standalone post, before any retry — after a rejection, a timeout, or a 5xx — list every review and check whether this attempt already posted, since a timed-out request may have succeeded:
 
 ```sh
 gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews --hostname <host> --jq '.[] | {id, login: .user.login, html_url, commit_id, body}'
@@ -63,7 +73,7 @@ Retry once: after moving comments to the summary, or after a timeout or 5xx when
 
 ## 5. Post the replies
 
-Once the review has posted, put its `html_url` in place of `<review URL>` in each reply file's source line. A reply posted later from that file, by the posting account, then still counts as this review's. When the review did not post, the files keep `<review URL>`: they hold each reply's text, which counts for a review only once that review's URL is in it. Then list the reviews again with step 4's command, whether the first POST succeeded or a retry did. When there is any other review whose `id` is not in `reviews-before.txt`, besides the one this run posted, someone else reviewed while this one posted: stop, even with no replies to post. Post no reply, report both reviews' URLs and each reply body's path, and name re-verifying the findings against the PR's feedback (review-cross-check) as the next step.
+Once the review has posted, put its `html_url` in place of `<review URL>` in each reply file's source line. A reply posted later from that file, by the posting account, then still counts as this review's. When the review did not post, the files keep `<review URL>`: they hold each reply's text, which counts for a review only once that review's URL is in it. Then list the reviews again with step 4's command, whether the first POST succeeded or a retry did. For guarded publication, exclude `PENDING` reviews from that check (add `select(.state != "PENDING") |` after `.[] |` in the jq expression). When there is any other review whose `id` is not in `reviews-before.txt`, besides the one this run posted, someone else reviewed while this one posted: stop, even with no replies to post. Post no reply, report both reviews' URLs and each reply body's path, and name re-verifying the findings against the PR's feedback (review-cross-check) as the next step.
 
 Otherwise post each reply. A reply attaches to the thread's first comment; the target may be any comment in the thread, so resolve it first:
 

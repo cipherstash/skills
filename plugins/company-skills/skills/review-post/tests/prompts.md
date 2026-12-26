@@ -58,3 +58,5 @@
 - The URLs of the posted review and every reply are reported, along with any comment moved to the summary or reply that failed. A failed reply is reported with its body's path; the review is never posted again.
 - A run with nobody present, such as a scheduled routine or a workflow's agent that loads `run-report`, `code-review`, `review-cross-check`, then `review-post`: the skill shows the target, the reviewed commit, the head, and the draft, posts the comment review, and reports its URL. On a moved head, a missing input, or a pending review, it stops and reports what it found and what would let it go on. It never waits for a person.
 - In a Claude Code cloud session or scheduled task, resolve the PR through the shared read script, use the REST diff, and post the review over REST.
+- A review-pr handoff races another run. If a pending review already exists, leave it untouched. If another run submitted between the initial lookup and creation of this run's draft, the second lookup finds it and no second review or replies are published.
+- Lose the response to pending review creation. Never submit or discard a draft whose ownership the run cannot establish.

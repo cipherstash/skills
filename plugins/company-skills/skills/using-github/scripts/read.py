@@ -2,7 +2,7 @@
 """Read a pull request, or a repository's pull requests, from GitHub. Writes nothing to GitHub.
 
 Usage:
-  read.py pr <PR>                         the pull request
+  read.py pr <PR> [--fresh-base]          the pull request and optionally its live base branch tip
   read.py prs [--repo [HOST/]OWNER/NAME] [--state open|closed|all] [--head BRANCH] [--base BRANCH]
               [--mentions PACKAGE]        a repository's pull requests
   read.py feedback <PR> [--permissions]   review threads, review bodies and conversation comments
@@ -19,6 +19,7 @@ such as a 5xx or a network error, is tried once more. Exits 0 on success, 1 when
 
 pr        {pr}: number, url, title, author, state (OPEN, CLOSED or MERGED), isDraft, headRefName, headRefOid,
           baseRefName, baseRefOid, headRepo (owner/name, or null when the fork was deleted), and body.
+          --fresh-base adds baseBranchOid from the current base ref of an open pull request.
 prs       a list of {number, state (open or closed), merged_at, title, head, headRepo, base, user, draft, url}.
           --state defaults to open. --head takes a branch of the repository itself, never a fork's. --mentions
           keeps those whose title or head branch names the package. It matches the whole name, ignoring case, as
@@ -246,8 +247,20 @@ def inline_comments(pull: Pull, pending_ids: set[int]) -> list[dict]:
 
 
 def read_pr(args: argparse.Namespace) -> dict:
-    _, node = read_pull(args.pr)
-    return {"pr": {**pr_record(node), "baseRefOid": node["base"].get("sha"), "body": node.get("body") or ""}}
+    pull, node = read_pull(args.pr)
+    record = {**pr_record(node), "baseRefOid": node["base"].get("sha"), "body": node.get("body") or ""}
+    if args.fresh_base and record["state"] == "OPEN":
+        branch = quote(record["baseRefName"], safe="/")
+        ref = get(pull.repo.host, f"{pull.repo.path}/git/ref/heads/{branch}")
+        target = ref["object"]
+        sha = target["sha"]
+        if target.get("type") != "commit" or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise GhError("Expected a full commit SHA from the current base branch")
+        current = pr_record(get(pull.repo.host, pull.path))
+        if any(current[field] != record[field] for field in ("state", "baseRefName", "headRefOid")):
+            raise GhError("Pull request changed while reading the current base branch")
+        record["baseBranchOid"] = sha
+    return {"pr": record}
 
 
 def read_feedback(args: argparse.Namespace) -> dict:
@@ -344,6 +357,7 @@ def main(argv: list[str] | None = None) -> int:
         commands[name].set_defaults(run=run)
         if name != "prs":
             commands[name].add_argument("pr", metavar="PR")
+    commands["pr"].add_argument("--fresh-base", action="store_true")
     commands["feedback"].add_argument("--permissions", action="store_true")
     commands["checks"].add_argument("--commit")
     commands["prs"].add_argument("--repo", type=repo_argument)

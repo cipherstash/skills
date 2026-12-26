@@ -228,12 +228,14 @@ class InSessionTest(Phrases):
         self.assert_phrases(text, "`<git common dir>/implement-tickets/", "It never outranks GitHub",
                             "Never use GitHub's blocked-by counts")
 
-    def test_resume_ties_evidence_to_the_current_head(self):
+    def test_resume_ties_review_to_the_current_comparison_and_ci_to_the_head(self):
         text = section(self.REF, "Resuming")
         self.assert_phrases(text, "with the head recorded for that step",
                             "continued, never rebuilt or opened again",
-                            "check GitHub for this run's posted review of the current head first",
-                            "Only when the script returns `found: false`, run `review-pr` on the current head")
+                            "current pinned base and head both match the recorded reviewed base and commit",
+                            "check GitHub for this run's posted review of the current comparison first",
+                            "Only when the script returns `found: false` without `unknown_coverage`",
+                            "with the same explicit base and head")
 
     def test_no_subagents_runs_in_line_order_and_records_no_independent_review(self):
         self.assert_phrases(section(self.REF, "Agents"), "one ticket at a time in line order",

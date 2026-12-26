@@ -400,11 +400,18 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
                        "A review due from any other event keeps up to 30 minutes from that event, even when the run has pushed",
                        "Neither deadline extends the other",
                        "each within its own deadline",
-                       "When a review is due on the last head, do not wait for an earlier head's review"):
+                       "When a review is due on the last head, do not wait for an earlier head's review",
+                       "When a due review has a later deadline, keep waiting for that review until then"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, reference)
         self.assertNotIn("within the same post-push deadline if the run pushed", reference)
         self.assertIn("any trusted review due from that push within one shared 15-minute deadline", self.in_session())
+        audit = " ".join((SKILL_DIR / "references" / "post-push-audit.md").read_text().split())
+        for phrase in ("Keep the push-time deadline for CI and a review due from that push. "
+                       "A review due from another event keeps [its own deadline]",
+                       "within each one's original deadline"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, audit)
 
     def test_description_and_stop_case_say_a_fix_that_came_back_does_not_stop_the_run(self):
         # Ticket #389: since #387 the session retries a returning fix once, then asks a person, and goes on.

@@ -115,7 +115,7 @@ Both routes allow one fix pass by default, include minor defects in the change a
 
 ## Waiting after a push (tickets #305 and #398)
 
-CI and an automated review due on a pushed head share one 15-minute deadline from the push. Both routes check whether the trusted reviewer handles that event. The session uses a cancellable host wait when available. A workflow or session that cannot guarantee cancellation takes a foreground snapshot and reports what is pending. The ticket caller also reads CI once before starting the fix loop.
+CI and an automated review triggered by a push share one 15-minute deadline from that push. Decision 27 covers a review triggered by another event. Both routes check whether the trusted reviewer handles that event. The session uses a cancellable host wait when available. A workflow or session that cannot guarantee cancellation takes a foreground snapshot and reports what is pending. The ticket caller also reads CI once before starting the fix loop.
 
 Amended by [#532](https://github.com/cipherstash/skills/issues/532): the session waits for CI with one foreground command, `wait_ci.py`, after its other post-push work. It reads the checks at a short interval and returns when they pass, one fails, the head moves, or the deadline comes, so the session makes no step per sleep and no wait outlasts the deadline or the run. A host that cannot stop the command reads once with its `--once`. Rejected: fixed sleeps with a check read around each, which in the #503 benchmark cost 18 to 64 seconds of coordinator steps a run and kept sleeping after CI finished.
 
@@ -150,3 +150,11 @@ Considered: keep the integration agent for every round. Rejected: it adds about 
 The skill asked every run to time each agent launch, GitHub request, check and wait. Runs could rarely recover those times, so they reported unknown values and a deviation that told the reviewer nothing about the findings.
 
 26. **The skill records no benchmark data.** The timing script, its tests and the benchmark procedure live in `scripts/benchmark503/`, with no opt-in mode in the skill. Both reports are rendered from the run's private checkpoint and give round counts, with no elapsed times, phase durations, overlap or agent counts. The checkpoint keeps each push's time and deadline, because the 15-minute wait depends on them, and a restarted run keeps the original deadline.
+
+## A review's deadline follows its event (issue #611)
+
+A person can mark a draft ready after the run has pushed. Decision 18 gave that review 30 minutes from its event, while the shared deadline after a push left it only the rest of the 15.
+
+27. **Each review's deadline runs from the event that triggered it.** A review triggered by the run's push (`synchronize`) shares that push's 15 minutes with CI. A review triggered by `ready_for_review`, `opened` or `reopened` gets up to 30 minutes from that event, even when the run has pushed. Neither deadline extends the other, and a restarted run applies the same rule.
+
+Considered: end every wait 15 minutes after the push. Rejected: a review that starts late in that window would usually time out, and the run would end without acting on its findings.

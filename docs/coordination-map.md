@@ -64,7 +64,7 @@ flowchart TD
     PU -->|branch-moved or push-refused| IA["Integration agent: authoring-pull-requests<br/>checks each fix against the new tip, then pushes"]
     IA --> WT
     IA --> PA
-    PU --> WT["CI and any due review share a 15-minute deadline"]
+    PU --> WT["CI and a review due from the push share a 15-minute deadline.<br/>A review due from another event keeps 30 minutes from it"]
     PU --> PA["Audit the pushed head while CI runs"]
     PA --> RC["Reconcile audit, feedback, workflow trust and checks"]
     WT --> RC

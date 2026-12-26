@@ -393,6 +393,18 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
                 self.assertIn(phrase, restart)
         self.assertNotIn("for CI and the due review", restart)
 
+    def test_a_review_not_triggered_by_the_push_keeps_30_minutes_from_its_event(self):
+        # Issue #611: a pull request marked ready after a push got only what was left of the push's 15 minutes.
+        reference = self.completion()
+        for phrase in ("CI and a review due from that push (`synchronize`) share one deadline 15 minutes after the push",
+                       "A review due from any other event keeps up to 30 minutes from that event, even when the run has pushed",
+                       "Neither deadline extends the other",
+                       "each within its own deadline"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, reference)
+        self.assertNotIn("within the same post-push deadline if the run pushed", reference)
+        self.assertIn("any trusted review due from that push within one shared 15-minute deadline", self.in_session())
+
     def test_description_and_stop_case_say_a_fix_that_came_back_does_not_stop_the_run(self):
         # Ticket #389: since #387 the session retries a returning fix once, then asks a person, and goes on.
         front = " ".join(self.SKILL.read_text().split("---")[1].split())

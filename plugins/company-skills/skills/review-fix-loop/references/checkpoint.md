@@ -1,0 +1,9 @@
+# The run's checkpoint
+
+For a ready preflight, keep one private checkpoint beside `run-log.md` for each PR and run. Key outcomes by round and stable finding id. Update it as each of these changes: the audited head, attempts, decisions, checks, publications and their read-backs, recovery branches, worktrees, references to logged deviations, and each push's time and deadline. Use `checkpoint.json` as the private checkpoint and replace it atomically in the run directory. Include the host, repository, PR number, run id, original allowance id and cap. Record each reservation and finding assignment before launching the fixer and append its observed result afterwards, including a confirmed failure to launch. Save the original deadlines as soon as they are established. Record planned public writes, their markers and prior ids before sending, then confirmed ids, paths or links and read-back results as they arrive. Save report and summary status independently. Preserve prior rounds and never overwrite the source checkpoint during reconciliation. Apply the [restart rules](recovery-and-summary.md#restarting-a-run) before importing earlier history.
+
+If preflight stops before creating the run directory, keep the checkpoint in the private run log. Respect the existing rules for when a summary may be posted.
+
+At every stop, render both reports from the checkpoint, so the run report and the summary comment give the same outcomes. Give round counts in both. Leave out elapsed times, phase durations, overlap and agent counts. Their absence is never a deviation. The run report keeps the start and end times that `company-skills:run-report` asks for.
+
+Apply the [summary field rules](recovery-and-summary.md#the-summary-comment) to every outcome in the summary comment. Keep deviations and recovery details private. Record final summary read-back and publication errors in the returned result.

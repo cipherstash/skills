@@ -150,6 +150,10 @@ jobs:
               python3 -m unittest discover -s "$d"
             fi
           done
+      # The review-fix-loop benchmark tooling is not published, so no skill's tests cover it.
+      - name: Run benchmark tooling tests
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s scripts/benchmark503
       # ADR 0022: release-please builds the version and changelog from the squash-merge commit titles, which are the
       # pull request titles, so a title must follow Conventional Commits. scripts/tests/test_release_workflow.py
       # checks this step and the next.

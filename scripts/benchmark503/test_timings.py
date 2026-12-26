@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def measure(events, end, **fields):
-    script = Path(__file__).resolve().parents[1] / "scripts" / "timings.py"
+    script = Path(__file__).resolve().with_name("timings.py")
     data = dict(start=0, end=end, events=events, **fields)
     result = subprocess.run([sys.executable, script], input=json.dumps(data),
                             capture_output=True, text=True, check=True)

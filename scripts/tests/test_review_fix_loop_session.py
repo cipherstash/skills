@@ -346,6 +346,53 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, reference)
 
+    def test_the_skill_records_no_benchmark_data(self):
+        # Ticket #609: benchmarking lives in scripts/benchmark503/, and the skill has no mode for it.
+        self.assertFalse((SKILL_DIR / "scripts" / "timings.py").exists())
+        self.assertFalse((SKILL_DIR / "references" / "measurements.md").exists())
+        for name in ("timings.py", "test_timings.py"):
+            with self.subTest(name=name):
+                self.assertTrue((ROOT / "scripts" / "benchmark503" / name).is_file())
+        for path in (self.SKILL, *sorted((SKILL_DIR / "references").glob("*.md"))):
+            text = " ".join(path.read_text().split())
+            for phrase in ("timings", "measurements", "benchmark", "unknownLaunchRounds", "wall seconds",
+                           "how long the run waited", "minutes waited"):
+                with self.subTest(path=path.name, phrase=phrase):
+                    self.assertNotIn(phrase, text)
+
+    def test_both_reports_come_from_the_private_checkpoint(self):
+        self.assertIn("references/checkpoint.md", self.in_session())
+        text = " ".join((SKILL_DIR / "references" / "checkpoint.md").read_text().split())
+        for phrase in ("audited head", "attempts", "decisions", "checks", "publications and their read-backs",
+                       "recovery branches", "worktrees", "`checkpoint.json`", "replace it atomically",
+                       "Record each reservation and finding assignment before launching the fixer",
+                       "Save the original deadlines", "never overwrite the source checkpoint", "render both reports from the checkpoint", "round counts",
+                       "Leave out elapsed times, phase durations, overlap and agent counts",
+                       "never a deviation"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+
+    def test_a_restart_keeps_the_deadline_of_an_earlier_push(self):
+        self.assertIn("checkpoint the push time and original wait deadlines", self.in_session())
+        self.assertIn("one shared 15-minute deadline", self.in_session())
+        reference = self.recovery()
+        restart = reference[reference.index("## Restarting a run"):]
+        self.assertIn("keep that push's saved time and deadline", restart)
+        self.assertIn("Never start the 15 minutes again", restart)
+
+    def test_a_restart_gives_a_review_from_a_later_event_its_own_deadline(self):
+        reference = self.recovery()
+        restart = reference[reference.index("## Restarting a run"):]
+        for phrase in ("for CI and a review due from that push (`synchronize`)",
+                       "When a due wait has expired",
+                       "The passed deadline stops only the waiting for CI",
+                       "read CI again without waiting when the review wait ends, whether the review landed or timed out",
+                       "A review due from a later `ready_for_review`, `opened` or `reopened` event keeps its 30 minutes from that event",
+                       "even when the push's deadline has passed or its saved time is missing"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, restart)
+        self.assertNotIn("for CI and the due review", restart)
+
     def test_description_and_stop_case_say_a_fix_that_came_back_does_not_stop_the_run(self):
         # Ticket #389: since #387 the session retries a returning fix once, then asks a person, and goes on.
         front = " ".join(self.SKILL.read_text().split("---")[1].split())

@@ -58,7 +58,7 @@ Follow step 2 of `company-skills:run-report` throughout the run. Only the coordi
 
 Leave the caller's log to the caller.
 
-Record timings and outcomes from setup through reporting as [Measuring and reporting a loop](references/measurements.md) specifies.
+Save outcomes from setup through reporting in the run's private checkpoint, and render both reports from it, as [The run's checkpoint](references/checkpoint.md) says.
 
 An ordinary invocation starts a fresh allowance for each PR and imports only verified finding history. To continue an interrupted allowance, the request or caller must identify it as a resume for that PR. Give the resumed invocation a fresh run id and reconcile the original allowance’s checkpoint history before the opening audit, as [Restarting a run](references/recovery-and-summary.md#restarting-a-run) says. A resume with an unknown or ambiguous run id remains a resume with no available fix allowance.
 

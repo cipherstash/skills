@@ -39,9 +39,9 @@ See the [measured results and limitations](results.md).
 ## Timing a run
 
 Benchmarking is repository tooling only. The published `review-fix-loop` skill
-records no timings, so the harness that starts a run instruments it.
-`timings.py` calculates the figures from a `timings.json` that the harness
-writes:
+records no timings, and `run.py` and `trial.py` do not write the input that
+`timings.py` reads. To use `timings.py`, instrument the run yourself and write
+`timings.json` in the format below:
 
 ```sh
 python3 scripts/benchmark503/timings.py < timings.json

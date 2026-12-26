@@ -385,6 +385,8 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         restart = reference[reference.index("## Restarting a run"):]
         for phrase in ("for CI and a review due from that push (`synchronize`)",
                        "When a due wait has expired",
+                       "The passed deadline stops only the waiting for CI",
+                       "read CI again without waiting when the review wait ends, whether the review landed or timed out",
                        "A review due from a later `ready_for_review`, `opened` or `reopened` event keeps its 30 minutes from that event",
                        "even when the push's deadline has passed or its saved time is missing"):
             with self.subTest(phrase=phrase):

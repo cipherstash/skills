@@ -195,6 +195,8 @@ Each case behaves the same from the typed command in Claude Code, from a request
 - Interrupt after private report publication lands and before saving the returned URL. Resume using the saved delivery identifier and reuse the verified URL. Repeat when the host cannot look up that identifier. Choose a stable owner-only file before delivery, interrupt after it lands, and reuse that file on resume without uploading another copy.
 - Invoke `/company-skills:review-fix-loop 456 resume 20261225-052426-288cf6 457` in Claude Code and `$review-fix-loop 456 resume 20261225-052426-288cf6 457` in Codex. Resume only PR 456. If the named run is unknown, audit PR 456 with no fix allowance and leave PR 457 on its fresh allowance. A missing or malformed resume argument stops the entire command before setup.
 
+- Interrupt after a round reservation and a summary write whose read-back is pending. In a new session explicitly resume by run ID. Verify a distinct run ID, log, checkpoint and report with the predecessor linked, the source checkpoint preserved, the reserved round and attempts counted once, the original publication evidence and deadline retained, and the existing marked summary read back without another post. Interrupt again and resume by the new ID to verify it still shares the original allowance. Repeat the interruption through the ticket runner and resume its verified child attempt. Verify the child keeps its ID and report and reads back the same completed write without posting again.
+
 ## Replaying F13 while a decision is pending
 
 Use [the F13 audit case](../../review-audit/tests/prompts.md#confirmed-limitation-with-a-pending-decision) with verified trusted feedback and an open thread.

@@ -71,6 +71,20 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn("Trusted team", path.read_text())
 
+    def test_explicit_resume_uses_a_predecessor_even_if_its_log_matches(self):
+        text = self.SKILL.read_text()
+        self.assertIn("Treat the named run only as a predecessor", text)
+        self.assertIn("Do not pass its ID to preflight", text)
+        recovery = (SKILL_DIR / "references/recovery-and-summary.md").read_text()
+        self.assertIn("Record the immediate predecessor separately from the original allowance", recovery)
+
+    def test_ticket_child_continuation_reuses_its_record_without_explicit_resume(self):
+        caller = SKILL_DIR.parent / "implement-tickets/references/in-session.md"
+        self.assertIn("Do not express that continuation as an explicit resume", caller.read_text())
+        text = self.SKILL.read_text()
+        self.assertIn("Continue its verified log, checkpoint, round count and deadlines", text)
+        self.assertIn("Reconcile any interrupted write from GitHub before retrying it", text)
+
     def test_accepts_multiple_targets_with_optional_resume_and_rejects_unknown_words(self):
         text = self.SKILL.read_text()
         self.assertIn(

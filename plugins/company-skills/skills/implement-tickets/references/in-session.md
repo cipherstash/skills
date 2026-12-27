@@ -15,6 +15,7 @@ The tickets are a task graph. A frontier of ready tickets builds at once, and ag
 - [Harness and IDE notes](#harness-and-ide-notes)
 - [Adopting a worktree](#adopting-a-worktree)
 - [Run scratch](#run-scratch)
+- [Worktree inventory](#worktree-inventory)
 - [Steps](#steps)
   - [The agent budget](#the-agent-budget)
 - [Final CI](#final-ci)

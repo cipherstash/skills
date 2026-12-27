@@ -83,7 +83,7 @@ So run `git -C <path> status` in each other worktree that shows `(detached HEAD)
 
 A worktree is yours when this session created it, either itself or for a subagent it started.
 Examples are `git worktree add`, an Agent call with worktree isolation, and a workflow step with `isolation: 'worktree'`.
-Match the path to your own command or a returned subagent's result. A path in `worktreesLeft` from an earlier run in this session counts when the worker has returned. An entry with no path cannot establish ownership.
+Match the path to your own command or a returned subagent's result. For a returned worker from an earlier implement-tickets run, rerun `python3 "<skill dir>/../implement-tickets/scripts/worktree_inventory.py" "<progress file>"` in the target clone immediately before relying on a `worktreesLeft` entry. Require that the live inventory verifies the recorded worker identity at that path. Leave uncertain checkouts attached.
 
 When implement-tickets supplies a verified ticket-to-worktree assignment, keep that checkout attached. Use its Stack brief to prepare the rewrite detached and restore the assigned branch after publication. The assignment lasts for that ticket run only.
 

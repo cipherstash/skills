@@ -1,8 +1,11 @@
+import importlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = (Path(__file__).resolve().parents[2] /
           "plugins/company-skills/skills/implement-tickets/scripts/worktree_inventory.py")
@@ -35,9 +38,11 @@ class WorktreeInventoryTest(unittest.TestCase):
             dirty = adopted / "draft"
             dirty.write_text("keep")
             ledger = root / "progress.json"
+            worker_record = json.loads(subprocess.check_output(
+                ["python3", str(SCRIPT), "--record-worker", str(worker)], cwd=repo, text=True))
             ledger.write_text(json.dumps({
                 "adoptedWorktrees": [{"path": str(adopted), "branch": "adopted"}],
-                "workerWorktrees": [{"path": str(worker)}],
+                "workerWorktrees": [worker_record],
                 "worktreesLeft": [{"path": str(worker)}],
                 "initialWorktrees": [str(repo), str(unrelated)],
             }))
@@ -50,7 +55,7 @@ class WorktreeInventoryTest(unittest.TestCase):
             self.assertEqual(result, inventory())
             self.assertEqual(result["worktreesLeft"], [{
                 "path": str(worker.resolve()), "ownership": "worker", "branch": None,
-                "commit": worker_head, "reason": "registered worker checkout",
+                "identity": worker_record["identity"], "commit": worker_head, "reason": "registered worker checkout",
             }])
             self.assertEqual(result["adoptedWorktrees"], [{
                 "path": str(adopted.resolve()), "ownership": "adopted", "branch": "adopted",
@@ -64,3 +69,34 @@ class WorktreeInventoryTest(unittest.TestCase):
             git("branch", "keep-worker-commit", worker_head)
             git("worktree", "remove", str(worker))
             self.assertEqual(inventory()["worktreesLeft"], [])
+            git("worktree", "add", "--detach", str(worker), worker_head)
+            replaced = inventory()
+            self.assertEqual(replaced["worktreesLeft"], [])
+            self.assertIn(str(worker.resolve()),
+                          [row["path"] for row in replaced["uncertainWorktrees"]])
+
+    def test_reports_hosted_path_missing_from_target_registry(self):
+        with mock.patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+            inventory = importlib.import_module("worktree_inventory").inventory
+        path = Path("/outside/hosted").resolve()
+        result = inventory({"hostedBuilds": {"622": {"path": str(path)}}}, [])
+        self.assertEqual(result["worktreesLeft"], [])
+        self.assertEqual([row["path"] for row in result["uncertainWorktrees"]], [str(path)])
+
+    def test_missing_legacy_path_does_not_hide_registered_checkout(self):
+        with mock.patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+            inventory = importlib.import_module("worktree_inventory").inventory
+        path = Path("/checkout").resolve()
+        result = inventory({"worktreesLeft": [{}], "initialWorktrees": []},
+                           [(path, {"HEAD": "tip"})])
+        self.assertEqual([row["path"] for row in result["uncertainWorktrees"]], [None, str(path)])
+
+    def test_status_disables_optional_index_writes(self):
+        with mock.patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+            module = importlib.import_module("worktree_inventory")
+        path = Path("/adopted")
+        with mock.patch.object(module, "git", return_value="") as git:
+            module.inventory({"adoptedWorktrees": [{"path": str(path)}]},
+                             [(path, {"HEAD": "tip"})])
+            git.assert_called_once_with(path, "--no-optional-locks", "status", "--porcelain",
+                                        "--untracked-files=all", "--ignore-submodules=none")

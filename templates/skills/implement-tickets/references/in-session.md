@@ -138,6 +138,14 @@ Use `.scratch/implement-tickets/<run>/` at the owning worktree's root, with a un
 - Keep Stack's original lease and prepared-tip files through interrupted publication. After reconciling the published heads and saving the terminal Stack outcome, remove both. If the run can resume Stack, retain them for recovery.
 - In Report, once none of the run's steps need to resume, remove any remaining temporary files it owns and remove its run directory if empty. On an interruption or a resumable early stop, keep the run directory and any files still needed. Leave the skill-level ignore file, sibling runs and progress files in place.
 
+## Worktree inventory
+
+Before creating any checkout, run `python3 "<skill dir>/scripts/worktree_inventory.py" --baseline` in the target clone and save the returned paths as `initialWorktrees`. Keep that baseline on resume. Save every run-created checkout's absolute path in `workerWorktrees` as a record with a `path` field as soon as Git creates it and before dispatch, editing or publication. Include build, fix and detached Stack publication checkouts. Keep the records through cleanup and interruption. Continue to save adopted assignments separately.
+
+On resume and before writing or delivering the report, run `python3 "<skill dir>/scripts/worktree_inventory.py" "<progress file>"` from the target clone. Use its live inventory for the report's `worktreesLeft` and list adopted checkouts and uncertain ownership separately. Keep the saved assignments and worker records for further resumes. Each entry gives the absolute path, ownership, branch (null when detached), commit and retention reason. Add a known release failure or unpublished commit to the reason when the run recorded one. A registered checkout missing from the live inventory is not a survivor. If the command fails, report the error and keep the saved records as unverified.
+
+Treat paths absent from both the baseline and the ownership records as uncertain. Keep them untouched. For older runs without a baseline, use saved path records and call out that ownership of unrecorded paths could not be established. Never infer ownership from a directory name, matching commit or detached HEAD. Reconciliation never removes or changes a checkout. Before any separately authorized cleanup, verify ownership, cleanliness and that no commit would be lost.
+
 ## Steps
 
 Run the script as `python3 <skill dir>/scripts/ticket_line.py <command> <progress file>`. On exit 1, stop the run and give its reason. On exit 2, fix the progress file from the step's result and run it again. Save every `decision` it prints in the ledger.
@@ -246,7 +254,7 @@ Start each agent with the brief for its step, as [agent-briefs.md](agent-briefs.
 - **With one ticket to build**, this session may write the code itself, in the adopted worktree or in one it makes with `git worktree add`. It follows the same Build prompt. This is not a deviation: the agents that `review-pr` starts did not write the code, so the review is independent.
 - **Without subagents**, this session runs each step itself, one ticket at a time in line order, each build in its own `git worktree add` worktree or the adopted one, never in the main checkout. No independent review is then possible. `review-pr` stops before it reviews or posts, and this session never reviews its own code in its place. Record each ticket as `not reviewed`, with a deviation that this host cannot start agents, and go on to CI and Fix.
 
-For an assigned ticket, dispatch the builder into the adopted worktree with automatic worktree isolation disabled. For an unassigned ticket, create a build worktree before dispatch unless resuming a saved one. Give the builder that exact path with automatic isolation disabled. Record each session-created worktree an agent may leave in `worktreesLeft`, with its path. Count one as left unless the agent returned `worktreeLeft: false`.
+For an assigned ticket, dispatch the builder into the adopted worktree with automatic worktree isolation disabled. For an unassigned ticket, create a build worktree before dispatch unless resuming a saved one. Give the builder that exact path with automatic isolation disabled. Record each session-created checkout in `workerWorktrees`. Use the live inventory to determine which paths survive even when a worker returned `worktreeLeft: false`.
 
 The run starts no background process of its own. When it is interrupted, nothing keeps polling, and the progress file holds what was done.
 

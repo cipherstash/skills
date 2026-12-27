@@ -1,6 +1,6 @@
 # Tracking a hosted Build
 
-Keep `hostedBuilds` in the coordinator’s progress file, keyed by ticket. Before asking the host for a workspace, save the intended repository, branch and expected starting commit. On create or selection, immediately record the workspace ID, canonical path, observed branch and HEAD, and whether this run created the workspace and branch. Record unknown ownership explicitly. Save this receipt before comparing the checkout with the assignment.
+Keep `hostedBuilds` in the coordinator’s progress file, keyed by ticket. Before asking the host for a workspace, save the intended repository, branch and expected starting commit. On create or selection, immediately record the workspace ID, canonical path, observed branch and HEAD, and whether this run created the workspace and branch. Record unknown ownership explicitly. Save this receipt before comparing the checkout with the assignment. Record a run-created workspace in `workerWorktrees` before dispatch, including a workspace whose branch or commit fails verification.
 
 On mismatch, record the reason and both values. Preserve the checkout. Report a workspace this run created in `worktreesLeft`; report a caller-owned assignment separately. On resume, reuse the recorded receipt and report the mismatch until the assignment can be verified. If creation was interrupted before its receipt was saved, reconcile the pending request with the host before attempting another create. Stop if its outcome is uncertain.
 

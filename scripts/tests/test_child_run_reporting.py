@@ -53,3 +53,16 @@ class ChildRunReportingTests(unittest.TestCase):
         tickets = self.skill("implement-tickets", "references/in-session.md")
         self.assertIn("only if it leaves the child's outcome or a claim the parent relies on unverified", tickets)
         self.assertIn("List other evidence gaps without changing the parent status", tickets)
+
+    def test_outputs_enumerate_saved_attempts_even_after_a_successor(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("one Outputs entry for every saved child attempt", tickets)
+        self.assertIn("ticket, phase, unique run ID and outcome", tickets)
+        self.assertIn("verified report link or absolute fallback path", tickets)
+
+    def test_each_attempt_controls_parent_status(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("Record missing and unreadable reports separately for each attempt", tickets)
+        self.assertIn("A partial or blocked child attempt prevents `SUCCEEDED`", tickets)
+        self.assertIn("even when a later attempt completes", tickets)
+        self.assertIn("Keep an existing `FAILED` status", tickets)

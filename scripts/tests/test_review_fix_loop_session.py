@@ -397,6 +397,17 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
                       self.completion())
         self.assertIn("Restore the original triggering event time and the original push time",
                       self.recovery())
+        self.assertIn("Apply the earlier cutoff before polling", self.recovery())
+        self.assertIn("take the cutoff snapshot", self.recovery())
+        self.assertIn("report the review as `pending` and give the missing timestamp as the cause",
+                      self.recovery())
+        checkpoint = (SKILL_DIR / "references" / "checkpoint.md").read_text()
+        self.assertIn("Preserve the time and deadline of the first push that caps that review across later pushes",
+                      checkpoint)
+        self.assertIn("check the clock before polling", self.completion())
+        self.assertIn("Use GitHub's review submission timestamp (`submitted_at`)", self.completion())
+        self.assertIn("An attestation submitted at or before the deadline counts", self.completion())
+        self.assertIn("When the snapshot cannot be read, report the review as pending", self.completion())
         cases = (SKILL_DIR / "tests" / "prompts.md").read_text()
         for expected in ("23:07:52 UTC", "23:20:53 UTC", "no extra review poll"):
             with self.subTest(expected=expected):

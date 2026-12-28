@@ -144,7 +144,7 @@ A failing check that the pull request did not cause, shown by evidence such as t
 _Avoid_: Flaky check, pre-existing failure
 
 **Due review**:
-An automated review that a fix loop expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. When the host can cancel its wait, the loop gives CI and a review triggered by its push 15 minutes together after the push, and any other due review up to 30 minutes from the event that triggered it. Otherwise it checks once. The loop never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
+An automated review that a fix loop expects on a head: the pull request is ready, the reviewer account is trusted, and the repository's review workflow at the base commit runs on the event that made the head, such as `synchronize` for a push or `ready_for_review`. When the host can cancel its wait, the loop gives CI and a review triggered by its push 15 minutes together after the push, and any other due review up to 30 minutes from the event that triggered it. If a starting-head review remains due after a push and its findings still apply, the first post-push deadline caps that review. Without a cancellable wait it checks once. The loop never requests one. A review the workflow's triggers rule out is not due, and the loop does not wait for it.
 _Avoid_: Pending review, requested review
 
 **Summary comment**:

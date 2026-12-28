@@ -1,4 +1,5 @@
 import fcntl
+import importlib.util
 import os
 from pathlib import Path
 import stat
@@ -7,10 +8,16 @@ import sys
 import time
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 WRITER = (Path(__file__).resolve().parents[2] /
           "plugins/company-skills/skills/run-report/scripts/local_report.py")
+
+
+SPEC = importlib.util.spec_from_file_location("local_report", WRITER)
+local_report = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(local_report)
 
 
 class LocalReportTest(unittest.TestCase):
@@ -160,11 +167,102 @@ class LocalReportTest(unittest.TestCase):
             self.assertNotEqual(self.write(path).returncode, 0)
             self.assertEqual(path.read_bytes(), b"unrelated")
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
-            denied = root / "denied"
-            denied.mkdir(mode=0o500)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write despite mode 0500")
+    def test_write_refuses_nonwritable_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            root.chmod(0o500)
             try:
-                self.assertNotEqual(self.write(denied / path.name).returncode, 0)
-                self.assertFalse((denied / path.name).exists())
+                self.assertNotEqual(self.write(root / "report.md").returncode, 0)
+                self.assertEqual(list(root.iterdir()), [])
             finally:
-                denied.chmod(0o700)
-                denied.rmdir()
+                root.chmod(0o700)
+
+    def test_lock_wait_has_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory).resolve() / "report.md"
+            lock = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                result = subprocess.run(
+                    [sys.executable, str(WRITER), "write", str(path)],
+                    input=b"complete report", capture_output=True, timeout=5,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"timed out", result.stderr)
+                self.assertFalse(path.exists())
+            finally:
+                os.close(lock)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux path descriptors")
+    @unittest.skipIf(os.geteuid() == 0, "root can read a search-only ancestor")
+    def test_search_only_ancestor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            child = root / "child"
+            child.mkdir()
+            root.chmod(0o711)
+            try:
+                result = self.write(child / "report.md")
+                self.assertEqual(result.returncode, 0, result.stderr)
+            finally:
+                root.chmod(0o700)
+
+    def test_fallback_directory_under_permissive_umask(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "run-report"
+            subprocess.run(["mkdir", "-m", "700", str(root)], check=True, umask=0)
+            self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
+            result = self.write(root / "report.md")
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_refuses_unsafe_directory_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            unsafe = root / "unsafe"
+            unsafe.mkdir()
+            link = root / "link"
+            link.symlink_to(unsafe, target_is_directory=True)
+            for path in ("relative.md", root / ".." / "report.md", link / "report.md"):
+                with self.subTest(path=path):
+                    self.assertNotEqual(self.write(path).returncode, 0)
+            for mode in (0o720, 0o702):
+                with self.subTest(mode=mode):
+                    unsafe.chmod(mode)
+                    self.assertIn(b"change its entries", self.write(unsafe / "report.md").stderr)
+            self.assertEqual(list(unsafe.iterdir()), [])
+
+    def test_refuses_directory_owned_by_another_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            actual_fstat = os.fstat
+
+            def foreign_owner(fd):
+                info = actual_fstat(fd)
+                if os.path.samestat(info, root.stat()):
+                    fields = list(info)
+                    fields[4] = max(1, os.geteuid() + 1)
+                    return os.stat_result(fields)
+                return info
+
+            with patch.object(local_report.os, "fstat", side_effect=foreign_owner):
+                with self.assertRaisesRegex(PermissionError, "owned by root or the current user"):
+                    with local_report.report_directory(root / "report.md", writing=True):
+                        self.fail("accepted a foreign owner")
+
+    def test_refuses_symlink_and_special_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            target = root / "target"
+            target.write_bytes(b"unrelated")
+            symlink = root / "symlink"
+            symlink.symlink_to(target)
+            fifo = root / "fifo"
+            os.mkfifo(fifo)
+            for path in (symlink, fifo):
+                for command in (self.verify, self.attribute):
+                    with self.subTest(path=path, command=command.__name__):
+                        self.assertIn(b"regular file", command(path).stderr)
+                self.assertNotEqual(self.write(path).returncode, 0)
+            self.assertEqual(target.read_bytes(), b"unrelated")

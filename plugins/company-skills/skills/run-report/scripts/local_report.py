@@ -11,6 +11,10 @@ import secrets
 import shutil
 import stat
 import sys
+import time
+
+
+LOCK_TIMEOUT_SECONDS = 2
 
 
 def require_no_acl_grant(fd):
@@ -69,8 +73,9 @@ def require_private(fd):
 def report_directory(path, writing):
     if not path.is_absolute() or not path.name or ".." in path.parts:
         raise PermissionError("report requires a canonical absolute path")
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    directory = os.open(path.anchor, flags)
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW
+    ancestor_flags = flags | getattr(os, "O_PATH", os.O_RDONLY)
+    directory = os.open(path.anchor, ancestor_flags)
     try:
         for component in (*path.parent.parts[1:], None):
             info = os.fstat(directory)
@@ -80,11 +85,24 @@ def report_directory(path, writing):
                 raise PermissionError("report directory permits other users to change its entries")
             require_no_acl_grant(directory)
             if component is not None:
-                child = os.open(component, flags, dir_fd=directory)
+                child = os.open(component, ancestor_flags, dir_fd=directory)
                 os.close(directory)
                 directory = child
+        lock_directory = os.open(".", flags | os.O_RDONLY, dir_fd=directory)
+        os.close(directory)
+        directory = lock_directory
         # Coordinate all uses of this helper without leaving a lock file behind.
-        fcntl.flock(directory, fcntl.LOCK_EX if writing else fcntl.LOCK_SH)
+        operation = fcntl.LOCK_EX if writing else fcntl.LOCK_SH
+        deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+        while True:
+            try:
+                fcntl.flock(directory, operation | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("timed out acquiring the report directory lock") from None
+                time.sleep(min(0.05, remaining))
         yield directory
     finally:
         os.close(directory)

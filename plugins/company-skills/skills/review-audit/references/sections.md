@@ -27,4 +27,4 @@ Start with the PR URL, the head commit audited as the full `pr.headRefOid`, not 
 
 ## Next steps
 
-End with the next steps. Name review-resolve to resolve threads whose findings are all addressed, and to reply to the **Refuted** ones with verified file and line citations where the request asks for replies. Name review-fix to fix the **Unresolved** entries; it takes this audit as its input. Leave out a step with nothing to act on.
+End with the next steps. Name review-resolve to resolve threads whose findings are all addressed, and to reply to the **Refuted** ones with verified file and line citations where the request asks for replies. Name review-fix for Unresolved entries without a pending decision. Pass the audit as its input. Leave out a step with nothing to act on.

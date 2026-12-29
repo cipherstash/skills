@@ -21,6 +21,22 @@ class PendingFindingsTests(unittest.TestCase):
         self.assertIn("record both assessments", verdicts)
         self.assertIn("independent evidence check before changing", verdicts)
 
+    def test_direct_audit_handoff_excludes_paused_unresolved_findings(self):
+        for skill, instruction in (
+            ("review-audit", "Name review-fix for Unresolved entries without a pending decision"),
+            ("review-fix", "take its **Unresolved** entries without a pending decision as findings"),
+            ("review-resolve", "Name review-fix as the next step only for Unresolved entries without a pending decision"),
+        ):
+            with self.subTest(skill=skill):
+                entrypoint = SKILLS / skill / "SKILL.md"
+                report = guide(skill, "sections") if skill == "review-audit" else entrypoint.read_text(encoding="utf-8")
+                self.assertIn(instruction, report)
+
+    def test_disputed_addressed_verdict_uses_independent_check(self):
+        verdicts = guide("review-audit", "check-verdicts")
+        self.assertIn("Treat any gap as a disputed technical conclusion", verdicts)
+        self.assertNotIn("mark the entry `needs-decision`", verdicts)
+
     def test_loop_reports_both_facts_and_holds_dispatch_until_reopened(self):
         recovery = guide("review-fix-loop", "recovery-and-summary")
         self.assertIn("unresolved with a pending decision", recovery)

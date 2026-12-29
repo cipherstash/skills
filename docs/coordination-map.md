@@ -80,7 +80,7 @@ The session starts one delegate per group with the Agent tool, at most three in 
 
 ### review-audit
 
-`review-audit` verifies in a temporary worktree at the head. Its delegates share that worktree and only read. A caller such as `review-fix-loop` can hand it the feedback, the worktree, the merge base and the base tip, and then steps 1 and 2 only check them. With three or fewer entries to verify, the session verifies them itself and starts no delegate.
+`review-audit` verifies in a temporary worktree at the head. Its delegates share that worktree and only read. A caller such as `review-fix-loop` can hand it the feedback, the worktree, the merge base and the base tip, and then steps 1 and 2 only check them. With three or fewer entries, the session does the initial verification itself. A dispute can still require an independent verifier within the agent budget.
 
 ```mermaid
 flowchart LR
@@ -89,7 +89,14 @@ flowchart LR
   L --> C
   S --> D2["Delegate, group 2"]
   S --> D3["Delegate, group 3"]
-  D1 & D2 & D3 --> C["Session re-reads the evidence for each<br/>addressed and refuted verdict, then reports"]
+  D1 & D2 & D3 --> C["Session re-reads the evidence for each<br/>addressed and refuted verdict"]
+  C -->|no disagreement| R["Session reports checked verdicts"]
+  C -->|disputed technical verdict| A["Record both assessments and head evidence"]
+  A -->|independent verifier available within budget| V["Verifier checks evidence at pinned head"]
+  A -->|independent verifier unavailable| P["Retain supported verdict and report disagreement"]
+  V -->|settled| R
+  V -->|inconclusive| P
+  P --> R
 ```
 
 ### review-fix

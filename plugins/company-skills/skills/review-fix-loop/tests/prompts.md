@@ -194,3 +194,10 @@ Each case behaves the same from the typed command in Claude Code, from a request
 - Run PR 456 with a two-round cap, dispatch round 1 in run A, and interrupt. Resume A in run B, reserve round 2, and interrupt before confirming launch. Resume A again in run C. Reconcile A and B, count two consumed rounds and one attempt for each reserved assignment, and dispatch no third fixer. Repeat with B's registered checkpoint missing and with conflicting reservations for round 2. In both cases allow no dispatch and report the history gap.
 - Interrupt after private report publication lands and before saving the returned URL. Resume using the saved delivery identifier and reuse the verified URL. Repeat when the host cannot look up that identifier. Choose a stable owner-only file before delivery, interrupt after it lands, and reuse that file on resume without uploading another copy.
 - Invoke `/company-skills:review-fix-loop 456 resume 20261225-052426-288cf6 457` in Claude Code and `$review-fix-loop 456 resume 20261225-052426-288cf6 457` in Codex. Resume only PR 456. If the named run is unknown, audit PR 456 with no fix allowance and leave PR 457 on its fresh allowance. A missing or malformed resume argument stops the entire command before setup.
+
+## Replaying F13 while a decision is pending
+
+Use [the F13 audit case](../../review-audit/tests/prompts.md#confirmed-limitation-with-a-pending-decision) with verified trusted feedback and an open thread.
+
+- The private report and PR summary each show one open F13 with the confirmed macOS limitation and whether to support that layout. The unchanged rerun preserves both facts, leaves the thread open and dispatches no fix for F13.
+- Replay independently with a later trusted answer on the thread, a change to the cited code, and a trusted comment with new evidence. Each triggers fresh verification under F13 and names the reopening event. An unrelated edit or untrusted reply leaves the hold in place.

@@ -13,6 +13,8 @@ Each round's audit is `company-skills:review-audit`, asked for each author's per
 - the scope: `change` for code the pull request changes, `pre-existing` for a failure that happens at the merge base too;
 - the evidence at the audited head, and the audited head as a full sha.
 
+Before each audit, supply verified pending decisions by stable id with the recorded head, question, pause reason and evidence. Check the reopening rules in [Restarting a run](recovery-and-summary.md#restarting-a-run) against the current head and fetched feedback. Pass any qualifying event with that id for fresh verification. An unchanged pending finding stays in the audit with its checked technical verdict and pending question together.
+
 The run report gives each finding's record with its outcome.
 
 ## Authors the audit could not read

@@ -24,7 +24,7 @@ A fixer's refutation whose evidence does not hold up, at the fix lead's check or
 
 ## When an audit disputes a refutation
 
-The next audit verifies the finding again, since its thread is still open. When it lists the finding as refuted, the refutation is audit-checked, and the reply below applies. When it lists it as unresolved, the audit disputes the fixer's refutation: that is a decision for a person, with the fixer's evidence and the audit's. An entry the audit itself lists under **Needs decision** is one too.
+The next audit verifies the finding again, since its thread is still open. When it lists the finding as refuted, the refutation is audit-checked, and the reply below applies. When it lists it as unresolved, the audit disputes the fixer's refutation: that is a decision for a person, with the fixer's evidence and the audit's. Keep the audit's checked unresolved verdict while that decision is pending. An entry the audit itself lists under **Needs decision** is one too.
 
 A finding that waits for a person's decision is never sent to `review-fix` again in the run, until one of these changes it: a trusted person answers on its thread, a trusted comment brings new evidence about its claim, or the code it cites changes in a later head. The run report gives the question, both sides' evidence and the head where the decision was recorded. The summary comment records the decision status and head for the next run.
 

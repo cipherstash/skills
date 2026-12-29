@@ -6,7 +6,7 @@ Read this for steps 4 and 5 of [Running the rounds in this session](../SKILL.md#
 
 Fix every confirmed trusted finding about the pull request's own change and trusted CI failures caused by that change. Severity determines only the order of work. Never send pre-existing findings to `review-fix`. List findings that fail at the merge base too under their own heading in the report and summary comment, each with its stable id and source links.
 
-A finding from an unverified author, one that needs a person's decision the audit carried, or one whose source comment is still unreadable after its retry, as [audit-and-resolution.md](audit-and-resolution.md#source-comments-the-run-could-not-read) says, is never eligible.
+A finding from an unverified author, one with a pending decision (including a technically unresolved finding), or one whose source comment is still unreadable after its retry, as [audit-and-resolution.md](audit-and-resolution.md#source-comments-the-run-could-not-read) says, is never eligible.
 
 ## The assignment
 

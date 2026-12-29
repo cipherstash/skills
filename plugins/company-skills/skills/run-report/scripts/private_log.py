@@ -21,7 +21,7 @@ def private_directory(path, create):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
-        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        if info.st_uid != os.geteuid() or (stat.S_IMODE(info.st_mode) & ~stat.S_ISGID) != 0o700:
             raise PermissionError("log directory must be private and owned by the effective user")
         yield fd
     finally:
@@ -43,7 +43,20 @@ def file_identity(log, identity):
     return actual
 
 
+HEADER_LIMIT = 16_384
+
+
+def log_header(prefix):
+    header, separator, _ = prefix.partition(b"\n\n")
+    if not separator or not header:
+        raise ValueError("log needs a header ending in a blank line within 16 KiB")
+    return header
+
+
 def open_log(path, create, identity):
+    if create:
+        prefix = sys.stdin.buffer.read(HEADER_LIMIT)
+        log_header(prefix)
     flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
     with private_directory(path.parent, create) as directory:
         if create:
@@ -56,6 +69,8 @@ def open_log(path, create, identity):
             fd = os.open(path.name, flags, dir_fd=directory)
         with os.fdopen(fd, "ab") as log:
             file_identity(log, identity)
+            if create:
+                log.write(prefix)
             log.write(sys.stdin.buffer.read())
 
 
@@ -64,9 +79,7 @@ def inspect_log(path, identity):
     with private_directory(path.parent, False) as directory:
         with os.fdopen(os.open(path.name, flags, dir_fd=directory), "rb") as log:
             actual = file_identity(log, identity)
-            header, separator, _ = log.read(16_384).partition(b"\n\n")
-            if not separator or not header:
-                raise ValueError("log needs a header ending in a blank line within 16 KiB")
+            header = log_header(log.read(HEADER_LIMIT))
     sys.stdout.buffer.write(actual.encode("ascii") + b"\n" + header + b"\n")
 
 

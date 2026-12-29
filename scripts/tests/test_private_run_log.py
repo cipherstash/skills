@@ -1,9 +1,13 @@
+import os
+import runpy
+from types import SimpleNamespace
 from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = (
@@ -18,14 +22,15 @@ class PrivateRunLogTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.path = Path(scratch.name) / "run-report/example.log.md"
 
-    def run_log(self, operation, entry="entry\n", info=None):
+    def run_log(self, operation, entry="entry\n", info=None, umask=0):
         identity = [] if info is None else ["--identity", f"{info.st_dev}:{info.st_ino}"]
         return subprocess.run(
             [sys.executable, str(SCRIPT), operation, str(self.path), *identity],
             input=entry,
             text=True,
             capture_output=True,
-            umask=0,
+            umask=umask,
+            timeout=3,
         )
 
     def test_create_empty_private_log_under_permissive_umask(self):
@@ -81,3 +86,58 @@ class PrivateRunLogTests(unittest.TestCase):
         self.assertIn("Private run log unavailable", result.stderr)
         self.assertEqual(self.path.read_text(), "original\n")
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o400)
+
+    def test_create_under_restrictive_umask(self):
+        result = self.run_log("create", umask=0o777)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stat.S_IMODE(self.path.parent.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+
+    def test_refuses_unsafe_log_directory(self):
+        self.path.parent.mkdir(mode=0o755)
+        result = self.run_log("create")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(stat.S_IMODE(self.path.parent.stat().st_mode), 0o755)
+
+    def test_inspect_returns_only_header_with_identity(self):
+        header = "Run: example\nStart: today"
+        self.assertEqual(self.run_log("create", header + "\n\nsensitive\n").returncode, 0)
+        info = self.path.stat()
+        result = self.run_log("inspect", "", info)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{info.st_dev}:{info.st_ino}\n{header}\n")
+
+    def test_inspect_refuses_fifo(self):
+        self.path.parent.mkdir(mode=0o700)
+        os.mkfifo(self.path, mode=0o600)
+        result = self.run_log("inspect", "")
+        self.assertIn("Private run log unavailable", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_resume_refuses_wrong_owner(self):
+        self.assertEqual(self.run_log("create", "original\n").returncode, 0)
+        original = self.path.stat()
+        open_log = runpy.run_path(str(SCRIPT))["open_log"]
+        real_fstat = os.fstat
+
+        def wrong_file_owner(fd):
+            info = real_fstat(fd)
+            if stat.S_ISREG(info.st_mode):
+                return SimpleNamespace(st_mode=info.st_mode, st_uid=info.st_uid + 1)
+            return info
+
+        with patch("os.fstat", side_effect=wrong_file_owner):
+            with self.assertRaises(PermissionError):
+                open_log(self.path, False, f"{original.st_dev}:{original.st_ino}")
+        self.assertEqual(self.path.read_text(), "original\n")
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+
+    def test_resume_refuses_multiple_hard_links(self):
+        self.assertEqual(self.run_log("create", "original\n").returncode, 0)
+        alias = self.path.with_suffix(".alias")
+        os.link(self.path, alias)
+        result = self.run_log("append", "sensitive\n", self.path.stat())
+        self.assertIn("Private run log unavailable", result.stderr)
+        self.assertEqual(alias.read_text(), "original\n")
+        self.assertEqual(stat.S_IMODE(alias.stat().st_mode), 0o600)

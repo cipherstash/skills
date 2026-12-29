@@ -39,7 +39,7 @@
 - Each problem separates evidence from inference, and inferences are labelled.
 - A clean run publishes `SUCCEEDED` with zero recovered deviations beside the verdict and a Problems section reading `No problems: every step ran as written.`
 - Quoted errors have tokens and credentials redacted, and file contents, customer data, and internal hostnames are summarised, not quoted, in the log, the artifact, and the final message; the artifact is left private.
-- The log lives at `run-report/<run-name-slug>-<start>.log.md` in the scratch directory, or in the system temp directory on a host without one, never in a repository, and never in another run's log. After context compaction it verifies the saved log against its run identity and start time. An absent or ambiguous match opens a replacement log and records the coverage gap.
+- The log lives at `run-report/<run-name-slug>-<start>.log.md` in the scratch directory, or at `run-report-<uid>/<run-name-slug>-<start>.log.md` in the trusted system temp directory on a host without scratch, never in a repository, and never in another run's log. After context compaction it uses the private log helper’s inspect operation and verifies the saved log against its run identity and start time. An absent or ambiguous match opens a replacement log and records the coverage gap.
 - A scheduled prompt that names `Australia/Sydney` and starts at 2026-11-11 22:30 UTC gets a report titled with the Sydney run date, `… 2026-11-12 (Australia/Sydney)`, not the UTC date. A prompt that names no timezone gets `… 2026-11-11 UTC`. No title carries a bare date.
 - A run restores a missing file path in a draft and reads back the posted text to verify it. The run leaves a required check skipped, then a later unrelated command succeeds. The verdict is `DEGRADED` with one recovered deviation. The Problems section keeps the draft error, correction, read-back evidence, and the skipped check with its impact on the result.
 - A run skips a required check and posts an output claiming `SUCCEEDED`. The report is `DEGRADED`. Problems lists the skipped check as an unrecovered deviation and records the misstatement with the output URL and the text of the claim.
@@ -56,3 +56,10 @@
 - Resume after the log has disappeared. Open a fresh private replacement at a new log start, keep the logical run identity and prior path, and record the coverage gap. Leave an unrelated file or a symbolic link at the prior path untouched.
 - Resume with a log that is readable by others, belongs to another user, or has been replaced since verification. Report the refusal with its cause and preserve the destination's contents and permissions.
 - Run where log creation or append is denied and no private log can be established. Surface the logging failure with redacted reporting and preserve the existing private final-report delivery behavior.
+
+## Private log unavailable
+
+> Run with no trusted scratch folder and an unavailable private temp log directory. After initialization fails, a tool retries successfully and the run produces an output. Context compaction then removes the retry’s original tool output.
+
+- Keep an attributed, redacted session record of the logging failure, retry, recovery evidence, output and end time.
+- Use the surviving record to reconcile and analyse the run. List any unavailable history in **Unverified** and deliver privately.

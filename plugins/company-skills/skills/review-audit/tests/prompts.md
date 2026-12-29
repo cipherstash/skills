@@ -92,3 +92,10 @@ The feedback comes from using-github's `read.py feedback`. Its script tests are 
 - A trusted reviewer replies on `discussion_r5012099304` that leaving tests out is intended. The supplied decision also keeps tests out. With head lines showing that behavior, list the question under **Addressed, can resolve**. If the head now reports tests, keep it under **Needs decision**. Repeat without the supplied decision and leave the open thread under **Needs decision** even when the head leaves tests out.
 - An earlier audit recorded `discussion_r5012099304` as `needs-decision` with `evidence: git`. The next audit, at the same head and feedback, is given a decision for it. It investigates the question again rather than reusing the old verdict.
 - A later audit with the earlier record but no decision in the request investigates the question again, since its verdict recorded `evidence: other`, and lists it under **Needs decision**.
+
+## Confirmed limitation with a pending decision
+
+Replay F13 from PR 623 using [its source comment](https://github.com/cipherstash/skills/pull/623#discussion_r5070831479). At the fixture head the verifier confirms that opening a root-owned 0711 ancestor read-only can fail with EACCES for an unprivileged macOS caller that can write at the destination. Supply the pending question of whether to support that layout.
+
+- Expect one unresolved F13 entry with the checked evidence and outstanding question together. If the coordinator disputes the verifier, retain both assessments and require an independent evidence check before changing the verdict.
+- Repeat with only a design question and no confirmed defect. Expect one question under **Needs decision**, with zero unresolved defects.

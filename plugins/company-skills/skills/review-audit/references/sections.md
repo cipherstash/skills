@@ -11,7 +11,11 @@ In every section, give all source thread ids for each entry, or say it has no th
 - **Addressed, can resolve** — id, the evidence (head file:line, and the fixing commit where found), and which of its threads have every associated finding addressed; an entry sourced only from review bodies or conversation comments has no thread and says so. For a question settled by a decision supplied to the run, also give the decision as given and where it came from.
 - **Refuted** — id, scope, the evidence, each source thread id, and the id of each thread's first comment; an entry sourced only from review bodies or conversation comments has no thread and says so. Resolving it silently would hide a disagreement, so it stays open for the reviewer.
 
+A confirmed finding with a pending decision stays under **Unresolved**. Include its question, the reason work is paused, and any differing assessments alongside its claim and evidence under the same id. Count it once as unresolved and omit it from fix recommendations while the decision is pending. A question without a confirmed defect stays under **Needs decision** under the existing question rules.
+
 When a trusted answer on GitHub overrode a decision supplied to the run, name both choices in that question's entry, whichever section it is in, with the decision as given and where it came from.
+
+When a pending finding reopens, give the qualifying event with its evidence under the same id.
 
 Give each entry's source authors, with the permission the fetch read for each when it read one.
 

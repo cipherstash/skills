@@ -54,7 +54,7 @@ A full PR URL selects its host and repository. For a named repository and PR num
    - **Left open, new reply**: each thread the script left open for a reply after the fetch time, with the reply's URL from `new_reply`. Say review-audit needs to run again to read it.
    - **Nothing to resolve**: addressed entries with no thread.
    - **Refuted, left open**: each refuted thread, with its evidence. Say whether a reply was posted and the call's result, whether it was already replied and no newer comment calls for another reply, or that no reply was asked for.
-   - **Still open**: each mixed-verdict thread with the finding ids that kept it open, and how many Unresolved and Needs decision entries the report holds. Name review-fix as the next step for the Unresolved ones.
+   - **Still open**: each mixed-verdict thread with the finding ids that kept it open, and how many Unresolved and Needs decision entries the report holds. Name review-fix as the next step only for Unresolved entries without a pending decision.
    - Whether this run re-ran review-audit, and why.
 
    Completion: every thread id from step 2 and every refuted entry appears in the report with its call's result.

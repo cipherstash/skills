@@ -56,13 +56,28 @@ class ChildRunReportingTests(unittest.TestCase):
 
     def test_outputs_enumerate_saved_attempts_even_after_a_successor(self):
         tickets = self.skill("implement-tickets", "references/in-session.md")
-        self.assertIn("one Outputs entry for every saved child attempt", tickets)
+        self.assertIn("one Outputs entry for every in-scope child attempt", tickets)
         self.assertIn("ticket, phase, unique run ID and outcome", tickets)
         self.assertIn("verified report link or absolute fallback path", tickets)
+        self.assertIn("A newer attempt cannot replace an earlier entry", tickets)
+        self.assertIn("including every in-scope child attempt, before accepting a recovered artifact", tickets)
+        self.assertIn("check its Outputs against every reconciled child attempt entry", tickets)
 
     def test_each_attempt_controls_parent_status(self):
         tickets = self.skill("implement-tickets", "references/in-session.md")
         self.assertIn("Record missing and unreadable reports separately for each attempt", tickets)
-        self.assertIn("A partial or blocked child attempt prevents `SUCCEEDED`", tickets)
+        self.assertIn("An in-scope partial or blocked child attempt prevents `SUCCEEDED`", tickets)
         self.assertIn("even when a later attempt completes", tickets)
+        self.assertIn("If required evidence is missing or unverified, the parent cannot be `SUCCEEDED`", tickets)
+        self.assertIn("or for missing required evidence", tickets)
         self.assertIn("Keep an existing `FAILED` status", tickets)
+
+    def test_attempt_scope_covers_current_continued_and_reused_work(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("attempts made by this run", tickets)
+        self.assertIn("attempts from any unfinished predecessor it continues", tickets)
+        self.assertIn("earlier attempts whose saved results this run reuses", tickets)
+
+    def test_partial_or_blocked_attempt_requires_a_deviation(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("For each in-scope partial or blocked attempt, record a parent deviation of at least `degraded` severity", tickets)

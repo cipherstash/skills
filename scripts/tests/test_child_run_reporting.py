@@ -45,9 +45,9 @@ class ChildRunReportingTests(unittest.TestCase):
     def test_parent_verifies_child_reports_and_counts_partial_work(self):
         tickets = self.skill("implement-tickets", "references/in-session.md")
         self.assertIn("Read the contents of every linked child report", tickets)
-        self.assertIn("unreadable or unattributable report in **Unverified**", tickets)
+        self.assertIn("missing, unreadable or unattributable report separately in **Unverified**", tickets)
         self.assertIn("partial or blocked PR, record the gap and its impact as a parent deviation", tickets)
-        self.assertIn("These gaps make the parent `DEGRADED` unless the parent run as a whole is `FAILED`", tickets)
+        self.assertIn("any child problem remains unresolved", tickets)
 
     def test_child_evidence_gaps_depend_on_impact(self):
         tickets = self.skill("implement-tickets", "references/in-session.md")
@@ -65,11 +65,13 @@ class ChildRunReportingTests(unittest.TestCase):
 
     def test_each_attempt_controls_parent_status(self):
         tickets = self.skill("implement-tickets", "references/in-session.md")
-        self.assertIn("Record missing and unreadable reports separately for each attempt", tickets)
-        self.assertIn("An in-scope partial or blocked child attempt prevents `SUCCEEDED`", tickets)
+        self.assertIn("ticket, PR, phase, run ID, reason and any known link or path, even if unreadable", tickets)
+        self.assertIn("any in-scope attempt or PR is partial or blocked", tickets)
         self.assertIn("even when a later attempt completes", tickets)
-        self.assertIn("If required evidence is missing or unverified, the parent cannot be `SUCCEEDED`", tickets)
-        self.assertIn("or for missing required evidence", tickets)
+        self.assertIn("required evidence is missing or unverified", tickets)
+        rules = tickets.split("## Report delivery", 1)[1].split("The delivery status", 1)[0]
+        self.assertEqual(rules.count("`DEGRADED`"), 1)
+        self.assertEqual(rules.count("**Unverified**"), 1)
         self.assertIn("Keep an existing `FAILED` status", tickets)
 
     def test_attempt_scope_covers_current_continued_and_reused_work(self):

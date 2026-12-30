@@ -54,6 +54,7 @@ def reserve(args):
         # A crash between writes leaves a detectable gap, never a reusable round.
         history.append({"run": args.run, "ids": args.ids})
         save(registry, history)
+        # Preserve predecessorRunId as history. Only the original run owns the cap.
         current["reservations"].append({"round": args.round, "ids": args.ids})
         save(checkpoint, current)
 

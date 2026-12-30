@@ -78,6 +78,7 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertIn("use fresh setup even if a saved log or caller record matches the named run", text)
         self.assertIn("reuse its log, checkpoint or report path for the new attempt", text)
         recovery = self.recovery()
+        self.assertIn("`predecessorRunId` (the run ID named by explicit resume, or `null` for a fresh allowance)", recovery)
         self.assertIn("Record the immediate predecessor separately from the original allowance", recovery)
         self.assertIn("When resuming a resume, follow its verified original allowance ID and reconcile all registered reservations against that root.", recovery)
         self.assertIn("Read back the predecessor's completed public writes and carry their verified IDs into reconciliation before preparing any new write.", recovery)

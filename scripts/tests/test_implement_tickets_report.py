@@ -36,6 +36,11 @@ def rows(text):
                 for line in text.splitlines() if line.startswith("|"))
 
 
+def delivery_action(status):
+    return next((action for states, action in rows(section("Report delivery")).items()
+                 if f"`{status}`" in states), "")
+
+
 class ReportDeliveryTests(unittest.TestCase):
     def assert_in_order(self, text, *phrases):
         positions = []
@@ -60,7 +65,6 @@ class ReportDeliveryTests(unittest.TestCase):
         for state, words in (
             ("`pending`", "Nothing was published"),
             ("`publishing`", "Search"),
-            ("`published` or `fallback`", "open a new log"),
             ("One artifact has the name", "Publish nothing"),
             ("Several artifacts have the name", "Publish nothing"),
             ("No attributable artifact was found, and a partial fallback file exists beside the saved log", "rebuild the complete file"),
@@ -73,7 +77,8 @@ class ReportDeliveryTests(unittest.TestCase):
             self.assertIn(words, delivery.get(state, ""), state)
 
     def test_completed_fallback_delivery_starts_a_fresh_log(self):
-        self.assertIn("Completed delivery needs no loss entry", section("Settings"))
+        self.assertIn("delivered as a fallback Markdown file", section("Settings"))
+        self.assertRegex(section("Settings"), r"Completed delivery[^.]*need[s]? no loss entry")
         self.assert_in_order(report_step(), "fallback Markdown file’s absolute path", "save `fallback`")
 
     def test_report_holds_the_run_results_before_it_is_published(self):
@@ -100,12 +105,45 @@ class ReportDeliveryTests(unittest.TestCase):
         self.assert_in_order(report_step(), "Publish the report", "supporting details first",
                              "end with the status", "Write nothing after it")
 
-    def test_published_report_whose_closing_message_was_not_given_is_closed_not_replaced(self):
-        row = rows(section("Report delivery"))["`published` or `fallback`"]
-        self.assertRegex(row, r"closing (message|reply)")
-        self.assertRegex(row, r"\bstop\b")
-        self.assertRegex(row, r"saved link")
-        self.assertIn("open a new log", row)
+    def test_completed_delivery_recovers_closure_before_opening_a_successor_log(self):
+        for status in ("published", "fallback", "delivery failed"):
+            with self.subTest(status=status):
+                self.assert_in_order(delivery_action(status), "Check `closed`",
+                                     "If the reply is visible, record `closed`",
+                                     "If neither establishes closure, give the missing closing reply as Report item 6 directs",
+                                     "stop unless the person explicitly requested a new run",
+                                     "Compaction alone never starts a successor",
+                                     "open a new log and retain the predecessor")
+
+    def test_published_closing_uses_the_saved_link(self):
+        report = report_step()
+        self.assert_in_order(report, "save `published` with that link", "end with the status",
+                             "the report link or the verified fallback file’s absolute path")
+
+    def test_resume_rechecks_the_saved_fallback_before_reusing_it(self):
+        self.assert_in_order(delivery_action("fallback"), "verify its privacy before reusing the path",
+                             "Recover a failed verification through the local-file procedure",
+                             "Check `closed`")
+
+    def test_terminal_failure_keeps_redacted_errors_and_closes_with_the_inline_report(self):
+        report = report_step()
+        fallback = report.split("\n   5. ", 1)[1].split("\n   6. ", 1)[0]
+        self.assert_in_order(fallback, "If every supported delivery method fails",
+                             "save `delivery failed`", "redacted errors", "updated status and counts",
+                             "no active delivery path")
+        self.assert_in_order(report.split("\n   6. ", 1)[1], "When delivery failed",
+                             "status, counts, redacted errors and complete redacted report inline")
+        self.assertIn("reconstruct the inline report from the reconciled log and saved errors without retrying delivery",
+                      delivery_action("delivery failed"))
+        self.assertRegex(section("Settings"), r"recorded terminal delivery failure need no loss entry")
+
+    def test_behavior_case_covers_interruption_before_the_terminal_failure_reply(self):
+        self.assertTrue(any(all(phrase in case for phrase in (
+            "after saving `delivery failed` and before the closing reply",
+            "complete redacted report and error inline",
+            "status `FAILED` and one blocking delivery problem",
+            "no unverified path", "no further delivery attempt", "record closure after the reply",
+        )) for case in behavior_cases()))
 
     def test_behavior_cases_cover_compaction_between_publication_and_the_closing_message(self):
         self.assertTrue([case for case in behavior_cases()
@@ -151,7 +189,8 @@ class ReportDeliveryTests(unittest.TestCase):
 
     def test_finished_run_records_that_its_closing_reply_was_given(self):
         self.assertRegex(report_step().split("\n   6. ", 1)[1], r"(?i)(save|record|mark)[^.]*closed")
-        self.assertIn("closed", rows(section("Report delivery"))["`published` or `fallback`"])
+        self.assertIn("Otherwise establish closure from that reply on resume.",
+                      report_step().split("\n   6. ", 1)[1])
 
     def test_legacy_build_can_resume_on_evidence_publication_was_impossible(self):
         legacy = section("Report delivery").split("A `pending` entry", 1)[1].split("\n\n", 1)[0]

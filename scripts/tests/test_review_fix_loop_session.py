@@ -414,7 +414,6 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         restart = reference[reference.index("## Restarting a run"):]
         for phrase in ("for CI and a review due from that push (`synchronize`)",
                        "When a due wait has expired",
-                       "The passed deadline stops only the waiting for CI",
                        "read CI again without waiting when the review wait ends, whether the review landed or timed out",
                        "A review due from a later `ready_for_review`, `opened` or `reopened` event keeps its 30 minutes from that event",
                        "even when the push's deadline has passed or its saved time is missing"):
@@ -422,12 +421,32 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
                 self.assertIn(phrase, restart)
         self.assertNotIn("for CI and the due review", restart)
 
-    def test_a_review_not_triggered_by_the_push_keeps_30_minutes_from_its_event(self):
+    def test_a_carried_starting_review_uses_the_earlier_deadline_on_resume(self):
+        self.assertIn("earlier of its original deadline and the first post-push deadline",
+                      self.completion())
+        self.assertIn("Restore the original triggering event time and the original push time",
+                      self.recovery())
+        self.assertIn("Apply the earlier cutoff before polling", self.recovery())
+        self.assertIn("take the cutoff snapshot", self.recovery())
+        self.assertIn("report the review as `pending` and give the missing timestamp as the cause",
+                      self.recovery())
+        checkpoint = (SKILL_DIR / "references" / "checkpoint.md").read_text()
+        self.assertIn("Preserve the time and deadline of the first push that caps that review across later pushes",
+                      checkpoint)
+        self.assertIn("check the clock before polling", self.completion())
+        self.assertIn("Use GitHub's review submission timestamp (`submitted_at`)", self.completion())
+        self.assertIn("An attestation submitted at or before the deadline counts", self.completion())
+        self.assertIn("When the snapshot cannot be read, report the review as pending", self.completion())
+        cases = (SKILL_DIR / "tests" / "prompts.md").read_text()
+        for expected in ("23:07:52 UTC", "23:20:53 UTC", "no extra review poll"):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, cases)
+
+    def test_a_review_from_a_new_event_after_publication_keeps_30_minutes(self):
         # Issue #611: a pull request marked ready after a push got only what was left of the push's 15 minutes.
         reference = self.completion()
         for phrase in ("CI and a review due from that push (`synchronize`) share one deadline 15 minutes after the push",
-                       "A review due from any other event keeps up to 30 minutes from that event, even when the run has pushed",
-                       "Neither deadline extends the other",
+                       "A review due from a new event after publication gets up to 30 minutes from that event",
                        "each within its own deadline",
                        "When a review is due on the last head, do not wait for an earlier head's review",
                        "When a due review has a later deadline, keep waiting for that review until then"):
@@ -436,9 +455,10 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
         self.assertNotIn("within the same post-push deadline if the run pushed", reference)
         self.assertIn("any trusted review due from that push within one shared 15-minute deadline", self.in_session())
         audit = " ".join((SKILL_DIR / "references" / "post-push-audit.md").read_text().split())
-        for phrase in ("Keep the push-time deadline for CI and a review due from that push. "
-                       "A review due from another event keeps [its own deadline]",
-                       "within each one's original deadline"):
+        for phrase in ("Keep the push-time deadline for CI and a review due from that push.",
+                       "Apply the same deadline as a cap to a still-applicable starting-head review.",
+                       "A review due from a new event after publication keeps [its own deadline]",
+                       "within each one's applicable deadline"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, audit)
 

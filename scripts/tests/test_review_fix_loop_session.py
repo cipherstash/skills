@@ -71,6 +71,35 @@ class ReviewFixLoopSkillTest(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn("Trusted team", path.read_text())
 
+    def test_explicit_resume_uses_a_predecessor_even_if_its_log_matches(self):
+        text = self.SKILL.read_text()
+        self.assertIn("Treat the named run only as a predecessor", text)
+        self.assertIn("Do not pass its ID to preflight", text)
+        self.assertIn("use fresh setup even if a saved log or caller record matches the named run", text)
+        self.assertIn("reuse its log, checkpoint or report path for the new attempt", text)
+        recovery = self.recovery()
+        self.assertIn("`predecessorRunId` (the run ID named by explicit resume, or `null` for a fresh allowance)", recovery)
+        self.assertIn("Record the immediate predecessor separately from the original allowance", recovery)
+        self.assertIn("When resuming a resume, follow its verified original allowance ID and reconcile all registered reservations against that root.", recovery)
+        self.assertIn("Read back the predecessor's completed public writes and carry their verified IDs into reconciliation before preparing any new write.", recovery)
+
+    def test_interrupted_explicit_resume_continues_its_new_attempt(self):
+        text = " ".join(self.SKILL.read_text().split())
+        self.assertIn("Apply fresh setup once per new invocation.", text)
+        self.assertIn("After compaction or interruption, continue the verified attempt for that invocation, including one started by an explicit resume.", text)
+
+    def test_report_replacement_is_limited_to_the_current_attempt(self):
+        recovery = self.recovery()
+        self.assertIn("Only a same-attempt continuation may replace a verified run-owned copy", recovery)
+        self.assertIn("Verify and link already delivered predecessor reports as historical evidence", recovery)
+
+    def test_ticket_child_continuation_reuses_its_record_without_explicit_resume(self):
+        caller = SKILL_DIR.parent / "implement-tickets/references/in-session.md"
+        self.assertIn("Do not express that continuation as an explicit resume", caller.read_text())
+        text = self.SKILL.read_text()
+        self.assertIn("Continue its verified log, checkpoint, round count and deadlines", text)
+        self.assertIn("Reconcile any interrupted write from GitHub before retrying it", text)
+
     def test_accepts_multiple_targets_with_optional_resume_and_rejects_unknown_words(self):
         text = self.SKILL.read_text()
         self.assertIn(

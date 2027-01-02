@@ -21,10 +21,10 @@ SPEC.loader.exec_module(local_report)
 
 
 class LocalReportTest(unittest.TestCase):
-    def write(self, path, *args):
+    def write(self, path, *args, contents=b"complete report\n"):
         return subprocess.run(
             [sys.executable, str(WRITER), "write", str(path), *args],
-            input=b"complete report\n", capture_output=True, umask=0,
+            input=contents, capture_output=True, umask=0,
         )
 
     def verify(self, path):
@@ -38,6 +38,23 @@ class LocalReportTest(unittest.TestCase):
             [sys.executable, str(WRITER), "attribute", str(path)],
             capture_output=True,
         )
+
+    def test_empty_input_preserves_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory).resolve() / "report.md"
+            self.assertNotEqual(self.write(path, contents=b"").returncode, 0)
+            self.assertFalse(path.exists())
+            path.touch(mode=0o600)
+            self.assertNotEqual(self.verify(path).returncode, 0)
+            path.unlink()
+            initial = self.write(path)
+            self.assertEqual(initial.returncode, 0, initial.stderr)
+            attribution = self.attribute(path)
+            self.assertEqual(attribution.returncode, 0, attribution.stderr)
+            token = attribution.stderr.decode().strip()
+            replacement = self.write(path, "--replace-verified", token, contents=b"")
+            self.assertNotEqual(replacement.returncode, 0)
+            self.assertEqual(path.read_bytes(), b"complete report\n")
 
     def test_stale_attribution_preserves_replacement(self):
         with tempfile.TemporaryDirectory() as directory:

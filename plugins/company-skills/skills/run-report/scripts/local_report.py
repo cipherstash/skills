@@ -61,6 +61,11 @@ def require_owned_file(info):
         raise PermissionError("report must be a regular file owned by the current user")
 
 
+def require_nonempty(fd):
+    if os.fstat(fd).st_size == 0:
+        raise ValueError("report is empty")
+
+
 def require_private(fd):
     info = os.fstat(fd)
     require_owned_file(info)
@@ -135,6 +140,7 @@ def check_report(directory, name, attribute):
             contents = report.read()
         else:
             require_private(report.fileno())
+            require_nonempty(report.fileno())
         if (identity(os.fstat(report.fileno())) != before
                 or current_identity(directory, name) != before):
             raise PermissionError("report changed during inspection")
@@ -163,6 +169,7 @@ def write_report(directory, name, expected):
             require_private(output.fileno())
             shutil.copyfileobj(sys.stdin.buffer, output)
             output.flush()
+            require_nonempty(output.fileno())
             os.fsync(output.fileno())
             require_private(output.fileno())
             if expected is None:
@@ -196,7 +203,7 @@ def main():
                 write_report(directory, args.path.name, args.replace_verified)
             else:
                 check_report(directory, args.path.name, args.command == "attribute")
-    except OSError as error:
+    except (AttributeError, OSError, ValueError) as error:
         print(f"Local report delivery failed: {error}", file=sys.stderr)
         return 1
     return 0

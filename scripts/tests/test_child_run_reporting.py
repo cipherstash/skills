@@ -45,11 +45,41 @@ class ChildRunReportingTests(unittest.TestCase):
     def test_parent_verifies_child_reports_and_counts_partial_work(self):
         tickets = self.skill("implement-tickets", "references/in-session.md")
         self.assertIn("Read the contents of every linked child report", tickets)
-        self.assertIn("unreadable or unattributable report in **Unverified**", tickets)
+        self.assertIn("missing, unreadable or unattributable report separately in **Unverified**", tickets)
         self.assertIn("partial or blocked PR, record the gap and its impact as a parent deviation", tickets)
-        self.assertIn("These gaps make the parent `DEGRADED` unless the parent run as a whole is `FAILED`", tickets)
+        self.assertIn("any child problem remains unresolved", tickets)
 
     def test_child_evidence_gaps_depend_on_impact(self):
         tickets = self.skill("implement-tickets", "references/in-session.md")
         self.assertIn("only if it leaves the child's outcome or a claim the parent relies on unverified", tickets)
         self.assertIn("List other evidence gaps without changing the parent status", tickets)
+
+    def test_outputs_enumerate_saved_attempts_even_after_a_successor(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("one Outputs entry for every in-scope child attempt", tickets)
+        self.assertIn("ticket, phase, unique run ID and outcome", tickets)
+        self.assertIn("verified report link or absolute fallback path", tickets)
+        self.assertIn("A newer attempt cannot replace an earlier entry", tickets)
+        self.assertIn("including every in-scope child attempt, before accepting a recovered artifact", tickets)
+        self.assertIn("check its Outputs against every reconciled child attempt entry", tickets)
+
+    def test_each_attempt_controls_parent_status(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("ticket, PR, phase, run ID, reason and any known link or path, even if unreadable", tickets)
+        self.assertIn("any in-scope attempt or PR is partial or blocked", tickets)
+        self.assertIn("even when a later attempt completes", tickets)
+        self.assertIn("required evidence is missing or unverified", tickets)
+        rules = tickets.split("## Report delivery", 1)[1].split("The delivery status", 1)[0]
+        self.assertEqual(rules.count("`DEGRADED`"), 1)
+        self.assertEqual(rules.count("**Unverified**"), 1)
+        self.assertIn("Keep an existing `FAILED` status", tickets)
+
+    def test_attempt_scope_covers_current_continued_and_reused_work(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("attempts made by this run", tickets)
+        self.assertIn("attempts from any unfinished predecessor it continues", tickets)
+        self.assertIn("earlier attempts whose saved results this run reuses", tickets)
+
+    def test_partial_or_blocked_attempt_requires_a_deviation(self):
+        tickets = self.skill("implement-tickets", "references/in-session.md")
+        self.assertIn("For each in-scope partial or blocked attempt, record a parent deviation of at least `degraded` severity", tickets)
